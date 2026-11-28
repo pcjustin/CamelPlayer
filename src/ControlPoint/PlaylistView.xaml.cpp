@@ -554,7 +554,11 @@ void PlaylistView::background(std::function<std::function<void()>()> work) {
             const auto self = weak.get();
             return self && self->generation_ == generation;
         },
-        [](const std::exception_ptr& error) {
+        [weak = get_weak(), queue = DispatcherQueue(), generation = generation_](const std::exception_ptr& error) {
+            // A read that failed shows no more ring than one that answered.
+            queue.TryEnqueue([weak, generation] {
+                if (const auto self = weak.get(); self && self->generation_ == generation) self->loading_.stop();
+            });
             try {
                 std::rethrow_exception(error);
             } catch (const std::exception& e) {
