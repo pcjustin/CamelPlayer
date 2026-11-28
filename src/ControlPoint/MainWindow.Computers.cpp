@@ -506,10 +506,12 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         onPublic = withCom([] { return publicNetworkConnected(); });
     }
     nlohmann::json devices = nlohmann::json::array();
+    bool read = true;
     try {
         devices = pairing->pairedDevices();
     } catch (const std::exception& e) {
         log::warn("paired devices: %s", e.what());
+        read = false;
     }
     const auto self = remote ? remote->device() : std::string();
     std::string ownName;
@@ -527,11 +529,13 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
     }
     if (access) firewallRule_ = rule;
     showNotice(ControlFirewallNotice(), access && !rule);
+    showNotice(PublicNetworkNotice(), onPublic);
+    // A list that could not be read, as while the Server is out of reach, leaves the one shown, not "none paired".
+    if (!read) co_return;
     RenamePanel().Visibility(ownName.empty() ? Visibility::Collapsed : Visibility::Visible);
     if (const auto root = Content().XamlRoot();
         !ownName.empty() && (!root || Input::FocusManager::GetFocusedElement(root) != DeviceNameBox()))
         DeviceNameBox().Text(toWide(ownName));
-    showNotice(PublicNetworkNotice(), onPublic);
     auto rows = PairedDeviceRows().Children();
     rows.Clear();
     if (devices.empty()) {
@@ -768,12 +772,20 @@ winrt::fire_and_forget MainWindow::OnRenameDeviceClick(Windows::Foundation::IIns
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
     nlohmann::json answer;
+    std::string failure;
     try {
         answer = remote->renameDevice(name);
     } catch (const std::exception& e) {
         log::warn("rename: %s", e.what());
+        failure = e.what();
     }
     co_await foreground;
+    // A rename the Server never answered is said, the name typed left as it was.
+    if (!failure.empty()) {
+        RenameText().Text(ui::format(L"Pair_RenameFailed", {toWide(failure)}));
+        RenameText().Visibility(Visibility::Visible);
+        co_return;
+    }
     if (answer.contains("error")) {
         DeviceNameBox().Text(toWide(answer.value("suggestion", std::string())));
         RenameText().Text(ui::format(L"Pair_NameTaken", {toWide(name)}));
