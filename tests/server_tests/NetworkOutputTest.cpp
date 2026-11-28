@@ -608,11 +608,14 @@ TEST(NetworkOutputTest, TheStandInClockStopsWhileThePlayerIsPaused) {
         << "the pause was counted as played: " << heldWhenPaused << " held when paused, " << heldWhenResumed << " after";
 }
 
-// A player that took 30 s before it played, as a Linkplay module does, is sent more as it plays: the stream does not
-// stand still until it has played down to the usual few seconds (the KECES fetched its track again then).
-TEST(NetworkOutputTest, APlayerThatFilledItsBufferBeforePlayingIsKeptFilled) {
+// A player that took a while before it played, as a Linkplay module does, is filled for it while it waits, then goes
+// back to the usual lead once it plays: a change is heard seconds after it is asked for, not a full buffer later
+// (CR3-R05-01).
+TEST(NetworkOutputTest, APlayerThatWaitedBeforePlayingGoesBackToTheUsualLead) {
     auto script = std::make_shared<Script>();
-    auto output = createStreamOutput(std::make_unique<ScriptedPlayer>(script), sampleDetails, {});
+    NetworkOutputOptions options;
+    options.aheadBeforePlay = 10000ms;
+    auto output = createStreamOutput(std::make_unique<ScriptedPlayer>(script), sampleDetails, {}, options);
     CountingSource source(k16.bytesPerFrame(), 44100ULL * 120);
     output->open(k16, &source);
     output->start();
@@ -626,14 +629,15 @@ TEST(NetworkOutputTest, APlayerThatFilledItsBufferBeforePlayingIsKeptFilled) {
             std::this_thread::sleep_for(250ms);
         }
     });
-    std::this_thread::sleep_until(started + 5s);
-    const uint64_t early = source.rendered();
-    std::this_thread::sleep_until(started + 15s);
-    const uint64_t later = source.rendered();
+    std::this_thread::sleep_until(started + 2s);
+    const uint64_t whileWaiting = source.rendered();
+    std::this_thread::sleep_until(started + 16s);
+    const double held = double(source.rendered()) / 44100.0 - double(script->positionMs.load()) / 1000.0;
     done = true;
     player.join();
     output->close();
-    EXPECT_GT(later, early + 44100ULL * 8) << "the stream stood still while the player played";
+    EXPECT_GT(whileWaiting, 44100ULL * 8) << "filled while it waited";
+    EXPECT_LT(held, 8.0) << "seconds rendered past what it played, long after it began to";
 }
 
 // A player whose RelTime now and then comes a second late, as the DMP-A6's did, still plays on: the position played is
@@ -1705,4 +1709,24 @@ TEST(NetworkOutputTest, AChangeOfTrackAlreadyFollowedIsNotThePlayersNext) {
     output->close();
     std::scoped_lock lock(mutex);
     EXPECT_TRUE(std::ranges::none_of(followed, [](const PlayerEvent& e) { return e.kind == PlayerEventKind::NextTrack; }));
+}
+
+// A player that fetched its track again once it had played, as the KECES did when the stream stood still, is kept as
+// full as before it played, then and in the streams that follow (CR3-R05-01).
+TEST(NetworkOutputTest, APlayerThatFetchedItsTrackAgainIsKeptFull) {
+    FakeRenderer renderer(RendererKind::UpnpAv);
+    renderer.limitFetch(k16.bytesPerFrame() * 44100ULL);
+    NetworkOutputOptions options;
+    options.aheadBeforePlay = 12000ms;
+    CountingSource source(k16.bytesPerFrame(), 44100ULL * 120);
+    OutputRun output(renderer, source, k16, options);
+    output->start();
+    ASSERT_TRUE(waitFor([&] { return !renderer.currentUri().empty() && source.rendered() > 0; }));
+    std::this_thread::sleep_for(3500ms);
+    EXPECT_LT(output->status().heldFrames, 44100ULL * 8) << "the usual lead before it fetched again";
+    const auto url = renderer.currentUri();
+    const std::string again = "GET " + url.substr(url.find('/', url.find("//") + 2)) + " HTTP/1.1\r\nHost: player\r\n\r\n";
+    EXPECT_EQ(exchangeFrom("127.0.0.1", url, again, 3000, 12).reply.substr(0, 12), "HTTP/1.1 200");
+    EXPECT_TRUE(waitFor([&] { return output->status().heldFrames > 44100ULL * 10; }, 10s))
+        << output->status().heldFrames / 44100 << " s held after it fetched again";
 }

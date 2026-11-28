@@ -270,7 +270,7 @@ public:
             queuedNext_ = 0;
             announcedBody_ = 0;
             followedChange_ = false;
-            filled_ = false;
+            filled_ = keepsFull_;
             refetched_.reset();
             closing_ = false;
             bodies_.push_back(makeBody(first, details));
@@ -819,8 +819,11 @@ private:
             if (follow_) follow_({PlayerEventKind::Seeked, positionMs});
             return respond(client, "503 Service Unavailable");
         }
-        if (!ranged && !head && body == &bodies_.front() && link_ && link_->played() && link_->positionMs() >= kNearStartMs)
+        // A player that fetches its track again once it played is kept as full as before it played from then on.
+        if (!ranged && !head && body == &bodies_.front() && link_ && link_->played() && link_->positionMs() >= kNearStartMs) {
             refetched_ = body->id;
+            filled_ = keepsFull_ = true;
+        }
         const uint64_t last = end ? std::min(*end, total - 1) : total - 1;
         std::string reply = ranged ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n";
         reply += "Content-Type: " + body->contentType + "\r\nContent-Length: " + std::to_string(last - start + 1) +
@@ -898,10 +901,10 @@ private:
         if (!source_ || ((!started_ || !playing_) && !loading_)) return false;
         const auto now = Clock::now();
         const uint64_t played = allPlayed();
-        // A player whose position stands still may want more in its buffer before it goes on (a Linkplay module does), and
-        // is kept that full: the KECES fetched its track again when the stream stood still after the 30 s it took.
+        // A player whose position stands still may want more in its buffer before it goes on (a Linkplay module does);
+        // once it plays it goes back to the usual lead, unless it fetched its track again (the KECES did when the stream
+        // stood still after the 30 s it took).
         const bool waiting = playingSince_ != Clock::time_point{} && now - std::max(playingSince_, lastAdvance_) > kPatience;
-        if (waiting) filled_ = true;
         auto ahead = bodies_.size() > 1 ? options_.nextTrackLead : waiting ? options_.aheadBeforePlay : options_.ahead;
         if (filled_) ahead = std::max(ahead, options_.aheadBeforePlay);
         return framesRendered_ < played + uint64_t(ahead.count()) * format_.sampleRate / 1000;
@@ -1082,7 +1085,8 @@ private:
     _Guarded_by_(mutex_) mutable bool reportsPosition_ = false;
     _Guarded_by_(mutex_) Clock::time_point changedAt_;
     _Guarded_by_(mutex_) bool followedChange_ = false;       // the last change of track was seen by the position first
-    _Guarded_by_(mutex_) bool filled_ = false;               // the player took `aheadBeforePlay` before it went on
+    _Guarded_by_(mutex_) bool filled_ = false;               // kept `aheadBeforePlay` ahead while it plays
+    _Guarded_by_(mutex_) bool keepsFull_ = false;            // it fetched a track again: every stream from then on is kept full
     _Guarded_by_(mutex_) std::optional<uint32_t> refetched_; // the track the player fetched again from its start
     _Guarded_by_(mutex_) mutable uint64_t lastReported_ = 0;
     _Guarded_by_(mutex_) mutable uint64_t clockMs_ = 0;
