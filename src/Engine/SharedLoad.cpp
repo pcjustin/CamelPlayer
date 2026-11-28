@@ -28,6 +28,15 @@ struct Player {
     std::chrono::steady_clock::time_point started;
     bool heavy = false;
     std::function<void()> giveWay;
+    const void* group = nullptr;
+    bool leads = true;
+};
+
+// A zone's engines as one: those of a group together, any other engine alone.
+struct ZoneLoad {
+    std::chrono::steady_clock::time_point started;
+    bool heavy = false;
+    const std::function<void()>* giveWay = nullptr;
 };
 
 struct State {
@@ -86,13 +95,15 @@ void setShareRate(const std::wstring& share, double bytesPerSecond) {
     s.shares[share].rate = bytesPerSecond;
 }
 
-void setPlaying(const void* engine, bool heavy, const std::function<void()>& giveWay) {
+void setPlaying(const void* engine, bool heavy, const std::function<void()>& giveWay, const void* group, bool leads) {
     auto& s = state();
     std::scoped_lock lock(s.mutex);
     const auto [player, added] = s.players.try_emplace(engine);
     if (added) player->second.started = std::chrono::steady_clock::now();
     player->second.heavy = heavy;
     player->second.giveWay = giveWay;
+    player->second.group = group;
+    player->second.leads = leads;
 }
 
 void setNotPlaying(const void* engine) {
@@ -104,18 +115,28 @@ void setNotPlaying(const void* engine) {
 Shortfall ranShort(const void* engine) {
     auto& s = state();
     std::scoped_lock lock(s.mutex);
-    const bool others = std::ranges::any_of(s.players, [&](const auto& player) { return player.first != engine; });
-    const Player* last = nullptr;
-    for (const auto& [id, player] : s.players)
-        if (player.heavy && (!last || player.started > last->started)) last = &player;
+    const auto zoneOf = [](const void* id, const Player& player) { return player.group ? player.group : id; };
+    const auto own = s.players.find(engine);
+    const void* ownZone = own == s.players.end() ? engine : zoneOf(engine, own->second);
+    std::map<const void*, ZoneLoad> zones;
+    for (const auto& [id, player] : s.players) {
+        const auto [zone, added] = zones.try_emplace(zoneOf(id, player), ZoneLoad{player.started});
+        zone->second.started = std::min(zone->second.started, player.started);
+        zone->second.heavy = zone->second.heavy || player.heavy;
+        if (player.leads) zone->second.giveWay = &player.giveWay;
+    }
+    const bool others = std::ranges::any_of(zones, [&](const auto& zone) { return zone.first != ownZone; });
+    const ZoneLoad* last = nullptr;
+    for (const auto& [id, zone] : zones)
+        if (zone.heavy && (!last || zone.started > last->started)) last = &zone;
     if (!others || !last) return Shortfall::Alone;
     const auto now = std::chrono::steady_clock::now();
     if (s.gaveWay && now - *s.gaveWay < kSettle) return Shortfall::GivingWay;
     s.gaveWay = now;
-    log::warn("engine: this computer cannot keep up with %zu engines playing; the one started last among those upsampling "
+    log::warn("engine: this computer cannot keep up with %zu zones playing; the one started last among those upsampling "
               "pauses",
-              s.players.size());
-    if (last->giveWay) last->giveWay();
+              zones.size());
+    if (last->giveWay && *last->giveWay) (*last->giveWay)();
     return Shortfall::GivingWay;
 }
 

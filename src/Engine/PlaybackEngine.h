@@ -98,6 +98,9 @@ public:
     EngineSnapshot snapshot() const;
     // Called on the engine thread after every change; keep it short (e.g. post to the UI thread).
     void setListener(std::function<void()> listener);
+    // A member of the zone's group `group`, which counts as one zone where the engines' load is shared out
+    // (Engine/SharedLoad.h); `leads` for the group's clock. Nothing while the engine plays alone.
+    void setLoadGroup(const void* group, bool leads);
 
     // Blocks until every command posted so far has run.
     void waitIdle();

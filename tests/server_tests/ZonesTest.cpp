@@ -1449,3 +1449,28 @@ TEST_F(ZonesTest, AGroupPlaysDsdOnTheClockAndPcmOnTheOthers) {
     EXPECT_LT(dop(captured(2)), 0.1);
     EXPECT_GT(captured(2).size(), 88200U);
 }
+
+// A group is one zone to the rule that the zone started last among those upsampling gives way: it upsamples when any of
+// its members does, and gives way as one zone, never through a member that pauses alone and is started again by the
+// group a moment later (CR3-R01-02).
+TEST_F(ZonesTest, AGroupThatCannotKeepUpGivesWayAsOneZoneNotThroughAMemberAlone) {
+    start(3, [](Settings& s) {
+        s.wasapi.upsampling = Upsampling::Off;
+        s.outputs[0].wasapi.upsampling = Upsampling::Off;
+        s.outputs[1].wasapi.upsampling = Upsampling::IntegerMultiple;
+        s.outputs[2].wasapi.upsampling = Upsampling::IntegerMultiple;
+    });
+    send(play(3, {track(3, 40.0)}));
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return playing(of(s, 3), 0.5); }));
+    send(groupOf(1, {2}));
+    send(play(1, {track(1, 40.0)}));
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return playing(of(s, 1), 1.0) && of(s, 1).playback.members.size() == 2; }));
+    ASSERT_TRUE(waitFor([this](const Snapshot&) { return captured(2).size() > 88200; })) << "the member plays";
+    setDspStageDelayForTest(400ms);
+    const bool paused = waitFor([](const Snapshot& s) { return of(s, 1).playback.state == PlaybackState::Paused; });
+    setDspStageDelayForTest(0ms);
+    ASSERT_TRUE(paused) << "the group, started after zone 3 and upsampling on a member, gives way";
+    const auto s = server->snapshot();
+    EXPECT_EQ(of(s, 1).playback.error, ErrorCode::CannotKeepUp);
+    EXPECT_EQ(of(s, 3).playback.state, PlaybackState::Playing);
+}

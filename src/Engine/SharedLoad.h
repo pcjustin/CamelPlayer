@@ -22,8 +22,10 @@ std::optional<double> shareRate(const std::wstring& share);
 void setShareRate(const std::wstring& share, double bytesPerSecond);
 
 // `engine` plays, upsampling or modulating to DSD when `heavy`; `giveWay` asks it to pause, from any thread. Called
-// again it keeps the time the engine started playing.
-void setPlaying(const void* engine, bool heavy, const std::function<void()>& giveWay);
+// again it keeps the time the engine started playing. The engines of one zone's group name it as `group`: they count as
+// one zone, heavy when any of them is, started when the first of them did, and giving way through the one that `leads`.
+void setPlaying(const void* engine, bool heavy, const std::function<void()>& giveWay, const void* group = nullptr,
+                bool leads = true);
 void setNotPlaying(const void* engine);
 
 enum class Shortfall : uint8_t { Alone, GivingWay };

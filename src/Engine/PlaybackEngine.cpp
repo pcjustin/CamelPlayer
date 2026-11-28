@@ -803,6 +803,11 @@ public:
         listener_ = std::move(l);
     }
 
+    void setLoadGroup(const void* group, bool leads) {
+        loadGroup_ = group;
+        leadsGroup_ = leads;
+    }
+
     bool waitForState(PlayState s, std::chrono::milliseconds timeout) {
         std::unique_lock lock(snapMutex_);
         const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -1186,10 +1191,13 @@ private:
     // while it plays, and what it reads of its share while it reads, at no more than the readers before it leave.
     void followLoad() {
         if (state_ == PlayState::Playing)
-            load::setPlaying(this, upsamples(), [this] {
-                giveWay_ = true;
-                qCv_.notify_all();
-            });
+            load::setPlaying(
+                this, upsamples(),
+                [this] {
+                    giveWay_ = true;
+                    qCv_.notify_all();
+                },
+                loadGroup_.load(), leadsGroup_.load());
         if (share_.empty()) return;
         const bool reading = (state_ == PlayState::Playing || buffering_) && !decodeDone_.load(std::memory_order_acquire);
         load::setShareRead(this, share_, reading ? shareRead_ : 0.0);
@@ -1980,8 +1988,10 @@ private:
     std::wstring share_;
     double shareNeeded_ = 0, shareRead_ = 0;
     std::atomic<double> sharePace_{0}; // seconds of it decoded per second, leaving the readers before it theirs; 0 unpaced
-    static constexpr double kLeastShare = 0.01; // of the share's rate, read however much the others read
-    std::atomic<bool> giveWay_{false};          // asked to pause for the other engines' upsampling
+    static constexpr double kLeastShare = 0.01;   // of the share's rate, read however much the others read
+    std::atomic<bool> giveWay_{false};            // asked to pause for the other engines' upsampling
+    std::atomic<const void*> loadGroup_{nullptr}; // the zone group it plays in (setLoadGroup)
+    std::atomic<bool> leadsGroup_{true};
     static constexpr auto kImpulseRetry = std::chrono::minutes(10);
     mutable std::mutex impulseMutex_;
     _Guarded_by_(impulseMutex_) mutable std::string impulseFailed_; // the response file that could not be read
@@ -2068,6 +2078,9 @@ EngineSnapshot PlaybackEngine::snapshot() const {
 }
 void PlaybackEngine::setListener(std::function<void()> l) {
     impl_->setListener(std::move(l));
+}
+void PlaybackEngine::setLoadGroup(const void* group, bool leads) {
+    impl_->setLoadGroup(group, leads);
 }
 void PlaybackEngine::waitIdle() {
     impl_->call<void>([] {});

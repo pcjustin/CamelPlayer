@@ -70,6 +70,7 @@ void EngineGroup::place() {
         link.delaySeconds = double(sessions_[i].delayMs - clockDelay) / 1000.0;
         link.follower = grouped && i != leader_;
         link.clock = grouped ? &clock_ : nullptr;
+        if (sessions_[i].engine) sessions_[i].engine->setLoadGroup(grouped ? this : nullptr, !grouped || i == leader_);
     }
 }
 
