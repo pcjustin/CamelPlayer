@@ -7,6 +7,9 @@
 #pragma once
 
 #include <functional>
+#include <optional>
+
+#include "AccentShades.h"
 
 namespace ui {
 
@@ -31,5 +34,10 @@ void followTheme(winrt::Microsoft::UI::Xaml::FrameworkElement const& element, st
 // The black theme: the dark theme's surface brushes recoloured pure black, and back.
 void showBlackSurfaces(bool black);
 bool blackSurfacesShown();
+
+// The accent (Settings › Interface): Windows' while `accent` is empty, else this colour and its shades on every brush
+// WinUI takes from Windows' accent, in the light and dark themes alike. A contrast theme keeps Windows' colours. Called
+// again when Windows' accent changes.
+void showAccent(std::optional<Rgb> accent);
 
 } // namespace ui

@@ -63,6 +63,7 @@ struct SettingsDto {
     std::string language;
     CloseAction closeAction = CloseAction::Tray;
     Theme theme = Theme::System;
+    std::string accentColor;
     bool trayNoticeShown = false;
     bool firstRunDone = false;
     bool autoplay = true;

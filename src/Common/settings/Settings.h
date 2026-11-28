@@ -492,6 +492,7 @@ struct Settings {
     std::string language; // "" = follow Windows, else "zh-TW" / "en-US"
     CloseAction closeAction = CloseAction::Tray;
     Theme theme = Theme::System;
+    std::string accentColor;      // "#RRGGBB" chosen in Settings › Interface; empty follows Windows' accent
     bool trayNoticeShown = false; // the first close to the tray has explained where CamelPlayer went
     bool firstRunDone = false;    // the first-run guide was finished or skipped
     bool autoplay = true;         // when the queue ends, random library tracks keep playing (docs/Plan.md §8.1)

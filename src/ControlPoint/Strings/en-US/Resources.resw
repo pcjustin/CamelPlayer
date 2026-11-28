@@ -275,6 +275,25 @@
   <data name="Tray_NoticePlaysOn" xml:space="preserve"><value>The music plays on and the library keeps updating. Click the icon to open CamelPlayer, or right-click it and choose Exit.</value></data>
   <data name="Settings_CloseAction.Header" xml:space="preserve"><value>When closing the window</value></data>
   <data name="Settings_Theme.Header" xml:space="preserve"><value>Theme</value></data>
+  <data name="Settings_AccentHeader.Text" xml:space="preserve"><value>Accent colour</value></data>
+  <data name="Settings_AccentWindows.Content" xml:space="preserve"><value>Windows' accent colour</value></data>
+  <data name="Settings_AccentCustom.Content" xml:space="preserve"><value>Custom…</value></data>
+  <data name="Accent_CustomTitle" xml:space="preserve"><value>Accent colour of your own</value></data>
+  <data name="Accent_Use" xml:space="preserve"><value>Use</value></data>
+  <data name="Accent_Preset" xml:space="preserve"><value>Accent colour: {0}</value></data>
+  <data name="Accent_PresetChosen" xml:space="preserve"><value>Accent colour: {0}, in use</value></data>
+  <data name="Accent_Own" xml:space="preserve"><value>In use: {0}</value></data>
+  <data name="Accent_FollowsWindows" xml:space="preserve"><value>In use: Windows' accent colour, which follows a change made in Windows</value></data>
+  <data name="Accent_White" xml:space="preserve"><value>White</value></data>
+  <data name="Accent_Blue" xml:space="preserve"><value>Blue</value></data>
+  <data name="Accent_Teal" xml:space="preserve"><value>Teal</value></data>
+  <data name="Accent_Green" xml:space="preserve"><value>Green</value></data>
+  <data name="Accent_Gold" xml:space="preserve"><value>Gold</value></data>
+  <data name="Accent_Orange" xml:space="preserve"><value>Orange</value></data>
+  <data name="Accent_Red" xml:space="preserve"><value>Red</value></data>
+  <data name="Accent_Pink" xml:space="preserve"><value>Pink</value></data>
+  <data name="Accent_Purple" xml:space="preserve"><value>Purple</value></data>
+  <data name="Accent_Grey" xml:space="preserve"><value>Grey</value></data>
   <data name="Theme_System" xml:space="preserve"><value>Use the Windows setting</value></data>
   <data name="Theme_Light" xml:space="preserve"><value>Light</value></data>
   <data name="Theme_Dark" xml:space="preserve"><value>Dark</value></data>

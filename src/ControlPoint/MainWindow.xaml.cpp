@@ -277,6 +277,7 @@ void MainWindow::InitializeComponent() {
     AppWindow().TitleBar().PreferredHeightOption(Microsoft::UI::Windowing::TitleBarHeightOption::Tall);
     colorCaptionButtons();
     ui::followTheme(Content().as<FrameworkElement>(), [this] {
+        ui::showAccent(ui::parseAccent(shownAccent_)); // Windows' accent changed under the one chosen
         colorCaptionButtons();
         repaintTheme();
         fileDetails_.setTheme(Content().as<FrameworkElement>().ActualTheme());
@@ -1761,6 +1762,11 @@ void MainWindow::applyTheme() {
     }
     if (content.RequestedTheme() != theme) content.RequestedTheme(theme);
     fileDetails_.setTheme(content.ActualTheme());
+    if (settings_.accentColor != shownAccent_) {
+        shownAccent_ = settings_.accentColor;
+        ui::showAccent(ui::parseAccent(shownAccent_));
+        repaintTheme();
+    }
 }
 
 Media::Brush MainWindow::themeBrush(const wchar_t* key) const {

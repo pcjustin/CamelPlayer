@@ -9,6 +9,7 @@
 #include <winrt/Windows.UI.ViewManagement.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -132,6 +133,117 @@ void showBlackSurfaces(bool black) {
 
 bool blackSurfacesShown() {
     return blackSurfaces().shown;
+}
+
+namespace {
+
+using Windows::UI::ViewManagement::UIColorType;
+
+constexpr UIColorType kShades[] = {UIColorType::AccentDark3, UIColorType::AccentDark2,  UIColorType::AccentDark1,
+                                   UIColorType::Accent,      UIColorType::AccentLight1, UIColorType::AccentLight2,
+                                   UIColorType::AccentLight3};
+
+// WinUI's brushes painted with Windows' accent, which every control's own accent keys alias.
+constexpr const wchar_t* kAccentBrushes[] = {
+    L"AccentFillColorDefaultBrush",
+    L"AccentFillColorSecondaryBrush",
+    L"AccentFillColorTertiaryBrush",
+    L"AccentFillColorSelectedTextBackgroundBrush",
+    L"AccentTextFillColorPrimaryBrush",
+    L"AccentTextFillColorSecondaryBrush",
+    L"AccentTextFillColorTertiaryBrush",
+    L"AccentAcrylicBackgroundFillColorBaseBrush",
+    L"AccentAcrylicBackgroundFillColorDefaultBrush",
+    L"AccentControlElevationBorderBrush",
+    L"SystemControlHighlightAccentBrush",
+    L"SystemControlBackgroundAccentBrush",
+    L"SystemControlForegroundAccentBrush",
+    L"SystemControlHighlightAltAccentBrush",
+    L"SystemControlHighlightListAccentLowBrush",
+    L"SystemControlHighlightListAccentMediumBrush",
+    L"SystemControlHighlightListAccentHighBrush",
+    L"SystemControlHighlightAltListAccentLowBrush",
+    L"SystemControlHighlightAltListAccentMediumBrush",
+    L"SystemControlHighlightAltListAccentHighBrush",
+    L"SystemControlHyperlinkTextBrush",
+};
+
+// A brush, or a gradient's stop, that showed a shade of Windows' accent, by the shade's place in kShades.
+struct Recoloured {
+    Media::Brush brush;
+    Media::GradientStop stop{nullptr};
+    size_t shade = 0;
+};
+
+struct Accent {
+    std::optional<Rgb> shown;
+    std::vector<Recoloured> brushes;
+};
+
+Accent& accent() {
+    static Accent a;
+    return a;
+}
+
+Windows::UI::Color colourOf(const Recoloured& r) {
+    if (r.stop) return r.stop.Color();
+    if (const auto solid = r.brush.try_as<Media::SolidColorBrush>()) return solid.Color();
+    if (const auto acrylic = r.brush.try_as<Media::AcrylicBrush>()) return acrylic.TintColor();
+    return {};
+}
+
+void paint(const Recoloured& r, Windows::UI::Color color) {
+    color.A = colourOf(r).A;
+    if (r.stop) {
+        r.stop.Color(color);
+    } else if (const auto solid = r.brush.try_as<Media::SolidColorBrush>()) {
+        solid.Color(color);
+    } else if (const auto acrylic = r.brush.try_as<Media::AcrylicBrush>()) {
+        acrylic.TintColor(color);
+        acrylic.FallbackColor(color);
+    }
+}
+
+// The accent brushes of the light and dark themes not yet recoloured whose colour is one of Windows' shades.
+void findAccentBrushes(Accent& a, const std::array<Windows::UI::Color, 7>& windows) {
+    const auto resources = Application::Current().Resources();
+    const auto add = [&](Recoloured r) {
+        const auto color = colourOf(r);
+        for (size_t i = 0; i < windows.size(); ++i)
+            if (color.R == windows[i].R && color.G == windows[i].G && color.B == windows[i].B) {
+                r.shade = i;
+                a.brushes.push_back(r);
+                return;
+            }
+    };
+    for (const wchar_t* theme : {L"Light", L"Dark", L"Default"})
+        for (const wchar_t* key : kAccentBrushes) {
+            const auto brush = themed(resources, theme, box_value(key)).try_as<Media::Brush>();
+            if (!brush || std::ranges::any_of(a.brushes, [&](const Recoloured& r) { return r.brush == brush; })) continue;
+            if (const auto gradient = brush.try_as<Media::GradientBrush>())
+                for (const auto& stop : gradient.GradientStops()) add({brush, stop});
+            else
+                add({brush});
+        }
+}
+
+} // namespace
+
+void showAccent(std::optional<Rgb> chosen) {
+    auto& a = accent();
+    std::array<Windows::UI::Color, 7> windows{};
+    for (size_t i = 0; i < windows.size(); ++i) windows[i] = systemColors().GetColorValue(kShades[i]);
+    // The brushes alone: a colour put in the Application's resources would keep WinUI from changing theme.
+    if (!chosen || highContrast()) {
+        for (const auto& r : a.brushes) paint(r, windows[r.shade]);
+        a.brushes.clear();
+        a.shown.reset();
+        return;
+    }
+    findAccentBrushes(a, windows);
+    const auto shades = accentShades(*chosen);
+    for (const auto& r : a.brushes) paint(r, {255, shades[r.shade].r, shades[r.shade].g, shades[r.shade].b});
+    a.shown = chosen;
 }
 
 Media::Brush themeBrush(ElementTheme theme, const wchar_t* key) {

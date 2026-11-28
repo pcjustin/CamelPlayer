@@ -57,6 +57,10 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnGuideClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnQueueToggleClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnQueueClearClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    // Settings › Interface › Accent colour.
+    void OnAccentWindowsClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    winrt::fire_and_forget OnAccentCustomClick(Windows::Foundation::IInspectable const&,
+                                               Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnQueueSaveClick(Windows::Foundation::IInspectable const&,
                                             Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnQueueDoubleTapped(Windows::Foundation::IInspectable const&,
@@ -553,6 +557,9 @@ private:
                             std::optional<camel::server::PlaylistUndo> undo = std::nullopt, int64_t playlist = 0);
     void undoPlaylistNotice();
     void showQueueCleared(const ui::ClearedQueue& cleared);
+    void populateAccent();
+    std::string shownAccent_; // the accent the window shows, as settings_.accentColor had it
+    void chooseAccent(std::string accent);
     winrt::fire_and_forget undoClear(ui::ClearedQueue cleared);
     // Lists the playlists under Playlists in the navigation pane; `then` runs once they are shown.
     winrt::fire_and_forget refreshPlaylists(std::function<void()> then = {});

@@ -275,6 +275,25 @@
   <data name="Tray_NoticePlaysOn" xml:space="preserve"><value>音樂會繼續播放，媒體庫也會繼續更新。按圖示可開啟 CamelPlayer，按右鍵選「結束」可結束程式。</value></data>
   <data name="Settings_CloseAction.Header" xml:space="preserve"><value>關閉視窗時</value></data>
   <data name="Settings_Theme.Header" xml:space="preserve"><value>主題</value></data>
+  <data name="Settings_AccentHeader.Text" xml:space="preserve"><value>強調色</value></data>
+  <data name="Settings_AccentWindows.Content" xml:space="preserve"><value>跟隨 Windows</value></data>
+  <data name="Settings_AccentCustom.Content" xml:space="preserve"><value>自訂…</value></data>
+  <data name="Accent_CustomTitle" xml:space="preserve"><value>自訂強調色</value></data>
+  <data name="Accent_Use" xml:space="preserve"><value>使用</value></data>
+  <data name="Accent_Preset" xml:space="preserve"><value>強調色：{0}</value></data>
+  <data name="Accent_PresetChosen" xml:space="preserve"><value>強調色：{0}，使用中</value></data>
+  <data name="Accent_Own" xml:space="preserve"><value>使用中：{0}</value></data>
+  <data name="Accent_FollowsWindows" xml:space="preserve"><value>使用中：Windows 的強調色，在 Windows 中更改時跟著變</value></data>
+  <data name="Accent_White" xml:space="preserve"><value>白色</value></data>
+  <data name="Accent_Blue" xml:space="preserve"><value>藍色</value></data>
+  <data name="Accent_Teal" xml:space="preserve"><value>藍綠色</value></data>
+  <data name="Accent_Green" xml:space="preserve"><value>綠色</value></data>
+  <data name="Accent_Gold" xml:space="preserve"><value>金色</value></data>
+  <data name="Accent_Orange" xml:space="preserve"><value>橘色</value></data>
+  <data name="Accent_Red" xml:space="preserve"><value>紅色</value></data>
+  <data name="Accent_Pink" xml:space="preserve"><value>粉紅色</value></data>
+  <data name="Accent_Purple" xml:space="preserve"><value>紫色</value></data>
+  <data name="Accent_Grey" xml:space="preserve"><value>灰色</value></data>
   <data name="Theme_System" xml:space="preserve"><value>依 Windows 設定</value></data>
   <data name="Theme_Light" xml:space="preserve"><value>淺色</value></data>
   <data name="Theme_Dark" xml:space="preserve"><value>深色</value></data>

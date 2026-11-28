@@ -11,6 +11,10 @@
 #include <span>
 #include <utility>
 
+#include <winrt/Windows.UI.ViewManagement.h>
+
+#include "AccentShades.h"
+#include "DialogPlacement.h"
 #include "UiText.h"
 #include "TrackColumns.h"
 #include "Common/settings/Settings.h"
@@ -356,6 +360,7 @@ void MainWindow::populateSettings() {
     showStartWithWindows();
     populateComputers();
     fill(ThemeCombo(), {tr(L"Theme_System"), tr(L"Theme_Light"), tr(L"Theme_Dark"), tr(L"Theme_Black")}, int(settings_.theme));
+    populateAccent();
     populateOutputs();
     populating_ = false;
     updateBackendGroups();
@@ -554,6 +559,75 @@ winrt::fire_and_forget MainWindow::OnAsioPanelClick(Windows::Foundation::IInspec
     command.kind = CommandKind::ShowControlPanel;
     submitCommand(std::move(command));
     co_return;
+}
+
+namespace {
+
+// Windows' own accent palette, white first, as the Head-Fi user who asked for it wanted.
+constexpr std::pair<const char*, const wchar_t*> kAccentPresets[] = {
+    {"#FFFFFF", L"Accent_White"},  {"#0078D4", L"Accent_Blue"},   {"#038387", L"Accent_Teal"}, {"#107C10", L"Accent_Green"},
+    {"#FFB900", L"Accent_Gold"},   {"#F7630C", L"Accent_Orange"}, {"#E81123", L"Accent_Red"},  {"#E3008C", L"Accent_Pink"},
+    {"#8764B8", L"Accent_Purple"}, {"#767676", L"Accent_Grey"},
+};
+
+} // namespace
+
+// The presets as swatches, the one in use outlined, and what the accent is now in words.
+void MainWindow::populateAccent() {
+    auto swatches = AccentSwatches().Children();
+    swatches.Clear();
+    const auto chosen = ui::parseAccent(settings_.accentColor);
+    for (const auto& [hex, name] : kAccentPresets) {
+        const auto color = *ui::parseAccent(hex);
+        const bool shown = chosen && *chosen == color;
+        Button swatch;
+        swatch.Width(36);
+        swatch.Height(36);
+        swatch.Padding({});
+        swatch.CornerRadius(CornerRadiusHelper::FromUniformRadius(4));
+        swatch.Background(Media::SolidColorBrush(Windows::UI::Color{255, color.r, color.g, color.b}));
+        swatch.BorderThickness(ThicknessHelper::FromUniformLength(shown ? 3 : 1));
+        swatch.BorderBrush(themeBrush(shown ? L"TextFillColorPrimaryBrush" : L"ControlStrongStrokeColorDefaultBrush"));
+        const auto label = ui::format(shown ? L"Accent_PresetChosen" : L"Accent_Preset", {std::wstring(tr(name))});
+        Automation::AutomationProperties::SetName(swatch, label);
+        ToolTipService::SetToolTip(swatch, box_value(tr(name)));
+        swatch.Click([this, hex = std::string(hex)](auto&&, auto&&) { chooseAccent(hex); });
+        swatches.Append(swatch);
+    }
+    AccentText().Text(chosen ? ui::format(L"Accent_Own", {toWide(ui::accentText(*chosen))}) : tr(L"Accent_FollowsWindows"));
+}
+
+// Taken as it is: no colour is refused or changed, whatever the theme (the owner, 2026-11-28).
+void MainWindow::chooseAccent(std::string accent) {
+    if (accent == settings_.accentColor) return;
+    settings_.accentColor = std::move(accent);
+    populateAccent();
+    settingsChanged();
+}
+
+void MainWindow::OnAccentWindowsClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    chooseAccent({});
+}
+
+winrt::fire_and_forget MainWindow::OnAccentCustomClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    auto strong = get_strong();
+    ColorPicker picker;
+    picker.IsAlphaEnabled(false);
+    picker.IsHexInputVisible(true);
+    const auto start = ui::parseAccent(settings_.accentColor);
+    const auto windows =
+        Windows::UI::ViewManagement::UISettings().GetColorValue(Windows::UI::ViewManagement::UIColorType::Accent);
+    picker.Color(start ? Windows::UI::Color{255, start->r, start->g, start->b} : windows);
+    ContentDialog dialog;
+    ui::placeDialog(dialog, ContentLayout().XamlRoot());
+    dialog.Title(box_value(tr(L"Accent_CustomTitle")));
+    dialog.Content(picker);
+    dialog.PrimaryButtonText(tr(L"Accent_Use"));
+    dialog.CloseButtonText(tr(L"Reset_Cancel"));
+    dialog.DefaultButton(ContentDialogButton::Primary);
+    if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) co_return;
+    const auto color = picker.Color();
+    chooseAccent(ui::accentText({color.R, color.G, color.B}));
 }
 
 // Busy until a snapshot shows the Server has scanned.

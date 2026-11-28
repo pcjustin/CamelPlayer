@@ -795,6 +795,7 @@ std::string toJson(const Settings& s) {
                  : s.theme == Theme::Dark  ? "dark"
                  : s.theme == Theme::Black ? "black"
                                            : "system";
+    if (!s.accentColor.empty()) j["accentColor"] = s.accentColor;
     j["trayNoticeShown"] = s.trayNoticeShown;
     j["firstRunDone"] = s.firstRunDone;
     j["autoplay"] = s.autoplay;
@@ -884,6 +885,7 @@ Settings fromJson(const std::string& text) {
     s.convertDsdWhenUnsupported = boolean(j, "convertDsdWhenUnsupported", false);
     s.language = str(j, "language", "");
     s.closeAction = str(j, "closeAction", "tray") == "exit" ? CloseAction::Exit : CloseAction::Tray;
+    s.accentColor = str(j, "accentColor", "");
     const auto theme = str(j, "theme", "system");
     s.theme = theme == "light" ? Theme::Light : theme == "dark" ? Theme::Dark : theme == "black" ? Theme::Black : Theme::System;
     s.trayNoticeShown = boolean(j, "trayNoticeShown", false);
@@ -1039,6 +1041,7 @@ Settings resetPlayback(const Settings& s) {
     reset.language = s.language;
     reset.closeAction = s.closeAction;
     reset.theme = s.theme;
+    reset.accentColor = s.accentColor;
     reset.trayNoticeShown = s.trayNoticeShown;
     reset.firstRunDone = s.firstRunDone;
     reset.hotkeys = s.hotkeys;
@@ -1066,6 +1069,7 @@ Settings resetInterface(const Settings& s) {
     reset.language = defaults.language;
     reset.closeAction = defaults.closeAction;
     reset.theme = defaults.theme;
+    reset.accentColor = defaults.accentColor;
     reset.trayNoticeShown = defaults.trayNoticeShown;
     reset.firstRunDone = defaults.firstRunDone;
     reset.hotkeys = defaults.hotkeys;
@@ -1083,6 +1087,7 @@ void copyComputerSettings(const Settings& from, Settings& to) {
     to.language = from.language;
     to.closeAction = from.closeAction;
     to.theme = from.theme;
+    to.accentColor = from.accentColor;
     to.trayNoticeShown = from.trayNoticeShown;
     to.firstRunDone = from.firstRunDone;
     to.checkUpdates = from.checkUpdates;
