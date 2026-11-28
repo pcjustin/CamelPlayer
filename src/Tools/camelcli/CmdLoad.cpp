@@ -284,8 +284,10 @@ int cmdLoad(const Args& args) {
     std::map<std::string, std::vector<double>> times;
     std::map<std::string, int> failures;
     for (const auto& r : records) {
-        csv << r.client << ',' << r.kind << ',' << r.startMs << ',' << r.ms << ',' << (r.ok ? 1 : 0) << ",\"" << r.detail
-            << "\"\n";
+        // A quote in the detail is doubled, as CSV quotes it.
+        std::string detail;
+        for (const char c : r.detail) detail += c == '"' ? std::string("\"\"") : std::string(1, c);
+        csv << r.client << ',' << r.kind << ',' << r.startMs << ',' << r.ms << ',' << (r.ok ? 1 : 0) << ",\"" << detail << "\"\n";
         auto& kind = times[r.kind];
         if (r.ok)
             kind.push_back(r.ms);
