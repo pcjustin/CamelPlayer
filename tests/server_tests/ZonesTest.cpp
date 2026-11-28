@@ -1474,3 +1474,27 @@ TEST_F(ZonesTest, AGroupThatCannotKeepUpGivesWayAsOneZoneNotThroughAMemberAlone)
     EXPECT_EQ(of(s, 1).playback.error, ErrorCode::CannotKeepUp);
     EXPECT_EQ(of(s, 3).playback.state, PlaybackState::Playing);
 }
+
+// The member that takes over as the clock plays as itself: DSD the way its own output plays it, no longer PCM as a
+// follower's (CR3-R01-04).
+TEST_F(ZonesTest, TheMemberTakingOverAsTheClockPlaysDsdAsItsOwnOutputDoes) {
+    start(2);
+    send(groupOf(1, {2}));
+    const auto file = dir / "group-dsd64-long.dsf";
+    dsdfixture::writeFile(
+        file, dsdfixture::dsf(dsdfixture::dsdSine(dsdfixture::kDsd64, 1000.0, 0.5, size_t{dsdfixture::kDsd64} / 8 * 20),
+                              {.channels = 2, .rate = dsdfixture::kDsd64}));
+    send(play(1, {file}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
+    ASSERT_TRUE(of(server->snapshot(), 1).playback.plan);
+    EXPECT_EQ(of(server->snapshot(), 1).playback.plan->dsd, DsdPath::Dop);
+    fail(1);
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) {
+        const auto& members = of(now, 1).playback.members;
+        return members.size() == 2 && members[0].lost && members[1].clock;
+    }));
+    EXPECT_TRUE(waitFor([&](const Snapshot& now) {
+        const auto& z = of(now, 1);
+        return playing(z, 0.5) && z.playback.plan && z.playback.plan->dsd == DsdPath::Dop;
+    })) << "the new clock still converts DSD to PCM";
+}

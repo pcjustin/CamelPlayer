@@ -157,6 +157,8 @@ void EngineGroup::tend() {
             leader_ = size_t(next - sessions_.begin());
             place();
             old.link->clock = nullptr;
+            // As the clock it plays as its own output does, DSD no longer turned to PCM as a follower's.
+            leader().applySettings(sessionSettings(sessions_[leader_], false));
             ls = leader().snapshot();
         }
     }
