@@ -1498,3 +1498,33 @@ TEST_F(ZonesTest, TheMemberTakingOverAsTheClockPlaysDsdAsItsOwnOutputDoes) {
         return playing(z, 0.5) && z.playback.plan && z.playback.plan->dsd == DsdPath::Dop;
     })) << "the new clock still converts DSD to PCM";
 }
+
+// A member whose device another zone holds paused is refused, as one that zone plays on is (CR3-R01-05).
+TEST_F(ZonesTest, GroupingWithADeviceAnotherZoneHoldsPausedIsRefused) {
+    localDevices = daveAndCirrus();
+    start(0, [](Settings& s) {
+        outputsOf(s,
+                  {enabled(Backend::Wasapi, "w-cirrus", "Cirrus"), enabled(Backend::Wasapi, "w-dave", "DAVE"),
+                   enabled(Backend::Ks, "k-dave", "DAVE KS")},
+                  Backend::Wasapi, "w-cirrus");
+    });
+    send(refresh());
+    const auto wDave = zoneId(Backend::Wasapi, "w-dave"), kDave = zoneId(Backend::Ks, "k-dave"),
+               cirrus = zoneId(Backend::Wasapi, "w-cirrus");
+    send(playIn(kDave, track(1, 8.0)));
+    ASSERT_TRUE(waitFor([&](const Snapshot& s) { return playing(in(s, kDave)); }));
+    Command pause;
+    pause.kind = CommandKind::Pause;
+    pause.zone = kDave;
+    send(std::move(pause));
+    ASSERT_EQ(in(server->snapshot(), wDave).inUseBy, kDave);
+    Command group;
+    group.kind = CommandKind::GroupZones;
+    group.zone = cirrus;
+    group.zones = {wDave};
+    const auto s = send(std::move(group));
+    ASSERT_TRUE(s.commandError);
+    EXPECT_EQ(s.commandError->code, ErrorCode::DeviceInUse);
+    EXPECT_EQ(s.commandError->detail, "in use by " + in(s, kDave).name);
+    EXPECT_TRUE(in(s, cirrus).playback.members.empty());
+}

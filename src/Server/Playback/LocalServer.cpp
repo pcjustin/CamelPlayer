@@ -1275,6 +1275,16 @@ private:
                 return;
             }
         }
+        // A member's device another zone holds, playing or paused, as it holds it until its release delay passes.
+        if (local)
+            for (const auto& member : outputs) {
+                const auto zone = std::ranges::find(zones_, member, &Zone::id);
+                const Zone* holder = zone == zones_.end() ? nullptr : holderFor(**zone);
+                if (!holder || holder == &z) continue;
+                state_.commandError = Failure{audio::ErrorCode::DeviceInUse,
+                                              "in use by " + (holder->state.name.empty() ? holder->id : holder->state.name)};
+                return;
+            }
         if (local) {
             const auto moves = groupLocal(settings_, z.id, outputs, state_.devices);
             std::unique_lock zones(zonesMutex_);
