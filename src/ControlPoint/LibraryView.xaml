@@ -201,6 +201,64 @@
                 </StackPanel>
             </Grid>
         </DataTemplate>
+        <!-- An artist's or composer's tile on the Artists and Composers grids: their picture in a circle, as their rows
+             and page show it, over their initial on their colour, or a person for a name the library does not have. -->
+        <DataTemplate x:Key="ArtistTileTemplate" x:DataType="local:BrowseItem">
+            <Grid Padding="8" Background="Transparent" ContextRequested="OnRowContextRequested">
+                <StackPanel Width="{Binding Cover, Source={StaticResource WallCards}}" Spacing="2">
+                    <Grid Width="{Binding Cover, Source={StaticResource WallCards}}" Height="{Binding Cover, Source={StaticResource WallCards}}"
+                          Margin="0,0,0,6">
+                        <Border CornerRadius="{Binding Round, Source={StaticResource WallCards}}" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                            <FontIcon Glyph="&#xE77B;" FontSize="40" Opacity="0.4" />
+                        </Border>
+                        <Border CornerRadius="{Binding Round, Source={StaticResource WallCards}}" Background="{x:Bind AvatarBrush, Mode=OneWay}"
+                                Visibility="{x:Bind HasAvatar, Mode=OneWay}">
+                            <Grid>
+                                <TextBlock Text="{x:Bind Initial, Mode=OneWay}" FontSize="48" FontWeight="SemiBold" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Image x:Name="ArtistAvatar" Stretch="UniformToFill" Loaded="OnArtworkLoaded" Unloaded="OnArtworkUnloaded"
+                                       DataContextChanged="OnArtworkContextChanged" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"
+                               Style="{StaticResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" Visibility="{x:Bind IsNotPlaying, Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"
+                               Style="{StaticResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                               Visibility="{x:Bind IsPlaying, Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind Subtitle, Mode=OneWay}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" HorizontalAlignment="Center"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="{x:Bind Trailing, Mode=OneWay}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" HorizontalAlignment="Center"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+        <!-- A subfolder's tile on the Folders grid: the cover its row shows, or the large folder icon, as Explorer shows. -->
+        <DataTemplate x:Key="FolderTileTemplate" x:DataType="local:BrowseItem">
+            <Grid Padding="8" Background="Transparent" ContextRequested="OnRowContextRequested">
+                <StackPanel Width="{Binding Cover, Source={StaticResource WallCards}}" Spacing="2">
+                    <Border Width="{Binding Cover, Source={StaticResource WallCards}}" Height="{Binding Cover, Source={StaticResource WallCards}}"
+                            CornerRadius="8" Margin="0,0,0,6" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                        <Grid>
+                            <FontIcon Glyph="&#xE8B7;" FontSize="72" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Image x:Name="FolderCover" Stretch="UniformToFill" Loaded="OnArtworkLoaded" Unloaded="OnArtworkUnloaded"
+                                   DataContextChanged="OnArtworkContextChanged" />
+                            <Border Visibility="{x:Bind IsPlaying, Mode=OneWay}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                    Margin="6" Padding="5" CornerRadius="12" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}">
+                                <FontIcon Glyph="{x:Bind PlayingGlyph, Mode=OneWay}" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"
+                               Style="{StaticResource BodyStrongTextBlockStyle}" Visibility="{x:Bind IsNotPlaying, Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"
+                               Style="{StaticResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                               Visibility="{x:Bind IsPlaying, Mode=OneWay}" />
+                    <TextBlock Text="{x:Bind Subtitle, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid RowSpacing="12">
@@ -216,6 +274,7 @@
         <Grid Grid.ColumnSpan="2" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -385,14 +444,25 @@
                 <SymbolIcon Symbol="Sort" />
             </ToggleButton>
             <!-- Goes to the playing track on this page (Ctrl+L). -->
-            <Button x:Name="GoToPlayingButton" x:Uid="Library_GoToPlaying" Grid.Column="3" VerticalAlignment="Center"
+            <!-- The Folders, Artists and Composers pages as a list or a grid, each page keeping its own. -->
+            <Button x:Name="LayoutButton" Grid.Column="3" VerticalAlignment="Center" Visibility="Collapsed" Click="OnLayoutClick">
+                <FontIcon x:Name="LayoutIcon" FontSize="16" />
+            </Button>
+            <Button x:Name="GoToPlayingButton" x:Uid="Library_GoToPlaying" Grid.Column="4" VerticalAlignment="Center"
                     IsEnabled="False" Click="OnGoToPlayingClick">
                 <FontIcon Glyph="&#xE81D;" FontSize="16" />
             </Button>
         </Grid>
 
         <GridView x:Name="AlbumGrid" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="Extended"
-                  IsItemClickEnabled="True" ItemClick="OnAlbumClick" Visibility="Collapsed" SizeChanged="OnAlbumGridSizeChanged" />
+                  IsItemClickEnabled="True" ItemClick="OnAlbumClick" Visibility="Collapsed" SizeChanged="OnAlbumGridSizeChanged">
+            <!-- On the Folders grid, the folder's own tracks as rows under its subfolders' tiles. -->
+            <GridView.Footer>
+                <ListView x:Name="FolderTracks" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" ItemTemplate="{StaticResource FolderRowTemplate}"
+                          SelectionMode="Extended" IsItemClickEnabled="True" ItemClick="OnFolderItemClick" Visibility="Collapsed" Margin="0,12,0,0"
+                          ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" />
+            </GridView.Footer>
+        </GridView>
         <!-- The track list's column headers sort it as the sort list does: a header sorts by its column, again the other way. -->
         <Grid Grid.Row="1">
             <Grid.RowDefinitions>

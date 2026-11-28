@@ -500,6 +500,9 @@ struct Settings {
     bool checkUpdates = true;     // automatic update checks at startup and daily (docs/Plan.md §8.6)
     OnlineLookup artistPictures = OnlineLookup::Ask; // from Wikimedia Commons (docs/Plan.md §7.4)
     bool folderTree = false; // the Folders page as one tree, as in foobar2000 (made for a friend of the user)
+    bool folderGrid = false; // the Folders, Artists and Composers pages as a grid rather than a list
+    bool artistGrid = false;
+    bool composerGrid = false;
     ScanSpeed scanSpeed = ScanSpeed::Low;
     WaveformSettings waveform;
     TrackColumns trackColumns;

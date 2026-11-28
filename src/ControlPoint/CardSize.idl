@@ -8,5 +8,6 @@ namespace CamelPlayer {
 [default_interface] runtimeclass CardSize : Microsoft.UI.Xaml.Data.INotifyPropertyChanged {
     CardSize();
     Double Cover;
+    Microsoft.UI.Xaml.CornerRadius Round{ get; }; // half the cover: a round picture
 }
 } // namespace CamelPlayer

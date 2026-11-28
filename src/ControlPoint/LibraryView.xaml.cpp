@@ -483,6 +483,10 @@ void LibraryView::showNowPlaying(const ui::NowPlaying& was) {
                                                            SearchAlbums().ItemsSource(), ArtistOwn().ItemsSource(),
                                                            ArtistGuest().ItemsSource()};
     // A paged collection is visited only through the rows it has made; reading it whole would load every page.
+    if (current_.mode == Mode::Folders) {
+        sources.push_back(AlbumGrid().ItemsSource());
+        sources.push_back(FolderTracks().ItemsSource());
+    }
     if (collection_)
         collection_->forEachItem(mark);
     else
@@ -511,6 +515,7 @@ void LibraryView::hide() {
     AlbumGrid().ItemsSource(nullptr);
     RowList().ItemsSource(nullptr);
     FolderTree().ItemsSource(nullptr);
+    FolderTracks().ItemsSource(nullptr);
     treeItems_ = nullptr;
     ArtistOwn().ItemsSource(nullptr);
     ArtistGuest().ItemsSource(nullptr);
@@ -577,7 +582,11 @@ void LibraryView::open(View view, bool push) {
     collection_ = nullptr;
     AlbumGrid().ItemsSource(nullptr);
     RowList().ItemsSource(nullptr);
+    folderTiles_ = false;
+    FolderTracks().ItemsSource(nullptr);
+    FolderTracks().Visibility(Visibility::Collapsed);
     showList(current_.mode);
+    showLayoutButton();
     switch (current_.mode) {
     case Mode::AlbumDetail:
         loadAlbumDetail();
@@ -599,9 +608,21 @@ void LibraryView::open(View view, bool push) {
 }
 
 void LibraryView::showList(Mode mode) {
-    AlbumGrid().Visibility(mode == Mode::Albums ? Visibility::Visible : Visibility::Collapsed);
-    RowList().Visibility(mode == Mode::Groups || mode == Mode::Tracks || mode == Mode::AlbumDetail || mode == Mode::Artist ||
-                                 mode == Mode::Search
+    const bool tiles = mode == Mode::Groups && gridShown();
+    const wchar_t* tile = mode == Mode::Albums   ? L"AlbumTemplate"
+                          : mode == Mode::Groups ? L"ArtistTileTemplate"
+                                                 : L"FolderTileTemplate";
+    if (const auto wanted = Resources().Lookup(box_value(tile)).as<DataTemplate>(); AlbumGrid().ItemTemplate() != wanted) {
+        AlbumGrid().ItemTemplate(wanted);
+        // Measured again from the first tile of the new kind, whose height is not the old one's.
+        if (const auto panel = AlbumGrid().ItemsPanelRoot().try_as<ItemsWrapGrid>()) {
+            panel.ItemWidth(std::numeric_limits<double>::quiet_NaN());
+            panel.ItemHeight(std::numeric_limits<double>::quiet_NaN());
+        }
+    }
+    AlbumGrid().Visibility(mode == Mode::Albums || tiles ? Visibility::Visible : Visibility::Collapsed);
+    RowList().Visibility((mode == Mode::Groups && !tiles) || mode == Mode::Tracks || mode == Mode::AlbumDetail ||
+                                 mode == Mode::Artist || mode == Mode::Search
                              ? Visibility::Visible
                              : Visibility::Collapsed);
     FolderList().Visibility(mode == Mode::Folders && !folderTree_ ? Visibility::Visible : Visibility::Collapsed);
@@ -610,9 +631,54 @@ void LibraryView::showList(Mode mode) {
 }
 
 ListViewBase LibraryView::listOf(Mode mode) {
-    if (mode == Mode::Albums) return AlbumGrid();
-    if (mode == Mode::Folders) return folderTree_ ? FolderTree().as<ListViewBase>() : FolderList().as<ListViewBase>();
+    if (mode == Mode::Albums || (mode == Mode::Groups && gridShown())) return AlbumGrid();
+    if (mode == Mode::Folders)
+        return folderTree_    ? FolderTree().as<ListViewBase>()
+               : folderTiles_ ? AlbumGrid().as<ListViewBase>()
+                              : FolderList().as<ListViewBase>();
     return RowList().as<ListViewBase>();
+}
+
+ui::GridPage LibraryView::gridPage() const {
+    const bool groups = current_.mode == Mode::Groups;
+    return ui::gridPageOf({.folders = current_.mode == Mode::Folders,
+                           .artists = groups && current_.field == LibraryGroupField::Artist,
+                           .composers = groups && current_.field == LibraryGroupField::Composer,
+                           .tree = folderTree_,
+                           .other = bool(current_.fetch) || current_.favoriteArtists});
+}
+
+bool LibraryView::gridShown() const {
+    return ui::showsGrid(folderGrid_, artistGrid_, composerGrid_, gridPage());
+}
+
+// The button offers the other layout: a grid from the list, the list from the grid.
+void LibraryView::showLayoutButton() {
+    const bool offered = gridPage() != ui::GridPage::None;
+    LayoutButton().Visibility(offered ? Visibility::Visible : Visibility::Collapsed);
+    if (!offered) return;
+    const bool grid = gridShown();
+    LayoutIcon().Glyph(grid ? L"\xE8FD" : L"\xF0E2");
+    const auto name = tr(grid ? L"Library_ShowList" : L"Library_ShowGrid");
+    ToolTipService::SetToolTip(LayoutButton(), box_value(name));
+    Automation::AutomationProperties::SetName(LayoutButton(), name);
+}
+
+void LibraryView::setGrids(bool folders, bool artists, bool composers, std::function<void(ui::GridPage, bool)> changed) {
+    gridChanged_ = std::move(changed);
+    const bool was = gridShown();
+    folderGrid_ = folders;
+    artistGrid_ = artists;
+    composerGrid_ = composers;
+    if (server_ && was != gridShown()) open(current_, false);
+}
+
+void LibraryView::OnLayoutClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    const auto page = gridPage();
+    const bool grid = !gridShown();
+    (page == ui::GridPage::Folders ? folderGrid_ : page == ui::GridPage::Artists ? artistGrid_ : composerGrid_) = grid;
+    if (gridChanged_) gridChanged_(page, grid);
+    open(current_, false);
 }
 
 void LibraryView::OnGoToPlayingClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -826,7 +892,7 @@ void LibraryView::startCollection() {
     fetch_ = fetch;
     collection_ = make_self<ui::LibraryCollection>(DispatcherQueue(), std::move(fetch));
     const auto source = collection_.as<Windows::Foundation::Collections::IObservableVector<Windows::Foundation::IInspectable>>();
-    (current_.mode == Mode::Albums ? AlbumGrid().as<ItemsControl>() : RowList().as<ItemsControl>()).ItemsSource(source);
+    listOf(current_.mode).ItemsSource(source);
     loading_.start();
     collection_->start([this, collection = collection_.get()](int64_t total) {
         if (collection == collection_.get()) loading_.stop();
@@ -1179,9 +1245,22 @@ void LibraryView::loadFolder() {
             const bool discs = std::ranges::any_of(listing->tracks, [](const auto& t) { return t.disc > 1; });
             for (const auto& t : listing->tracks) items.Append(item(folderTrackRow(t, discs, texts)));
             folderTracks_ = listing->tracks;
-            FolderList().ItemsSource(items);
+            folderTiles_ = folderGrid_ && !listing->folders.empty();
+            if (folderTiles_) {
+                auto tracks = single_threaded_observable_vector<Windows::Foundation::IInspectable>();
+                const uint32_t count = items.Size();
+                for (auto i = uint32_t(listing->folders.size()); i < count; ++i) tracks.Append(items.GetAt(i));
+                while (items.Size() > listing->folders.size()) items.RemoveAtEnd();
+                FolderList().Visibility(Visibility::Collapsed);
+                AlbumGrid().Visibility(Visibility::Visible);
+                AlbumGrid().ItemsSource(items);
+                FolderTracks().ItemsSource(tracks);
+                FolderTracks().Visibility(tracks.Size() ? Visibility::Visible : Visibility::Collapsed);
+            } else {
+                FolderList().ItemsSource(items);
+            }
             restoreOffset();
-            selectPendingTrack(FolderList());
+            selectPendingTrack(folderTiles_ ? FolderTracks().as<ListViewBase>() : FolderList().as<ListViewBase>());
             if (listing->trail.empty()) return;
             folderTrail_ = ui::folderTrail(listing->trail, winrt::to_string(tr(L"Nav_Folders/Content")));
             auto names = single_threaded_vector<Windows::Foundation::IInspectable>();
@@ -1721,7 +1800,9 @@ void LibraryView::OnRowContextRequested(UIElement const& sender, Input::ContextR
     if (!group && !item.IsTrack() && (current_.mode != Mode::Folders || !item.IsFolder())) return;
     menuRow_ = row;
     menuItem_ = item;
-    menuList_ = current_.mode == Mode::Folders ? listOf(Mode::Folders) : RowList().as<ListViewBase>();
+    menuList_ = current_.mode == Mode::Folders && folderTiles_ && item.IsTrack()  ? FolderTracks().as<ListViewBase>()
+                : current_.mode == Mode::Folders || current_.mode == Mode::Groups ? listOf(current_.mode)
+                                                                                  : RowList().as<ListViewBase>();
     menuTarget_ = Target::Rows;
     menuPaged_ = current_.mode == Mode::Groups || current_.mode == Mode::Tracks || current_.mode == Mode::Search;
     if (!rowMenu_) {
@@ -2161,7 +2242,9 @@ void LibraryView::OnTrackColumnClick(Windows::Foundation::IInspectable const& se
     open(current_, false);
 }
 
-void LibraryView::OnAlbumClick(Windows::Foundation::IInspectable const&, ItemClickEventArgs const& e) {
+void LibraryView::OnAlbumClick(Windows::Foundation::IInspectable const& sender, ItemClickEventArgs const& e) {
+    if (current_.mode == Mode::Groups) return OnRowClick(sender, e);
+    if (current_.mode == Mode::Folders) return OnFolderItemClick(sender, e);
     if (selecting()) return;
     const auto clicked = e.ClickedItem();
     if (!clicked) return; // a click landing as the list is replaced names no item

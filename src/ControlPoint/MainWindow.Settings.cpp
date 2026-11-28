@@ -245,6 +245,20 @@ void readTiming(NumberBox const& predecode, NumberBox const& silence, NumberBox 
 } // namespace
 
 // The groups of OutputSettingsPanel, from `p`.
+// A page's list or grid, chosen by its button, is kept with the other interface settings.
+void MainWindow::showLibraryGrids() {
+    get_self<LibraryView>(Library())->setGrids(settings_.folderGrid, settings_.artistGrid, settings_.composerGrid,
+                                               [weak = get_weak()](ui::GridPage page, bool grid) {
+                                                   auto self = weak.get();
+                                                   if (!self) return;
+                                                   auto& kept = page == ui::GridPage::Folders   ? self->settings_.folderGrid
+                                                                : page == ui::GridPage::Artists ? self->settings_.artistGrid
+                                                                                                : self->settings_.composerGrid;
+                                                   kept = grid;
+                                                   self->applySettingsNow();
+                                               });
+}
+
 void MainWindow::showOutputParameters(const SettingsDto& p) {
     fill(WasapiShareCombo(), {tr(L"Share_Exclusive"), tr(L"Share_Shared")}, p.wasapi.shared ? 1 : 0);
     fill(WasapiSharedQualityCombo(), {tr(L"Quality_Quick"), tr(L"Quality_High"), tr(L"Quality_VeryHigh")},
@@ -344,6 +358,7 @@ void MainWindow::populateSettings() {
     DiscordCoversSwitch().IsOn(settings_.discord.covers);
     DiscordCoversSwitch().IsEnabled(settings_.discord.enabled);
     get_self<LibraryView>(Library())->setFolderTree(settings_.folderTree);
+    showLibraryGrids();
     get_self<LibraryView>(Library())->setFolderPlaysOn(settings_.folderPlaysOn);
     ui::trackColumns().columns(settings_.trackColumns);
     showDsp();
@@ -528,6 +543,7 @@ void MainWindow::settingsChanged() {
     readSettingsFromUi();
     applyTheme();
     get_self<LibraryView>(Library())->setFolderTree(settings_.folderTree);
+    showLibraryGrids();
     get_self<LibraryView>(Library())->setFolderPlaysOn(settings_.folderPlaysOn);
     Command command;
     command.kind = CommandKind::ApplySettings;

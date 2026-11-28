@@ -28,6 +28,7 @@ struct CardSize : CardSizeT<CardSize> {
 
     double Cover() const { return cover_; }
     void Cover(double cover);
+    Microsoft::UI::Xaml::CornerRadius Round() const { return {cover_ / 2, cover_ / 2, cover_ / 2, cover_ / 2}; }
     event_token PropertyChanged(Microsoft::UI::Xaml::Data::PropertyChangedEventHandler const& handler) {
         return changed_.add(handler);
     }

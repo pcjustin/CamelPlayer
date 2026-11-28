@@ -151,6 +151,8 @@
   <data name="Error_DeviceRunsFast" xml:space="preserve"><value>裝置取用音訊遠快於播放速度，可能已休眠或未連接；備妥後按播放</value></data>
   <data name="Library_GoToPlaying.AutomationProperties.Name" xml:space="preserve"><value>跳到正在播放 (Ctrl+L)</value></data>
   <data name="Library_GoToPlaying.ToolTipService.ToolTip" xml:space="preserve"><value>跳到正在播放 (Ctrl+L)</value></data>
+  <data name="Library_ShowGrid" xml:space="preserve"><value>以格狀顯示</value></data>
+  <data name="Library_ShowList" xml:space="preserve"><value>以清單顯示</value></data>
   <data name="Library_PlayingMark" xml:space="preserve"><value>播放中</value></data>
   <data name="Library_PausedMark" xml:space="preserve"><value>已暫停</value></data>
   <data name="Library_FavoriteMark" xml:space="preserve"><value>最愛</value></data>

@@ -151,6 +151,8 @@
   <data name="Error_DeviceRunsFast" xml:space="preserve"><value>The device takes audio far faster than it plays; it may be asleep or not connected. Press play when it is ready</value></data>
   <data name="Library_GoToPlaying.AutomationProperties.Name" xml:space="preserve"><value>Go to playing (Ctrl+L)</value></data>
   <data name="Library_GoToPlaying.ToolTipService.ToolTip" xml:space="preserve"><value>Go to playing (Ctrl+L)</value></data>
+  <data name="Library_ShowGrid" xml:space="preserve"><value>Show as grid</value></data>
+  <data name="Library_ShowList" xml:space="preserve"><value>Show as list</value></data>
   <data name="Library_PlayingMark" xml:space="preserve"><value>playing</value></data>
   <data name="Library_PausedMark" xml:space="preserve"><value>paused</value></data>
   <data name="Library_FavoriteMark" xml:space="preserve"><value>favorite</value></data>

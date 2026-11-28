@@ -806,6 +806,9 @@ std::string toJson(const Settings& s) {
                           : s.artistPictures == OnlineLookup::Refused ? "refused"
                                                                       : "ask";
     j["folderTree"] = s.folderTree;
+    j["folderGrid"] = s.folderGrid;
+    j["artistGrid"] = s.artistGrid;
+    j["composerGrid"] = s.composerGrid;
     j["scanSpeed"] = kScanSpeedIds[int(s.scanSpeed)];
     j["waveform"] = {{"enabled", s.waveform.enabled},
                      {"anyTime", s.waveform.anyTime},
@@ -899,6 +902,9 @@ Settings fromJson(const std::string& text) {
                        : pictures == "refused" ? OnlineLookup::Refused
                                                : OnlineLookup::Ask;
     s.folderTree = boolean(j, "folderTree", false);
+    s.folderGrid = boolean(j, "folderGrid", false);
+    s.artistGrid = boolean(j, "artistGrid", false);
+    s.composerGrid = boolean(j, "composerGrid", false);
     s.role = str(j, "role", "play") == "control" ? Role::Control : Role::Play;
     if (const auto c = j.find("controlled"); c != j.end() && c->is_object()) {
         s.controlled.id = str(*c, "id", "");
@@ -1056,6 +1062,9 @@ Settings resetPlayback(const Settings& s) {
     reset.checkUpdates = s.checkUpdates;
     reset.artistPictures = s.artistPictures;
     reset.folderTree = s.folderTree;
+    reset.folderGrid = s.folderGrid;
+    reset.artistGrid = s.artistGrid;
+    reset.composerGrid = s.composerGrid;
     reset.waveform = s.waveform;
     reset.trackColumns = s.trackColumns;
     reset.discord = s.discord;
@@ -1084,6 +1093,9 @@ Settings resetInterface(const Settings& s) {
     reset.checkUpdates = defaults.checkUpdates;
     reset.artistPictures = defaults.artistPictures;
     reset.folderTree = defaults.folderTree;
+    reset.folderGrid = defaults.folderGrid;
+    reset.artistGrid = defaults.artistGrid;
+    reset.composerGrid = defaults.composerGrid;
     reset.waveform = defaults.waveform;
     reset.trackColumns = defaults.trackColumns;
     reset.discord = defaults.discord;
@@ -1100,6 +1112,9 @@ void copyComputerSettings(const Settings& from, Settings& to) {
     to.firstRunDone = from.firstRunDone;
     to.checkUpdates = from.checkUpdates;
     to.folderTree = from.folderTree;
+    to.folderGrid = from.folderGrid;
+    to.artistGrid = from.artistGrid;
+    to.composerGrid = from.composerGrid;
     to.trackColumns = from.trackColumns;
     to.discord = from.discord;
     to.skippedVersion = from.skippedVersion;

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "LibraryView.g.h"
+#include "GridPages.h"
 #include "LibraryCollection.h"
 #include "LoadingRing.h"
 #include "PlaylistMenu.h"
@@ -52,6 +53,8 @@ struct LibraryView : LibraryViewT<LibraryView> {
     void hide();
     // Settings › Interface: the Folders page as one tree, as in foobar2000, instead of one folder at a time.
     void setFolderTree(bool on);
+    // The Folders, Artists and Composers pages as a grid rather than a list; `changed` hears the page's button.
+    void setGrids(bool folders, bool artists, bool composers, std::function<void(ui::GridPage, bool)> changed);
     // Settings › Playback: a track played from a folder goes on to the end of its library folder instead of stopping at
     // the end of its own folder.
     void setFolderPlaysOn(bool on) { folderPlaysOn_ = on; }
@@ -86,6 +89,7 @@ struct LibraryView : LibraryViewT<LibraryView> {
     void OnPlayAlbumClick(Microsoft::UI::Xaml::Controls::SplitButton const&,
                           Microsoft::UI::Xaml::Controls::SplitButtonClickEventArgs const&);
     void OnGoToPlayingClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnLayoutClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnPlayFolderClick(Microsoft::UI::Xaml::Controls::SplitButton const&,
                            Microsoft::UI::Xaml::Controls::SplitButtonClickEventArgs const&);
     void OnPlayNextFolderClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -270,6 +274,12 @@ private:
     size_t initialSlots_ = 0; // rows the jump bar shows now
     std::vector<camel::server::LibraryTrackRow> detailTracks_, folderTracks_, artistTracks_;
     bool folderTree_ = false;
+    bool folderGrid_ = false, artistGrid_ = false, composerGrid_ = false;
+    bool folderTiles_ = false; // the folder shown has subfolders as tiles, its tracks in FolderTracks
+    std::function<void(ui::GridPage, bool)> gridChanged_;
+    ui::GridPage gridPage() const;
+    bool gridShown() const;
+    void showLayoutButton();
     bool folderPlaysOn_ = false;
     // Plays `track` from the tracks of its folder, or on through its library folder when folderPlaysOn_ is set.
     void playFolderTrack(const std::vector<camel::server::LibraryTrackRow>& folder, int64_t track);

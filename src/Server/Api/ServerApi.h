@@ -71,6 +71,9 @@ struct SettingsDto {
     bool checkUpdates = true;
     OnlineLookup artistPictures = OnlineLookup::Ask;
     bool folderTree = false;
+    bool folderGrid = false;
+    bool artistGrid = false;
+    bool composerGrid = false;
     ScanSpeed scanSpeed = ScanSpeed::Low;
     WaveformSettings waveform;
     TrackColumns trackColumns;

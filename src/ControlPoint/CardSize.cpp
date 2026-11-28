@@ -33,6 +33,7 @@ void CardSize::Cover(double cover) {
     if (cover == cover_) return;
     cover_ = cover;
     changed_(*this, Microsoft::UI::Xaml::Data::PropertyChangedEventArgs(L"Cover"));
+    changed_(*this, Microsoft::UI::Xaml::Data::PropertyChangedEventArgs(L"Round"));
 }
 
 } // namespace winrt::CamelPlayer::implementation
