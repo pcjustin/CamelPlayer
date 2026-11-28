@@ -21,6 +21,7 @@ constexpr auto kSettle = std::chrono::seconds(2);
 struct Share {
     std::optional<double> rate;
     std::map<const void*, double> reads;
+    bool read = false; // a reader has come: once the last leaves, the share is forgotten
 };
 
 struct Player {
@@ -47,11 +48,17 @@ void setShareRead(const void* reader, const std::wstring& share, double bytesPer
     auto& s = state();
     std::scoped_lock lock(s.mutex);
     const bool reads = !share.empty() && bytesPerSecond > 0;
+    // A share measured for a reader still on its way stays until that reader has come and gone.
     for (auto it = s.shares.begin(); it != s.shares.end();) {
         it->second.reads.erase(reader);
-        it = it->second.reads.empty() && !(reads && it->first == share) ? s.shares.erase(it) : std::next(it);
+        const bool forgotten = it->second.reads.empty() && (it->second.read || !it->second.rate);
+        it = forgotten && !(reads && it->first == share) ? s.shares.erase(it) : std::next(it);
     }
-    if (reads) s.shares[share].reads[reader] = bytesPerSecond;
+    if (reads) {
+        auto& entry = s.shares[share];
+        entry.reads[reader] = bytesPerSecond;
+        entry.read = true;
+    }
 }
 
 double othersRead(const void* reader, const std::wstring& share) {
