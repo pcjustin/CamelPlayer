@@ -100,6 +100,24 @@ protected:
         return std::make_unique<RemoteServer>(options);
     }
 
+    // Waits until no scan runs and the library's revision has stood still for two seconds.
+    void waitForStillLibrary() {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30) * testutil::kSlowdown;
+        auto revision = local->browseTracks(0, 1, std::nullopt).revision;
+        auto stillSince = std::chrono::steady_clock::now();
+        while (std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            const auto now = local->browseTracks(0, 1, std::nullopt).revision;
+            if (now != revision || local->libraryScanProgress().scans) {
+                revision = now;
+                stillSince = std::chrono::steady_clock::now();
+            } else if (std::chrono::steady_clock::now() - stillSince >= std::chrono::seconds(2)) {
+                return;
+            }
+        }
+        FAIL() << "the library never stood still";
+    }
+
     // Waits until `remote` shows the local Server's latest state.
     void waitForSameState() {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5) * testutil::kSlowdown;
@@ -136,6 +154,9 @@ std::unique_ptr<remote::Connection> rawConnection(uint16_t port, const std::stri
 // TC-R01: the window's calls answer the same through the Server API as from the Server itself.
 TEST_F(RemoteServerTest, EveryCallAnswersAsTheServersOwn) {
     const IServer& server = *local;
+    // The start's work on the library, its scan and the tracks' search text, changes its revision a few times: the
+    // answers are compared once it is still, or two calls in a row would read two states of it (OP-R118).
+    waitForStillLibrary();
     const auto page = server.browseTracks(0, 10, std::nullopt);
     ASSERT_EQ(page.total, 3);
     EXPECT_EQ(json(remote->browseTracks(0, 10, std::nullopt)), json(page));
