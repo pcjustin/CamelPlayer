@@ -504,6 +504,7 @@ void LibraryView::setActive(bool active) {
 
 void LibraryView::hide() {
     cancelArtwork();
+    loading_.stop();
     if (refreshTimer_) refreshTimer_.Stop();
     ++generation_;
     collection_ = nullptr;
@@ -571,6 +572,8 @@ void LibraryView::open(View view, bool push) {
     ArtistOwn().ItemsSource(nullptr);
     ArtistGuest().ItemsSource(nullptr);
     fillSortChoices();
+    // The ring of the view left goes with it; a list of the new one starts its own.
+    loading_.stop();
     collection_ = nullptr;
     AlbumGrid().ItemsSource(nullptr);
     RowList().ItemsSource(nullptr);
