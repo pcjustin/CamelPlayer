@@ -174,7 +174,8 @@ struct PlayerFinder::Impl {
             std::scoped_lock lock(mutex);
             auto found = std::ranges::find_if(known, [&](const Known& k) { return k.player.description.udn == message.udn; });
             if (found == known.end()) found = known.insert(known.end(), Known{});
-            found->player = {std::move(*description), message.location, mac};
+            // A lookup that finds none at another address leaves the MAC found before.
+            found->player = {std::move(*description), message.location, mac.empty() ? found->player.mac : mac};
             found->locations.insert(found->locations.begin(), message.location);
             if (found->locations.size() > kKeptLocations) found->locations.resize(kKeptLocations);
             found->seen = Clock::now();

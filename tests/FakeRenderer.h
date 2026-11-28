@@ -385,7 +385,7 @@ private:
             std::scoped_lock lock(mutex_);
             requests_.push_back(method + " " + path);
         }
-        if (method == "GET" && path == "/description.xml") return http(200, descriptionXml());
+        if (method == "GET" && path.substr(0, path.find('?')) == "/description.xml") return http(200, descriptionXml());
         if (method == "GET" && path == "/AVTransport.xml") {
             std::string actions;
             for (const char* name : {"SetAVTransportURI", "Play", "Pause", "Stop", "Seek"})

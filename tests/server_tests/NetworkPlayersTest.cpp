@@ -1050,3 +1050,18 @@ TEST(PlayerVolumeTest, APlayersOwnVolumeRangeIsFollowed) {
     volume.setLevel(100);
     EXPECT_TRUE(waitFor([&] { return renderer.volume() == "50"; }));
 }
+
+// A player found at another address whose MAC address the lookup finds none for this time keeps the one found before
+// (CR3-R05-04).
+TEST(PlayerFinderTest, AMacAddressFoundOnceIsNotErasedByALookupThatFindsNone) {
+    FakeRenderer renderer(RendererKind::UpnpAv);
+    renderer.answerAlsoFrom(renderer.location() + "?second");
+    auto options = optionsFor(renderer, 30ms);
+    std::atomic<int> lookups = 0;
+    options.macOf = [&](const std::string&) { return ++lookups == 1 ? std::string("aa:bb:cc:00:00:01") : std::string(); };
+    PlayerFinder finder(options, {});
+    ASSERT_TRUE(waitFor([&] { return lookups >= 2; })) << "both addresses looked up";
+    std::this_thread::sleep_for(200ms);
+    ASSERT_EQ(finder.players().size(), 1U);
+    EXPECT_EQ(finder.players().front().mac, "aa:bb:cc:00:00:01");
+}
