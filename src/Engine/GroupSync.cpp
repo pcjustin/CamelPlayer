@@ -25,8 +25,9 @@ constexpr double kIntegralGain = 0.01;
 constexpr double kMaxCorrection = 1e-3; // the ratio stays within 1000 ppm of 1
 constexpr double kIgnoreBeyond = 5.0;   // seconds apart: not the same moment of the track, as a repeat starting
 constexpr int64_t kStaleClockNs = 500'000'000;
-constexpr size_t kChunk = 512;       // input frames pulled from the follower's Engine at a time
-constexpr size_t kOutFrames = 32768; // resampled frames held, more than any device asks for at once
+constexpr size_t kChunk = 512;        // input frames pulled from the follower's Engine at a time
+constexpr size_t kOutFrames = 32768;  // resampled frames held, more than any device asks for at once
+constexpr size_t kMostSkipped = 8192; // frames of a jump ahead dropped in one render, so a jump spans several
 
 int64_t steadyNow() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -273,6 +274,7 @@ private:
     // has none, paused like the clock, what it holds waits for it to play again rather than sounding on alone.
     size_t follow(const GroupClock& clock, IRenderSource& source, uint8_t* dst, size_t frames) noexcept {
         const uint32_t channels = format_.channels, bpf = format_.bytesPerFrame();
+        skippable_ = kMostSkipped;
         while (outFrames_ - outRead_ < frames && outFrames_ < kOutFrames)
             if (!refill(source)) {
                 std::memset(dst, 0, frames * bpf);
@@ -300,7 +302,8 @@ private:
             const size_t n = source.render(packed_.data(), kChunk);
             if (!n) return false;
             if (source.renderedPoint(point_)) havePoint_ = true;
-            const size_t dropped = size_t(std::min<int64_t>(skip_, int64_t(n)));
+            const size_t dropped = std::min({size_t(std::max<int64_t>(skip_, 0)), n, skippable_});
+            skippable_ -= dropped;
             skip_ -= int64_t(dropped);
             frames = n - dropped;
             toDoubles(packed_.data() + dropped * format_.bytesPerFrame(), frames * channels, format_.type, in_.data());
@@ -333,7 +336,9 @@ private:
         const double rate = format_.sampleRate;
         const double held =
             (camel_drift_resampler_delay_v1(resampler_.get()) + hold_ + double(outFrames_ - outRead_) + double(latency_)) / rate;
-        const double error = seconds + double(now - at) * 1e-9 - link_->delaySeconds.load() - (point_.seconds - held);
+        // Frames still to be skipped or added are where the member will be once they are.
+        const double error =
+            seconds + double(now - at) * 1e-9 - link_->delaySeconds.load() - (point_.seconds - held) - double(skip_) / rate;
         const double elapsed = lastUpdate_ ? double(now - lastUpdate_) * 1e-9 : 0.0;
         lastUpdate_ = now;
         if (std::abs(error) > kIgnoreBeyond) return;
@@ -358,6 +363,7 @@ private:
     size_t outFrames_ = 0, outRead_ = 0;
     double hold_ = 0;
     int64_t skip_ = 0;
+    size_t skippable_ = kMostSkipped; // what this render may still drop of skip_
     double ratio_ = 1.0;
     int64_t lastUpdate_ = 0;
     RenderedPoint point_;

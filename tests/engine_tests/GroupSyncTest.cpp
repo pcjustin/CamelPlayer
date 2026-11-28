@@ -36,6 +36,7 @@ public:
             std::memcpy(dst + 8 * i, sample, 8);
         }
         frame_ += int64_t(frames);
+        rendered += frames;
         return frames;
     }
     bool renderedPoint(RenderedPoint& point) const noexcept override {
@@ -43,6 +44,7 @@ public:
         return true;
     }
     bool playing_ = true;
+    size_t rendered = 0; // frames handed out so far
 
 private:
     int64_t frame_;
@@ -177,6 +179,20 @@ TEST(GroupSync, AFollowerStartingOffJumpsToTheClock) {
         group.run(3);
         EXPECT_NEAR(behind(group.clockDevice->playing(), group.followerDevice->playing()), 0.0, 0.001) << start;
     }
+}
+
+// A follower seconds off the clock catches up over several device periods, each asking its Engine for not much more than
+// the period, rather than rendering and dropping seconds within one.
+TEST(GroupSync, AFollowerSecondsBehindCatchesUpWithoutRenderingSecondsInOnePeriod) {
+    Group group(0.0, 0.0, 0.0, -2.5);
+    size_t most = 0;
+    for (int period = 0; period < 300; ++period) {
+        const size_t before = group.followerSource.rendered;
+        group.run(0.01);
+        most = std::max(most, group.followerSource.rendered - before);
+    }
+    EXPECT_LT(most, size_t{kRate / 4}) << "frames rendered in one 10 ms period";
+    EXPECT_NEAR(behind(group.clockDevice->playing(), group.followerDevice->playing()), 0.0, 0.001);
 }
 
 // A follower takes no DSD, so its Engine converts DSD to PCM; the clock takes what its device takes.
