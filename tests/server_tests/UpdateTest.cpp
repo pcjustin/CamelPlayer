@@ -495,6 +495,21 @@ TEST(Update, AnUpdateLeavesWhatIsNotThePackagesWhereItIs) {
     EXPECT_EQ(readText(f.dir / L"outside.txt"), "mine");
 }
 
+// The data moved to a folder beside the program (Settings › Reset and data) is the user's, not the package's.
+TEST(Update, AnUpdateKeepsTheDataMovedBesideTheProgram) {
+    InstallFixture f(L"update-data-beside");
+    const auto beside = f.app / L"CamelData";
+    fs::rename(f.data, beside);
+    f.data = beside;
+    f.options.data = beside;
+    writeText(beside / L"thumbs" / L"ab" / L"cover.jpg", "cover");
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::Installed);
+    EXPECT_EQ(readText(f.app / L"CamelPlayer.exe"), "new");
+    EXPECT_EQ(readText(beside / L"settings.json"), "settings-new");
+    EXPECT_EQ(readText(beside / L"library.db"), "db-old");
+    EXPECT_EQ(readText(beside / L"thumbs" / L"ab" / L"cover.jpg"), "cover");
+}
+
 // A file the new version spells in another case is one file of the program folder, moved away once.
 TEST(Update, AFileRenamedOnlyInCaseIsInstalled) {
     InstallFixture f(L"update-case-renamed");

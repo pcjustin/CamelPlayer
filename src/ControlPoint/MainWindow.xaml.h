@@ -22,6 +22,7 @@
 #include "EqEditor.h"
 #include "FileDetailsWindow.h"
 #include "WaveformBar.h"
+#include "Common/util/DataMove.h"
 #include "Engine/ImpulseResponse.h"
 #include "RepeatedPlay.h"
 
@@ -52,6 +53,7 @@ struct MainWindow : MainWindowT<MainWindow> {
                                   Microsoft::UI::Xaml::Input::KeyboardAcceleratorInvokedEventArgs const&);
     winrt::fire_and_forget OnResetClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnOpenDataFolderClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    winrt::fire_and_forget OnMoveDataClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnDiagnosticBundleClick(Windows::Foundation::IInspectable const&,
                                                    Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnGuideClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -299,6 +301,8 @@ private:
     winrt::fire_and_forget refreshRoots();
     void showRoots(Microsoft::UI::Xaml::Controls::ListView const& list);
     winrt::fire_and_forget showDataLocation();
+    winrt::fire_and_forget offerDataMove(std::filesystem::path current, std::filesystem::path chosen,
+                                         camel::DataMoveRefusal refusal, bool holds, uintmax_t size);
     void applySettingsNow();
     // First-run guide (docs/Plan.md release section): folders, then output; finishing or skipping records it.
     winrt::fire_and_forget showFirstRunGuide();

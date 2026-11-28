@@ -15,6 +15,7 @@
 
 #include "Commands.h"
 #include "ScanBenchData.h"
+#include "Common/util/ChosenDataFolder.h"
 #include "Common/util/Text.h"
 #include "Server/Artwork/ArtworkCache.h"
 #include "Server/Library/LibraryScanner.h"
@@ -25,13 +26,11 @@ namespace camelcli {
 
 namespace {
 
-// %LOCALAPPDATA%\CamelPlayer and the folder CAMELPLAYER_DATA names, without making either.
+// %LOCALAPPDATA%\CamelPlayer, the folder the data was moved to and the folder CAMELPLAYER_DATA names, without making
+// any.
 std::vector<std::filesystem::path> playerData() {
-    std::vector<std::filesystem::path> folders;
-    PWSTR base = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &base)))
-        folders.push_back(std::filesystem::path(base) / L"CamelPlayer");
-    CoTaskMemFree(base);
+    std::vector<std::filesystem::path> folders{camel::defaultDataFolder()};
+    if (auto chosen = camel::chosenDataFolder(); !chosen.empty()) folders.push_back(std::move(chosen));
     std::wstring measured(32768, L'\0');
     measured.resize(GetEnvironmentVariableW(L"CAMELPLAYER_DATA", measured.data(), DWORD(measured.size())));
     if (!measured.empty() && measured.size() < 32768) folders.emplace_back(measured);

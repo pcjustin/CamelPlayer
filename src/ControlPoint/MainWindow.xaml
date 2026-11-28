@@ -719,7 +719,10 @@
                                 <TextBlock x:Uid="Reset_DataHeader" Style="{StaticResource GroupHeaderStyle}" />
                                 <TextBlock x:Name="DataLocationText" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
                                 <TextBlock x:Name="DataSizesText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                                <Button x:Uid="Reset_OpenFolder" Click="OnOpenDataFolderClick" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Uid="Reset_OpenFolder" Click="OnOpenDataFolderClick" />
+                                    <Button x:Name="MoveDataButton" x:Uid="Reset_MoveFolder" Click="OnMoveDataClick" />
+                                </StackPanel>
                                 <Grid ColumnSpacing="16" RowSpacing="16" Margin="0,8,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />

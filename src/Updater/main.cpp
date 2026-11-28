@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "Common/util/ChosenDataFolder.h"
 #include "Updater/Install.h"
 #include "Updater/UpdateFiles.h"
 
@@ -146,16 +147,14 @@ std::vector<HANDLE> players(const fs::path& exe) {
     return found;
 }
 
-// The player's data folder when the arguments do not say: the one it passed on, or its default.
+// The player's data folder when the arguments do not say: the one it passed on, the one the user moved it to, or its
+// default.
 fs::path playerData() {
     wchar_t text[MAX_PATH * 4];
     const DWORD length = GetEnvironmentVariableW(L"CAMELPLAYER_DATA", text, DWORD(std::size(text)));
     if (length && length < std::size(text)) return text;
-    PWSTR base = nullptr;
-    fs::path data;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &base))) data = fs::path(base) / L"CamelPlayer";
-    CoTaskMemFree(base);
-    return data;
+    const auto chosen = camel::chosenDataFolder();
+    return chosen.empty() ? camel::defaultDataFolder() : chosen;
 }
 
 // The program of the player that started the updater, while it still runs.

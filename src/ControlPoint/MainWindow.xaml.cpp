@@ -41,6 +41,8 @@
 #include "TrimmedText.h"
 #include "ArtworkLoader.h"
 #include "Common/settings/Settings.h"
+#include "Common/util/ChosenDataFolder.h"
+#include "Common/util/DataMove.h"
 #include "Common/util/FolderWalk.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
@@ -192,6 +194,17 @@ void wrapNotes(UIElement const& element) {
     } else if (const auto content = element.try_as<ContentControl>()) {
         if (const auto inner = content.Content().try_as<UIElement>()) wrapNotes(inner);
     }
+}
+
+std::wstring sizeText(uintmax_t n) {
+    wchar_t text[32];
+    if (n >= (1ull << 30))
+        swprintf(text, 32, L"%.1f GB", double(n) / double(1ull << 30));
+    else if (n >= (1ull << 20))
+        swprintf(text, 32, L"%.1f MB", double(n) / double(1ull << 20));
+    else
+        swprintf(text, 32, L"%.1f KB", double(n) / 1024.0);
+    return text;
 }
 
 const wchar_t* bypassTip(const camel::audio::OutputPlan& plan) {
@@ -2114,10 +2127,14 @@ void MainWindow::applySettingsNow() {
     populateSettings();
 }
 
-// Where CamelPlayer keeps its data (never next to the program, docs/Plan.md release section) and how large it is.
+// Where CamelPlayer keeps its data (never next to the program unless the user moves it there, docs/Plan.md release
+// section) and how large it is.
 winrt::fire_and_forget MainWindow::showDataLocation() {
     const auto data = camel::dataDirectory();
     DataLocationText().Text(hstring(data.wstring()));
+    // Test runs keep the folder CAMELPLAYER_DATA names.
+    MoveDataButton().Visibility(GetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr, 0) ? Visibility::Collapsed
+                                                                                         : Visibility::Visible);
     auto weak = get_weak();
     auto queue = DispatcherQueue();
     co_await winrt::resume_background();
@@ -2127,22 +2144,90 @@ winrt::fire_and_forget MainWindow::showDataLocation() {
     queue.TryEnqueue([weak, library, covers, settings, logs] {
         auto self = weak.get();
         if (!self) return;
-        const auto bytes = [](uintmax_t n) {
-            wchar_t text[32];
-            if (n >= (1ull << 30))
-                swprintf(text, 32, L"%.1f GB", double(n) / double(1ull << 30));
-            else if (n >= (1ull << 20))
-                swprintf(text, 32, L"%.1f MB", double(n) / double(1ull << 20));
-            else
-                swprintf(text, 32, L"%.1f KB", double(n) / 1024.0);
-            return std::wstring(text);
-        };
-        self->DataSizesText().Text(ui::format(L"Reset_Sizes", {bytes(library), bytes(covers), bytes(settings), bytes(logs)}));
+        self->DataSizesText().Text(
+            ui::format(L"Reset_Sizes", {sizeText(library), sizeText(covers), sizeText(settings), sizeText(logs)}));
     });
 }
 
 void MainWindow::OnOpenDataFolderClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     ShellExecuteW(nullptr, L"open", camel::dataDirectory().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+// Settings › Reset and data: the folder is checked away from the window, then the move is offered.
+winrt::fire_and_forget MainWindow::OnMoveDataClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    auto dialog = winrt::create_instance<IFileOpenDialog>(CLSID_FileOpenDialog);
+    FILEOPENDIALOGOPTIONS options{};
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+    winrt::com_ptr<IShellItem> item;
+    PWSTR path = nullptr;
+    if (FAILED(dialog->Show(Microsoft::UI::GetWindowFromWindowId(AppWindow().Id()))) || FAILED(dialog->GetResult(item.put())) ||
+        FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+        co_return;
+    const std::filesystem::path chosen(path);
+    CoTaskMemFree(path);
+    const auto current = camel::dataDirectory();
+    auto weak = get_weak();
+    auto queue = DispatcherQueue();
+    co_await winrt::resume_background();
+    const auto refusal = camel::refusalToMoveData(current, chosen);
+    const bool holds = camel::holdsData(chosen);
+    const auto size = camel::sizeOnDisk(current);
+    queue.TryEnqueue([weak, current, chosen, refusal, holds, size] {
+        if (auto self = weak.get()) self->offerDataMove(current, chosen, refusal, holds, size);
+    });
+}
+
+// The data goes at the next start (applyPendingMove in Main.cpp), before the Server opens it; data the folder already
+// holds is used as it is, and the current folder's is left alone.
+winrt::fire_and_forget MainWindow::offerDataMove(std::filesystem::path current, std::filesystem::path chosen,
+                                                 camel::DataMoveRefusal refusal, bool holds, uintmax_t size) {
+    auto strong = get_strong();
+    ContentDialog dialog;
+    ui::placeDialog(dialog, ContentLayout().XamlRoot());
+    TextBlock text;
+    text.TextWrapping(TextWrapping::Wrap);
+    dialog.Content(text);
+    if (refusal != camel::DataMoveRefusal::None) {
+        using enum camel::DataMoveRefusal;
+        const wchar_t* key = refusal == Same       ? L"Move_RefusedSame"
+                             : refusal == Inside   ? L"Move_RefusedInside"
+                             : refusal == NotEmpty ? L"Move_RefusedNotEmpty"
+                             : refusal == NoRoom   ? L"Move_RefusedNoRoom"
+                                                   : L"Move_RefusedNotWritable";
+        dialog.Title(box_value(tr(L"Move_RefusedTitle")));
+        text.Text(ui::format(key, {chosen.wstring(), sizeText(size)}));
+        dialog.CloseButtonText(tr(L"Move_Close"));
+        co_await ui::showDialog(dialog);
+        co_return;
+    }
+    dialog.Title(box_value(tr(holds ? L"Move_UseTitle" : L"Move_ConfirmTitle")));
+    text.Text(holds ? ui::format(L"Move_UseText", {chosen.wstring(), current.wstring()})
+                    : ui::format(L"Move_ConfirmText", {sizeText(size), chosen.wstring(), current.wstring()}));
+    dialog.PrimaryButtonText(tr(holds ? L"Move_UsePrimary" : L"Move_ConfirmPrimary"));
+    dialog.CloseButtonText(tr(L"Move_Cancel"));
+    dialog.DefaultButton(ContentDialogButton::Close);
+    if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) co_return;
+    if (holds) {
+        if (!camel::chooseDataFolder(chosen)) {
+            ContentDialog failed;
+            ui::placeDialog(failed, ContentLayout().XamlRoot());
+            failed.Title(box_value(tr(L"Move_RefusedTitle")));
+            failed.Content(box_value(tr(L"Move_NotKept")));
+            failed.CloseButtonText(tr(L"Move_Close"));
+            co_await ui::showDialog(failed);
+            co_return;
+        }
+    } else {
+        std::ofstream(current / camel::kMovePending, std::ios::binary) << camel::toUtf8(chosen.wstring());
+    }
+    camel::log::info("data folder: %s %s at the restart", holds ? "using the data in" : "moving to",
+                     camel::toUtf8(chosen.wstring()).c_str());
+    std::wstring executable(32768, L'\0');
+    executable.resize(GetModuleFileNameW(nullptr, executable.data(), DWORD(executable.size())));
+    ShellExecuteW(nullptr, L"open", executable.c_str(), L"--restart", nullptr, SW_SHOWNORMAL);
+    exiting_ = true;
+    Close();
 }
 
 // Settings › About (docs/Plan.md §17.5): the diagnostic bundle for GitHub issues, saved where the user picks.

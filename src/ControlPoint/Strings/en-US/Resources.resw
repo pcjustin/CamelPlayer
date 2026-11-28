@@ -352,6 +352,8 @@
   <data name="Guide_Finish" xml:space="preserve"><value>Finish</value></data>
   <data name="Guide_Step" xml:space="preserve"><value>Step {0} of {1}</value></data>
   <data name="Error_NoDataFolder" xml:space="preserve"><value>CamelPlayer cannot find or create its data folder in %LOCALAPPDATA%, so it will not start. Check that the folder exists and that your account can write to it.</value></data>
+  <data name="Error_DataFolderMissingTitle" xml:space="preserve"><value>The data folder cannot be found</value></data>
+  <data name="Error_DataFolderMissing" xml:space="preserve"><value>CamelPlayer keeps its settings and library in {0}, which cannot be found, so it will not start. Connect the drive it is on, then try again.</value></data>
   <data name="Error_NewerData" xml:space="preserve"><value>This CamelPlayer data was written by a newer version, which this version cannot use. Start the newer CamelPlayer instead; nothing was changed.</value></data>
   <data name="Error_DataFailed" xml:space="preserve"><value>CamelPlayer cannot open its data, so it will not start: {0}. Nothing was changed. When you report this, attach the logs from {1}.</value></data>
   <data name="Error_LibraryUnavailableTitle" xml:space="preserve"><value>CamelPlayer cannot open your music library right now</value></data>
@@ -387,6 +389,24 @@ Details: {0}</value></data>
   <data name="Reset_DataHeader.Text" xml:space="preserve"><value>Data location</value></data>
   <data name="Reset_Sizes" xml:space="preserve"><value>Library {0} · Covers {1} · Settings {2} · Logs {3}</value></data>
   <data name="Reset_OpenFolder.Content" xml:space="preserve"><value>Open in File Explorer</value></data>
+  <data name="Reset_MoveFolder.Content" xml:space="preserve"><value>Move…</value></data>
+  <data name="Move_RefusedTitle" xml:space="preserve"><value>The data cannot go there</value></data>
+  <data name="Move_RefusedSame" xml:space="preserve"><value>The data is already in {0}.</value></data>
+  <data name="Move_RefusedInside" xml:space="preserve"><value>{0} and the data folder would be one inside the other. Choose a folder outside it.</value></data>
+  <data name="Move_RefusedNotEmpty" xml:space="preserve"><value>{0} holds other files. Choose an empty folder, or make a new one in the folder dialog.</value></data>
+  <data name="Move_RefusedNotWritable" xml:space="preserve"><value>CamelPlayer cannot write to {0}. Choose a folder your account can write to.</value></data>
+  <data name="Move_RefusedNoRoom" xml:space="preserve"><value>The drive of {0} has less free space than the data takes ({1}).</value></data>
+  <data name="Move_NotKept" xml:space="preserve"><value>CamelPlayer could not keep the new location in the registry. Nothing was changed.</value></data>
+  <data name="Move_ConfirmTitle" xml:space="preserve"><value>Move the data?</value></data>
+  <data name="Move_ConfirmText" xml:space="preserve"><value>CamelPlayer restarts and copies its settings, library, covers and logs ({0}) to {1}. It checks the copy before removing them from {2}. Playback stops meanwhile.</value></data>
+  <data name="Move_ConfirmPrimary" xml:space="preserve"><value>Move and restart</value></data>
+  <data name="Move_UseTitle" xml:space="preserve"><value>Use the data in this folder?</value></data>
+  <data name="Move_UseText" xml:space="preserve"><value>{0} already holds CamelPlayer data. CamelPlayer restarts with the settings and library there. The data in {1} stays where it is; delete it once you no longer need it.</value></data>
+  <data name="Move_UsePrimary" xml:space="preserve"><value>Use it and restart</value></data>
+  <data name="Move_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Move_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Move_Progress" xml:space="preserve"><value>Moving CamelPlayer's data to</value></data>
+  <data name="Move_Failed" xml:space="preserve"><value>CamelPlayer could not move its data to {0}: {1}. The data stays where it was, and nothing was changed.</value></data>
   <data name="Reset_Button.Content" xml:space="preserve"><value>Reset</value></data>
   <data name="Reset_RebuildButton.Content" xml:space="preserve"><value>Rebuild</value></data>
   <data name="Reset_ClearButton.Content" xml:space="preserve"><value>Clear</value></data>

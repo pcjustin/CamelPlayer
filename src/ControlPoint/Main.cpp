@@ -25,7 +25,9 @@
 #include "Server/Remote/RemoteServer.h"
 #include "Server/Remote/ServerTokens.h"
 #include "Server/Support/Updates.h"
+#include "Common/util/ChosenDataFolder.h"
 #include "Common/util/CrashDump.h"
+#include "Common/util/DataMove.h"
 #include "Common/util/FolderWalk.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
@@ -101,6 +103,47 @@ bool askToRetry(const wchar_t* titleKey, const wchar_t* textKey, const std::wstr
     config.nDefaultButton = IDRETRY;
     int chosen = 0;
     return SUCCEEDED(TaskDialogIndirect(&config, &chosen, nullptr, nullptr)) && chosen == IDRETRY;
+}
+
+// Settings › Reset and data leaves the folder chosen in kMovePending and restarts: the data is copied there and checked
+// before the Server opens it, and the old folder goes only once the choice is kept. Returns what to log.
+std::string applyPendingMove(const std::filesystem::path& data) {
+    std::error_code error;
+    const auto marker = data / camel::kMovePending;
+    if (!std::filesystem::exists(marker, error)) return {};
+    std::ifstream in(marker, std::ios::binary);
+    const std::filesystem::path to(camel::toWide(std::string(std::istreambuf_iterator<char>(in), {})));
+    in.close();
+    std::filesystem::remove(marker, error); // tried once: a move ended by a power cut leaves the data where it was
+    if (to.empty()) return {};
+    applySavedLanguage();
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    winrt::com_ptr<IProgressDialog> progress;
+    if (SUCCEEDED(CoCreateInstance(CLSID_ProgressDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(progress.put())))) {
+        progress->SetTitle(L"CamelPlayer");
+        progress->SetLine(1, ui::tr(L"Move_Progress").c_str(), FALSE, nullptr);
+        progress->SetLine(2, to.c_str(), TRUE, nullptr);
+        progress->StartProgressDialog(nullptr, nullptr, PROGDLG_NOCANCEL | PROGDLG_AUTOTIME, nullptr);
+    }
+    auto failure = camel::copyData(data, to, [&](uint64_t done, uint64_t total) {
+        if (progress) progress->SetProgress64(done, total);
+    });
+    if (!failure && !camel::chooseDataFolder(to)) {
+        camel::removeEntries(to);
+        failure = "the choice cannot be written to the registry";
+    }
+    if (progress) progress->StopProgressDialog();
+    progress = nullptr;
+    if (SUCCEEDED(com)) CoUninitialize();
+    if (failure) {
+        const auto text = ui::format(L"Move_Failed", {to.wstring(), camel::toWide(*failure)});
+        MessageBoxW(nullptr, text.c_str(), L"CamelPlayer", MB_ICONWARNING | MB_OK);
+        return "data folder: not moved to " + camel::toUtf8(to.wstring()) + ": " + *failure;
+    }
+    std::string moved = "data folder: moved from " + camel::toUtf8(data.wstring()) + " to " + camel::toUtf8(to.wstring());
+    for (const auto& name : camel::removeEntries(data)) moved += "; could not remove " + camel::toUtf8(name);
+    std::filesystem::remove(data, error);
+    return moved;
 }
 
 // One instance per data folder: the user's own, or each folder CAMELPLAYER_DATA names, so two copies with folders of
@@ -285,10 +328,16 @@ std::shared_ptr<camel::server::IServer> openControlled(camel::Settings& own, boo
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
-    // Data lives only in %LOCALAPPDATA%\CamelPlayer; an unzipped release must never write next to the program.
-    if (camel::dataDirectory().empty()) {
-        MessageBoxW(nullptr, ui::tr(L"Error_NoDataFolder").c_str(), L"CamelPlayer", MB_ICONERROR | MB_OK);
-        return 1;
+    // Data lives in %LOCALAPPDATA%\CamelPlayer unless the user moved it; an unzipped release never writes next to the
+    // program of itself. A folder moved to a drive not plugged in is waited for rather than made again empty.
+    while (camel::dataDirectory().empty()) {
+        const auto chosen =
+            GetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr, 0) ? std::filesystem::path() : camel::chosenDataFolder();
+        if (chosen.empty()) {
+            MessageBoxW(nullptr, ui::tr(L"Error_NoDataFolder").c_str(), L"CamelPlayer", MB_ICONERROR | MB_OK);
+            return 1;
+        }
+        if (!askToRetry(L"Error_DataFolderMissingTitle", L"Error_DataFolderMissing", chosen.wstring())) return 1;
     }
     // Started by Windows at sign-in (Settings › Interface): the window stays in the notification area.
     const bool background = camel::startup::isBackgroundStart(commandLine);
@@ -321,11 +370,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         return 0;
     }
 
+    const auto moved = applyPendingMove(camel::dataDirectory());
     const auto notRemoved = applyPendingReset(camel::dataDirectory());
     const auto logs = camel::dataDirectory() / L"logs";
     camel::installCrashDumps(camel::dataDirectory() / L"crashdumps");
     camel::log::init(logs, L"CamelPlayer");
     camel::log::info("CamelPlayer starting");
+    if (!moved.empty()) camel::log::info("%s", moved.c_str());
     for (const auto& name : notRemoved) camel::log::warn("reset: could not remove %s", camel::toUtf8(name).c_str());
     camel::server::update::signalStarting(camel::dataDirectory()); // before the Server opens, and may migrate, the data
 
