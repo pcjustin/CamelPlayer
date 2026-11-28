@@ -472,7 +472,8 @@ struct Listing {
     Path path;
     std::vector<Path> children;
     std::vector<Entry> files;
-    size_t links = 0; // links passed over
+    size_t links = 0;      // links passed over
+    size_t onlineOnly = 0; // cloud files and folders passed over, their data not on this computer
     bool complete = true;
     bool refused = false; // this user may not list it: what it held stays as it was
     bool deferred = false;
@@ -799,6 +800,10 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
                     ++out.links;
                     continue;
                 }
+                if (library::onlineOnly(item.attributes)) {
+                    ++out.onlineOnly;
+                    continue;
+                }
                 const Path child = path / item.name;
                 if (item.attributes & FILE_ATTRIBUTE_DIRECTORY) {
                     out.children.push_back(child);
@@ -858,6 +863,10 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
             // Never traverse links: this also prevents cycles and escapes from a registered root.
             if (library::isLink(data.dwFileAttributes, data.dwReserved0)) {
                 ++out.links;
+                continue;
+            }
+            if (library::onlineOnly(data.dwFileAttributes)) {
+                ++out.onlineOnly;
                 continue;
             }
             const Path child = path / data.cFileName;
@@ -1381,6 +1390,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
         if (!listing.fileWork) {
             listedFolders.insert(key(listing.path));
             report.linksPassedOver += listing.links;
+            report.onlineOnlyPassedOver += listing.onlineOnly;
             submit([&token, root, folder = key(listing.path),
                     parent = listing.path == path ? std::string{} : key(listing.path.parent_path()),
                     name = listing.path == path ? rootName : toUtf8(listing.path.filename().wstring())](sqlite::Database& db) {
@@ -1432,8 +1442,9 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                               " folders left unread"};
     }
     report.complete = complete && !token.cancelled() && report.online;
-    const auto links =
-        report.linksPassedOver ? ", " + std::to_string(report.linksPassedOver) + " links passed over" : std::string{};
+    auto links = report.linksPassedOver ? ", " + std::to_string(report.linksPassedOver) + " links passed over" : std::string{};
+    if (report.onlineOnlyPassedOver)
+        links += ", " + std::to_string(report.onlineOnlyPassedOver) + " cloud files online only passed over";
     if (!partial)
         log::info("library: %zu files read in %.1f s%s%s", report.seen, seconds(), report.complete ? "" : ", incomplete",
                   links.c_str());

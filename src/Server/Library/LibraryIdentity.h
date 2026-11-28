@@ -30,6 +30,8 @@ struct DirectoryEntry {
 // follow. Any other is the file or folder itself: a cloud sync client's placeholder, which a share shows as a reparse
 // point, or a deduplicated or compressed file.
 bool isLink(uint32_t attributes, uint32_t reparseTag);
+// A cloud sync client's file or folder whose data is not on this computer, which reading would make it download.
+bool onlineOnly(uint32_t attributes);
 
 FileVersion fileVersion(const std::filesystem::path& path);
 // Enumerates an open directory handle with its file IDs; a null result requests FindFirstFileExW and per-file queries.

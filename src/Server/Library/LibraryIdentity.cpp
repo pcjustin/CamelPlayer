@@ -194,6 +194,10 @@ bool isLink(uint32_t attributes, uint32_t reparseTag) {
     return (attributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(reparseTag);
 }
 
+bool onlineOnly(uint32_t attributes) {
+    return (attributes & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE)) != 0;
+}
+
 FileVersion fileVersion(const std::filesystem::path& path) {
     auto handle = open(path);
     if (!handle) throw std::runtime_error("cannot read file identity: " + toUtf8(path.wstring()));

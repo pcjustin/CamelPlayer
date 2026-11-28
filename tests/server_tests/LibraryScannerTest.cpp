@@ -1215,6 +1215,60 @@ TEST_F(LibraryScannerTest, CloudPlaceholdersOnAShareAreScannedAsTheFilesAndFolde
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks"), 1);
 }
 
+// A cloud sync client's placeholder whose data is online only is passed over: reading its tags would make the client
+// download it, and a scan would download a whole library kept in the cloud. One kept on this computer is scanned as the
+// file it is (CR3-R05-02).
+TEST_F(LibraryScannerTest, AnOnlineOnlyCloudPlaceholderIsPassedOverUnread) {
+    const auto cloud = dir / "cloud";
+    fs::create_directories(cloud / "music" / "album");
+    fs::copy_file(testutil::testFile("16-44.1k"), cloud / "music" / "album" / "online.flac");
+    fs::copy_file(testutil::testFile("16-44.1k"), cloud / "music" / "album" / "kept.flac");
+    CF_SYNC_REGISTRATION registration{sizeof(registration)};
+    registration.ProviderName = L"CamelPlayer tests";
+    registration.ProviderVersion = L"1";
+    registration.ProviderId = {0x6b1e3c52, 0x0d4f, 0x4a8e, {0x9c, 0x31, 0x5e, 0x27, 0x8a, 0x40, 0x11, 0xd3}};
+    CF_SYNC_POLICIES policies{sizeof(policies)};
+    policies.Hydration.Primary = CF_HYDRATION_POLICY_FULL;
+    policies.Population.Primary = CF_POPULATION_POLICY_ALWAYS_FULL;
+    ASSERT_EQ(CfRegisterSyncRoot(cloud.c_str(), &registration, &policies, CF_REGISTER_FLAG_NONE), S_OK);
+    auto unregister = wil::scope_exit([&] { CfUnregisterSyncRoot(cloud.c_str()); });
+    const auto online = cloud / "music" / "album" / "online.flac";
+    for (const auto& path : {cloud / "music", cloud / "music" / "album", online, cloud / "music" / "album" / "kept.flac"}) {
+        wil::unique_handle handle(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                              FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+        ASSERT_TRUE(handle) << path.string();
+        const std::string identity = path.filename().string();
+        ASSERT_EQ(CfConvertToPlaceholder(handle.get(), identity.data(), DWORD(identity.size()), CF_CONVERT_FLAG_MARK_IN_SYNC,
+                                         nullptr, nullptr),
+                  S_OK)
+            << path.string();
+    }
+    {
+        // Dehydrating needs the provider connected; it leaves before the scan, as a client that is not running.
+        const CF_CALLBACK_REGISTRATION none[] = {CF_CALLBACK_REGISTRATION_END};
+        CF_CONNECTION_KEY connection{};
+        ASSERT_EQ(CfConnectSyncRoot(cloud.c_str(), none, nullptr, CF_CONNECT_FLAG_NONE, &connection), S_OK);
+        auto disconnect = wil::scope_exit([&] { CfDisconnectSyncRoot(connection); });
+        wil::unique_handle handle(
+            CreateFileW(online.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+        ASSERT_TRUE(handle);
+        LARGE_INTEGER whole{};
+        whole.QuadPart = -1;
+        ASSERT_EQ(CfDehydratePlaceholder(handle.get(), {}, whole, CF_DEHYDRATE_FLAG_NONE, nullptr), S_OK);
+    }
+    const auto onlineOnly = [&] { return (GetFileAttributesW(online.c_str()) & FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS) != 0; };
+    ASSERT_TRUE(onlineOnly()) << "the placeholder's data is in the cloud";
+
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto report = scanner.scan(scanner.addRoot(cloud / "music"));
+    EXPECT_TRUE(report.complete) << (report.diagnostics.empty() ? "" : report.diagnostics.front());
+    EXPECT_TRUE(report.diagnostics.empty()) << report.diagnostics.front();
+    EXPECT_EQ(count(store), 1) << "the file kept on this computer alone";
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks"), 1);
+    EXPECT_TRUE(onlineOnly()) << "the scan made the client fetch it";
+}
+
 TEST_F(LibraryScannerTest, MonitorScansChangesAndReconnectsAnOfflineRoot) {
     const auto renameWhenReleased = [&](const fs::path& from, const fs::path& to) {
         return waitFor([&] {

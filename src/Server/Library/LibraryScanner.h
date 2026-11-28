@@ -45,9 +45,10 @@ struct ScanReport {
     bool online = true;
     uint32_t rootError = 0; // Win32 error distinguishes access denial from a missing/offline root
     size_t seen = 0, updated = 0, moved = 0;
-    size_t edited = 0;          // files already listed whose size or time changed
-    size_t deleted = 0;         // files missing for 30 days, deleted with what hangs on them
-    size_t linksPassedOver = 0; // links (library::isLink), files and folders alike, which the scan does not follow
+    size_t edited = 0;               // files already listed whose size or time changed
+    size_t deleted = 0;              // files missing for 30 days, deleted with what hangs on them
+    size_t linksPassedOver = 0;      // links (library::isLink), files and folders alike, which the scan does not follow
+    size_t onlineOnlyPassedOver = 0; // cloud files and folders whose data is not here (library::onlineOnly), not read
     std::vector<std::string> diagnostics;
 };
 
