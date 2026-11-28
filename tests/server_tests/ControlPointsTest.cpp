@@ -13,6 +13,9 @@
 #include <thread>
 
 #include "Common/util/Text.h"
+#include "ControlPoint/GroupRows.h"
+#include "ControlPoint/QueueUndo.h"
+#include "ControlPoint/WindowClose.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
 #include "Server/Playback/Outputs.h"
@@ -315,4 +318,149 @@ TEST_F(ControlPointsTest, ARenameToATakenNameIsAskedToChange) {
     first.submit(stop);
     first.waitIdle();
     EXPECT_EQ(of(local->snapshot(), 1).change.name, "Study PC") << "its later changes carry the new name";
+}
+
+// Closing a Control point's window leaves the Server's zones as they are; the Server's own window still pauses them as it
+// goes (CR3-R03-01).
+TEST_F(ControlPointsTest, ClosingAControlPointsWindowLeavesTheServersZonesPlaying) {
+    auto& point = connect();
+    Command c;
+    c.kind = CommandKind::QueueReplace;
+    c.zone = zone(1);
+    c.sources.emplace_back(toUtf8(testutil::generatedFile({"close-window-20s", 44100, 16, 2, 20.0}).wstring()));
+    point.submit(c);
+    point.waitIdle();
+    ASSERT_TRUE(within([&] { return state(*local, 1) == PlaybackState::Playing; }));
+    if (auto command = ui::commandOnClose(point.filesHere())) {
+        point.submit(*command);
+        point.waitIdle();
+    }
+    local->waitIdle();
+    EXPECT_EQ(state(*local, 1), PlaybackState::Playing);
+    const auto own = ui::commandOnClose(local->filesHere());
+    ASSERT_TRUE(own);
+    EXPECT_EQ(own->kind, CommandKind::PauseAll);
+}
+
+// Undo after clearing a paused queue brings it back as it was, once each and in its order, its paused entry where it
+// was, as a playing one does (CR3-R03-02).
+TEST_F(ControlPointsTest, UndoingAClearBringsTheQueueBackAsItWas) {
+    auto& point = connect();
+    Command c;
+    c.kind = CommandKind::QueueReplace;
+    c.zone = zone(1);
+    for (int i = 1; i <= 3; ++i)
+        c.sources.emplace_back(
+            toUtf8(testutil::generatedFile({"queue-undo-" + std::to_string(i), 44100, 16, 2, 20.0}).wstring()));
+    c.index = 1;
+    point.submit(c);
+    point.waitIdle();
+    ASSERT_TRUE(
+        within([&] { return state(*local, 1) == PlaybackState::Playing && of(local->snapshot(), 1).playback.position > 4410; }));
+    Command pause;
+    pause.kind = CommandKind::Pause;
+    pause.zone = zone(1);
+    point.submit(pause);
+    point.waitIdle();
+    ASSERT_TRUE(within([&] { return state(*local, 1) == PlaybackState::Paused; }));
+    ASSERT_TRUE(within([&] { return point.snapshot().playback.state == PlaybackState::Paused; }));
+    const auto before = of(local->snapshot(), 1);
+    const auto cleared = ui::clearedQueue(point.snapshot());
+    ASSERT_EQ(cleared.zone, zone(1));
+    Command clear;
+    clear.kind = CommandKind::QueueClear;
+    clear.zone = zone(1);
+    point.submit(clear);
+    point.waitIdle();
+    for (const auto& command : ui::undoCommands(cleared)) point.submit(command);
+    point.waitIdle();
+    if (auto reorder = ui::undoReorder(cleared, point.snapshot())) {
+        point.submit(*reorder);
+        point.waitIdle();
+    }
+    local->waitIdle();
+    const auto after = of(local->snapshot(), 1);
+    std::vector<std::string> was, is;
+    for (const auto& e : before.queue.entries) was.push_back(e.source.pathUtf8());
+    for (const auto& e : after.queue.entries) is.push_back(e.source.pathUtf8());
+    EXPECT_EQ(is, was);
+    ASSERT_EQ(after.queue.entries.size(), 3U);
+    EXPECT_EQ(after.queueEntryId, after.queue.entries[1].id) << "the paused entry is the second again";
+    EXPECT_EQ(after.playback.state, PlaybackState::Paused);
+    EXPECT_NEAR(double(after.playback.position), double(before.playback.position), 4410.0);
+}
+
+namespace {
+
+// The DAVE through WASAPI, Kernel Streaming and its ASIO driver, and the Cirrus, as the Server lists them.
+Snapshot daveAndCirrus() {
+    Snapshot s;
+    s.devices.wasapi = {{"w-dave", "Digital Output (Chord Async USB 44.1kHz-768kHz)"}, {"w-cirrus", "Speakers (Cirrus Logic)"}};
+    s.devices.wasapi[0].container = "{C-DAVE}";
+    s.devices.wasapi[1].container = "{C-CIRRUS}";
+    s.devices.ks = {{"k-dave", "Chord Async USB 44.1kHz-768kHz / Chord Electronics Ltd. Streaming [Standard]"}};
+    s.devices.ks[0].container = "{C-DAVE}";
+    s.devices.asio = {{"a-dave", "ASIO Chord  1.05"}};
+    const auto zoneOf = [](Backend backend, const char* id, const char* name) {
+        ZoneSnapshot z;
+        z.backend = backend;
+        z.output = id;
+        z.id = zoneId(backend, id);
+        z.name = name;
+        return z;
+    };
+    s.zones = {zoneOf(Backend::Wasapi, "w-dave", "DAVE"), zoneOf(Backend::Ks, "k-dave", "DAVE KS"),
+               zoneOf(Backend::Asio, "a-dave", "DAVE ASIO"), zoneOf(Backend::Wasapi, "w-cirrus", "Cirrus")};
+    return s;
+}
+
+std::vector<camel::server::OutputRow> rowsOf(const Snapshot& s) {
+    std::vector<camel::server::OutputRow> rows;
+    for (const auto& z : s.zones) {
+        camel::server::OutputRow row;
+        row.backend = z.backend;
+        row.id = z.output;
+        row.name = z.name;
+        row.enabled = true;
+        rows.push_back(row);
+    }
+    return rows;
+}
+
+const ui::GroupRow& rowFor(const std::vector<ui::GroupRow>& rows, const std::string& zone) {
+    const auto found = std::ranges::find(rows, zone, &ui::GroupRow::zone);
+    if (found == rows.end()) throw std::runtime_error("no row " + zone);
+    return *found;
+}
+
+} // namespace
+
+// The group dialog of a zone greys the other ways to its own device, an ASIO driver among them both ways round
+// (OP-R119, CR3-R03-03).
+TEST(GroupRowsTest, AnotherWayToTheZonesOwnDeviceIsGreyedItsAsioDriverIncluded) {
+    const auto s = daveAndCirrus();
+    const auto rows = rowsOf(s);
+    const auto asio = ui::groupRows(s, rows, s.zones[2]);
+    for (const char* other : {"wasapi:w-dave", "ks:k-dave"}) {
+        EXPECT_TRUE(rowFor(asio, other).same) << other;
+        EXPECT_FALSE(rowFor(asio, other).enabled) << other;
+    }
+    EXPECT_FALSE(rowFor(asio, "wasapi:w-cirrus").same);
+    EXPECT_TRUE(rowFor(asio, "wasapi:w-cirrus").enabled);
+    const auto wasapi = ui::groupRows(s, rows, s.zones[0]);
+    EXPECT_TRUE(rowFor(wasapi, "asio:a-dave").same);
+    EXPECT_TRUE(rowFor(wasapi, "ks:k-dave").same);
+}
+
+// A device another zone holds paused is greyed as in use by it, as one a zone plays on is (CR3-R03-04).
+TEST(GroupRowsTest, ADeviceAnotherZoneHoldsPausedIsInUse) {
+    auto s = daveAndCirrus();
+    s.zones[1].playback.state = PlaybackState::Paused;
+    s.zones[0].inUseBy = s.zones[1].id;
+    s.zones[2].inUseBy = s.zones[1].id;
+    const auto rows = ui::groupRows(s, rowsOf(s), s.zones[3]);
+    EXPECT_EQ(rowFor(rows, "wasapi:w-dave").heldBy, "DAVE KS");
+    EXPECT_FALSE(rowFor(rows, "wasapi:w-dave").enabled);
+    EXPECT_EQ(rowFor(rows, "ks:k-dave").heldBy, "") << "the zone holding it may join";
+    EXPECT_TRUE(rowFor(rows, "ks:k-dave").enabled);
 }

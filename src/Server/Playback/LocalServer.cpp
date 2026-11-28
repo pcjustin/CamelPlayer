@@ -886,23 +886,8 @@ private:
         if (playing) resumeRestored(to, at->position);
     }
 
-    // The hardware a zone plays to (docs/Plan.md §5.12): a local device by Windows' container ID, which one DAC has
-    // through WASAPI and Kernel Streaming alike; an ASIO driver by the device its name names, as no container is known
-    // for it; "Windows default device" by the device it follows. Any other output is a device of its own.
     std::string deviceKey(Backend backend, const std::string& output) const {
-        const auto& d = state_.devices;
-        const auto containerOf = [](const std::vector<DeviceInfo>& list, const std::string& id) {
-            const auto found = std::ranges::find(list, id, &DeviceInfo::id);
-            return found == list.end() ? std::string() : found->container;
-        };
-        std::string container;
-        if (backend == Backend::Wasapi)
-            container = containerOf(d.wasapi, output.empty() ? d.defaultWasapi : output);
-        else if (backend == Backend::Ks)
-            container = containerOf(d.ks, output);
-        else if (backend == Backend::Asio)
-            container = asioContainer(output);
-        return container.empty() ? zoneId(backend, output) : "container:" + container;
+        return localDeviceKey(state_.devices, backend, output);
     }
 
     // The devices a zone plays on: its own, and every member's while it is a group of this computer's outputs.
@@ -921,41 +906,6 @@ private:
         const auto mine = deviceKeys(a);
         return std::ranges::any_of(deviceKeys(b),
                                    [&](const std::string& key) { return std::ranges::find(mine, key) != mine.end(); });
-    }
-
-    // The container of the one local device whose name holds a word of the ASIO driver's own, such as Chord in
-    // "ASIO Chord 1.05"; none when no device or several do.
-    std::string asioContainer(const std::string& driver) const {
-        const auto& d = state_.devices;
-        const auto named = std::ranges::find(d.asio, driver, &DeviceInfo::id);
-        if (named == d.asio.end()) return {};
-        static const std::unordered_set<std::string> kGeneric{"asio", "driver", "usb",   "audio",  "device",    "output", "pro",
-                                                              "hd",   "high",   "speed", "series", "interface", "sound"};
-        const auto lower = [](std::string text) {
-            std::ranges::transform(text, text.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-            return text;
-        };
-        std::vector<std::string> words;
-        std::string word;
-        for (const char c : named->name + " ") {
-            if (std::isalpha(static_cast<unsigned char>(c))) {
-                word += c;
-                continue;
-            }
-            if (word.size() >= 3 && !kGeneric.contains(lower(word))) words.push_back(lower(word));
-            word.clear();
-        }
-        std::string found;
-        for (const auto* list : {&d.wasapi, &d.ks})
-            for (const auto& device : *list) {
-                const auto name = lower(device.name);
-                if (device.container.empty() ||
-                    std::ranges::none_of(words, [&](const std::string& w) { return name.find(w) != std::string::npos; }))
-                    continue;
-                if (!found.empty() && found != device.container) return {};
-                found = device.container;
-            }
-        return found;
     }
 
     static bool holdsDevice(const Zone& z) { return z.engine->snapshot().output.has_value(); }

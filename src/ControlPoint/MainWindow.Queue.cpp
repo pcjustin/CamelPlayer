@@ -12,6 +12,7 @@
 
 #include "FileDetailsWindow.h"
 #include "MenuSelection.h"
+#include "QueueUndo.h"
 #include "UiText.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
@@ -54,24 +55,14 @@ void MainWindow::moveQueueEntries(int step) {
 // Clearing can be undone, as a playlist's edits can: the entries come back, and the one playing plays on where it was.
 void MainWindow::OnQueueClearClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     if (!server_) return;
-    const auto snapshot = server_->snapshot();
-    std::vector<TrackSource> sources;
-    uint64_t index = 0;
-    for (const auto& entry : snapshot.queue.entries) {
-        if (entry.id == snapshot.queueEntryId) index = sources.size();
-        sources.push_back(entry.source);
-    }
-    const auto& playback = snapshot.playback;
-    const bool playing = playback.state == PlaybackState::Playing;
-    const uint64_t frame = playing ? playback.position : 0;
+    const auto cleared = ui::clearedQueue(server_->snapshot());
     Command command;
     command.kind = CommandKind::QueueClear;
     submitCommand(std::move(command));
-    if (!sources.empty()) showQueueCleared(snapshot.selectedZone, sources, index, playing, frame);
+    if (!cleared.sources.empty()) showQueueCleared(cleared);
 }
 
-void MainWindow::showQueueCleared(const std::string& zone, const std::vector<TrackSource>& sources, uint64_t index, bool playing,
-                                  uint64_t frame) {
+void MainWindow::showQueueCleared(const ui::ClearedQueue& cleared) {
     auto bar = PlaylistNotice();
     bar.IsOpen(false);
     bar.Title(tr(L"Queue_Cleared"));
@@ -79,21 +70,9 @@ void MainWindow::showQueueCleared(const std::string& zone, const std::vector<Tra
     bar.Severity(InfoBarSeverity::Informational);
     Button undo;
     undo.Content(box_value(tr(L"Playlist_Undo")));
-    undo.Click([this, zone, sources, index, playing, frame](auto&&, auto&&) {
+    undo.Click([this, cleared](auto&&, auto&&) {
         PlaylistNotice().IsOpen(false);
-        // A queue that was not playing comes back without playing.
-        Command restore;
-        restore.kind = playing ? CommandKind::QueueReplace : CommandKind::QueueAdd;
-        restore.zone = zone;
-        restore.sources = sources;
-        restore.index = index;
-        submitCommand(std::move(restore));
-        if (!playing || !frame) return;
-        Command seek;
-        seek.kind = CommandKind::Seek;
-        seek.zone = zone;
-        seek.frame = frame;
-        submitCommand(std::move(seek));
+        undoClear(cleared);
     });
     StackPanel actions;
     actions.Margin({0, 0, 0, 12});
@@ -103,6 +82,25 @@ void MainWindow::showQueueCleared(const std::string& zone, const std::vector<Tra
     noticeUndo_.reset();
     noticeTimer_.Stop();
     noticeTimer_.Start();
+}
+
+// The entries go back, then, once the Server shows them, take their places around the entry clearing kept.
+winrt::fire_and_forget MainWindow::undoClear(ui::ClearedQueue cleared) {
+    auto strong = get_strong();
+    const auto server = server_;
+    if (!server) co_return;
+    for (auto& command : ui::undoCommands(cleared)) submitCommand(std::move(command));
+    winrt::apartment_context foreground;
+    co_await winrt::resume_background();
+    std::optional<Command> reorder;
+    try {
+        server->waitIdle();
+        reorder = ui::undoReorder(cleared, server->snapshot());
+    } catch (const std::exception& e) {
+        camel::log::warn("queue undo: %s", e.what());
+    }
+    co_await foreground;
+    if (reorder) submitCommand(std::move(*reorder));
 }
 
 winrt::fire_and_forget MainWindow::OnQueueSaveClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {

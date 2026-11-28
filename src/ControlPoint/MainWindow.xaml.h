@@ -10,6 +10,7 @@
 #include "LibraryView.xaml.h"
 #include "PlaylistView.xaml.h"
 #include "QueueCollection.h"
+#include "QueueUndo.h"
 #include "Server/Api/ServerApi.h"
 #include "Server/Playback/Outputs.h"
 #include "Server/Remote/Discovery.h"
@@ -551,8 +552,8 @@ private:
     void showPlaylistNotice(winrt::hstring const& title, winrt::hstring const& message, bool error,
                             std::optional<camel::server::PlaylistUndo> undo = std::nullopt, int64_t playlist = 0);
     void undoPlaylistNotice();
-    void showQueueCleared(const std::string& zone, const std::vector<camel::server::TrackSource>& sources, uint64_t index,
-                          bool playing, uint64_t frame);
+    void showQueueCleared(const ui::ClearedQueue& cleared);
+    winrt::fire_and_forget undoClear(ui::ClearedQueue cleared);
     // Lists the playlists under Playlists in the navigation pane; `then` runs once they are shown.
     winrt::fire_and_forget refreshPlaylists(std::function<void()> then = {});
     void showPlaylistsInNavigation();

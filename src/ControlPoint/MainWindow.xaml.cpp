@@ -36,6 +36,7 @@
 #include "CaptionButtons.h"
 #include "FilePicker.h"
 #include "UiText.h"
+#include "WindowClose.h"
 #include "TrackColumns.h"
 #include "TrimmedText.h"
 #include "ArtworkLoader.h"
@@ -548,9 +549,7 @@ void MainWindow::InitializeComponent() {
         setRefreshing(false); // the pages' timers and the UI timer
         if (replaced_) return;
         server_->setListener({});
-        Command pause; // silences the devices first; a stop would also forget the positions the next start restores
-        pause.kind = CommandKind::PauseAll;
-        submitCommand(std::move(pause));
+        if (auto command = ui::commandOnClose(server_->filesHere())) submitCommand(std::move(*command));
         server_.reset();
     });
     refreshFromServer();

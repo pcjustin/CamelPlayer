@@ -12,6 +12,7 @@
 #include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 
 #include "DialogPlacement.h"
+#include "GroupRows.h"
 #include "UiText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
@@ -1342,21 +1343,6 @@ winrt::fire_and_forget MainWindow::askGroupZones(std::string id) {
     if (first == rows.end()) co_return;
     const bool local = camel::isLocalOutput(zone->backend);
     const std::wstring name(outputMenuLabel(*first));
-    const auto member = [local](const ZoneSnapshot& z, const camel::server::OutputRow& r) {
-        if (local)
-            return z.id == zoneId(r.backend, r.id) || std::ranges::find(z.playback.members, zoneId(r.backend, r.id),
-                                                                        &GroupMemberState::id) != z.playback.members.end();
-        return z.output == r.id ||
-               std::ranges::find(z.playback.receivers, r.id, &ReceiverState::id) != z.playback.receivers.end();
-    };
-    // Windows' container of a device, the physical one; empty when unknown, as for an ASIO driver.
-    const auto container = [&](Backend backend, const std::string& output) {
-        const auto& list = backend == Backend::Ks ? snapshot.devices.ks : snapshot.devices.wasapi;
-        const std::string& device = backend == Backend::Wasapi && output.empty() ? snapshot.devices.defaultWasapi : output;
-        const auto found = std::ranges::find(list, device, &DeviceInfo::id);
-        return backend == Backend::Asio || found == list.end() ? std::string() : found->container;
-    };
-    const std::string own = container(zone->backend, zone->output);
     ContentDialog dialog;
     ui::placeDialog(dialog, ContentLayout().XamlRoot());
     dialog.Title(box_value(ui::format(L"Zone_GroupTitle", {name})));
@@ -1367,24 +1353,16 @@ winrt::fire_and_forget MainWindow::askGroupZones(std::string id) {
     explanation.TextWrapping(TextWrapping::Wrap);
     content.Children().Append(explanation);
     std::vector<std::pair<std::string, CheckBox>> boxes;
-    for (const auto& row : rows) {
-        if ((local ? !camel::isLocalOutput(row.backend) : row.backend != Backend::AirPlay) || !row.enabled ||
-            (row.backend == zone->backend && row.id == zone->output))
-            continue;
-        const auto holder = std::ranges::find_if(snapshot.zones, [&](const ZoneSnapshot& z) {
-            return z.id != id && z.playback.state == PlaybackState::Playing && member(z, row);
-        });
-        const bool held = holder != snapshot.zones.end();
-        const bool same = local && !own.empty() && container(row.backend, row.id) == own;
+    for (const auto& g : ui::groupRows(snapshot, rows, *zone)) {
         CheckBox box;
-        box.Content(box_value(
-            held   ? ui::format(L"Zone_ReceiverInUse", {std::wstring(outputMenuText(row)), std::wstring(ui::utf8(holder->name))})
-            : same ? ui::format(L"Zone_SameDevice", {std::wstring(outputMenuText(row))})
-                   : outputMenuText(row)));
-        box.IsChecked(member(*zone, row));
-        box.IsEnabled(row.connected && (local || row.unsupported.empty()) && !held && !same);
+        box.Content(box_value(!g.heldBy.empty() ? ui::format(L"Zone_ReceiverInUse", {std::wstring(outputMenuText(g.row)),
+                                                                                     std::wstring(ui::utf8(g.heldBy))})
+                              : g.same          ? ui::format(L"Zone_SameDevice", {std::wstring(outputMenuText(g.row))})
+                                                : outputMenuText(g.row)));
+        box.IsChecked(g.checked);
+        box.IsEnabled(g.enabled);
         content.Children().Append(box);
-        boxes.emplace_back(zoneId(row.backend, row.id), box);
+        boxes.emplace_back(g.zone, box);
     }
     ScrollViewer scroll;
     scroll.MaxHeight(420);

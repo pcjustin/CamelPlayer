@@ -31,6 +31,12 @@ struct OutputRow {
 // Every device found and every saved one, by backend; "Windows default device" first.
 std::vector<OutputRow> outputRows(const Settings& s, const DeviceCatalog& devices);
 
+// The hardware an output of this computer plays to (docs/Plan.md §5.12): a local device by Windows' container ID, which
+// one DAC has through WASAPI and Kernel Streaming alike; an ASIO driver by the one device whose name holds a word of the
+// driver's own, as no container is known for it; "Windows default device" by the device it follows. Any other output,
+// and a driver that names no device or several, is a device of its own.
+std::string localDeviceKey(const DeviceCatalog& devices, Backend backend, const std::string& output);
+
 // The output in use's ID, as its row has it.
 const std::string& outputInUse(const Settings& s);
 

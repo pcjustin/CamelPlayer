@@ -5,6 +5,8 @@
 #include "Server/Playback/Outputs.h"
 
 #include <algorithm>
+#include <cctype>
+#include <unordered_set>
 
 #include "Server/Network/HQPlayer.h"
 
@@ -282,6 +284,59 @@ std::vector<OutputRow> outputRows(const Settings& s, const DeviceCatalog& device
                 add(backend, saved.id, {}, devices.revision == 0, {});
     }
     return rows;
+}
+
+namespace {
+
+// The container of the one local device whose name holds a word of the ASIO driver's own, such as Chord in
+// "ASIO Chord 1.05"; none when no device or several do.
+std::string asioContainer(const DeviceCatalog& d, const std::string& driver) {
+    const auto named = std::ranges::find(d.asio, driver, &DeviceInfo::id);
+    if (named == d.asio.end()) return {};
+    static const std::unordered_set<std::string> kGeneric{"asio", "driver", "usb",   "audio",  "device",    "output", "pro",
+                                                          "hd",   "high",   "speed", "series", "interface", "sound"};
+    const auto lower = [](std::string text) {
+        std::ranges::transform(text, text.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        return text;
+    };
+    std::vector<std::string> words;
+    std::string word;
+    for (const char c : named->name + " ") {
+        if (std::isalpha(static_cast<unsigned char>(c))) {
+            word += c;
+            continue;
+        }
+        if (word.size() >= 3 && !kGeneric.contains(lower(word))) words.push_back(lower(word));
+        word.clear();
+    }
+    std::string found;
+    for (const auto* list : {&d.wasapi, &d.ks})
+        for (const auto& device : *list) {
+            const auto name = lower(device.name);
+            if (device.container.empty() ||
+                std::ranges::none_of(words, [&](const std::string& w) { return name.find(w) != std::string::npos; }))
+                continue;
+            if (!found.empty() && found != device.container) return {};
+            found = device.container;
+        }
+    return found;
+}
+
+} // namespace
+
+std::string localDeviceKey(const DeviceCatalog& d, Backend backend, const std::string& output) {
+    const auto containerOf = [](const std::vector<DeviceInfo>& list, const std::string& id) {
+        const auto found = std::ranges::find(list, id, &DeviceInfo::id);
+        return found == list.end() ? std::string() : found->container;
+    };
+    std::string container;
+    if (backend == Backend::Wasapi)
+        container = containerOf(d.wasapi, output.empty() ? d.defaultWasapi : output);
+    else if (backend == Backend::Ks)
+        container = containerOf(d.ks, output);
+    else if (backend == Backend::Asio)
+        container = asioContainer(d, output);
+    return container.empty() ? zoneId(backend, output) : "container:" + container;
 }
 
 const std::string& outputInUse(const Settings& s) {
