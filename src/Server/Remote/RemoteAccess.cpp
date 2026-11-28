@@ -83,7 +83,9 @@ struct RemoteAccess::Impl {
         served.serverName = name;
         served.appVersion = options.appVersion;
         served.calls = [this](const std::string& call, const nlohmann::json&) { return updateCall(call); };
-        served.trusts = [this](const std::string& computer, const std::string& proof) { return trusts(computer, proof); };
+        served.trusts = [this](const std::string& computer, const std::string& challenge, const std::string& answer) {
+            return trusts(computer, challenge, answer);
+        };
         if (!options.data.empty()) {
             served.uploads = options.data / L"uploads";
             served.pairings = Pairings::fileIn(options.data);
@@ -115,11 +117,12 @@ struct RemoteAccess::Impl {
         log::info("Server API: other computers may no longer control this one");
     }
 
-    // A computer this one paired with, as a Control point, proves it with the hash of the token it gave this one.
-    bool trusts(const std::string& computer, const std::string& proof) const {
+    // A computer this one paired with, as a Control point, proves it with the hash of the token it gave this one,
+    // answering a challenge with it.
+    bool trusts(const std::string& computer, const std::string& challenge, const std::string& answer) const {
         if (options.data.empty()) return false;
         const auto kept = ServerTokens(options.data / L"server-tokens").token(computer);
-        return kept && Pairings::proofOf(*kept) == proof;
+        return kept && Pairings::answerTo(challenge, Pairings::proofOf(*kept)) == answer;
     }
 
     template <class F> auto withApi(F&& f) const {

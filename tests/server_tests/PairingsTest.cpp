@@ -64,7 +64,8 @@ TEST(Pairings, FiveWrongCodesStopPairingForFiveMinutes) {
 TEST(Pairings, ANameAPairedDeviceHasIsAskedToChange) {
     Pairings pairings({});
     ASSERT_FALSE(pairings.pair("Study PC", "", kNow).token.empty());
-    const auto taken = pairings.pair("study pc", "", kNow);
+    EXPECT_EQ(pairings.pair("study pc", "", kNow).error, "codeNeeded") << "the names are told only with a code";
+    const auto taken = pairings.pair("study pc", pairings.newCode(kNow), kNow);
     EXPECT_EQ(taken.error, "nameTaken");
     EXPECT_EQ(taken.suggestion, "study pc (2)");
     ASSERT_FALSE(pairings.pair("Study PC (2)", pairings.newCode(kNow), kNow).token.empty());

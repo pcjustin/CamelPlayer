@@ -640,7 +640,19 @@ RemoteServer::Paired RemoteServer::pair(const std::string& host, uint16_t port, 
     json asked{{"name", name}};
     if (!code.empty()) asked["code"] = code;
     if (!from.server.empty()) asked["server"] = from.server;
-    if (!from.proof.empty()) asked["proof"] = from.proof;
+    try {
+        return askToPair(impl, host, asked, timeout);
+    } catch (const PairingRefused& refused) {
+        // Introduced, it answers the challenge the Server asks with its proof, which is never sent itself.
+        if (refused.code != "codeNeeded" || refused.challenge.empty() || from.proof.empty()) throw;
+        asked["challenge"] = refused.challenge;
+        asked["proof"] = Pairings::answerTo(refused.challenge, from.proof);
+        return askToPair(impl, host, asked, timeout);
+    }
+}
+
+RemoteServer::Paired RemoteServer::askToPair(const Impl& impl, const std::string& host, const json& asked,
+                                             std::chrono::milliseconds timeout) {
     const SOCKET s = impl.connect();
     const auto body = asked.dump();
     std::string rest;
@@ -660,7 +672,7 @@ RemoteServer::Paired RemoteServer::pair(const std::string& host, uint16_t port, 
     if (parsed.second == "200") return {reply.at("token").get<std::string>(), reply.at("device").get<std::string>()};
     const auto& error = reply.at("error");
     throw PairingRefused(error.value("code", std::string("refused")), error.value("suggestion", std::string()),
-                         error.value("until", int64_t{0}));
+                         error.value("until", int64_t{0}), error.value("challenge", std::string()));
 }
 
 std::string RemoteServer::pairingCode() {

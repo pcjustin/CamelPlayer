@@ -17,6 +17,8 @@
 #include "Common/util/Text.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
+#include "Server/Network/SocketWait.h"
+#include "Server/Remote/Connection.h"
 #include "Server/Remote/Pairings.h"
 #include "Server/Remote/RemoteAccess.h"
 #include "Server/Remote/RemoteServer.h"
@@ -309,4 +311,40 @@ TEST_F(SwitchingRolesTest, TheNameChosenIsServedAndTheControlPointsLearnIt) {
     a.local->submit(apply);
     EXPECT_TRUE(within([&] { return point->serverName() == "Office"; }, 20s));
     EXPECT_EQ(point->link(), IServer::Link::Connected);
+}
+
+namespace {
+
+// The status line of the Server's answer to a pairing request with `body`, as a computer on the LAN would send it.
+std::string pairedBy(uint16_t port, const std::string& body) {
+    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connectWithin(s, reinterpret_cast<sockaddr*>(&address), sizeof(address), 2s) != Reach::Connected) return {};
+    u_long blocking = 0;
+    ioctlsocket(s, FIONBIO, &blocking);
+    remote::sendAll(s, "POST /pair HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: " +
+                           std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+    std::string rest;
+    const auto head = remote::readHead(s, rest, 16384, 5s);
+    closesocket(s);
+    return head ? head->substr(0, head->find("\r\n")) : std::string();
+}
+
+} // namespace
+
+// What one computer that paired sends to pair the other way does not pair a third: a request seen on the network, or
+// the proof read from its files, is no good again (CR3-R02-03).
+TEST_F(SwitchingRolesTest, APairingRequestSeenOnceDoesNotPairAnotherDevice) {
+    RemoteServer::pair("127.0.0.1", a.port, "Laptop", "");
+    pairWith(a, b);
+    const auto seen = RemoteServer::introduction(b.data, a.id());
+    ASSERT_FALSE(seen.proof.empty());
+    EXPECT_EQ(codeOf([&] { pairWith(b, a); }), "paired");
+    const nlohmann::json replay{{"name", "Eavesdropper"}, {"server", seen.server}, {"proof", seen.proof}};
+    EXPECT_TRUE(pairedBy(a.port, replay.dump()).starts_with("HTTP/1.1 403")) << "paired by a replay";
+    EXPECT_FALSE(std::ranges::any_of(a.access->pairedDevices(),
+                                     [](const auto& d) { return d.value("name", std::string()) == "Eavesdropper"; }));
 }

@@ -15,6 +15,7 @@
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -645,4 +646,152 @@ TEST_F(RemoteServerTest, ALibraryRebuildNamesTheControlPointThatAskedForIt) {
     EXPECT_EQ(notice.kind, "libraryRebuilt");
     EXPECT_EQ(notice.name, "Test Control");
     EXPECT_EQ(notice.device, remote->device());
+}
+
+namespace {
+
+SOCKET connectTo(uint16_t port, int receiveBuffer = 0) {
+    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (receiveBuffer) setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&receiveBuffer), sizeof(receiveBuffer));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    EXPECT_EQ(connectWithin(s, reinterpret_cast<sockaddr*>(&address), sizeof(address), std::chrono::seconds(2)),
+              Reach::Connected);
+    u_long blocking = 0;
+    ioctlsocket(s, FIONBIO, &blocking);
+    return s;
+}
+
+// The head of the Server's answer to `request`, or nothing when it closed the connection without one.
+std::optional<std::string> answerTo(uint16_t port, const std::string& request) {
+    const SOCKET s = connectTo(port);
+    remote::sendAll(s, request);
+    std::string rest;
+    auto head = remote::readHead(s, rest, 16384, std::chrono::seconds(5));
+    closesocket(s);
+    return head;
+}
+
+std::string pairRequest(const std::string& body, const std::string& length = {}) {
+    return "POST /pair HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: " +
+           (length.empty() ? std::to_string(body.size()) : length) + "\r\nConnection: close\r\n\r\n" + body;
+}
+
+} // namespace
+
+// A pairing request that is not one is answered 400, as any other malformed request is, not dropped (CR3-R02-04).
+TEST_F(RemoteServerTest, AMalformedPairingRequestIsAnsweredWithBadRequest) {
+    for (const auto& request : {pairRequest("not json"), pairRequest(R"({"code":"123456"})"), pairRequest(R"({"name":7})"),
+                                pairRequest("{}", "99999999999999999999999")}) {
+        const auto head = answerTo(api->port(), request);
+        ASSERT_TRUE(head) << request;
+        EXPECT_TRUE(head->starts_with("HTTP/1.1 400")) << request << "\n" << *head;
+    }
+    EXPECT_TRUE(remote->connected());
+}
+
+// A computer without a code learns nothing of the paired devices: a name already paired is told only to one that may
+// pair (CR3-R02-05).
+TEST_F(RemoteServerTest, APairingWithoutACodeIsNotToldWhichNamesArePaired) {
+    try {
+        RemoteServer::pair("127.0.0.1", api->port(), "Test Control", "");
+        FAIL() << "paired without a code";
+    } catch (const PairingRefused& e) {
+        EXPECT_EQ(e.code, "codeNeeded");
+        EXPECT_TRUE(e.suggestion.empty());
+    }
+    try {
+        RemoteServer::pair("127.0.0.1", api->port(), "Test Control", "000000");
+        FAIL() << "paired with a wrong code";
+    } catch (const PairingRefused& e) {
+        EXPECT_EQ(e.code, "wrongCode");
+    }
+    const auto code = remote->pairingCode();
+    try {
+        RemoteServer::pair("127.0.0.1", api->port(), "Test Control", code);
+        FAIL() << "paired under a name taken";
+    } catch (const PairingRefused& e) {
+        EXPECT_EQ(e.code, "nameTaken");
+    }
+    EXPECT_FALSE(RemoteServer::pair("127.0.0.1", api->port(), "Laptop", code).token.empty()) << "the code is still good";
+}
+
+// A playlist a Control point sends is imported and its upload removed, as an export and a diagnostic bundle are
+// (CR3-R02-06).
+TEST_F(RemoteServerTest, AnImportedPlaylistsUploadIsRemoved) {
+    const auto tracks = local->browseTracks(0, 10, std::nullopt).tracks;
+    const auto playlist = dir / "list.m3u8";
+    std::ofstream(playlist) << "#EXTM3U\n" << tracks.at(0).path << "\n";
+    EXPECT_EQ(remote->importPlaylist(playlist).added, 1);
+    std::error_code error;
+    for (const auto& left : std::filesystem::directory_iterator(dir / "data" / "uploads", error))
+        ADD_FAILURE() << "left in the uploads: " << left.path().filename().string();
+}
+
+// Connections that never send a request are few at a time: those past the limit close at once, rather than each
+// holding a thread for ten seconds, and paired devices still connect (CR3-R02-02).
+TEST_F(RemoteServerTest, ConnectionsThatSayNothingAreLimited) {
+    std::vector<SOCKET> idle;
+    idle.reserve(100);
+    for (int i = 0; i < 100; ++i) idle.push_back(connectTo(api->port()));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    size_t closed = 0;
+    for (const SOCKET s : idle) {
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(s, &readable);
+        timeval none{0, 0};
+        char byte = 0;
+        if (select(0, &readable, nullptr, nullptr, &none) == 1 && recv(s, &byte, 1, 0) <= 0) ++closed;
+    }
+    EXPECT_GE(closed, 60U) << "idle connections the Server closed at once";
+    for (const SOCKET s : idle) closesocket(s);
+    EXPECT_TRUE(connect()->connected());
+    EXPECT_TRUE(remote->connected());
+}
+
+// A pairing notice to a Control point that stopped reading holds up neither the Server's commands nor its other
+// connections: the notice is not sent under the lock the Server's events take (CR3-R02-01).
+TEST_F(RemoteServerTest, APairingNoticeToAControlPointThatStoppedReadingHoldsUpNoCommand) {
+    const SOCKET stalled = connectTo(api->port(), 1024);
+    remote::sendAll(stalled, "GET /api HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
+                             "Authorization: Bearer " +
+                                 token + "\r\n\r\n");
+    // Large queues come and go until the Server's sends to it stand still.
+    const auto tracks = local->browseTracks(0, 10, std::nullopt).tracks;
+    Command add;
+    add.kind = CommandKind::QueueAdd;
+    for (int i = 0; i < 2000; ++i) add.sources.emplace_back(tracks.at(size_t(i) % tracks.size()).path);
+    Command clear;
+    clear.kind = CommandKind::QueueClear;
+    for (int i = 0; i < 30; ++i) {
+        local->submit(add);
+        local->waitIdle();
+        local->submit(clear);
+        local->waitIdle();
+    }
+    local->waitIdle();
+    auto pairing = std::async(std::launch::async, [&] {
+        for (int i = 0; i < 5; ++i) {
+            try {
+                RemoteServer::pair("127.0.0.1", api->port(), "Laptop", "000000", {}, std::chrono::seconds(30));
+            } catch (const std::exception&) {
+            }
+        }
+    });
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    auto command = std::async(std::launch::async, [&] {
+        Command stop;
+        stop.kind = CommandKind::Stop;
+        local->submit(stop);
+        local->waitIdle();
+    });
+    const bool done = command.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+    closesocket(stalled);
+    command.get();
+    pairing.get();
+    EXPECT_TRUE(done) << "a command waited on the notice";
 }

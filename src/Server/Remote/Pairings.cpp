@@ -129,17 +129,9 @@ Pairings::Answer Pairings::pair(const std::string& name, const std::string& code
         answer.stoppedUntil = stoppedUntil_;
         return answer;
     }
-    const auto taken = [this](const std::string& n) {
-        return std::ranges::any_of(stored_, [&](const Stored& s) { return lower(s.device.name) == lower(n); });
-    };
-    if (name.empty() || taken(name)) {
-        answer.error = "nameTaken";
-        const std::string base = name.empty() ? std::string("Control point") : name;
-        answer.suggestion = base;
-        for (int n = 2; taken(answer.suggestion); ++n) answer.suggestion = base + " (" + std::to_string(n) + ")";
-        return answer;
-    }
-    if ((damaged_ || !stored_.empty()) && !trusted) {
+    // The code first: a device that may not pair is not told which names the paired ones have.
+    const bool needsCode = (damaged_ || !stored_.empty()) && !trusted;
+    if (needsCode) {
         if (code.empty()) {
             answer.error = "codeNeeded";
             return answer;
@@ -155,8 +147,18 @@ Pairings::Answer Pairings::pair(const std::string& name, const std::string& code
             }
             return answer;
         }
-        code_.reset();
     }
+    const auto taken = [this](const std::string& n) {
+        return std::ranges::any_of(stored_, [&](const Stored& s) { return lower(s.device.name) == lower(n); });
+    };
+    if (name.empty() || taken(name)) {
+        answer.error = "nameTaken";
+        const std::string base = name.empty() ? std::string("Control point") : name;
+        answer.suggestion = base;
+        for (int n = 2; taken(answer.suggestion); ++n) answer.suggestion = base + " (" + std::to_string(n) + ")";
+        return answer;
+    }
+    if (needsCode) code_.reset();
     wrong_ = 0;
     const auto id = randomBytes<8>();
     const auto token = randomBytes<32>();
@@ -212,6 +214,20 @@ std::optional<std::string> Pairings::proofFor(const std::string& server) const {
 
 std::string Pairings::proofOf(const std::string& token) {
     return sha256(token);
+}
+
+std::string Pairings::challenge() {
+    const auto bytes = randomBytes<16>();
+    return hex(bytes.data(), bytes.size());
+}
+
+std::string Pairings::answerTo(const std::string& challenge, const std::string& proof) {
+    std::array<uint8_t, 32> digest{};
+    if (!BCRYPT_SUCCESS(BCryptHash(BCRYPT_HMAC_SHA256_ALG_HANDLE, reinterpret_cast<PUCHAR>(const_cast<char*>(proof.data())),
+                                   ULONG(proof.size()), reinterpret_cast<PUCHAR>(const_cast<char*>(challenge.data())),
+                                   ULONG(challenge.size()), digest.data(), ULONG(digest.size()))))
+        throw std::runtime_error("pairing: HMAC-SHA-256 failed");
+    return hex(digest.data(), digest.size());
 }
 
 std::filesystem::path Pairings::fileIn(const std::filesystem::path& data) {

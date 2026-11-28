@@ -13,6 +13,8 @@
 #include <stdexcept>
 #include <thread>
 
+#include <wil/resource.h>
+
 #include "Common/util/Log.h"
 #include "Common/util/ReadWholeFile.h"
 #include "Common/util/Text.h"
@@ -37,6 +39,9 @@ constexpr size_t kMaxMessage = size_t{4} * 1024 * 1024;
 constexpr size_t kMaxUpload = size_t{64} * 1024 * 1024;
 constexpr auto kHeadTimeout = std::chrono::seconds(10);
 constexpr auto kBodyTimeout = std::chrono::seconds(60);
+constexpr size_t kMostWaiting = 64, kMostWaitingFromOne = 16;
+constexpr size_t kMostChallenges = 64;
+constexpr int64_t kChallengeLifetimeMs = 60000;
 
 void respond(SOCKET s, int status, const char* reason, const std::string& type, const std::string& body,
              const std::string& extra = {}) {
@@ -90,6 +95,8 @@ struct ApiServer::Impl {
         std::string device; // the paired device it belongs to
         std::thread thread;
         bool done = false;
+        uint32_t address = 0; // the peer's IPv4 address
+        bool waiting = true;  // its request's head has not come yet
     };
 
     Impl(LocalServer& s, Options o) : server(s), options(std::move(o)), pairings(options.pairings) {}
@@ -102,6 +109,7 @@ struct ApiServer::Impl {
     uint16_t port = 0;
     mutable std::mutex mutex;
     std::map<uint64_t, Client> clients;
+    std::map<std::string, int64_t> challenges; // asked of computers introducing themselves, until when each is good
     struct Following {
         std::string zone;
         uint64_t serial = 0; // its connection's count, as calls are answered in no fixed order
@@ -139,7 +147,9 @@ struct ApiServer::Impl {
 
     void accept() {
         for (;;) {
-            const SOCKET s = ::accept(listener, nullptr, nullptr);
+            sockaddr_in peer{};
+            int peerLength = sizeof(peer);
+            const SOCKET s = ::accept(listener, reinterpret_cast<sockaddr*>(&peer), &peerLength);
             std::lock_guard lock(mutex);
             if (stopping) {
                 if (s != kNoSocket) closesocket(s);
@@ -154,9 +164,23 @@ struct ApiServer::Impl {
                 it->second.thread.join();
                 it = clients.erase(it);
             }
+            // Connections that have not said what they want yet each hold a thread for up to kHeadTimeout: only a few
+            // at a time from one address, and not many from all.
+            const uint32_t address = peer.sin_addr.s_addr;
+            size_t waiting = 0, fromAddress = 0;
+            for (const auto& [other, c] : clients)
+                if (!c.done && c.waiting) {
+                    ++waiting;
+                    fromAddress += c.address == address;
+                }
+            if (waiting >= kMostWaiting || fromAddress >= kMostWaitingFromOne) {
+                closesocket(s);
+                continue;
+            }
             const auto id = ++lastClient;
             auto& client = clients[id];
             client.socket = s;
+            client.address = address;
             client.thread = std::thread([this, id, s] { serve(id, s); });
         }
     }
@@ -173,6 +197,10 @@ struct ApiServer::Impl {
         std::string rest;
         try {
             const auto head = readHead(s, rest, kMaxHead, kHeadTimeout);
+            {
+                std::lock_guard lock(mutex);
+                clients[id].waiting = false;
+            }
             if (head) {
                 const auto request = websocket::parseHead(*head);
                 const std::string path = request.second.substr(0, request.second.find('?'));
@@ -190,6 +218,10 @@ struct ApiServer::Impl {
                 }
             }
         } catch (const std::invalid_argument&) {
+            respondError(s, 400, "Bad Request", std::current_exception());
+        } catch (const std::out_of_range&) {
+            respondError(s, 400, "Bad Request", std::current_exception());
+        } catch (const json::exception&) {
             respondError(s, 400, "Bad Request", std::current_exception());
         } catch (const std::exception& e) {
             log::warn("Server API: %s", e.what());
@@ -209,13 +241,20 @@ struct ApiServer::Impl {
             return asked.contains(key) && asked[key].is_string() ? asked[key].get<std::string>() : std::string();
         };
         const auto computer = text("server");
+        const auto challenge = text("challenge");
         const auto proof = text("proof");
-        const bool trusted = !computer.empty() && !proof.empty() && options.trusts && options.trusts(computer, proof);
+        const bool trusted = !computer.empty() && !proof.empty() && options.trusts && takeChallenge(challenge) &&
+                             options.trusts(computer, challenge, proof);
         const auto answer = pairings.pair(asked.at("name").get<std::string>(), text("code"), nowMs(), computer, trusted);
+        // Told outside the lock the Server's events take: a Control point that stopped reading holds up this send alone.
         if (answer.stoppedNow) {
-            std::lock_guard lock(mutex);
-            for (auto& [client, c] : clients)
-                if (c.session) c.session->notify({{"kind", "pairingStopped"}, {"until", answer.stoppedUntil}});
+            std::vector<std::shared_ptr<ApiSession>> told;
+            {
+                std::lock_guard lock(mutex);
+                for (auto& [client, c] : clients)
+                    if (c.session) told.push_back(c.session);
+            }
+            for (const auto& session : told) session->notify({{"kind", "pairingStopped"}, {"until", answer.stoppedUntil}});
         }
         if (!answer.token.empty()) {
             respond(s, 200, "OK", "application/json", json{{"token", answer.token}, {"device", answer.device}}.dump());
@@ -223,6 +262,7 @@ struct ApiServer::Impl {
         }
         auto error = errorBody(answer.error.c_str(), "pairing refused: " + answer.error);
         if (!answer.suggestion.empty()) error["error"]["suggestion"] = answer.suggestion;
+        if (answer.error == "codeNeeded" && !computer.empty() && options.trusts) error["error"]["challenge"] = newChallenge();
         if (answer.stoppedUntil) error["error"]["until"] = answer.stoppedUntil;
         const bool stopped = answer.error == "stopped" || answer.stoppedNow;
         const bool taken = answer.error == "nameTaken";
@@ -234,6 +274,27 @@ struct ApiServer::Impl {
                 : taken ? "Conflict"
                         : "Forbidden",
                 "application/json", error.dump());
+    }
+
+    // A challenge for a computer introducing itself, good once for a minute; the oldest go when many are out.
+    std::string newChallenge() {
+        std::lock_guard lock(mutex);
+        const int64_t now = nowMs();
+        std::erase_if(challenges, [&](const auto& c) { return c.second < now; });
+        while (challenges.size() >= kMostChallenges)
+            challenges.erase(std::ranges::min_element(challenges, {}, [](const auto& c) { return c.second; }));
+        auto challenge = Pairings::challenge();
+        challenges[challenge] = now + kChallengeLifetimeMs;
+        return challenge;
+    }
+
+    bool takeChallenge(const std::string& challenge) {
+        std::lock_guard lock(mutex);
+        const auto found = challenges.find(challenge);
+        if (found == challenges.end()) return false;
+        const bool fresh = found->second >= nowMs();
+        challenges.erase(found);
+        return fresh;
     }
 
     // The calls of pairing, which every paired device may make (docs/Plan.md 17.8).
@@ -378,6 +439,10 @@ struct ApiServer::Impl {
             } else if (request.first == "POST" && path == "/playlist") {
                 const auto file = uploadPath(std::filesystem::path(toWide(textOf(query, "name"))).filename());
                 std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
+                const auto removeUpload = wil::scope_exit([&] {
+                    std::error_code ignored;
+                    std::filesystem::remove(file, ignored);
+                });
                 respond(s, 200, "OK", "application/json", json(server.importPlaylist(file)).dump());
             } else if (request.first == "GET" && path == "/playlist") {
                 const auto file = uploadPath(L"export.m3u8");

@@ -28,11 +28,12 @@ public:
 // The Server refused to pair: "codeNeeded", "wrongCode", "stopped" (until `until`) or "nameTaken" (`suggestion` is free).
 class PairingRefused : public std::runtime_error {
 public:
-    PairingRefused(std::string why, std::string free, int64_t stoppedUntil)
+    PairingRefused(std::string why, std::string free, int64_t stoppedUntil, std::string asked = {})
         : std::runtime_error("Server API: pairing refused: " + why), code(std::move(why)), suggestion(std::move(free)),
-          until(stoppedUntil) {}
+          until(stoppedUntil), challenge(std::move(asked)) {}
     std::string code, suggestion;
     int64_t until = 0;
+    std::string challenge; // what an introduced computer answers to pair without a code
 };
 
 // The Server serves no API version this Control point speaks (docs/Plan.md §17.8): `serverOlder` when the Server needs
@@ -191,6 +192,8 @@ public:
 
 private:
     struct Impl;
+    static Paired askToPair(const Impl& impl, const std::string& host, const nlohmann::json& asked,
+                            std::chrono::milliseconds timeout);
     std::shared_ptr<Impl> impl_;
 };
 

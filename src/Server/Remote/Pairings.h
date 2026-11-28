@@ -56,6 +56,9 @@ public:
     // the token's SHA-256, which that computer can work out from the token it keeps.
     std::optional<std::string> proofFor(const std::string& server) const;
     static std::string proofOf(const std::string& token);
+    // The proof is never sent itself: the Server asks a fresh challenge each time, answered with the proof's HMAC of it.
+    static std::string challenge();
+    static std::string answerTo(const std::string& challenge, const std::string& proof);
     static std::filesystem::path fileIn(const std::filesystem::path& data);
 
 private:
