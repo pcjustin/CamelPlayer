@@ -41,7 +41,6 @@
 #include "TrimmedText.h"
 #include "ArtworkLoader.h"
 #include "Common/settings/Settings.h"
-#include "Common/util/ChosenDataFolder.h"
 #include "Common/util/DataMove.h"
 #include "Common/util/FolderWalk.h"
 #include "Common/util/Log.h"
@@ -2209,12 +2208,13 @@ winrt::fire_and_forget MainWindow::offerDataMove(std::filesystem::path current, 
     dialog.CloseButtonText(tr(L"Move_Cancel"));
     dialog.DefaultButton(ContentDialogButton::Close);
     if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) co_return;
-    // Nothing restarts unless the choice, or the move left for the next start, was written.
-    if (holds ? !camel::chooseDataFolder(chosen) : !camel::leaveMovePending(current, chosen)) {
+    // Taken at the next start, the data in the folder chosen too, so that this window's last writes stay in its own
+    // folder; nothing restarts unless that was noted.
+    if (!camel::leaveMovePending(current, chosen)) {
         ContentDialog failed;
         ui::placeDialog(failed, ContentLayout().XamlRoot());
         failed.Title(box_value(tr(L"Move_RefusedTitle")));
-        failed.Content(box_value(holds ? tr(L"Move_NotKept") : ui::format(L"Move_NotLeft", {current.wstring()})));
+        failed.Content(box_value(ui::format(L"Move_NotLeft", {current.wstring()})));
         failed.CloseButtonText(tr(L"Move_Close"));
         co_await ui::showDialog(failed);
         co_return;

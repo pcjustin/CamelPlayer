@@ -117,6 +117,15 @@ std::string applyPendingMove(const std::filesystem::path& data) {
     std::filesystem::remove(marker, error); // tried once: a move ended by a power cut leaves the data where it was
     if (to.empty()) return {};
     applySavedLanguage();
+    // A folder that already holds data is used as it is, and the data here is left alone.
+    if (camel::holdsData(to)) {
+        if (camel::chooseDataFolder(to))
+            return "data folder: using the data in " + camel::toUtf8(to.wstring()) + ", " + camel::toUtf8(data.wstring()) +
+                   " left as it was";
+        const auto text = ui::format(L"Move_Failed", {to.wstring(), L"the choice cannot be written to the registry"});
+        MessageBoxW(nullptr, text.c_str(), L"CamelPlayer", MB_ICONWARNING | MB_OK);
+        return "data folder: not using " + camel::toUtf8(to.wstring()) + ": the choice cannot be written to the registry";
+    }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     winrt::com_ptr<IProgressDialog> progress;
     if (SUCCEEDED(CoCreateInstance(CLSID_ProgressDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(progress.put())))) {

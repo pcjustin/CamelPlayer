@@ -400,7 +400,6 @@ Details: {0}</value></data>
   <data name="Move_RefusedNetwork" xml:space="preserve"><value>{0} is on another computer. The library can only be kept on a drive of this computer, such as an internal or a USB drive.</value></data>
   <data name="Move_RefusedNoRoom" xml:space="preserve"><value>The drive of {0} has less free space than the data takes ({1}).</value></data>
   <data name="Move_NotLeft" xml:space="preserve"><value>CamelPlayer could not write in {0}, where it notes the move for its next start. Nothing was changed; check that the folder can be written and try again.</value></data>
-  <data name="Move_NotKept" xml:space="preserve"><value>CamelPlayer could not keep the new location in the registry. Nothing was changed.</value></data>
   <data name="Move_ConfirmTitle" xml:space="preserve"><value>Move the data?</value></data>
   <data name="Move_ConfirmText" xml:space="preserve"><value>CamelPlayer restarts and copies its settings, library, covers and logs ({0}) to {1}. It checks the copy before removing them from {2}. Playback stops meanwhile.</value></data>
   <data name="Move_ConfirmPrimary" xml:space="preserve"><value>Move and restart</value></data>
