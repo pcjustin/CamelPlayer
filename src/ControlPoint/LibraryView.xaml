@@ -455,11 +455,13 @@
         </Grid>
 
         <GridView x:Name="AlbumGrid" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="Extended"
-                  IsItemClickEnabled="True" ItemClick="OnAlbumClick" Visibility="Collapsed" SizeChanged="OnAlbumGridSizeChanged">
+                  IsItemClickEnabled="True" ItemClick="OnAlbumClick" Visibility="Collapsed" SizeChanged="OnAlbumGridSizeChanged"
+                  PreviewKeyDown="OnTilesKeyDown">
             <!-- On the Folders grid, the folder's own tracks as rows under its subfolders' tiles. -->
             <GridView.Footer>
                 <ListView x:Name="FolderTracks" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" ItemTemplate="{StaticResource FolderRowTemplate}"
                           SelectionMode="Extended" IsItemClickEnabled="True" ItemClick="OnFolderItemClick" Visibility="Collapsed" Margin="0,12,0,0"
+                          PreviewKeyDown="OnFolderTracksKeyDown"
                           ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" />
             </GridView.Footer>
         </GridView>

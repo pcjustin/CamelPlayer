@@ -1181,6 +1181,29 @@ void LibraryView::OnTreeDoubleTapped(Windows::Foundation::IInspectable const& se
     e.Handled(true);
 }
 
+// On the Folders grid the folder's own tracks follow its subfolders' tiles as the list's rows follow them: Down from the
+// last row of tiles goes on to the first track.
+void LibraryView::OnTilesKeyDown(Windows::Foundation::IInspectable const&, Input::KeyRoutedEventArgs const& e) {
+    if (!folderTiles_ || e.Key() != Windows::System::VirtualKey::Down || FolderTracks().Items().Size() == 0) return;
+    const auto tile = e.OriginalSource().try_as<GridViewItem>();
+    const auto last = AlbumGrid().ContainerFromIndex(int32_t(AlbumGrid().Items().Size()) - 1).try_as<UIElement>();
+    if (!tile || !last) return;
+    const auto top = [this](UIElement const& element) { return element.TransformToVisual(AlbumGrid()).TransformPoint({}).Y; };
+    if (top(tile) < top(last)) return;
+    const auto first = FolderTracks().ContainerFromIndex(0).try_as<Control>();
+    e.Handled(first ? first.Focus(FocusState::Keyboard) : FolderTracks().Focus(FocusState::Keyboard));
+}
+
+// Up from the first track, and Shift+Tab from any, go back to the tile last focused.
+void LibraryView::OnFolderTracksKeyDown(Windows::Foundation::IInspectable const&, Input::KeyRoutedEventArgs const& e) {
+    if (!folderTiles_) return;
+    const auto key = e.Key();
+    const bool up = key == Windows::System::VirtualKey::Up &&
+                    FolderTracks().IndexFromContainer(e.OriginalSource().try_as<DependencyObject>()) == 0;
+    const bool back = key == Windows::System::VirtualKey::Tab && GetKeyState(VK_SHIFT) < 0;
+    if (up || back) e.Handled(AlbumGrid().Focus(FocusState::Keyboard));
+}
+
 void LibraryView::OnTreeKeyDown(Windows::Foundation::IInspectable const&, Input::KeyRoutedEventArgs const& e) {
     const auto container = e.OriginalSource().try_as<ListViewItem>();
     const auto node = container ? container.Content().try_as<CamelPlayer::BrowseItem>() : nullptr;

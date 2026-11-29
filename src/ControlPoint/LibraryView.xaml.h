@@ -135,6 +135,8 @@ struct LibraryView : LibraryViewT<LibraryView> {
     void OnTreeDoubleTapped(Windows::Foundation::IInspectable const&,
                             Microsoft::UI::Xaml::Input::DoubleTappedRoutedEventArgs const&);
     void OnTreeKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
+    void OnTilesKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
+    void OnFolderTracksKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
 
 private:
     Microsoft::UI::Xaml::Style creditSeparator();
