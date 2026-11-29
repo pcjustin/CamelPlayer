@@ -1721,12 +1721,16 @@ TEST(NetworkOutputTest, APlayerThatFetchedItsTrackAgainIsKeptFull) {
     CountingSource source(k16.bytesPerFrame(), 44100ULL * 120);
     OutputRun output(renderer, source, k16, options);
     output->start();
-    ASSERT_TRUE(waitFor([&] { return !renderer.currentUri().empty() && source.rendered() > 0; }));
+    ASSERT_TRUE(waitFor([&] { return std::ranges::count(output.events(), PlayerEvent{PlayerEventKind::Playing}) > 0; }));
     std::this_thread::sleep_for(3500ms);
     EXPECT_LT(output->status().heldFrames, 44100ULL * 8) << "the usual lead before it fetched again";
     const auto url = renderer.currentUri();
     const std::string again = "GET " + url.substr(url.find('/', url.find("//") + 2)) + " HTTP/1.1\r\nHost: player\r\n\r\n";
-    EXPECT_EQ(exchangeFrom("127.0.0.1", url, again, 3000, 12).reply.substr(0, 12), "HTTP/1.1 200");
+    // The player reads what it fetched again as fast as it is sent, as it fills its buffer.
+    Exchange fetched;
+    std::thread player([&] { fetched = exchangeFrom("127.0.0.1", url, again, 3000, k16.bytesPerFrame() * 44100ULL * 30); });
     EXPECT_TRUE(waitFor([&] { return output->status().heldFrames > 44100ULL * 10; }, 10s))
         << output->status().heldFrames / 44100 << " s held after it fetched again";
+    player.join();
+    EXPECT_EQ(fetched.reply.substr(0, 12), "HTTP/1.1 200");
 }
