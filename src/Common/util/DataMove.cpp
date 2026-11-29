@@ -5,6 +5,7 @@
 #include "Common/util/DataMove.h"
 
 #include <windows.h>
+#include <shlwapi.h>
 
 #include <fstream>
 #include <vector>
@@ -12,6 +13,8 @@
 #include "Common/util/ChosenDataFolder.h"
 #include "Common/util/FolderWalk.h"
 #include "Common/util/Text.h"
+
+#pragma comment(lib, "shlwapi.lib")
 
 namespace camel {
 
@@ -27,6 +30,13 @@ bool within(const fs::path& outer, const fs::path& inner) {
         if (at == at.parent_path()) break;
     }
     return false;
+}
+
+bool onNetwork(const fs::path& folder) {
+    const std::wstring text = fs::absolute(folder).wstring();
+    if (_wcsnicmp(text.c_str(), L"\\\\?\\UNC\\", 8) == 0 || PathIsNetworkPathW(text.c_str())) return true;
+    const std::wstring root = fs::absolute(folder).root_path().wstring();
+    return !root.empty() && GetDriveTypeW(root.c_str()) == DRIVE_REMOTE;
 }
 
 bool empty(const fs::path& folder) {
@@ -75,6 +85,7 @@ bool holdsData(const fs::path& folder) {
 DataMoveRefusal refusalToMoveData(const fs::path& from, const fs::path& to) {
     if (sameFolder(from, to)) return DataMoveRefusal::Same;
     if (within(from, to) || within(to, from)) return DataMoveRefusal::Inside;
+    if (onNetwork(to)) return DataMoveRefusal::Network;
     if (holdsData(to)) return DataMoveRefusal::None;
     std::error_code error;
     if (fs::exists(to, error) && !empty(to)) return DataMoveRefusal::NotEmpty;

@@ -397,6 +397,7 @@
   <data name="Move_RefusedInside" xml:space="preserve"><value>{0} 與資料夾會互相包含。請選擇資料夾以外的位置。</value></data>
   <data name="Move_RefusedNotEmpty" xml:space="preserve"><value>{0} 裡已有其他檔案。請選擇空的資料夾，或在對話方塊中新增一個資料夾。</value></data>
   <data name="Move_RefusedNotWritable" xml:space="preserve"><value>CamelPlayer 無法寫入 {0}。請選擇你的帳號可以寫入的資料夾。</value></data>
+  <data name="Move_RefusedNetwork" xml:space="preserve"><value>{0} 在另一台電腦上。音樂庫只能放在這台電腦的磁碟機上，例如內接或 USB 磁碟機。</value></data>
   <data name="Move_RefusedNoRoom" xml:space="preserve"><value>{0} 所在的磁碟機剩餘空間不足以放下資料（{1}）。</value></data>
   <data name="Move_NotKept" xml:space="preserve"><value>CamelPlayer 無法把新位置記入登錄檔，沒有做任何變更。</value></data>
   <data name="Move_ConfirmTitle" xml:space="preserve"><value>要移動資料嗎？</value></data>

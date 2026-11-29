@@ -105,6 +105,15 @@ TEST(DataMove, RefusesAFolderThatCannotTakeTheData) {
     EXPECT_EQ(camel::refusalToMoveData(f.data, L"Q:\\no such drive\\CamelData"), DataMoveRefusal::NotWritable);
 }
 
+// SQLite's write-ahead log, which the library uses, does not work over a network filesystem (CR3-R06-04).
+TEST(DataMove, RefusesAFolderOnANetworkShare) {
+    DataFixture f(L"data-move-network");
+    EXPECT_EQ(camel::refusalToMoveData(f.data, L"\\\\nas\\music\\CamelData"), camel::DataMoveRefusal::Network);
+    EXPECT_EQ(camel::refusalToMoveData(f.data, L"\\\\?\\UNC\\nas\\music\\CamelData"), camel::DataMoveRefusal::Network);
+    EXPECT_EQ(camel::refusalToMoveData(f.data, L"\\\\nas\\music\\CamelData\\"), camel::DataMoveRefusal::Network)
+        << "a folder holding data there is refused too";
+}
+
 TEST(DataMove, AcceptsANewOrEmptyFolderAndLeavesNoTrace) {
     DataFixture f(L"data-move-accepts");
     fs::create_directories(f.dir / L"empty");

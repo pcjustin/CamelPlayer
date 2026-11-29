@@ -397,6 +397,7 @@ Details: {0}</value></data>
   <data name="Move_RefusedInside" xml:space="preserve"><value>{0} and the data folder would be one inside the other. Choose a folder outside it.</value></data>
   <data name="Move_RefusedNotEmpty" xml:space="preserve"><value>{0} holds other files. Choose an empty folder, or make a new one in the folder dialog.</value></data>
   <data name="Move_RefusedNotWritable" xml:space="preserve"><value>CamelPlayer cannot write to {0}. Choose a folder your account can write to.</value></data>
+  <data name="Move_RefusedNetwork" xml:space="preserve"><value>{0} is on another computer. The library can only be kept on a drive of this computer, such as an internal or a USB drive.</value></data>
   <data name="Move_RefusedNoRoom" xml:space="preserve"><value>The drive of {0} has less free space than the data takes ({1}).</value></data>
   <data name="Move_NotKept" xml:space="preserve"><value>CamelPlayer could not keep the new location in the registry. Nothing was changed.</value></data>
   <data name="Move_ConfirmTitle" xml:space="preserve"><value>Move the data?</value></data>

@@ -2194,6 +2194,7 @@ winrt::fire_and_forget MainWindow::offerDataMove(std::filesystem::path current, 
                              : refusal == Inside   ? L"Move_RefusedInside"
                              : refusal == NotEmpty ? L"Move_RefusedNotEmpty"
                              : refusal == NoRoom   ? L"Move_RefusedNoRoom"
+                             : refusal == Network  ? L"Move_RefusedNetwork"
                                                    : L"Move_RefusedNotWritable";
         dialog.Title(box_value(tr(L"Move_RefusedTitle")));
         text.Text(ui::format(key, {chosen.wstring(), sizeText(size)}));

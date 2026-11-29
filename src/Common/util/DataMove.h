@@ -16,7 +16,8 @@ namespace camel {
 
 inline constexpr wchar_t kMovePending[] = L"move-pending";
 
-enum class DataMoveRefusal : uint8_t { None, Same, Inside, NotEmpty, NotWritable, NoRoom };
+// Network: on a share or a mapped drive, where the library cannot be opened (SQLite's write-ahead log needs a local disk).
+enum class DataMoveRefusal : uint8_t { None, Same, Inside, NotEmpty, NotWritable, NoRoom, Network };
 
 // Whether `folder` holds a CamelPlayer data folder's settings or library.
 bool holdsData(const std::filesystem::path& folder);
