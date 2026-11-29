@@ -1269,6 +1269,61 @@ TEST_F(LibraryScannerTest, AnOnlineOnlyCloudPlaceholderIsPassedOverUnread) {
     EXPECT_TRUE(onlineOnly()) << "the scan made the client fetch it";
 }
 
+// A file scanned while its data was here, then left online only by the sync client ("Free up space"), stays in the
+// library as it was: passed over unread, not taken for missing and deleted 30 days later with its plays (CR3-R06-01).
+TEST_F(LibraryScannerTest, AFileLeftOnlineOnlyAfterItsScanStaysInTheLibrary) {
+    const auto cloud = dir / "cloud";
+    fs::create_directories(cloud / "music" / "album");
+    const auto freed = cloud / "music" / "album" / "freed.flac";
+    fs::copy_file(testutil::testFile("16-44.1k"), freed);
+    fs::copy_file(testutil::testFile("16-44.1k"), cloud / "music" / "album" / "kept.flac");
+    CF_SYNC_REGISTRATION registration{sizeof(registration)};
+    registration.ProviderName = L"CamelPlayer tests";
+    registration.ProviderVersion = L"1";
+    registration.ProviderId = {0x6b1e3c52, 0x0d4f, 0x4a8e, {0x9c, 0x31, 0x5e, 0x27, 0x8a, 0x40, 0x11, 0xd3}};
+    CF_SYNC_POLICIES policies{sizeof(policies)};
+    policies.Hydration.Primary = CF_HYDRATION_POLICY_FULL;
+    policies.Population.Primary = CF_POPULATION_POLICY_ALWAYS_FULL;
+    ASSERT_EQ(CfRegisterSyncRoot(cloud.c_str(), &registration, &policies, CF_REGISTER_FLAG_NONE), S_OK);
+    auto unregister = wil::scope_exit([&] { CfUnregisterSyncRoot(cloud.c_str()); });
+    for (const auto& path : {cloud / "music", cloud / "music" / "album", freed, cloud / "music" / "album" / "kept.flac"}) {
+        wil::unique_handle handle(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                              FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+        ASSERT_TRUE(handle) << path.string();
+        const std::string identity = path.filename().string();
+        ASSERT_EQ(CfConvertToPlaceholder(handle.get(), identity.data(), DWORD(identity.size()), CF_CONVERT_FLAG_MARK_IN_SYNC,
+                                         nullptr, nullptr),
+                  S_OK)
+            << path.string();
+    }
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(cloud / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    ASSERT_EQ(count(store, "SELECT COUNT(*) FROM tracks"), 2);
+    {
+        const CF_CALLBACK_REGISTRATION none[] = {CF_CALLBACK_REGISTRATION_END};
+        CF_CONNECTION_KEY connection{};
+        ASSERT_EQ(CfConnectSyncRoot(cloud.c_str(), none, nullptr, CF_CONNECT_FLAG_NONE, &connection), S_OK);
+        auto disconnect = wil::scope_exit([&] { CfDisconnectSyncRoot(connection); });
+        wil::unique_handle handle(
+            CreateFileW(freed.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+        ASSERT_TRUE(handle);
+        LARGE_INTEGER whole{};
+        whole.QuadPart = -1;
+        ASSERT_EQ(CfDehydratePlaceholder(handle.get(), {}, whole, CF_DEHYDRATE_FLAG_NONE, nullptr), S_OK);
+    }
+    ASSERT_TRUE(GetFileAttributesW(freed.c_str()) & FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS);
+
+    const auto again = scanner.scan(root);
+    EXPECT_TRUE(again.complete);
+    EXPECT_EQ(again.onlineOnlyPassedOver, 1U);
+    EXPECT_EQ(count(store), 2) << "the freed file is still there, only its data is in the cloud";
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE missing_since IS NOT NULL"), 0);
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks"), 2);
+    EXPECT_TRUE(GetFileAttributesW(freed.c_str()) & FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS) << "the scan fetched it";
+}
+
 TEST_F(LibraryScannerTest, MonitorScansChangesAndReconnectsAnOfflineRoot) {
     const auto renameWhenReleased = [&](const fs::path& from, const fs::path& to) {
         return waitFor([&] {

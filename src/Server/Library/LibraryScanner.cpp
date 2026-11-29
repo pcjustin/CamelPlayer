@@ -472,8 +472,9 @@ struct Listing {
     Path path;
     std::vector<Path> children;
     std::vector<Entry> files;
-    size_t links = 0;      // links passed over
-    size_t onlineOnly = 0; // cloud files and folders passed over, their data not on this computer
+    size_t links = 0;                    // links passed over
+    size_t onlineOnly = 0;               // cloud files and folders passed over, their data not on this computer
+    std::vector<std::string> keptOnline; // their keys, a folder's ending in a backslash: what the library has stays
     bool complete = true;
     bool refused = false; // this user may not list it: what it held stays as it was
     bool deferred = false;
@@ -802,6 +803,7 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
                 }
                 if (library::onlineOnly(item.attributes)) {
                     ++out.onlineOnly;
+                    out.keptOnline.push_back(key(path / item.name) + (item.attributes & FILE_ATTRIBUTE_DIRECTORY ? "\\" : ""));
                     continue;
                 }
                 const Path child = path / item.name;
@@ -867,6 +869,8 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
             }
             if (library::onlineOnly(data.dwFileAttributes)) {
                 ++out.onlineOnly;
+                out.keptOnline.push_back(key(path / data.cFileName) +
+                                         (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? "\\" : ""));
                 continue;
             }
             const Path child = path / data.cFileName;
@@ -1200,6 +1204,8 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     size_t unreadFiles = 0, unlistedFolders = 0;
     // Folders this user may not list, as System Volume Information under a drive: their files are not marked missing.
     std::vector<std::string> refused;
+    // Cloud files whose data is online only, passed over unread: not marked missing either.
+    std::unordered_set<std::string> keptOnline;
     std::unordered_set<std::string> listedFolders;
     for (const auto& folder : subtrees) {
         const DWORD attributes = GetFileAttributesW(folder.c_str());
@@ -1391,6 +1397,11 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
             listedFolders.insert(key(listing.path));
             report.linksPassedOver += listing.links;
             report.onlineOnlyPassedOver += listing.onlineOnly;
+            for (auto& kept : listing.keptOnline)
+                if (kept.ends_with('\\'))
+                    refused.push_back(std::move(kept));
+                else
+                    keptOnline.insert(std::move(kept));
             submit([&token, root, folder = key(listing.path),
                     parent = listing.path == path ? std::string{} : key(listing.path.parent_path()),
                     name = listing.path == path ? rootName : toUtf8(listing.path.filename().wstring())](sqlite::Database& db) {
@@ -1466,7 +1477,8 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                 const auto markMissing = [&](sqlite::Statement& listed) {
                     std::vector<int64_t> missing;
                     while (listed.step())
-                        if (!present.contains(listed.integer(0)) && !inRefused(listed.text(1)))
+                        if (!present.contains(listed.integer(0)) && !inRefused(listed.text(1)) &&
+                            !keptOnline.contains(listed.text(1)))
                             missing.push_back(listed.integer(0));
                     auto mark = db.prepare("UPDATE files SET available=0 WHERE id=?");
                     for (const int64_t file : missing) {
