@@ -123,20 +123,21 @@ Shortfall ranShort(const void* engine) {
         const auto [zone, added] = zones.try_emplace(zoneOf(id, player), ZoneLoad{player.started});
         zone->second.started = std::min(zone->second.started, player.started);
         zone->second.heavy = zone->second.heavy || player.heavy;
-        if (player.leads) zone->second.giveWay = &player.giveWay;
+        // Through its clock, or any member while the clock is not registered.
+        if (player.giveWay && (player.leads || !zone->second.giveWay)) zone->second.giveWay = &player.giveWay;
     }
     const bool others = std::ranges::any_of(zones, [&](const auto& zone) { return zone.first != ownZone; });
     const ZoneLoad* last = nullptr;
     for (const auto& [id, zone] : zones)
         if (zone.heavy && (!last || zone.started > last->started)) last = &zone;
-    if (!others || !last) return Shortfall::Alone;
+    if (!others || !last || !last->giveWay) return Shortfall::Alone;
     const auto now = std::chrono::steady_clock::now();
     if (s.gaveWay && now - *s.gaveWay < kSettle) return Shortfall::GivingWay;
     s.gaveWay = now;
     log::warn("engine: this computer cannot keep up with %zu zones playing; the one started last among those upsampling "
               "pauses",
               zones.size());
-    if (last->giveWay && *last->giveWay) (*last->giveWay)();
+    (*last->giveWay)();
     return Shortfall::GivingWay;
 }
 

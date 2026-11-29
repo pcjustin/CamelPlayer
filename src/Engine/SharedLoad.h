@@ -31,7 +31,7 @@ void setNotPlaying(const void* engine);
 enum class Shortfall : uint8_t { Alone, GivingWay };
 // `engine` ran short while its decoded audio waited. While others play, the engine started last among those upsampling
 // or modulating to DSD is asked to give way, unless one was a moment ago: GivingWay. Alone when no other engine plays,
-// or none upsamples or modulates.
+// none upsamples or modulates, or the one that would give way cannot be asked.
 Shortfall ranShort(const void* engine);
 
 } // namespace camel::audio::load
