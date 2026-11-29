@@ -92,9 +92,9 @@ struct PlayerVolume::Impl {
         return uint32_t(((std::clamp(value, minimum, maximum) - minimum) * 100 + (maximum - minimum) / 2) / (maximum - minimum));
     }
 
-    std::string valueOf(uint32_t level) const {
+    std::string valueOf(uint32_t wanted) const {
         const auto [minimum, maximum] = range;
-        return std::to_string(minimum + (int64_t(level) * (maximum - minimum) + 50) / 100);
+        return std::to_string(minimum + (int64_t(wanted) * (maximum - minimum) + 50) / 100);
     }
 
     bool read() {
