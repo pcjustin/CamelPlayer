@@ -781,6 +781,9 @@ void LibraryView::selectPendingTrack(ListViewBase const& list) {
         // Rows just inserted (folders opened on the way) are measured first, or the list scrolls without drawing them.
         list.UpdateLayout();
         list.ScrollIntoView(value, ScrollIntoViewAlignment::Leading);
+        // A folder's tracks under its tiles do not scroll of themselves: the grid holding them is brought round.
+        if (list == FolderTracks())
+            if (const auto row = list.ContainerFromItem(value).try_as<UIElement>()) row.StartBringIntoView();
         return;
     }
 }
