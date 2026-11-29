@@ -104,6 +104,13 @@ DataMoveRefusal refusalToMoveData(const fs::path& from, const fs::path& to) {
     return room ? DataMoveRefusal::None : DataMoveRefusal::NoRoom;
 }
 
+bool leaveMovePending(const fs::path& data, const fs::path& to) {
+    std::ofstream out(data / kMovePending, std::ios::binary | std::ios::trunc);
+    out << toUtf8(to.wstring());
+    out.close();
+    return bool(out);
+}
+
 std::optional<std::string> copyData(const fs::path& from, const fs::path& to,
                                     const std::function<void(uint64_t, uint64_t)>& progress) {
     std::error_code error;

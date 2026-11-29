@@ -399,6 +399,7 @@
   <data name="Move_RefusedNotWritable" xml:space="preserve"><value>CamelPlayer 無法寫入 {0}。請選擇你的帳號可以寫入的資料夾。</value></data>
   <data name="Move_RefusedNetwork" xml:space="preserve"><value>{0} 在另一台電腦上。音樂庫只能放在這台電腦的磁碟機上，例如內接或 USB 磁碟機。</value></data>
   <data name="Move_RefusedNoRoom" xml:space="preserve"><value>{0} 所在的磁碟機剩餘空間不足以放下資料（{1}）。</value></data>
+  <data name="Move_NotLeft" xml:space="preserve"><value>CamelPlayer 無法寫入 {0}，下次啟動時要移動資料的記號放在那裡。沒有做任何變更；請確認這個資料夾可以寫入，然後再試一次。</value></data>
   <data name="Move_NotKept" xml:space="preserve"><value>CamelPlayer 無法把新位置記入登錄檔，沒有做任何變更。</value></data>
   <data name="Move_ConfirmTitle" xml:space="preserve"><value>要移動資料嗎？</value></data>
   <data name="Move_ConfirmText" xml:space="preserve"><value>CamelPlayer 會重新啟動，並把設定、媒體庫、封面與紀錄檔（{0}）複製到 {1}，確認複本無誤後才從 {2} 刪除。期間會停止播放。</value></data>

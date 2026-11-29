@@ -105,6 +105,20 @@ TEST(DataMove, RefusesAFolderThatCannotTakeTheData) {
     EXPECT_EQ(camel::refusalToMoveData(f.data, L"Q:\\no such drive\\CamelData"), DataMoveRefusal::NotWritable);
 }
 
+// The move is left for the next start in the data folder; one that cannot be written says so rather than restarting for
+// nothing (CR3-R06-08).
+TEST(DataMove, TheMoveLeftForTheNextStartIsCheckedAsWritten) {
+    DataFixture f(L"data-move-mark");
+    fs::remove(f.data / camel::kMovePending);
+    EXPECT_TRUE(camel::leaveMovePending(f.data, L"D:\\Camel Data"));
+    EXPECT_EQ(readText(f.data / camel::kMovePending), "D:\\Camel Data");
+    EXPECT_FALSE(camel::leaveMovePending(f.dir / L"gone", L"D:\\Camel Data"));
+    const HANDLE held = CreateFileW((f.data / camel::kMovePending).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    ASSERT_NE(held, INVALID_HANDLE_VALUE);
+    EXPECT_FALSE(camel::leaveMovePending(f.data, L"E:\\Other")) << "held by another program";
+    CloseHandle(held);
+}
+
 // SQLite's write-ahead log, which the library uses, does not work over a network filesystem (CR3-R06-04).
 TEST(DataMove, RefusesAFolderOnANetworkShare) {
     DataFixture f(L"data-move-network");

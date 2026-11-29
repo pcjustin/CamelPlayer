@@ -2209,18 +2209,15 @@ winrt::fire_and_forget MainWindow::offerDataMove(std::filesystem::path current, 
     dialog.CloseButtonText(tr(L"Move_Cancel"));
     dialog.DefaultButton(ContentDialogButton::Close);
     if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) co_return;
-    if (holds) {
-        if (!camel::chooseDataFolder(chosen)) {
-            ContentDialog failed;
-            ui::placeDialog(failed, ContentLayout().XamlRoot());
-            failed.Title(box_value(tr(L"Move_RefusedTitle")));
-            failed.Content(box_value(tr(L"Move_NotKept")));
-            failed.CloseButtonText(tr(L"Move_Close"));
-            co_await ui::showDialog(failed);
-            co_return;
-        }
-    } else {
-        std::ofstream(current / camel::kMovePending, std::ios::binary) << camel::toUtf8(chosen.wstring());
+    // Nothing restarts unless the choice, or the move left for the next start, was written.
+    if (holds ? !camel::chooseDataFolder(chosen) : !camel::leaveMovePending(current, chosen)) {
+        ContentDialog failed;
+        ui::placeDialog(failed, ContentLayout().XamlRoot());
+        failed.Title(box_value(tr(L"Move_RefusedTitle")));
+        failed.Content(box_value(holds ? tr(L"Move_NotKept") : ui::format(L"Move_NotLeft", {current.wstring()})));
+        failed.CloseButtonText(tr(L"Move_Close"));
+        co_await ui::showDialog(failed);
+        co_return;
     }
     camel::log::info("data folder: %s %s at the restart", holds ? "using the data in" : "moving to",
                      camel::toUtf8(chosen.wstring()).c_str());

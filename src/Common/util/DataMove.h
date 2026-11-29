@@ -25,6 +25,9 @@ bool holdsData(const std::filesystem::path& folder);
 // Why the data in `from` cannot move to `to`; None for a folder that already holds data, which is used as it is.
 DataMoveRefusal refusalToMoveData(const std::filesystem::path& from, const std::filesystem::path& to);
 
+// Leaves the move to `to` in the data folder `data` for the next start; false when it could not be written.
+bool leaveMovePending(const std::filesystem::path& data, const std::filesystem::path& to);
+
 // Copies every file of `from` into `to`, kMovePending excepted, and reads each copy back against its original. On a
 // failure what was copied is removed again and the reason comes back; `from` is never changed. `progress` is told the
 // bytes done of those to do.
