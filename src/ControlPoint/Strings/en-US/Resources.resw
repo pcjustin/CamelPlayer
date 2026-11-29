@@ -1184,7 +1184,7 @@ The next computer to connect claims this CamelPlayer without a code.</value></da
   <data name="Pair_WrongCode" xml:space="preserve"><value>That code is wrong, or more than five minutes old.</value></data>
   <data name="Pair_Stopped" xml:space="preserve"><value>Pairing has stopped after five wrong codes. Try again after {0}.</value></data>
   <data name="Pair_NameTaken" xml:space="preserve"><value>A paired device is already called {0}. Choose another name, such as the one offered.</value></data>
-  <data name="Pair_RenameFailed" xml:space="preserve"><value>The name could not be changed: {0}</value></data>
+  <data name="Pair_RenameFailed" xml:space="preserve"><value>The name could not be changed: the other computer did not answer. Check that it is on and on this network, then try again.</value></data>
   <data name="Pair_Unreached" xml:space="preserve"><value>{0} does not answer. Check the address, and that the other computer lets other computers control it.</value></data>
   <data name="Pair_Self" xml:space="preserve"><value>That is this computer’s own CamelPlayer.</value></data>
   <data name="Pair_ChooseOne" xml:space="preserve"><value>Choose a CamelPlayer found, or type an address.</value></data>

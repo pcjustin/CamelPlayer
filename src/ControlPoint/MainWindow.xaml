@@ -696,7 +696,7 @@
                                         <TextBox x:Name="DeviceNameBox" x:Uid="Settings_DeviceName" Width="320" />
                                         <Button x:Uid="Settings_RenameDevice" Click="OnRenameDeviceClick" VerticalAlignment="Bottom" />
                                     </StackPanel>
-                                    <TextBlock x:Name="RenameText" TextWrapping="Wrap" Visibility="Collapsed"
+                                    <TextBlock x:Name="RenameText" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"
                                                Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
                                 </StackPanel>
                                 <StackPanel x:Name="PairedPanel" Spacing="8" Visibility="Collapsed">

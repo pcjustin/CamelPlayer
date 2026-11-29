@@ -772,24 +772,28 @@ winrt::fire_and_forget MainWindow::OnRenameDeviceClick(Windows::Foundation::IIns
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
     nlohmann::json answer;
-    std::string failure;
+    bool failed = false;
     try {
         answer = remote->renameDevice(name);
     } catch (const std::exception& e) {
         log::warn("rename: %s", e.what());
-        failure = e.what();
+        failed = true;
     }
     co_await foreground;
-    // A rename the Server never answered is said, the name typed left as it was.
-    if (!failure.empty()) {
-        RenameText().Text(ui::format(L"Pair_RenameFailed", {toWide(failure)}));
+    // Said in the interface's language and read out, again when it fails again; the Server API's own words go to the log.
+    const auto say = [this](hstring const& text) {
         RenameText().Visibility(Visibility::Visible);
+        RenameText().Text({});
+        setAnnounced(RenameText(), text);
+    };
+    // A rename the Server never answered is said, the name typed left as it was.
+    if (failed) {
+        say(tr(L"Pair_RenameFailed"));
         co_return;
     }
     if (answer.contains("error")) {
         DeviceNameBox().Text(toWide(answer.value("suggestion", std::string())));
-        RenameText().Text(ui::format(L"Pair_NameTaken", {toWide(name)}));
-        RenameText().Visibility(Visibility::Visible);
+        say(ui::format(L"Pair_NameTaken", {toWide(name)}));
         co_return;
     }
     RenameText().Visibility(Visibility::Collapsed);

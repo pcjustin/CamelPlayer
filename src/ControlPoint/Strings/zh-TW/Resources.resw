@@ -1184,7 +1184,7 @@
   <data name="Pair_WrongCode" xml:space="preserve"><value>配對碼錯誤，或已超過五分鐘。</value></data>
   <data name="Pair_Stopped" xml:space="preserve"><value>連續五次配對碼錯誤，配對已暫停，請在 {0} 之後再試。</value></data>
   <data name="Pair_NameTaken" xml:space="preserve"><value>已經有配對裝置叫做 {0}，請改用其他名稱，例如建議的名稱。</value></data>
-  <data name="Pair_RenameFailed" xml:space="preserve"><value>無法更改名稱：{0}</value></data>
+  <data name="Pair_RenameFailed" xml:space="preserve"><value>無法更改名稱：另一台電腦沒有回應。請確認它已開機並在同一個網路上，然後再試一次。</value></data>
   <data name="Pair_Unreached" xml:space="preserve"><value>{0} 沒有回應。請確認位址，以及另一台電腦已允許其他電腦控制。</value></data>
   <data name="Pair_Self" xml:space="preserve"><value>那是這台電腦自己的 CamelPlayer。</value></data>
   <data name="Pair_ChooseOne" xml:space="preserve"><value>請選擇找到的 CamelPlayer，或輸入位址。</value></data>
