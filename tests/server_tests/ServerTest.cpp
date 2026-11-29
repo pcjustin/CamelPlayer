@@ -12,6 +12,8 @@
 #include <mutex>
 #include <thread>
 
+#include <wil/resource.h>
+
 #include "ControlPoint/CommandSubmit.h"
 #include "Server/Playback/LocalServer.h"
 #include "Server/Remote/ApiServer.h"
@@ -1064,8 +1066,11 @@ TEST_P(LibraryPlaybackTest, TheQueueRestoresPausedAtItsPositionWithoutOpeningThe
         return row.step() && row.text(0).find("\"position\":48000") != std::string::npos;
     }));
     server.reset();
-    // The restore reads only the library database: the current file need not even be reachable.
-    std::filesystem::rename(music / b.filename(), music / "away.flac");
+    // The restore reads only the library database: the current file need not even open. It is held shut rather than
+    // renamed, since the restarted Server's scan would take a rename for a move and the entry would follow it.
+    wil::unique_hfile held(
+        CreateFileW((music / b.filename()).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    ASSERT_TRUE(held);
     server = std::make_unique<LocalServer>(withoutAutoplay(), dir / "db" / "settings.json",
                                            [&](const Settings&) { return createCaptureOutput(options); });
     api().waitIdle();
@@ -1085,12 +1090,7 @@ TEST_P(LibraryPlaybackTest, TheQueueRestoresPausedAtItsPositionWithoutOpeningThe
     EXPECT_EQ(s.playback.source->sampleRate, 48000u);
     EXPECT_FALSE(s.playback.output);
     EXPECT_FALSE(s.playback.error);
-    // The startup scan of the restarted Server may still be reading the renamed file.
-    ASSERT_TRUE(waitFor([&] {
-        std::error_code error;
-        std::filesystem::rename(music / "away.flac", music / b.filename(), error);
-        return !error;
-    }));
+    held.reset();
     seek.frame = 24000;
     EXPECT_EQ(send(seek).playback.position, 24000u);
     send(command(CommandKind::Play));
