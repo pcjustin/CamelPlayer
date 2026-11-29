@@ -262,7 +262,8 @@ struct ApiServer::Impl {
         }
         auto error = errorBody(answer.error.c_str(), "pairing refused: " + answer.error);
         if (!answer.suggestion.empty()) error["error"]["suggestion"] = answer.suggestion;
-        if (answer.error == "codeNeeded" && !computer.empty() && options.trusts) error["error"]["challenge"] = newChallenge();
+        if (answer.error == "codeNeeded" && !computer.empty() && options.trusts && options.knows && options.knows(computer))
+            if (auto fresh = newChallenge(); !fresh.empty()) error["error"]["challenge"] = std::move(fresh);
         if (answer.stoppedUntil) error["error"]["until"] = answer.stoppedUntil;
         const bool stopped = answer.error == "stopped" || answer.stoppedNow;
         const bool taken = answer.error == "nameTaken";
@@ -276,13 +277,13 @@ struct ApiServer::Impl {
                 "application/json", error.dump());
     }
 
-    // A challenge for a computer introducing itself, good once for a minute; the oldest go when many are out.
+    // A challenge for a computer introducing itself, good once for a minute; none while many are out, as one being
+    // answered is never pushed out.
     std::string newChallenge() {
         std::lock_guard lock(mutex);
         const int64_t now = nowMs();
         std::erase_if(challenges, [&](const auto& c) { return c.second < now; });
-        while (challenges.size() >= kMostChallenges)
-            challenges.erase(std::ranges::min_element(challenges, {}, [](const auto& c) { return c.second; }));
+        if (challenges.size() >= kMostChallenges) return {};
         auto challenge = Pairings::challenge();
         challenges[challenge] = now + kChallengeLifetimeMs;
         return challenge;

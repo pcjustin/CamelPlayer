@@ -86,6 +86,9 @@ struct RemoteAccess::Impl {
         served.trusts = [this](const std::string& computer, const std::string& challenge, const std::string& answer) {
             return trusts(computer, challenge, answer);
         };
+        served.knows = [this](const std::string& computer) {
+            return !options.data.empty() && ServerTokens(options.data / L"server-tokens").token(computer).has_value();
+        };
         if (!options.data.empty()) {
             served.uploads = options.data / L"uploads";
             served.pairings = Pairings::fileIn(options.data);

@@ -40,6 +40,9 @@ public:
         // computer whose Server ID is `server` gave this one a token: two computers that paired pair the other way
         // without a code (docs/Plan.md §17.8).
         std::function<bool(const std::string& server, const std::string& challenge, const std::string& answer)> trusts;
+        // Whether this computer keeps a token from the computer whose Server ID is `server`: only such a computer is
+        // asked a challenge.
+        std::function<bool(const std::string& server)> knows;
     };
 
     // Starts listening; throws std::runtime_error when none of the ports is free.

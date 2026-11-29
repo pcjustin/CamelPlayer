@@ -315,8 +315,9 @@ TEST_F(SwitchingRolesTest, TheNameChosenIsServedAndTheControlPointsLearnIt) {
 
 namespace {
 
-// The status line of the Server's answer to a pairing request with `body`, as a computer on the LAN would send it.
-std::string pairedBy(uint16_t port, const std::string& body) {
+// The status line of the Server's answer to a pairing request with `body`, as a computer on the LAN would send it; the
+// answer's body in `reply`.
+std::string pairedBy(uint16_t port, const std::string& body, std::string* reply = nullptr) {
     const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in address{};
     address.sin_family = AF_INET;
@@ -329,11 +330,45 @@ std::string pairedBy(uint16_t port, const std::string& body) {
                            std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
     std::string rest;
     const auto head = remote::readHead(s, rest, 16384, 5s);
+    if (reply && head) {
+        const DWORD wait = 5000;
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait), sizeof(wait));
+        char buffer[4096];
+        for (int n = 0; (n = recv(s, buffer, sizeof(buffer), 0)) > 0;) rest.append(buffer, size_t(n));
+        *reply = rest;
+    }
     closesocket(s);
     return head ? head->substr(0, head->find("\r\n")) : std::string();
 }
 
 } // namespace
+
+// Requests from anyone who can reach /pair neither push out the challenge a computer that paired is answering nor are
+// given one for a Server ID this one keeps no token of (CR3-R06-11).
+TEST_F(SwitchingRolesTest, AFloodOfPairingRequestsLeavesAnIntroducedComputersChallenge) {
+    RemoteServer::pair("127.0.0.1", a.port, "Laptop", "");
+    pairWith(a, b);
+    const auto seen = RemoteServer::introduction(b.data, a.id());
+    ASSERT_FALSE(seen.proof.empty());
+    const auto challengeIn = [](const std::string& reply) {
+        const auto j = nlohmann::json::parse(reply, nullptr, false);
+        return j.is_object() ? j.value("/error/challenge"_json_pointer, std::string()) : std::string();
+    };
+    std::string reply;
+    pairedBy(a.port, nlohmann::json{{"name", "Desk"}, {"server", seen.server}}.dump(), &reply);
+    const auto challenge = challengeIn(reply);
+    ASSERT_FALSE(challenge.empty()) << reply;
+    for (int i = 0; i < 70; ++i) {
+        const bool known = i % 2 == 1;
+        pairedBy(a.port, nlohmann::json{{"name", "Flood"}, {"server", known ? seen.server : "0123456789abcdef"}}.dump(), &reply);
+        if (!known) EXPECT_TRUE(challengeIn(reply).empty()) << "a challenge for an unknown computer";
+    }
+    const nlohmann::json answer{{"name", "Desk"},
+                                {"server", seen.server},
+                                {"challenge", challenge},
+                                {"proof", Pairings::answerTo(challenge, seen.proof)}};
+    EXPECT_TRUE(pairedBy(a.port, answer.dump(), &reply).starts_with("HTTP/1.1 200")) << reply;
+}
 
 // What one computer that paired sends to pair the other way does not pair a third: a request seen on the network, or
 // the proof read from its files, is no good again (CR3-R02-03).
