@@ -175,9 +175,17 @@ struct Recoloured {
     size_t shade = 0;
 };
 
+// A brush of the text on the accent, with the colour WinUI gave it.
+struct TextOnAccent {
+    Media::SolidColorBrush brush{nullptr};
+    Windows::UI::Color original{};
+    bool dark = false;
+};
+
 struct Accent {
     std::optional<Rgb> shown;
     std::vector<Recoloured> brushes;
+    std::vector<TextOnAccent> text;
 };
 
 Accent& accent() {
@@ -227,6 +235,19 @@ void findAccentBrushes(Accent& a, const std::array<Windows::UI::Color, 7>& windo
         }
 }
 
+// The text brushes on the accent of the light and dark themes not yet kept.
+void findTextOnAccent(Accent& a) {
+    const auto resources = Application::Current().Resources();
+    for (const bool dark : {false, true})
+        for (const wchar_t* key : {L"TextOnAccentFillColorPrimaryBrush", L"TextOnAccentFillColorSecondaryBrush"}) {
+            auto found = themed(resources, dark ? L"Dark" : L"Light", box_value(key));
+            if (!found && dark) found = themed(resources, L"Default", box_value(key));
+            const auto brush = found.try_as<Media::SolidColorBrush>();
+            if (!brush || std::ranges::any_of(a.text, [&](const TextOnAccent& t) { return t.brush == brush; })) continue;
+            a.text.push_back({brush, brush.Color(), dark});
+        }
+}
+
 } // namespace
 
 void showAccent(std::optional<Rgb> chosen) {
@@ -237,12 +258,19 @@ void showAccent(std::optional<Rgb> chosen) {
     if (!chosen || highContrast()) {
         for (const auto& r : a.brushes) paint(r, windows[r.shade]);
         a.brushes.clear();
+        for (const auto& t : a.text) t.brush.Color(t.original);
+        a.text.clear();
         a.shown.reset();
         return;
     }
     findAccentBrushes(a, windows);
     const auto shades = accentShades(*chosen);
     for (const auto& r : a.brushes) paint(r, {255, shades[r.shade].r, shades[r.shade].g, shades[r.shade].b});
+    findTextOnAccent(a);
+    for (const auto& t : a.text) {
+        const auto text = textOnAccent(*chosen, t.dark);
+        t.brush.Color({t.original.A, text.r, text.g, text.b});
+    }
     a.shown = chosen;
 }
 

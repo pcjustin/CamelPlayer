@@ -5,6 +5,7 @@
 // An accent colour of one's own (OP-R122): kept in the settings, and its shades.
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdlib>
 
 #include "Common/settings/Settings.h"
@@ -16,6 +17,19 @@ namespace {
 
 int farthest(ui::Rgb a, ui::Rgb b) {
     return std::max({std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b)});
+}
+
+// WCAG's contrast ratio of two colours.
+double contrast(ui::Rgb a, ui::Rgb b) {
+    const auto luminance = [](ui::Rgb c) {
+        const auto channel = [](uint8_t v) {
+            const double x = v / 255.0;
+            return x <= 0.03928 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+    };
+    const double la = luminance(a), lb = luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
 }
 
 } // namespace
@@ -63,4 +77,19 @@ TEST(AccentColourTest, TheAccentIsAnInterfaceSettingOfThisComputer) {
     server.accentColor = "#E81123";
     copyComputerSettings(s, server);
     EXPECT_EQ(server.accentColor, "#FFFFFF");
+}
+
+// The text on a control filled with the accent reads at 4.5:1 or more against the shade that fills it, in both themes,
+// for every preset and for colours of one's own as light or dark as they come; the accent itself is left as chosen.
+TEST(AccentColourTest, TextOnTheAccentReadsWhateverTheColour) {
+    const ui::Rgb accents[] = {{0xFF, 0xFF, 0xFF}, {0x00, 0x78, 0xD4}, {0x03, 0x83, 0x87}, {0x10, 0x7C, 0x10}, {0xFF, 0xB9, 0x00},
+                               {0xF7, 0x63, 0x0C}, {0xE8, 0x11, 0x23}, {0xE3, 0x00, 0x8C}, {0x87, 0x64, 0xB8}, {0x76, 0x76, 0x76},
+                               {0x00, 0x00, 0x00}, {0xFF, 0xFF, 0x99}, {0x20, 0x10, 0x40}, {0x80, 0x80, 0x80}};
+    for (const auto accent : accents) {
+        const auto shades = ui::accentShades(accent);
+        EXPECT_GE(contrast(ui::textOnAccent(accent, false), shades[2]), 4.5) << ui::accentText(accent) << " light";
+        EXPECT_GE(contrast(ui::textOnAccent(accent, true), shades[5]), 4.5) << ui::accentText(accent) << " dark";
+    }
+    EXPECT_EQ(ui::textOnAccent({0x00, 0x78, 0xD4}, false), (ui::Rgb{255, 255, 255})) << "WinUI's own where it reads";
+    EXPECT_EQ(ui::textOnAccent({0x00, 0x78, 0xD4}, true), (ui::Rgb{0, 0, 0}));
 }

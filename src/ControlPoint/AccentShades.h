@@ -100,4 +100,21 @@ inline std::array<Rgb, 7> accentShades(Rgb accent) {
     return shades;
 }
 
+// The text on a control filled with the accent, its Dark1 shade in the light theme and its Light2 in the dark theme:
+// WinUI's own, white in the light theme and black in the dark one, while it reads at WCAG's 4.5:1 against that fill, else
+// the other, which then does. The accent itself is left as chosen.
+inline Rgb textOnAccent(Rgb accent, bool dark) {
+    const auto luminance = [](Rgb c) {
+        const auto channel = [](uint8_t v) {
+            const double x = v / 255.0;
+            return x <= 0.03928 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+    };
+    const double fill = luminance(accentShades(accent)[dark ? 5 : 2]);
+    const Rgb black{0, 0, 0}, white{255, 255, 255};
+    const bool winuiReads = dark ? (fill + 0.05) / 0.05 >= 4.5 : 1.05 / (fill + 0.05) >= 4.5;
+    return dark == winuiReads ? black : white;
+}
+
 } // namespace ui

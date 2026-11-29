@@ -36,7 +36,8 @@ void showBlackSurfaces(bool black);
 bool blackSurfacesShown();
 
 // The accent (Settings › Interface): Windows' while `accent` is empty, else this colour and its shades on every brush
-// WinUI takes from Windows' accent, in the light and dark themes alike. A contrast theme keeps Windows' colours. Called
+// WinUI takes from Windows' accent, in the light and dark themes alike, and the text on it black or white, whichever
+// reads (textOnAccent). A contrast theme keeps Windows' colours. Called
 // again when Windows' accent changes.
 void showAccent(std::optional<Rgb> accent);
 
