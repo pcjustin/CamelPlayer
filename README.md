@@ -65,7 +65,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 ### Library
 
 - **Local folders and NAS shares**, several added at once, scanned in the background at a scan speed you choose (low by default, so the NAS and the network stay free) and followed as files change, with Scan now and Scan this folder for a change a share did not report. Offline folders keep their tracks, and moved files keep their history, favorites and playlist entries.
-- **Browsing:** Home, an album wall sorted by title, artist, year or date added, artists, composers, genres, years, a sortable track list, album details by disc with format badges, and folder pages that play the whole folder and show each track's number and file name, all with covers. A folder page's trail starts with Folders, the list of every library folder. Album covers are sized so that every row fills the window.
+- **Browsing:** Home, an album wall sorted by title, artist, year or date added, artists, composers, genres, years, a sortable track list, album details by disc with format badges, and folder pages that play the whole folder and show each track's number and file name, all with covers. A folder page's trail starts with Folders, the list of every library folder. Album covers are sized so that every row fills the window. The Folders, Artists and Composers pages show a list or a grid, each page keeping its own choice: artists and composers in round pictures, folders with their covers or the folder icon.
 - **A jump bar** beside the album, artist, composer and genre lists goes straight to #, A–Z, kana or Han.
 - **A folder tree** in foobar2000's style, if you turn it on in Settings: folders open in place with their track counts, tracks show their file names, and the tree opens as you left it.
 - **Artist and composer pages:** their ten most played tracks, then their own albums and the albums they appear on, each with View all, so a singer's songs on someone else's album are one click away.
@@ -89,9 +89,10 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 ### Windows
 
+- **The data folder on any drive of this computer:** Settings › Reset and data moves the settings, library, covers and logs to a folder you choose, checking the copy before the old folder goes.
 - **Media keys**, the volume flyout and the lock screen show and control the zone selected, and system-wide hotkeys can be changed.
 - **The notification area** keeps CamelPlayer running after its window closes, and only one copy runs at a time. Closing the window pauses the zone it follows, unless other computers may control this one. **Start with Windows** in Settings › Interface starts it at sign-in in the notification area, paused; turn it off before deleting CamelPlayer's folder, as Windows otherwise keeps an entry for a program that is gone.
-- **Light, dark and black themes** or the Windows setting, Windows' contrast themes followed, and an English and Traditional Chinese interface.
+- **Light, dark and black themes** or the Windows setting, with Windows' accent colour, a preset or a colour of your own, Windows' contrast themes followed, and an English and Traditional Chinese interface.
 
 ### Reliability
 
