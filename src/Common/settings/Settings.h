@@ -578,7 +578,8 @@ uint32_t maxSampleRate(const Settings& s);
 uint32_t maxDsdByteRate(const Settings& s);
 const PlaybackTiming& timing(const Settings& s);
 
-// %LOCALAPPDATA%\CamelPlayer (created on demand), or the folder the data was moved to (empty while it is missing).
+// %LOCALAPPDATA%\CamelPlayer (created on demand), or the folder the data was moved to: empty when it is missing as the
+// process first asks, the same folder when it goes missing later.
 std::filesystem::path dataDirectory();
 std::filesystem::path settingsPath();
 

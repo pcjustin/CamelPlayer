@@ -1034,8 +1034,13 @@ std::filesystem::path dataDirectory() {
     if (!measured.empty()) {
         dir = measured;
     } else if (!chosen.empty()) {
-        // Never made again: a drive not plugged in, or given another letter, would start an empty library.
-        if (!std::filesystem::is_directory(chosen, ec)) return {};
+        // Never made again: a drive not plugged in, or given another letter, would start an empty library. Gone while
+        // CamelPlayer runs, it stays the data folder, which then cannot be written, rather than none, which would put
+        // the files in the working directory.
+        if (!std::filesystem::is_directory(chosen, ec)) {
+            std::scoped_lock lock(mutex);
+            return keptFor == askedFor ? kept : std::filesystem::path{};
+        }
         dir = std::move(chosen);
     } else if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &base))) {
         dir = std::filesystem::path(base) / L"CamelPlayer";

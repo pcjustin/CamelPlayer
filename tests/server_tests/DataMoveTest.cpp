@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iterator>
 
+#include "Common/settings/Settings.h"
 #include "Common/util/ChosenDataFolder.h"
 #include "Common/util/DataMove.h"
 #include "TestUtil.h"
@@ -131,6 +132,24 @@ TEST(DataMove, TheChosenFolderIsKeptAndTheDefaultIsNoChoice) {
     EXPECT_TRUE(camel::chooseDataFolder(fs::path(camel::defaultDataFolder().wstring() + L"\\")));
     EXPECT_TRUE(camel::chosenDataFolder().empty());
     EXPECT_TRUE(camel::chooseDataFolder({}));
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\CamelPlayerTests");
+    SetEnvironmentVariableW(L"CAMELPLAYER_KEY", nullptr);
+}
+
+// The moved folder's drive taken away while CamelPlayer runs: the data folder is still that one, which cannot be written,
+// never an empty path that would put the files in the working directory (CR3-R06-03). A start without it waits for it.
+TEST(DataMove, AChosenFolderGoneWhileRunningIsStillTheDataFolder) {
+    const wchar_t* key = L"Software\\CamelPlayerTests\\DataGone";
+    ASSERT_TRUE(SetEnvironmentVariableW(L"CAMELPLAYER_KEY", key));
+    const auto chosen = testutil::tempDir() / L"data-gone" / L"CamelData";
+    fs::remove_all(chosen.parent_path());
+    fs::create_directories(chosen);
+    ASSERT_TRUE(camel::chooseDataFolder(chosen));
+    EXPECT_EQ(camel::dataDirectory(), chosen);
+    fs::remove_all(chosen);
+    EXPECT_EQ(camel::dataDirectory(), chosen);
+    EXPECT_EQ(camel::settingsPath(), chosen / L"settings.json");
+    EXPECT_FALSE(fs::exists(chosen)) << "never made again";
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\CamelPlayerTests");
     SetEnvironmentVariableW(L"CAMELPLAYER_KEY", nullptr);
 }
