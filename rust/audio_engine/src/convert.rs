@@ -1035,6 +1035,34 @@ pub(crate) mod tests {
         );
     }
 
+    // On a 32-bit device, as the Chord DAVE through ASIO, a resampled 16-bit source is dithered at 24 bits, the most
+    // any integer path quantizes to, carried in the top 24 bits of each word.
+    #[test]
+    fn a_resampled_16_bit_source_is_quantized_at_24_bits_on_a_32_bit_device() {
+        let mut c = converter(source(44_100, 2, 16, false), SAMPLE_S32_LE, 705_600, true);
+        assert_eq!(c.mode, Mode::Process);
+        assert_eq!(c.quantize_bits, 24);
+        let samples: Vec<i32> = (0..44_100)
+            .flat_map(|i| {
+                let v = (f64::from(i) * 0.031).sin() * 12_000.0;
+                [v as i32, -(v as i32)]
+            })
+            .collect();
+        c.convert(&samples, 44_100, &mut flat()).unwrap();
+        let out = ints(c.pending(), 4);
+        assert!(out.len() > 600_000);
+        assert!(
+            out.iter().all(|&s| s & 0xff == 0),
+            "below 24 bits is padding"
+        );
+        let below_16_bits = out.iter().filter(|&&s| s & 0xff00 != 0).count();
+        assert!(
+            below_16_bits > out.len() / 2,
+            "{below_16_bits} of {} samples use bits 17 to 24",
+            out.len()
+        );
+    }
+
     #[test]
     fn devices_that_take_the_source_only_repack_it() {
         let mut c = converter(source(48_000, 2, 24, false), SAMPLE_S24_LE, 48_000, false);

@@ -28,6 +28,7 @@
 #include "CreditText.h"
 #include "AppIcon.h"
 #include "DialogPlacement.h"
+#include "DitherDepth.h"
 #include "FileDetailsWindow.h"
 #include "CommandSubmit.h"
 #include "OutputsFollow.h"
@@ -1103,7 +1104,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         else if (processed || plan.dsd == DsdPath::Pcm)
             add(tr(L"SignalPath_Dither"), deviceDepth, PathState::Processed);
         else if (plan.reduce || plan.resample || plan.downmix)
-            add(tr(L"SignalPath_Dither"), to_hstring(plan.reduce ? 16 : bits) + L"-bit", PathState::Processed);
+            add(tr(L"SignalPath_Dither"), to_hstring(ui::ditheredBits(bits, s.output->type)) + L"-bit", PathState::Processed);
         else if (lossy && s.format != AudioFormat::Adpcm) // ADPCM decodes to integers, which reach the device unchanged
             add(tr(L"SignalPath_Dither"), to_hstring(bits) + L"-bit", PathState::Lossy);
         else if (container > bits)

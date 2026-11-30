@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "Common/util/Text.h"
+#include "ControlPoint/DitherDepth.h"
 #include "ControlPoint/GroupRows.h"
 #include "ControlPoint/QueueUndo.h"
 #include "ControlPoint/WindowClose.h"
@@ -463,4 +464,16 @@ TEST(GroupRowsTest, ADeviceAnotherZoneHoldsPausedIsInUse) {
     EXPECT_FALSE(rowFor(rows, "wasapi:w-dave").enabled);
     EXPECT_EQ(rowFor(rows, "ks:k-dave").heldBy, "") << "the zone holding it may join";
     EXPECT_TRUE(rowFor(rows, "ks:k-dave").enabled);
+}
+
+// The signal path names the depth the engine dithers to: a 16-bit source resampled for the Chord DAVE through ASIO
+// (32-bit) is dithered at 24 bits, not at its own 16.
+TEST(SignalPath, ADitheredTrackShowsTheDepthTheEngineQuantizesTo) {
+    using camel::audio::SampleType;
+    EXPECT_EQ(ui::ditheredBits(16, SampleType::Int32), 24u);
+    EXPECT_EQ(ui::ditheredBits(16, SampleType::Int24), 24u);
+    EXPECT_EQ(ui::ditheredBits(16, SampleType::Int24In32), 24u);
+    EXPECT_EQ(ui::ditheredBits(24, SampleType::Int16), 16u);
+    EXPECT_EQ(ui::ditheredBits(32, SampleType::Int32), 32u);
+    EXPECT_EQ(ui::ditheredBits(16, SampleType::Int16), 16u);
 }
