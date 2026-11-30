@@ -851,6 +851,20 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         ReceiverBar().Message(why.empty() ? ui::errorTitle(left->code) : why);
         ReceiverBar().IsOpen(true);
     }
+    if (snapshot.selectedZone != skipZone_) {
+        skipZone_ = snapshot.selectedZone;
+        shownSkipped_.reset();
+    }
+    if (const auto& skipped = snapshot.playback.skipped; skipped && shownSkipped_ != skipped->serial) {
+        if (shownSkipped_) {
+            SkipBar().Title(ui::format(L"Playback_Skipped", {std::wstring(ui::utf8(skipped->title))}));
+            SkipBar().Message(ui::errorTitle(skipped->code));
+            SkipBar().IsOpen(true);
+        }
+        shownSkipped_ = skipped->serial;
+    } else if (!shownSkipped_) {
+        shownSkipped_ = 0;
+    }
     const auto& s = snapshot.playback;
     if (artworkPath_ != s.pathUtf8) {
         artworkPath_ = s.pathUtf8;

@@ -978,6 +978,7 @@
   <data name="Channels_LeftBoth" xml:space="preserve"><value>左聲道送到雙聲道</value></data>
   <data name="Channels_RightBoth" xml:space="preserve"><value>右聲道送到雙聲道</value></data>
   <data name="SignalPath_OneChannel" xml:space="preserve"><value>單一聲道</value></data>
+  <data name="Playback_Skipped" xml:space="preserve"><value>已跳過 {0}</value></data>
   <data name="Output_ReceiverLeft" xml:space="preserve"><value>{0} 已離開 AirPlay 群組</value></data>
   <data name="Volume_ReceiverSlider" xml:space="preserve"><value>{0} 的音量</value></data>
   <data name="Settings_StartWithWindows.Header" xml:space="preserve"><value>隨 Windows 啟動</value></data>

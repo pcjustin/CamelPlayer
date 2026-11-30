@@ -1247,6 +1247,37 @@ TEST_P(LibraryPlaybackTest, AutoplayStopsAfterThreeTracksInARowFail) {
     EXPECT_TRUE(s.playback.error);
 }
 
+// "Skip and tell me": a file the device cannot take is skipped, and the track that follows it, a queued one or one
+// autoplay picked, leaves the skip on show, saying which file and why.
+TEST_P(LibraryPlaybackTest, ASkippedTrackSaysWhichAndWhyWhileTheNextOnePlays) {
+    for (const bool autoplay : {false, true}) {
+        SCOPED_TRACE(autoplay ? "autoplay on" : "autoplay off");
+        const auto surround = testutil::generatedFile({"skipped-surround", 48000, 16, 6, 0.5});
+        const auto stereo = testutil::generatedFile({"after-the-skip", 48000, 16, 2, 2.0});
+        setUp({surround, stereo});
+        Settings settings;
+        settings.convertWhenUnsupported = false;
+        settings.autoplay = autoplay;
+        options.accepts = [](const DeviceFormat& f) { return f.type == SampleType::Int32 && f.channels == 2; };
+        server = std::make_unique<LocalServer>(settings, dir / "db" / "settings.json",
+                                               [&](const Settings&) { return createCaptureOutput(options); });
+        send(autoplay ? queueReplace({track(surround)}) : queueReplace({track(surround), track(stereo)}));
+        ASSERT_TRUE(waitFor([&] {
+            const auto s = api().snapshot();
+            return s.playback.state == PlaybackState::Playing && s.playback.pathUtf8.find("after-the-skip") != std::string::npos;
+        }));
+        const auto s = api().snapshot();
+        EXPECT_FALSE(s.playback.error);
+        ASSERT_TRUE(s.playback.skipped);
+        EXPECT_EQ(s.playback.skipped->code, ErrorCode::FormatNotSupported);
+        EXPECT_NE(s.playback.skipped->title.find("skipped-surround"), std::string::npos) << s.playback.skipped->title;
+        EXPECT_FALSE(s.playback.skipped->detail.empty());
+        EXPECT_GT(s.playback.skipped->serial, 0u);
+        send(command(CommandKind::Stop));
+        TearDown();
+    }
+}
+
 TEST_P(LibraryPlaybackTest, AutoplayYieldsToAddedTracksRepeatAndTheSwitch) {
     const auto a = testutil::generatedFile({"yield-a", 48000, 16, 2, 3.0});
     const auto b = testutil::generatedFile({"yield-b", 48000, 16, 2, 3.0});

@@ -394,6 +394,9 @@ private:
     std::vector<camel::server::ReceiverState> receivers_;       // the AirPlay group in use
     std::map<std::string, std::chrono::steady_clock::time_point> receiverMovedAt_;
     uint64_t shownReceiverLeft_ = 0;
+    // A skip from before the first snapshot of the zone followed is not told.
+    std::optional<uint64_t> shownSkipped_;
+    std::string skipZone_;
     void showReceiverVolumes();
     void showStartWithWindows();
     // The lyrics view (docs/Plan.md §8.1).

@@ -267,6 +267,15 @@ struct ReceiverLeft {
     bool operator==(const ReceiverLeft&) const = default;
 };
 
+// The last track skipped as one that could not play, kept while the tracks after it play.
+struct TrackSkipped {
+    uint64_t serial = 0; // counts every skip, so the same track skipped again is told again
+    std::string title;
+    audio::ErrorCode code = audio::ErrorCode::Other;
+    std::string detail;
+    bool operator==(const TrackSkipped&) const = default;
+};
+
 struct Failure {
     audio::ErrorCode code = audio::ErrorCode::Other;
     std::string detail;
@@ -299,6 +308,7 @@ struct PlaybackSnapshot {
     std::vector<ReceiverState> receivers;     // the AirPlay group in use, the one in use first; empty otherwise
     std::vector<GroupMemberState> members;    // a group of this computer's outputs, its first first; empty otherwise
     std::optional<ReceiverLeft> receiverLeft; // the last receiver that left the group
+    std::optional<TrackSkipped> skipped;
     std::string receiverAsking; // an AirPlay receiver's name while it has waited a second for its user to allow CamelPlayer
     std::optional<audio::ErrorCode> error;
     std::string errorDetail;

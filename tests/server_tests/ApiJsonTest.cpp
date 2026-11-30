@@ -78,6 +78,7 @@ Snapshot fullSnapshot() {
     plan.state = PipelineState::LossySource;
     p.plan = plan;
     p.md5 = Md5State::Verified;
+    p.skipped = TrackSkipped{2, "Surround mix", ErrorCode::FormatNotSupported, "6 channels"};
     p.backend = Backend::Ks;
     p.decoder = DecoderKind::DsdNexus;
     p.activeBackend = Backend::Ks;
@@ -132,6 +133,7 @@ TEST(ApiJson, SnapshotAndEventSurviveTheRoundTrip) {
     EXPECT_EQ(j["playback"]["error"], "deviceLost");
     EXPECT_EQ(j["playback"]["format"], "dsd");
     EXPECT_EQ(j["playback"]["md5"], "verified");
+    EXPECT_EQ(j["playback"]["skipped"]["code"], "formatNotSupported");
     EXPECT_EQ(j["settings"]["closeAction"], "exit");
     EXPECT_EQ(throughText(CommandStamp{1, 2, 3}, commandStampFromJson), (CommandStamp{1, 2, 3}));
 }

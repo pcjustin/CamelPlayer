@@ -322,6 +322,11 @@ json toJson(const PlaybackSnapshot& p) {
                                             {"code", nameOf(p.receiverLeft->code, kErrorCodes)},
                                             {"detail", p.receiverLeft->detail}}
                                      : json(nullptr);
+    const json skipped = p.skipped ? json{{"serial", p.skipped->serial},
+                                          {"title", p.skipped->title},
+                                          {"code", nameOf(p.skipped->code, kErrorCodes)},
+                                          {"detail", p.skipped->detail}}
+                                   : json(nullptr);
     return {{"state", nameOf(p.state, kPlaybackStates)},
             {"path", p.pathUtf8},
             {"position", p.position},
@@ -348,6 +353,7 @@ json toJson(const PlaybackSnapshot& p) {
             {"receivers", receivers},
             {"members", members},
             {"receiverLeft", left},
+            {"skipped", skipped},
             {"receiverAsking", p.receiverAsking},
             {"error", p.error ? json(nameOf(*p.error, kErrorCodes)) : json(nullptr)},
             {"errorDetail", p.errorDetail},
@@ -396,6 +402,10 @@ PlaybackSnapshot playbackFrom(const json& j) {
                  value<std::string>(m, "detail")});
     p.receiverLeft = optional<ReceiverLeft>(j, "receiverLeft", [](const json& v) {
         return ReceiverLeft{value<uint64_t>(v, "serial"), value<std::string>(v, "name"),
+                            enumFrom(field(v, "code"), kErrorCodes, "error code"), value<std::string>(v, "detail")};
+    });
+    p.skipped = optional<TrackSkipped>(j, "skipped", [](const json& v) {
+        return TrackSkipped{value<uint64_t>(v, "serial"), value<std::string>(v, "title"),
                             enumFrom(field(v, "code"), kErrorCodes, "error code"), value<std::string>(v, "detail")};
     });
     if (j.contains("receiverAsking")) p.receiverAsking = value<std::string>(j, "receiverAsking");

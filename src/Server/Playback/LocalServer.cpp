@@ -2343,6 +2343,8 @@ private:
         if (playback.error) {
             if (!trackLocal(*playback.error)) return;
             z.q.policy.markFailed(z.q.entryId);
+            z.skipped = TrackSkipped{z.skipped ? z.skipped->serial + 1 : 1, skippedTitle(z, z.q.entryId), *playback.error,
+                                     playback.errorDetail};
             z.queueChanged = true;
             ++z.q.failuresInARow;
         } else {
@@ -2354,6 +2356,13 @@ private:
             startEntry(z, *next, true, true);
         else if (const auto picked = autoplay && appendAutoplay(z) ? z.q.policy.next(true) : std::nullopt)
             startEntry(z, *picked, true, true);
+    }
+
+    // The entry's title, else its file's name.
+    std::string skippedTitle(const Zone& z, uint64_t id) const {
+        const auto& skipped = entry(z, id);
+        if (!skipped.title.empty()) return skipped.title;
+        return toUtf8(std::filesystem::path(toWide(skipped.source.pathUtf8())).filename().wstring());
     }
 
     // Autoplay (docs/Plan.md §8.1): once the last entry plays, a random library track follows it, so it preloads
@@ -2441,6 +2450,7 @@ private:
             p.receiverAsking = askingName(*z.airplay);
         }
         p.receiverLeft = z.receiverLeft;
+        p.skipped = z.skipped;
         if (z.groupKeys.size() > 1) {
             const auto rows = outputRows(settings_, state_.devices);
             for (const auto& member : z.engine->members()) {
@@ -2472,7 +2482,7 @@ private:
         bool changed = z.queueChanged || p.revision != was.revision || p.position != was.position ||
                        p.underruns != was.underruns || p.playerVolume != was.playerVolume ||
                        p.playerVolumeDb != was.playerVolumeDb || p.playerMuted != was.playerMuted ||
-                       p.receivers != was.receivers || p.receiverLeft != was.receiverLeft ||
+                       p.receivers != was.receivers || p.receiverLeft != was.receiverLeft || p.skipped != was.skipped ||
                        p.receiverAsking != was.receiverAsking || z.state.queueEntryId != z.q.entryId;
         z.state.playback = std::move(p);
         // Rebuilt only when it changed: a large queue is not copied on every position update.
@@ -3472,6 +3482,7 @@ private:
         std::optional<std::chrono::steady_clock::time_point> holdingSince; // its device open, from when
         std::shared_ptr<AirPlayGroup> airplay = std::make_shared<AirPlayGroup>();
         std::optional<ReceiverLeft> receiverLeft;
+        std::optional<TrackSkipped> skipped;                           // the last track skipped as one that could not play
         std::optional<std::chrono::steady_clock::time_point> pairedAt; // when its receiver went into a pair
         std::optional<GroupBaseline> groupBaseline;                    // the levels a moving group slider scales from
         std::unique_ptr<OwnVolume> volume;                             // its player's own, while followed
