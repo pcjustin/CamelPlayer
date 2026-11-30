@@ -404,10 +404,12 @@ PlaybackSnapshot playbackFrom(const json& j) {
         return ReceiverLeft{value<uint64_t>(v, "serial"), value<std::string>(v, "name"),
                             enumFrom(field(v, "code"), kErrorCodes, "error code"), value<std::string>(v, "detail")};
     });
-    p.skipped = optional<TrackSkipped>(j, "skipped", [](const json& v) {
-        return TrackSkipped{value<uint64_t>(v, "serial"), value<std::string>(v, "title"),
-                            enumFrom(field(v, "code"), kErrorCodes, "error code"), value<std::string>(v, "detail")};
-    });
+    // Absent from a Server of 0.6.1.
+    if (j.contains("skipped"))
+        p.skipped = optional<TrackSkipped>(j, "skipped", [](const json& v) {
+            return TrackSkipped{value<uint64_t>(v, "serial"), value<std::string>(v, "title"),
+                                enumFrom(field(v, "code"), kErrorCodes, "error code"), value<std::string>(v, "detail")};
+        });
     if (j.contains("receiverAsking")) p.receiverAsking = value<std::string>(j, "receiverAsking");
     p.error = optional<ErrorCode>(j, "error", [](const json& v) { return enumFrom(v, kErrorCodes, "error code"); });
     p.errorDetail = value<std::string>(j, "errorDetail");

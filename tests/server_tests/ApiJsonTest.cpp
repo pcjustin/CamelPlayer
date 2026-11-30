@@ -120,6 +120,15 @@ TEST(ApiJson, CommandSurvivesTheRoundTripWithStringIds) {
     EXPECT_TRUE(j["sources"][1]["end"].is_null());
 }
 
+// A Server of 0.6.1 sends no skipped track; a Control point of a later version still reads its snapshots.
+TEST(ApiJson, ASnapshotWithoutASkippedTrackIsRead) {
+    json j = toJson(fullSnapshot());
+    j["playback"].erase("skipped");
+    const auto s = snapshotFromJson(j);
+    EXPECT_FALSE(s.playback.skipped);
+    EXPECT_EQ(s.playback.pathUtf8, "C:/music/a.dsf");
+}
+
 TEST(ApiJson, SnapshotAndEventSurviveTheRoundTrip) {
     const Snapshot s = fullSnapshot();
     EXPECT_EQ(throughText(s, snapshotFromJson), s);
