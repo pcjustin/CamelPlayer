@@ -360,7 +360,9 @@ bool LibraryStore::backupIfDue() {
 sqlite::Database LibraryStore::openReader() const {
     if (sqlite3* kept = readers_->take()) return {kept, readers_};
     sqlite::Database reader(path_, sqlite::Database::Mode::ReadOnly);
-    reader.exec("PRAGMA query_only = ON");
+    // A broad search reads about 2,000 tracks spread over the whole file, which SQLite's default 2 MiB cache read again
+    // on every search. Not mapped: a reader kept idle would hold the file mapped, which Windows cannot then shrink.
+    reader.exec("PRAGMA query_only = ON; PRAGMA cache_size = -16384");
     reader.keepIn(readers_);
     return reader;
 }
