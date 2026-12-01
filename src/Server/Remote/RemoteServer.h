@@ -77,7 +77,7 @@ public:
     nlohmann::json hello() const;      // what the Server said of itself as the connection opened
     std::string device() const;        // this device's ID, as the Server knows it
     std::string serverVersion() const; // the Server's CamelPlayer version, as it said
-    bool reversesAlbums() const override;
+    bool serves(std::string_view feature) const override;
     std::string serverName() const; // what the Server is called, as it said when this connection began
     // Update Server (docs/Plan.md §17.8): what an update of the Server would be, {"version", "release" (null or
     // {"version", "notes"}), "administrator", "playing", "connected"}, and having it install the release, after which
@@ -164,6 +164,7 @@ public:
     std::vector<LibraryTrackRow> folderTracksFrom(int64_t track, const CancellationToken& token = {}) const override;
     std::vector<int64_t> fileFolders(int64_t file) const override;
     std::vector<LibraryRootInfo> libraryRoots() const override;
+    void setRootOneAtATime(int64_t root, bool oneAtATime) override;
     LibraryRootContents libraryRootContents(int64_t root) const override;
     LibraryScanProgress libraryScanProgress() const override;
     LoudnessProgress loudnessProgress() const override;

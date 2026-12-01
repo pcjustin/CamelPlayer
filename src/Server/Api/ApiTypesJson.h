@@ -154,7 +154,25 @@ CAMEL_JSON_STRUCT(LibraryAlbumDetail, revision, album, tracks, formats)
 CAMEL_JSON_STRUCT(LibraryArtistPage, revision, tracks, songs, albums, appearances, favorite)
 CAMEL_JSON_STRUCT(LibraryFolderEntry, id, name, path, location, tracks)
 CAMEL_JSON_STRUCT(LibraryFolderListing, revision, folder, trail, folders, tracks)
-CAMEL_JSON_STRUCT(LibraryRootInfo, id, path, name, location, online, lastScan)
+inline void to_json(nlohmann::json& j, const LibraryRootInfo& r) {
+    j = {{"id", r.id},
+         {"path", r.path},
+         {"name", r.name},
+         {"location", r.location},
+         {"online", r.online},
+         {"lastScan", r.lastScan},
+         {"oneAtATime", r.oneAtATime}};
+}
+// A Server of 0.6.1 sends no oneAtATime.
+inline void from_json(const nlohmann::json& j, LibraryRootInfo& r) {
+    j.at("id").get_to(r.id);
+    j.at("path").get_to(r.path);
+    j.at("name").get_to(r.name);
+    j.at("location").get_to(r.location);
+    j.at("online").get_to(r.online);
+    j.at("lastScan").get_to(r.lastScan);
+    r.oneAtATime = j.value("oneAtATime", false);
+}
 CAMEL_JSON_STRUCT(ServerFolder, name, pathUtf8)
 CAMEL_JSON_STRUCT(LibraryRootContents, tracks, plays, favorites, playlistEntries)
 CAMEL_JSON_STRUCT(LibraryInitial, label, offset)

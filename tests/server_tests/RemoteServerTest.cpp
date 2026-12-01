@@ -171,7 +171,7 @@ TEST_F(RemoteServerTest, EveryCallAnswersAsTheServersOwn) {
     EXPECT_NE(json(descending), json(server.browseAlbums(AlbumSort::Title, std::nullopt, 0, 10, std::nullopt)));
     EXPECT_EQ(json(remote->browseAlbums(AlbumSort::Title, std::nullopt, 0, 10, std::nullopt, {}, true)), json(descending));
     EXPECT_EQ(json(remote->albumInitials(AlbumSort::Title, {}, true)), json(server.albumInitials(AlbumSort::Title, {}, true)));
-    EXPECT_TRUE(remote->reversesAlbums());
+    EXPECT_TRUE(remote->serves("albumDescending"));
     EXPECT_EQ(json(remote->browseGroups(LibraryGroupField::Artist, false, 0, 10, std::nullopt)),
               json(server.browseGroups(LibraryGroupField::Artist, false, 0, 10, std::nullopt)));
     EXPECT_EQ(json(remote->groupInitials(LibraryGroupField::Artist)), json(server.groupInitials(LibraryGroupField::Artist)));
@@ -459,7 +459,7 @@ TEST_F(RemoteServerTest, AServerThatCannotReverseAlbumsKeepsItsOwnOrder) {
     to.port = older.port();
     to.cache = dir / "cache-older";
     to.token = RemoteServer::pair("127.0.0.1", older.port(), "Test Control", "").token;
-    EXPECT_FALSE(RemoteServer(to).reversesAlbums());
+    EXPECT_FALSE(RemoteServer(to).serves("albumDescending"));
 
     const auto raw = rawConnection(api->port(), token);
     raw->send(R"({"id":7,"call":"browseAlbums","args":["title",null,0,10,null]})");

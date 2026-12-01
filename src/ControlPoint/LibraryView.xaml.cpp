@@ -813,7 +813,7 @@ void LibraryView::fillSortChoices() {
     SortCombo().Visibility(keys.empty() ? Visibility::Collapsed : Visibility::Visible);
     if (!keys.empty()) SortCombo().SelectedIndex(selected);
     const bool sortable = current_.mode == Mode::Tracks && !current_.smart && !current_.fetch;
-    const bool albums = current_.mode == Mode::Albums && !keys.empty() && server_ && server_->reversesAlbums();
+    const bool albums = current_.mode == Mode::Albums && !keys.empty() && server_ && server_->serves("albumDescending");
     OrderButton().Visibility(sortable || albums ? Visibility::Visible : Visibility::Collapsed);
     showOrder();
     TrackColumns().Visibility(sortable ? Visibility::Visible : Visibility::Collapsed);
@@ -2272,7 +2272,7 @@ void LibraryView::OnOrderClick(Windows::Foundation::IInspectable const&, RoutedE
 
 // A Server of 0.6.1 or earlier lists albums in its own order only.
 bool LibraryView::albumsReversed() const {
-    return albumDescending_ && server_ && server_->reversesAlbums();
+    return albumDescending_ && server_ && server_->serves("albumDescending");
 }
 
 // The arrow and the words say which way the list runs, and so does the name a screen reader reads.

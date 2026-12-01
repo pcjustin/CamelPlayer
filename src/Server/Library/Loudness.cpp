@@ -19,6 +19,7 @@
 #include "Common/util/Text.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
+#include "Server/Library/DiskTurns.h"
 #include "Server/Library/Waveform.h"
 
 namespace camel::server {
@@ -191,6 +192,7 @@ bool AlbumMeasure::run(const DecoderByFormat& decoders, unsigned threads, const 
             bool interrupted = false;
             const std::function<bool()> stop = [&] { return interrupted = cancelled && cancelled(); };
             try {
+                const auto diskTurn = library::diskTurns().turn(files_[file]);
                 result = measure(files_[file], decoders, stop, waveforms_);
             } catch (const std::exception& e) {
                 log::warn("loudness: %s: %s", toUtf8(files_[file].wstring()).c_str(), e.what());
@@ -567,6 +569,7 @@ bool LoudnessAnalyzer::waveformsInBackground(const std::stop_token& stop) {
             if (worker >= store_.backgroundWorkers(BackgroundWork::Waveforms, cores)) return;
             std::optional<std::vector<uint8_t>> peaks;
             try {
+                const auto diskTurn = library::diskTurns().turn(track.path);
                 peaks = readWaveform(track.path, options_.decoders(), givingWay(stop, track.path));
             } catch (const std::exception& e) {
                 log::warn("waveform: %s: %s", toUtf8(track.path.wstring()).c_str(), e.what());

@@ -201,7 +201,12 @@
                                     <TextBlock x:Name="LibraryCardHeader" x:Uid="Settings_Library" Style="{StaticResource CardHeaderStyle}" />
                                 </StackPanel>
                                 <ListView x:Name="RootList" AutomationProperties.LabeledBy="{x:Bind LibraryCardHeader}" SelectionMode="Single" MaxHeight="240" CornerRadius="4"
-                                          BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" />
+                                          BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" SelectionChanged="OnRootSelected" />
+                                <!-- The folder chosen above: read one file at a time, as a hard disk is by default, to keep a NAS of hard disks quiet. -->
+                                <StackPanel x:Name="OneAtATimePanel" Spacing="4" Visibility="Collapsed">
+                                    <ToggleSwitch x:Name="OneAtATimeSwitch" x:Uid="Settings_OneAtATime" Toggled="OnOneAtATimeToggled" />
+                                    <TextBlock x:Uid="Settings_OneAtATimeNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
                                 <TextBlock x:Name="ScanText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
                                            Visibility="Collapsed" />
                                 <ComboBox x:Name="ScanSpeedCombo" x:Uid="Settings_ScanSpeed" Width="240" SelectionChanged="OnSettingChanged">

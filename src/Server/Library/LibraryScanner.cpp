@@ -43,6 +43,7 @@
 #include <taglib/tbytevectorstream.h>
 #include <taglib/xiphcomment.h>
 
+#include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryIdentity.h"
 #include "Server/Library/LibraryText.h"
 #include "Common/Version.h"
@@ -723,6 +724,8 @@ Listing readEntries(Listing out, const std::map<std::string, Version>& known, Li
                 read = audio::vbriSamples(child) != 0;
                 entry.lengthChecked = !read;
             }
+            // A hard disk reads this file alone, its tags and fingerprint together (OP-R135).
+            const auto diskTurn = read || type != "image" ? library::diskTurns().turn(child) : std::unique_lock<std::mutex>();
             if (read) {
                 if (!directoryValid()) break;
                 waitTurn();
@@ -1005,6 +1008,37 @@ std::function<BackgroundPace()> LibraryScanner::pace(const Path& root) const {
     };
 }
 
+namespace {
+
+std::string oneAtATimeKey(int64_t root) {
+    return "root_one_at_a_time:" + std::to_string(root);
+}
+
+} // namespace
+
+void LibraryScanner::setOneAtATime(int64_t root, bool oneAtATime) {
+    Path path;
+    store_
+        .write([&](sqlite::Database& db) {
+            auto row = db.prepare("SELECT path FROM roots WHERE id=? AND removed IS NULL");
+            if (!row.bind(1, root).step()) throw std::invalid_argument("unknown library root");
+            path = Path(toWide(row.text(0)));
+            db.prepare("INSERT OR REPLACE INTO app_state(key,value) VALUES(?,?)")
+                .bind(1, oneAtATimeKey(root))
+                .bind(2, int64_t(oneAtATime))
+                .run();
+        })
+        .get();
+    library::diskTurns().choose(path, oneAtATime);
+}
+
+void LibraryScanner::applyOneAtATime() {
+    auto db = store_.openReader();
+    auto rows = db.prepare("SELECT r.id,r.path,s.value FROM roots r JOIN app_state s ON s.key='root_one_at_a_time:'||r.id "
+                           "WHERE r.removed IS NULL");
+    while (rows.step()) library::diskTurns().choose(Path(toWide(rows.text(1))), rows.integer(2) != 0);
+}
+
 std::future<void> LibraryScanner::removeRoot(int64_t root) {
     {
         std::lock_guard lock(store_.jobsMutex_);
@@ -1094,7 +1128,8 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     row.reset();
     // More in-flight metadata requests hide SMB latency; playback still limits the storage to one worker.
     const bool network = isNetworkPath(path);
-    const unsigned idleWorkers = network ? 16u : 4u;
+    // A hard disk is read by one worker in folder order, the heads seeking between files no more than they must.
+    const unsigned idleWorkers = network ? 16u : library::diskTurns().seeks(path) ? 1u : 4u;
     std::atomic<ListedIds> listedIds = ListedIds::Unknown;
     const auto pace = this->pace(path);
     std::vector<Path> subtrees;
@@ -1613,6 +1648,7 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
     if (!rootRow.bind(1, root).step()) return report;
     const auto pace = this->pace(Path(toWide(rootRow.text(0))));
     const bool network = isNetworkPath(Path(toWide(rootRow.text(0))));
+    const bool seeking = library::diskTurns().seeks(Path(toWide(rootRow.text(0))));
     const auto backgroundBlocked = [this, pace] { return store_.activeScans_.load() != 0 || pace() == BackgroundPace::Wait; };
     rootRow.reset();
     if (token.cancelled() || backgroundBlocked()) return report;
@@ -1687,7 +1723,7 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
         const size_t count = std::min(kBatch, pending.size() - first);
         std::vector<Result> results(count);
         std::atomic<size_t> next = 0;
-        const unsigned high = network ? 16 : 4;
+        const unsigned high = network ? 16 : seeking ? 1 : 4;
         const auto allowed = [&] {
             return pace() != BackgroundPace::Full ? 1u : store_.backgroundWorkers(BackgroundWork::Fingerprints, high);
         };
@@ -1700,6 +1736,7 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
                 for (size_t at; (i == 0 || i < allowed()) && (at = next++) < count;) {
                     const auto& file = pending[first + at];
                     try {
+                        const auto diskTurn = library::diskTurns().turn(Path(toWide(file.path)));
                         results[at].digest = library::fileDigest(Path(toWide(file.path)), file.version, token, backgroundBlocked);
                     } catch (const std::exception& e) {
                         results[at].error = e.what();

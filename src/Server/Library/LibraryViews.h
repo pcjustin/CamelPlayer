@@ -124,6 +124,8 @@ struct LibraryRootInfo {
     std::string path, name, location; // name and location as in LibraryFolderEntry
     bool online = false;
     int64_t lastScan = 0;
+    // Read one file at a time, as a hard disk is by default and a NAS of hard disks can be set to be, keeping it quiet.
+    bool oneAtATime = false;
 };
 // What removing a library folder deletes with it.
 struct LibraryRootContents {

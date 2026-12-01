@@ -17,6 +17,7 @@
 #include <thread>
 #include <utility>
 #include "Common/util/Md5.h"
+#include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryIdentity.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Common/util/Text.h"
@@ -440,6 +441,7 @@ size_t ArtworkCache::prepare(const LibraryStore& store, const std::function<bool
                 }
                 bool done = false;
                 try {
+                    const auto diskTurn = library::diskTurns().turn(cover->file);
                     done = stored(store, {ArtworkKind::Album, albums[at], {}}, reading).has_value();
                 } catch (const std::exception&) {
                 }

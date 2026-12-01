@@ -108,6 +108,10 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnRefreshDevicesClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnAddFolderClick(Windows::Foundation::IInspectable const&,
                                             Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnRootSelected(Windows::Foundation::IInspectable const&,
+                        Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
+    winrt::fire_and_forget OnOneAtATimeToggled(Windows::Foundation::IInspectable const&,
+                                               Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnRemoveFolderClick(Windows::Foundation::IInspectable const&,
                                                Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnScanNowClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -357,6 +361,7 @@ private:
     camel::server::SnapshotCursor cursor_;
     camel::server::Snapshot shown_; // the snapshot last applied
     std::vector<camel::server::LibraryRootInfo> roots_;
+    bool showingRoot_ = false; // the switch shows the folder chosen, which changes nothing
     Microsoft::UI::Dispatching::DispatcherQueueTimer uiTimer_{nullptr};
     Microsoft::UI::Dispatching::DispatcherQueueTimer seekTimer_{nullptr};
     Microsoft::UI::Dispatching::DispatcherQueueTimer eqTimer_{nullptr};

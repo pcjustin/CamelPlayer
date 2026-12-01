@@ -70,6 +70,10 @@ public:
     // Takes the folder out of the library at once, then queues deleting it (see deleteRemovedRoots); the future is ready
     // once the database is compacted.
     std::future<void> removeRoot(int64_t root);
+    // Reads the folder one file at a time or not, kept in the library; until set, as the system says of its drive.
+    void setOneAtATime(int64_t root, bool oneAtATime);
+    // Applies what each folder was set to, at the start.
+    void applyOneAtATime();
     // Queues deleting every removed folder with its files and everything that hangs only on them, and compacting
     // library.db afterwards. Favorite artists and composers and artist pictures, kept by name, stay.
     std::future<void> deleteRemovedRoots();

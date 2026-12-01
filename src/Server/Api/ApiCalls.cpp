@@ -144,6 +144,11 @@ const std::map<std::string, Handler, std::less<>>& calls() {
          [](IServer& s, const json& a, const CancellationToken& t) { return json(s.folderTracksFrom(arg<int64_t>(a, 0), t)); }},
         {"fileFolders", [](IServer& s, const json& a, const auto&) { return json(s.fileFolders(arg<int64_t>(a, 0))); }},
         {"libraryRoots", [](IServer& s, const json&, const auto&) { return json(s.libraryRoots()); }},
+        {"setRootOneAtATime",
+         [](IServer& s, const json& a, const auto&) {
+             s.setRootOneAtATime(arg<int64_t>(a, 0), arg<bool>(a, 1));
+             return json();
+         }},
         {"serverFolders", [](IServer& s, const json& a, const auto&) { return json(s.serverFolders(arg<std::string>(a, 0))); }},
         {"playerFirewallRule", [](IServer& s, const json&, const auto&) { return json(s.playerFirewallRule()); }},
         {"libraryRootContents",

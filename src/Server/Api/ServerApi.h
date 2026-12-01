@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Engine/FormatRule.h"
@@ -527,11 +528,13 @@ public:
     virtual void clearArtworkCache() = 0;
     // Home (docs/Plan.md §8.2): albums by their latest play, newest first.
     virtual LibraryAlbumPage recentlyPlayedAlbums(int64_t offset, int64_t limit, const CancellationToken& token = {}) const = 0;
-    // `descending` reverses the whole order; a Server whose reversesAlbums is false keeps its own (0.6.1 and earlier).
+    // `descending` reverses the whole order; a Server that does not serve "albumDescending" keeps its own (0.6.1).
     virtual LibraryAlbumPage browseAlbums(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, int64_t offset,
                                           int64_t limit, std::optional<uint64_t> revision, const CancellationToken& token = {},
                                           bool descending = false) const = 0;
-    virtual bool reversesAlbums() const { return true; }
+    // Whether this Server does what a later version added: "albumDescending", "oneAtATime" (0.6.2). A Server of this
+    // process does all; a remote one says in its hello.
+    virtual bool serves(std::string_view) const { return true; }
     virtual LibraryGroupPage browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
                                           std::optional<uint64_t> revision, const CancellationToken& token = {}) const = 0;
     virtual std::vector<LibraryInitial> groupInitials(LibraryGroupField field, const CancellationToken& token = {}) const = 0;
@@ -583,6 +586,8 @@ public:
     // The folders from a file's library folder down to its own (see fileFolders).
     virtual std::vector<int64_t> fileFolders(int64_t file) const = 0;
     virtual std::vector<LibraryRootInfo> libraryRoots() const = 0;
+    // Reads a library folder one file at a time, or not, kept in the library (see LibraryRootInfo::oneAtATime).
+    virtual void setRootOneAtATime(int64_t root, bool oneAtATime) = 0;
     virtual LibraryRootContents libraryRootContents(int64_t root) const = 0;
     virtual LibraryScanProgress libraryScanProgress() const = 0;
     // How far loudness analysis for ReplayGain has come (docs/Plan.md §5.9).

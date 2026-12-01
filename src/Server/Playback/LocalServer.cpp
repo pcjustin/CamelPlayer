@@ -310,6 +310,7 @@ public:
             library_->write([](sqlite::Database& db) { updateLibraryNameRules(db); });
             // Folders an earlier run removed, or one that ended before deleting them, go now.
             LibraryScanner(*library_).deleteRemovedRoots();
+            LibraryScanner(*library_).applyOneAtATime();
             libraryText_ = std::make_unique<LibraryTextIndex>(*library_);
             LibraryMonitor::Options options;
             // Covers being shown take the storage first: scans and fingerprints wait while one is read.
@@ -3757,6 +3758,9 @@ std::vector<int64_t> LocalServer::fileFolders(int64_t file) const {
 }
 std::vector<LibraryRootInfo> LocalServer::libraryRoots() const {
     return camel::server::libraryRoots(impl_->library());
+}
+void LocalServer::setRootOneAtATime(int64_t root, bool oneAtATime) {
+    LibraryScanner(impl_->library()).setOneAtATime(root, oneAtATime);
 }
 
 LibraryRootContents LocalServer::libraryRootContents(int64_t root) const {

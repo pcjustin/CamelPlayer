@@ -602,10 +602,10 @@ std::string RemoteServer::serverVersion() const {
     return impl_->hello.contains("server") ? impl_->hello["server"].value("version", std::string()) : std::string();
 }
 
-bool RemoteServer::reversesAlbums() const {
+bool RemoteServer::serves(std::string_view feature) const {
     std::lock_guard lock(impl_->mutex);
     const auto features = impl_->hello.value("features", json::array());
-    return std::ranges::find(features, json("albumDescending")) != features.end();
+    return std::ranges::find(features, json(std::string(feature))) != features.end();
 }
 
 std::string RemoteServer::serverName() const {
@@ -952,6 +952,10 @@ std::vector<int64_t> RemoteServer::fileFolders(int64_t file) const {
 
 std::vector<LibraryRootInfo> RemoteServer::libraryRoots() const {
     return as<std::vector<LibraryRootInfo>>(impl_->call("libraryRoots", json::array(), {}));
+}
+
+void RemoteServer::setRootOneAtATime(int64_t root, bool oneAtATime) {
+    impl_->call("setRootOneAtATime", args(root, oneAtATime), {});
 }
 
 LibraryRootContents RemoteServer::libraryRootContents(int64_t root) const {

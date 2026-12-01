@@ -1503,6 +1503,7 @@ void MainWindow::showRoots(ListView const& list) {
     for (const auto& root : roots_) {
         std::wstring location(ui::utf8(root.location));
         if (!root.online) location += L"  (" + std::wstring(tr(L"Settings_FolderOffline")) + L")";
+        if (root.oneAtATime) location += L" · " + std::wstring(tr(L"Settings_OneAtATimeMark"));
         TextBlock name;
         name.Text(ui::utf8(root.name));
         TextBlock where;
@@ -1528,6 +1529,33 @@ void MainWindow::showRoots(ListView const& list) {
     }
 }
 
+// The switch shows what the folder chosen is read as; a Server of 0.6.1 reads every folder its own way, without one.
+void MainWindow::OnRootSelected(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&) {
+    const int index = RootList().SelectedIndex();
+    const bool shown = index >= 0 && size_t(index) < roots_.size() && server_ && server_->serves("oneAtATime");
+    OneAtATimePanel().Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
+    if (!shown) return;
+    showingRoot_ = true;
+    OneAtATimeSwitch().IsOn(roots_[size_t(index)].oneAtATime);
+    showingRoot_ = false;
+}
+
+winrt::fire_and_forget MainWindow::OnOneAtATimeToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    auto strong = get_strong();
+    const int index = RootList().SelectedIndex();
+    if (showingRoot_ || index < 0 || size_t(index) >= roots_.size() || !server_) co_return;
+    const auto root = roots_[size_t(index)].id;
+    const bool on = OneAtATimeSwitch().IsOn();
+    auto server = server_;
+    co_await winrt::resume_background();
+    try {
+        server->setRootOneAtATime(root, on);
+    } catch (const std::exception& e) {
+        camel::log::warn("one at a time: %s", e.what());
+    }
+    refreshRoots();
+}
+
 winrt::fire_and_forget MainWindow::refreshRoots() {
     auto weak = get_weak();
     auto server = server_;
@@ -1544,8 +1572,10 @@ winrt::fire_and_forget MainWindow::refreshRoots() {
     queue.TryEnqueue([weak, roots] {
         auto self = weak.get();
         if (!self) return;
+        const int selected = self->RootList().SelectedIndex();
         self->roots_ = roots;
         self->showRoots(self->RootList());
+        if (selected >= 0 && std::cmp_less(selected, roots.size())) self->RootList().SelectedIndex(selected);
         if (self->guideFolders_) self->showRoots(self->guideFolders_);
     });
 }

@@ -199,6 +199,9 @@
   <data name="Settings_Library.Text" xml:space="preserve"><value>媒體庫</value></data>
   <data name="Settings_AddFolder.Content" xml:space="preserve"><value>加入資料夾…</value></data>
   <data name="Settings_RemoveFolder.Content" xml:space="preserve"><value>移除資料夾</value></data>
+  <data name="Settings_OneAtATime.Header" xml:space="preserve"><value>一次只讀一個檔案</value></data>
+  <data name="Settings_OneAtATimeNote.Text" xml:space="preserve"><value>讓機械硬碟安靜地讀取：封面、指紋和分析會和掃描輪流讀，不會同時讀。這台電腦裡的機械硬碟會自動開啟；如果你的 NAS 是機械硬碟、掃描時很吵，可以手動開啟。用在 NAS 或 SSD 上會比較慢。</value></data>
+  <data name="Settings_OneAtATimeMark" xml:space="preserve"><value>一次讀一個檔案</value></data>
   <data name="Settings_FolderOffline" xml:space="preserve"><value>離線</value></data>
   <data name="Settings_RemoveFolderTitle" xml:space="preserve"><value>要從媒體庫移除「{0}」嗎？</value></data>
   <data name="Settings_RemoveFolderConfirm" xml:space="preserve"><value>移除後，其中的 {0}會離開媒體庫，連同 {1}、{2}和 {3}，媒體庫檔案也會隨之縮小。這無法復原。音樂檔案本身不會被刪除；之後再加入這個資料夾，會當作新資料夾重新掃描。</value></data>
@@ -1112,7 +1115,7 @@
   <data name="Settings_ScanSpeedLow.Content" xml:space="preserve"><value>低</value></data>
   <data name="Settings_ScanSpeedMedium.Content" xml:space="preserve"><value>中</value></data>
   <data name="Settings_ScanSpeedHigh.Content" xml:space="preserve"><value>高</value></data>
-  <data name="Settings_ScanSpeedNote.Text" xml:space="preserve"><value>背景媒體庫工作（掃描、封面、指紋和 ReplayGain 分析）佔用網路、NAS 和這台電腦的程度。低速每種工作只用一個執行緒，中速用一半，高速用到每種工作能用的最多。新增資料夾或重建媒體庫時一律用高速；任何速度下都以播放優先。</value></data>
+  <data name="Settings_ScanSpeedNote.Text" xml:space="preserve"><value>背景媒體庫工作（掃描、封面、指紋和 ReplayGain 分析）佔用網路、NAS 和這台電腦的程度。低速每種工作只用一個執行緒，中速用一半，高速用到每種工作能用的最多。新增的資料夾依這個速度掃描；立即掃描、掃描此資料夾和重建媒體庫一律用高速；任何速度下都以播放優先。</value></data>
   <data name="Settings_ScanNow.Content" xml:space="preserve"><value>立即掃描</value></data>
   <data name="Library_MenuScanFolder" xml:space="preserve"><value>掃描這個資料夾</value></data>
   <data name="Library_ScanOfflineTitle" xml:space="preserve"><value>離線</value></data>

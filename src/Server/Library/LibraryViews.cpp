@@ -21,6 +21,7 @@
 #include <sqlite3.h>
 
 #include "Common/util/Text.h"
+#include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryText.h"
 
 namespace camel::server {
@@ -951,7 +952,8 @@ std::vector<LibraryRootInfo> libraryRoots(const LibraryStore& store) {
     std::vector<LibraryRootInfo> out;
     while (rows.step()) {
         const auto [shown, location] = rootText(rows.text(1), rows.text(4), rows.text(5));
-        out.push_back({rows.integer(0), rows.text(1), lastPart(shown), location, rows.integer(2) != 0, rows.integer(3)});
+        out.push_back({rows.integer(0), rows.text(1), lastPart(shown), location, rows.integer(2) != 0, rows.integer(3),
+                       library::diskTurns().seeks(std::filesystem::path(toWide(rows.text(1))))});
     }
     return out;
 }
