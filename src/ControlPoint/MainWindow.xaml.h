@@ -513,6 +513,8 @@ private:
     void applyTheme();
     // Notification-area residency (docs/Plan.md §8.4).
     void hideToTray();
+    void takePlace();
+    void keepPlace(); // kept in the interface settings for the next start
     void showFromTray();
     int iconCopy_ = 0; // which of the icons' two copies the window holds
 

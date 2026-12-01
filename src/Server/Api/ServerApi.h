@@ -77,6 +77,7 @@ struct SettingsDto {
     ScanSpeed scanSpeed = ScanSpeed::Low;
     WaveformSettings waveform;
     TrackColumns trackColumns;
+    std::optional<WindowPlace> window;
     DiscordSettings discord;
     std::string skippedVersion;
     HotkeySettings hotkeys;

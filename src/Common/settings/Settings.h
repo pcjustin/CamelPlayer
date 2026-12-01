@@ -243,6 +243,16 @@ using DecoderByFormat = PerFormat<audio::DecoderKind>;
 // Precondition: audio::decodersFor(format) is not empty.
 audio::DecoderKind decoderFor(const DecoderByFormat& choices, audio::AudioFormat format);
 
+// Where the main window stood when it last closed, in screen pixels: its restored rectangle and whether it was maximized.
+struct WindowPlace {
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t width = 0;
+    int32_t height = 0;
+    bool maximized = false;
+    bool operator==(const WindowPlace&) const = default;
+};
+
 // What closing the main window does (docs/Plan.md §8.4).
 enum class CloseAction : uint8_t { Tray, Exit };
 // The window's colours: the Windows app mode, or always light or dark; black is dark with every surface pure black.
@@ -506,6 +516,7 @@ struct Settings {
     ScanSpeed scanSpeed = ScanSpeed::Low;
     WaveformSettings waveform;
     TrackColumns trackColumns;
+    std::optional<WindowPlace> window; // none starts maximized on the main monitor
     DiscordSettings discord;
     std::string skippedVersion; // the release the automatic check no longer offers
     HotkeySettings hotkeys;
@@ -548,8 +559,8 @@ void setZoneChoices(Settings& s, const ZoneChoices& choices);
 // Settings › Reset (docs/Plan.md §8.2). Playback and output: backend, devices, every backend parameter, conversion,
 // decoders, autoplay, playing on from a folder, the library scan's speed and the DSP chain, whose saved EQ presets stay.
 // Interface: language, close action, the tray notice, the first-run guide, the hotkeys, the automatic update check, the
-// online artist pictures, the folder tree, the waveform and the hours of its analysis, the track list columns and Discord.
-// Each keeps the other group, and both keep the release a user skipped and the last file opened.
+// online artist pictures, the folder tree, the waveform and the hours of its analysis, the track list columns, the window's place
+// and Discord. Each keeps the other group, and both keep the release a user skipped and the last file opened.
 Settings resetPlayback(const Settings& s);
 Settings resetInterface(const Settings& s);
 

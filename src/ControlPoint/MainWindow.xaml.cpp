@@ -38,6 +38,7 @@
 #include "FilePicker.h"
 #include "UiText.h"
 #include "WindowClose.h"
+#include "WindowPlace.h"
 #include "TrackColumns.h"
 #include "TrimmedText.h"
 #include "ArtworkLoader.h"
@@ -260,7 +261,6 @@ void MainWindow::InitializeComponent() {
         const double scale = ::GetDpiForWindow(Microsoft::UI::GetWindowFromWindowId(AppWindow().Id())) / 96.0;
         presenter.PreferredMinimumWidth(static_cast<int32_t>(860 * scale));
         presenter.PreferredMinimumHeight(static_cast<int32_t>(600 * scale));
-        presenter.Maximize(); // starts maximized; restoring returns to the size above
     }
     ui::setAppIcon(AppWindow());
     std::wstring executablePath(32768, L'\0');
@@ -339,6 +339,7 @@ void MainWindow::InitializeComponent() {
 
     if (!server_) server_ = createLocalServer();
     settings_ = server_->snapshot().settings;
+    takePlace();
     if (!server_->filesHere())
         fileDetails_.setFolderElsewhere(ui::format(L"FileDetails_OnServer", {camel::toWide(settings_.controlled.name)}));
     server_->setDiscordTexts({winrt::to_string(tr(L"Lamp_BitPerfect")), winrt::to_string(tr(L"Lamp_Lossless")),
@@ -542,6 +543,7 @@ void MainWindow::InitializeComponent() {
     ErrorBar().Closed(
         [this](auto&&, auto&&) { ErrorDot().Visibility(shown_.playback.error ? Visibility::Visible : Visibility::Collapsed); });
     AppWindow().Closing([this](auto&&, Microsoft::UI::Windowing::AppWindowClosingEventArgs const& e) {
+        if (!inTray_) keepPlace();
         if (exiting_) return;
         e.Cancel(true);
         if (settings_.closeAction == CloseAction::Exit)
@@ -618,6 +620,58 @@ winrt::fire_and_forget MainWindow::requestExit() {
     }
     exiting_ = true;
     Close();
+}
+
+namespace {
+
+// A window's restored rectangle counts from the work area of its monitor, not from the screen's corner.
+POINT workAreaOffset(HMONITOR monitor) {
+    MONITORINFO info{.cbSize = sizeof(MONITORINFO)};
+    if (!GetMonitorInfoW(monitor, &info)) return {};
+    return {info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top};
+}
+
+std::vector<RECT> workAreas() {
+    std::vector<RECT> areas;
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR monitor, HDC, LPRECT, LPARAM found) -> BOOL {
+            MONITORINFO info{.cbSize = sizeof(MONITORINFO)};
+            if (GetMonitorInfoW(monitor, &info)) reinterpret_cast<std::vector<RECT>*>(found)->push_back(info.rcWork);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&areas));
+    return areas;
+}
+
+} // namespace
+
+// Where the window was closed, on a screen still there; otherwise maximized on the main monitor, restoring to the size
+// it was given.
+void MainWindow::takePlace() {
+    const auto presenter = AppWindow().Presenter().try_as<Microsoft::UI::Windowing::OverlappedPresenter>();
+    if (!presenter) return;
+    if (const auto& place = settings_.window; place && ui::onAScreen(*place, workAreas())) {
+        AppWindow().MoveAndResize({place->x, place->y, place->width, place->height});
+        if (!place->maximized) return;
+    }
+    presenter.Maximize();
+}
+
+void MainWindow::keepPlace() {
+    const HWND window = Microsoft::UI::GetWindowFromWindowId(AppWindow().Id());
+    WINDOWPLACEMENT placement{.length = sizeof(WINDOWPLACEMENT)};
+    if (!GetWindowPlacement(window, &placement)) return;
+    auto place = ui::placeOf(placement);
+    const POINT offset = workAreaOffset(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+    place.x += offset.x;
+    place.y += offset.y;
+    if (settings_.window == place) return;
+    settings_.window = place;
+    Command command;
+    command.kind = CommandKind::ApplySettings;
+    command.settings = settings_;
+    submitCommand(std::move(command));
 }
 
 void MainWindow::hideToTray() {

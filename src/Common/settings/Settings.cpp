@@ -815,6 +815,12 @@ std::string toJson(const Settings& s) {
                      {"from", s.waveform.fromMinute},
                      {"to", s.waveform.toMinute}};
     j["trackColumns"] = {s.trackColumns.title, s.trackColumns.artist, s.trackColumns.album};
+    if (s.window)
+        j["window"] = {{"x", s.window->x},
+                       {"y", s.window->y},
+                       {"width", s.window->width},
+                       {"height", s.window->height},
+                       {"maximized", s.window->maximized}};
     j["discord"] = {{"enabled", s.discord.enabled}, {"covers", s.discord.covers}};
     j["skippedVersion"] = s.skippedVersion;
     j["hotkeys"] = {{"playPause", {s.hotkeys.playPause.modifiers, s.hotkeys.playPause.key}},
@@ -935,6 +941,15 @@ Settings fromJson(const std::string& text) {
         std::all_of(columns->begin(), columns->end(),
                     [](const json& c) { return c.is_number() && std::isfinite(c.get<double>()) && c.get<double>() > 0; }))
         s.trackColumns = {(*columns)[0].get<double>(), (*columns)[1].get<double>(), (*columns)[2].get<double>()};
+    if (const auto window = j.find("window"); window != j.end() && window->is_object()) {
+        const auto edge = [&](const char* name) {
+            const auto v = window->find(name);
+            return v != window->end() && v->is_number_integer() ? std::optional(v->get<int32_t>()) : std::nullopt;
+        };
+        const auto x = edge("x"), y = edge("y"), width = edge("width"), height = edge("height");
+        if (x && y && width && height && *width > 0 && *height > 0)
+            s.window = WindowPlace{*x, *y, *width, *height, boolean(*window, "maximized", false)};
+    }
     if (j.contains("discord") && j["discord"].is_object()) {
         s.discord.enabled = boolean(j["discord"], "enabled", false);
         s.discord.covers = boolean(j["discord"], "covers", false);
@@ -1072,6 +1087,7 @@ Settings resetPlayback(const Settings& s) {
     reset.composerGrid = s.composerGrid;
     reset.waveform = s.waveform;
     reset.trackColumns = s.trackColumns;
+    reset.window = s.window;
     reset.discord = s.discord;
     reset.skippedVersion = s.skippedVersion;
     reset.eq.presets = s.eq.presets;
@@ -1103,6 +1119,7 @@ Settings resetInterface(const Settings& s) {
     reset.composerGrid = defaults.composerGrid;
     reset.waveform = defaults.waveform;
     reset.trackColumns = defaults.trackColumns;
+    reset.window = defaults.window;
     reset.discord = defaults.discord;
     reset.startWithWindowsAsked = defaults.startWithWindowsAsked;
     return reset;
@@ -1121,6 +1138,7 @@ void copyComputerSettings(const Settings& from, Settings& to) {
     to.artistGrid = from.artistGrid;
     to.composerGrid = from.composerGrid;
     to.trackColumns = from.trackColumns;
+    to.window = from.window;
     to.discord = from.discord;
     to.skippedVersion = from.skippedVersion;
     to.hotkeys = from.hotkeys;
