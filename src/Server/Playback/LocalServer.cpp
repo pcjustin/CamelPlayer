@@ -3774,6 +3774,18 @@ void LocalServer::mergeAlbums(int64_t main, const std::vector<int64_t>& others) 
 void LocalServer::unmergeAlbum(int64_t album) {
     LibraryScanner(impl_->library()).unmergeAlbum(album);
 }
+void LocalServer::splitTracks(const std::vector<int64_t>& tracks, const std::string& title) {
+    LibraryScanner(impl_->library()).splitTracks(tracks, title);
+}
+void LocalServer::undoSplit(int64_t album) {
+    LibraryScanner(impl_->library()).undoSplit(album);
+}
+void LocalServer::setTrackDisc(const std::vector<int64_t>& tracks, std::optional<int64_t> disc) {
+    LibraryScanner(impl_->library()).setTrackDisc(tracks, disc);
+}
+bool LocalServer::albumHasSplit(int64_t album) const {
+    return camel::server::albumHasSplit(impl_->library(), album);
+}
 
 LibraryRootContents LocalServer::libraryRootContents(int64_t root) const {
     return camel::server::libraryRootContents(impl_->library(), root);

@@ -974,6 +974,22 @@ void RemoteServer::unmergeAlbum(int64_t album) {
     impl_->call("unmergeAlbum", args(album), {});
 }
 
+void RemoteServer::splitTracks(const std::vector<int64_t>& tracks, const std::string& title) {
+    impl_->call("splitTracks", args(tracks, title), {});
+}
+
+void RemoteServer::undoSplit(int64_t album) {
+    impl_->call("undoSplit", args(album), {});
+}
+
+void RemoteServer::setTrackDisc(const std::vector<int64_t>& tracks, std::optional<int64_t> disc) {
+    impl_->call("setTrackDisc", args(tracks, disc), {});
+}
+
+bool RemoteServer::albumHasSplit(int64_t album) const {
+    return as<bool>(impl_->call("albumHasSplit", args(album), {}));
+}
+
 LibraryRootContents RemoteServer::libraryRootContents(int64_t root) const {
     return as<LibraryRootContents>(impl_->call("libraryRootContents", args(root), {}));
 }

@@ -169,6 +169,10 @@ public:
     int64_t albumsMergedInto(int64_t album) const override;
     void mergeAlbums(int64_t main, const std::vector<int64_t>& others) override;
     void unmergeAlbum(int64_t album) override;
+    void splitTracks(const std::vector<int64_t>& tracks, const std::string& title) override;
+    void undoSplit(int64_t album) override;
+    void setTrackDisc(const std::vector<int64_t>& tracks, std::optional<int64_t> disc) override;
+    bool albumHasSplit(int64_t album) const override;
     LibraryRootContents libraryRootContents(int64_t root) const override;
     LibraryScanProgress libraryScanProgress() const override;
     LoudnessProgress loudnessProgress() const override;

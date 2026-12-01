@@ -88,6 +88,7 @@ struct LibraryView : LibraryViewT<LibraryView> {
     void OnAddAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnMergeAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnUnmergeAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnUndoSplitClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnPlayNextAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnPlayAlbumClick(Microsoft::UI::Xaml::Controls::SplitButton const&,
                           Microsoft::UI::Xaml::Controls::SplitButtonClickEventArgs const&);
@@ -317,6 +318,13 @@ private:
     Microsoft::UI::Xaml::Controls::MenuFlyoutItem cardMerge_{nullptr}, cardUnmerge_{nullptr};
     winrt::fire_and_forget mergeAlbum(int64_t album, hstring title);
     winrt::fire_and_forget unmergeAlbum(int64_t album);
+    // Splitting an album's tracks and setting their disc by hand (OP-R138), from the album page's track menu.
+    Microsoft::UI::Xaml::Controls::MenuFlyoutSeparator rowFixSeparator_{nullptr};
+    Microsoft::UI::Xaml::Controls::MenuFlyoutItem rowSplit_{nullptr}, rowSetDisc_{nullptr}, rowRestoreDisc_{nullptr},
+        cardUndoSplit_{nullptr};
+    winrt::fire_and_forget splitSelection();
+    winrt::fire_and_forget setSelectionDisc(bool restore);
+    winrt::fire_and_forget undoSplit(int64_t album);
     ui::BrowseRow menuRow_;
     Windows::Foundation::IInspectable menuItem_{nullptr};
     Microsoft::UI::Xaml::Controls::ListViewBase menuList_{nullptr};

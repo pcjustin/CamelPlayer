@@ -157,6 +157,22 @@ const std::map<std::string, Handler, std::less<>>& calls() {
              s.unmergeAlbum(arg<int64_t>(a, 0));
              return json();
          }},
+        {"splitTracks",
+         [](IServer& s, const json& a, const auto&) {
+             s.splitTracks(arg<std::vector<int64_t>>(a, 0), arg<std::string>(a, 1));
+             return json();
+         }},
+        {"undoSplit",
+         [](IServer& s, const json& a, const auto&) {
+             s.undoSplit(arg<int64_t>(a, 0));
+             return json();
+         }},
+        {"setTrackDisc",
+         [](IServer& s, const json& a, const auto&) {
+             s.setTrackDisc(arg<std::vector<int64_t>>(a, 0), arg<std::optional<int64_t>>(a, 1));
+             return json();
+         }},
+        {"albumHasSplit", [](IServer& s, const json& a, const auto&) { return json(s.albumHasSplit(arg<int64_t>(a, 0))); }},
         {"setRootOneAtATime",
          [](IServer& s, const json& a, const auto&) {
              s.setRootOneAtATime(arg<int64_t>(a, 0), arg<bool>(a, 1));

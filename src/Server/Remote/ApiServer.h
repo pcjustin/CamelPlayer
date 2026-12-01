@@ -35,7 +35,7 @@ public:
         uint32_t apiMin = kApiOldest, apiMax = kApiVersion; // the API versions served
         std::string appVersion;                             // this CamelPlayer's, told to Control points
         // What this Server does beyond its API version, told to Control points (IServer::serves).
-        std::vector<std::string> features{"albumDescending", "oneAtATime", "albumMerge"};
+        std::vector<std::string> features{"albumDescending", "oneAtATime", "albumMerge", "trackCorrections"};
         // Calls of the Server's computer rather than of its IServer, such as updating it; nothing for one it does not
         // know. They run as the caller (Caller.h).
         std::function<std::optional<ApiSession::Answer>(const std::string& call, const nlohmann::json& args)> calls;

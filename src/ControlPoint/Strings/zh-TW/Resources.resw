@@ -193,6 +193,17 @@
   <data name="Library_MergePrimary" xml:space="preserve"><value>合併</value></data>
   <data name="Library_MergedFrom" xml:space="preserve"><value>由 {0} 張專輯合併</value></data>
   <data name="Library_MergedFrom_One" xml:space="preserve"><value>由 {0} 張專輯合併</value></data>
+  <data name="Library_UndoSplit.Text" xml:space="preserve"><value>取消拆分</value></data>
+  <data name="Library_SplitTracks" xml:space="preserve"><value>拆成另一張專輯…</value></data>
+  <data name="Library_SetDisc" xml:space="preserve"><value>設定光碟編號…</value></data>
+  <data name="Library_RestoreDisc" xml:space="preserve"><value>還原光碟編號</value></data>
+  <data name="Library_SplitTitle" xml:space="preserve"><value>拆成另一張專輯</value></data>
+  <data name="Library_SplitNote" xml:space="preserve"><value>選取的曲目會移到同一個資料夾裡自己的一張專輯。在任一張專輯的選單選「取消拆分」可以移回來。不會更動你的音樂檔。</value></data>
+  <data name="Library_SplitName" xml:space="preserve"><value>新專輯的名稱</value></data>
+  <data name="Library_SplitPrimary" xml:space="preserve"><value>拆分</value></data>
+  <data name="Library_SetDiscTitle" xml:space="preserve"><value>設定光碟編號</value></data>
+  <data name="Library_SetDiscNumber" xml:space="preserve"><value>選取曲目的光碟編號</value></data>
+  <data name="Library_SetDiscPrimary" xml:space="preserve"><value>設定</value></data>
   <data name="Library_SortTitle" xml:space="preserve"><value>標題</value></data>
   <data name="Library_SortArtist" xml:space="preserve"><value>演出者</value></data>
   <data name="Library_SortAlbum" xml:space="preserve"><value>專輯</value></data>

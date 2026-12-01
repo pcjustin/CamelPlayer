@@ -218,6 +218,8 @@ std::vector<LibraryAlbum> mergeCandidates(const LibraryStore& store, int64_t alb
                                           const CancellationToken& token = {});
 // How many albums were merged into `album` by hand.
 int64_t albumsMergedInto(const LibraryStore& store, int64_t album);
+// Whether tracks were split from `album`, or `album` holds tracks split from another (OP-R138).
+bool albumHasSplit(const LibraryStore& store, int64_t album);
 // A title as merge suggestions compare it: lowercased, a disc number and bracketed notes left out.
 std::wstring mergeTitle(std::wstring_view title);
 // The paths of the albums' tracks, album after album, each in albumDetail's order.

@@ -527,14 +527,15 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
     };
     std::map<std::string, Album> albums;
     struct GroupedTrack {
-        int64_t track = 0, folder = 0, year = 0, discs = 0, coverFile = 0;
+        int64_t track = 0, folder = 0, year = 0, discs = 0, coverFile = 0, discSet = 0; // discSet: by hand, or 0
         std::wstring title;
         std::string albumArtist, artist, place; // place: the album's folder, lowercased
     };
     std::vector<GroupedTrack> grouped;
     auto rows = db.prepare("SELECT t.id,t.album,t.album_artist,t.artist,t.year,f.folder_id,COALESCE(d.parent_id,0),d.path,"
-                           "t.file_id,t.embedded_cover,t.disc_number,t.disc_total "
+                           "t.file_id,t.embedded_cover,t.disc_number,t.disc_total,c.split_title,c.disc "
                            "FROM tracks t JOIN files f ON f.id=t.file_id JOIN folders d ON d.id=f.folder_id "
+                           "LEFT JOIN track_corrections c ON c.path=f.path "
                            "WHERE f.root_id=? AND f.available=1" +
                            scope + " ORDER BY coalesce(nullif(t.disc_number,0),1),t.track_number,t.id");
     rows.bind(1, root);
@@ -586,7 +587,9 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             }
         }
         if (title.empty()) title = folderPath.filename().wstring();
+        if (!rows.isNull(12)) title = toWide(rows.text(12)); // split into an album of its own by hand
         auto& read = grouped.emplace_back();
+        read.discSet = rows.isNull(13) ? 0 : rows.integer(13);
         read.track = track;
         read.folder = folder;
         read.title = std::move(title);
@@ -618,7 +621,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         album.folder = t.folder;
         album.title = toUtf8(t.title);
         if (t.year) ++album.years[t.year];
-        album.discs = std::max(album.discs, t.discs);
+        album.discs = std::max({album.discs, t.discs, t.discSet});
         if (!album.coverTrackFile) album.coverTrackFile = t.coverFile;
         if (!explicitArtist.empty())
             album.artist = explicitArtist;
@@ -675,6 +678,11 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         "title=excluded.title,album_artist=excluded.album_artist,year=excluded.year,disc_count=excluded.disc_count,"
         "title_norm=excluded.title_norm,artist_norm=excluded.artist_norm,identity=excluded.identity");
     auto setShift = db.prepare("UPDATE tracks SET disc_shift=?1 WHERE id=?2 AND disc_shift IS NOT ?1");
+    auto discSet = db.prepare("UPDATE tracks SET disc_set=nullif(?1,0) WHERE id=?2 AND disc_set IS NOT nullif(?1,0)");
+    for (const auto& t : grouped) {
+        discSet.reset();
+        discSet.bind(1, t.discSet).bind(2, t.track).run();
+    }
     auto row = db.prepare("SELECT id FROM albums WHERE grouping_key=?");
     auto setAlbum = db.prepare("UPDATE tracks SET album_id=?1 WHERE id=?2 AND album_id IS NOT ?1");
     auto images = db.prepare("SELECT id,path,size FROM files WHERE folder_id=? AND kind='image' AND available=1");
@@ -1153,6 +1161,88 @@ void LibraryScanner::mergeAlbums(int64_t main, const std::vector<int64_t>& other
                 add.reset();
                 add.bind(1, member).bind(2, into).bind(3, ++position).run();
             }
+            for (const auto root : roots) rebuildAlbums(db, root);
+        })
+        .get();
+}
+
+namespace {
+
+// The files and roots of `tracks`, for corrections kept by each file's path.
+std::vector<std::pair<std::string, int64_t>> trackFiles(sqlite::Database& db, const std::vector<int64_t>& tracks) {
+    std::vector<std::pair<std::string, int64_t>> files;
+    auto row = db.prepare("SELECT f.path,f.root_id FROM tracks t JOIN files f ON f.id=t.file_id WHERE t.id=?");
+    for (const auto track : tracks) {
+        row.reset();
+        if (row.bind(1, track).step()) files.emplace_back(row.text(0), row.integer(1));
+    }
+    return files;
+}
+
+} // namespace
+
+void LibraryScanner::splitTracks(const std::vector<int64_t>& tracks, const std::string& title) {
+    if (title.empty()) throw std::invalid_argument("a split album needs a title");
+    store_
+        .write([&](sqlite::Database& db) {
+            std::set<int64_t> roots;
+            auto from = db.prepare("SELECT a.identity FROM tracks t JOIN albums a ON a.id=t.album_id WHERE t.id=?");
+            auto split = db.prepare("INSERT INTO track_corrections(path,split_title,split_from) VALUES(?1,?2,?3) "
+                                    "ON CONFLICT(path) DO UPDATE SET split_title=?2,split_from=coalesce(split_from,?3)");
+            for (const auto track : tracks) {
+                from.reset();
+                const auto identity = from.bind(1, track).step() && !from.isNull(0) ? from.text(0) : std::string();
+                from.reset();
+                for (const auto& [path, root] : trackFiles(db, {track})) {
+                    split.reset();
+                    split.bind(1, path).bind(2, title).bind(3, identity).run();
+                    roots.insert(root);
+                }
+            }
+            for (const auto root : roots) rebuildAlbums(db, root);
+        })
+        .get();
+}
+
+void LibraryScanner::undoSplit(int64_t album) {
+    store_
+        .write([&](sqlite::Database& db) {
+            const auto [identity, roots] = albumIdentity(db, album);
+            std::set<int64_t> touched = roots;
+            auto split = db.prepare("SELECT c.path,f.root_id FROM track_corrections c JOIN files f ON f.path=c.path "
+                                    "WHERE c.split_from=?");
+            split.bind(1, identity);
+            while (split.step()) touched.insert(split.integer(1));
+            split.reset();
+            db.prepare("UPDATE track_corrections SET split_title=NULL,split_from=NULL WHERE split_from=?1 OR path IN "
+                       "(SELECT f.path FROM tracks t JOIN files f ON f.id=t.file_id WHERE t.album_id=?2)")
+                .bind(1, identity)
+                .bind(2, album)
+                .run();
+            db.exec("DELETE FROM track_corrections WHERE split_title IS NULL AND disc IS NULL");
+            for (const auto root : touched) rebuildAlbums(db, root);
+        })
+        .get();
+}
+
+void LibraryScanner::setTrackDisc(const std::vector<int64_t>& tracks, std::optional<int64_t> disc) {
+    if (disc && (*disc < 1 || *disc > 999)) throw std::invalid_argument("a disc from 1 to 999");
+    store_
+        .write([&](sqlite::Database& db) {
+            std::set<int64_t> roots;
+            auto set =
+                db.prepare("INSERT INTO track_corrections(path,disc) VALUES(?1,?2) ON CONFLICT(path) DO UPDATE SET disc=?2");
+            for (const auto& [path, root] : trackFiles(db, tracks)) {
+                set.reset();
+                set.bind(1, path);
+                if (disc)
+                    set.bind(2, *disc);
+                else
+                    set.bindNull(2);
+                set.run();
+                roots.insert(root);
+            }
+            db.exec("DELETE FROM track_corrections WHERE split_title IS NULL AND disc IS NULL");
             for (const auto root : roots) rebuildAlbums(db, root);
         })
         .get();

@@ -193,6 +193,17 @@
   <data name="Library_MergePrimary" xml:space="preserve"><value>Merge</value></data>
   <data name="Library_MergedFrom" xml:space="preserve"><value>merged from {0} albums</value></data>
   <data name="Library_MergedFrom_One" xml:space="preserve"><value>merged from {0} album</value></data>
+  <data name="Library_UndoSplit.Text" xml:space="preserve"><value>Undo split</value></data>
+  <data name="Library_SplitTracks" xml:space="preserve"><value>Split into another album…</value></data>
+  <data name="Library_SetDisc" xml:space="preserve"><value>Set disc…</value></data>
+  <data name="Library_RestoreDisc" xml:space="preserve"><value>Restore disc</value></data>
+  <data name="Library_SplitTitle" xml:space="preserve"><value>Split into another album</value></data>
+  <data name="Library_SplitNote" xml:space="preserve"><value>The selected tracks move to an album of their own in the same folder. Undo split in either album's menu brings them back. Your files are not changed.</value></data>
+  <data name="Library_SplitName" xml:space="preserve"><value>Name of the new album</value></data>
+  <data name="Library_SplitPrimary" xml:space="preserve"><value>Split</value></data>
+  <data name="Library_SetDiscTitle" xml:space="preserve"><value>Set disc</value></data>
+  <data name="Library_SetDiscNumber" xml:space="preserve"><value>Disc of the selected tracks</value></data>
+  <data name="Library_SetDiscPrimary" xml:space="preserve"><value>Set</value></data>
   <data name="Library_SortTitle" xml:space="preserve"><value>Title</value></data>
   <data name="Library_SortArtist" xml:space="preserve"><value>Artist</value></data>
   <data name="Library_SortAlbum" xml:space="preserve"><value>Album</value></data>

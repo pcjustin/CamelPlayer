@@ -96,6 +96,7 @@ TEST(LibraryStore, CreatesCurrentSchemaWithWalAndForeignKeys) {
                                                  "roots",
                                                  "stats",
                                                  "track_artists_fts",
+                                                 "track_corrections",
                                                  "track_pairs",
                                                  "track_tags",
                                                  "track_values",

@@ -532,7 +532,8 @@ public:
     virtual LibraryAlbumPage browseAlbums(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, int64_t offset,
                                           int64_t limit, std::optional<uint64_t> revision, const CancellationToken& token = {},
                                           bool descending = false) const = 0;
-    // Whether this Server does what a later version added: "albumDescending", "oneAtATime", "albumMerge" (0.6.2). A Server of
+    // Whether this Server does what a later version added: "albumDescending", "oneAtATime", "albumMerge",
+    // "trackCorrections" (0.6.2). A Server of
     // this process does all; a remote one says in its hello.
     virtual bool serves(std::string_view) const { return true; }
     virtual LibraryGroupPage browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
@@ -593,6 +594,12 @@ public:
     virtual int64_t albumsMergedInto(int64_t album) const = 0;
     virtual void mergeAlbums(int64_t main, const std::vector<int64_t>& others) = 0;
     virtual void unmergeAlbum(int64_t album) = 0;
+    // Tracks split into an album of their own and discs set by hand (OP-R138, LibraryScanner::splitTracks), for a Server
+    // that serves "trackCorrections".
+    virtual void splitTracks(const std::vector<int64_t>& tracks, const std::string& title) = 0;
+    virtual void undoSplit(int64_t album) = 0;
+    virtual void setTrackDisc(const std::vector<int64_t>& tracks, std::optional<int64_t> disc) = 0;
+    virtual bool albumHasSplit(int64_t album) const = 0;
     virtual LibraryRootContents libraryRootContents(int64_t root) const = 0;
     virtual LibraryScanProgress libraryScanProgress() const = 0;
     // How far loudness analysis for ReplayGain has come (docs/Plan.md §5.9).

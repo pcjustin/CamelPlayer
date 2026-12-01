@@ -12,6 +12,8 @@
 #include <shobjidl.h>
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
 #include <fstream>
 #include <limits>
 #include <random>
@@ -914,8 +916,10 @@ void LibraryView::loadAlbumDetail() {
     background([this, server = server_, id = current_.album, texts = Texts{}] {
         auto detail = std::make_shared<LibraryAlbumDetail>(server->albumDetail(id));
         auto mergedFrom = std::make_shared<int64_t>(0);
+        auto split = std::make_shared<bool>(false);
         try {
             if (server->serves("albumMerge")) *mergedFrom = server->albumsMergedInto(id);
+            if (server->serves("trackCorrections")) *split = server->albumHasSplit(id);
         } catch (const std::exception& e) {
             camel::log::warn("album merges: %s", e.what());
         }
@@ -929,7 +933,7 @@ void LibraryView::loadAlbumDetail() {
         } catch (const std::exception& e) {
             camel::log::warn("album credits: %s", e.what());
         }
-        return std::function<void()>([this, detail, texts, credits, parts, mergedFrom] {
+        return std::function<void()>([this, detail, texts, credits, parts, mergedFrom, split] {
             const auto& a = detail->album;
             std::wstring info;
             if (a.year) info += L" · " + std::to_wstring(a.year);
@@ -951,6 +955,7 @@ void LibraryView::loadAlbumDetail() {
             AlbumMergeSeparator().Visibility(merges ? Visibility::Visible : Visibility::Collapsed);
             AlbumMergeItem().Visibility(merges ? Visibility::Visible : Visibility::Collapsed);
             AlbumUnmergeItem().Visibility(*mergedFrom > 0 ? Visibility::Visible : Visibility::Collapsed);
+            AlbumUndoSplitItem().Visibility(*split ? Visibility::Visible : Visibility::Collapsed);
             if (*mergedFrom > 0) {
                 Documents::Run merged;
                 merged.Text(L" \x00B7 " + std::wstring(counted(texts.mergedFrom, *mergedFrom + 1)));
@@ -1889,7 +1894,26 @@ void LibraryView::OnRowContextRequested(UIElement const& sender, Input::ContextR
         rowScan_.Icon(scanIcon);
         rowScan_.Click([this](auto&&, auto&&) { scanNow(server_, menuRow_.id, XamlRoot()); });
         rowMenu_.Items().Append(rowScan_);
+        rowFixSeparator_ = MenuFlyoutSeparator();
+        rowMenu_.Items().Append(rowFixSeparator_);
+        const auto fix = [this](const wchar_t* key, const wchar_t* glyph, const std::function<void()>& act) {
+            MenuFlyoutItem entry;
+            entry.Text(tr(key));
+            FontIcon icon;
+            icon.Glyph(glyph);
+            entry.Icon(icon);
+            entry.Click([act](auto&&, auto&&) { act(); });
+            rowMenu_.Items().Append(entry);
+            return entry;
+        };
+        rowSplit_ = fix(L"Library_SplitTracks", L"\xE8C6", [this] { splitSelection(); });
+        rowSetDisc_ = fix(L"Library_SetDisc", L"\xE958", [this] { setSelectionDisc(false); });
+        rowRestoreDisc_ = fix(L"Library_RestoreDisc", L"\xE7A7", [this] { setSelectionDisc(true); });
     }
+    const bool fixes = current_.mode == Mode::AlbumDetail && item.IsTrack() && server_ && server_->serves("trackCorrections");
+    for (const MenuFlyoutItemBase& entry : {MenuFlyoutItemBase(rowFixSeparator_), MenuFlyoutItemBase(rowSplit_),
+                                            MenuFlyoutItemBase(rowSetDisc_), MenuFlyoutItemBase(rowRestoreDisc_)})
+        entry.Visibility(fixes ? Visibility::Visible : Visibility::Collapsed);
     // A scan already running leaves the folder's scan unavailable until it ends.
     const bool folderRow = menuRow_.folder && current_.mode == Mode::Folders;
     rowScanSeparator_.Visibility(folderRow ? Visibility::Visible : Visibility::Collapsed);
@@ -1949,8 +1973,13 @@ void LibraryView::OnCardContextRequested(UIElement const& sender, Input::Context
         cardUnmerge_.Click([this](auto&&, auto&&) {
             if (menuItem_) unmergeAlbum(ui::LibraryCollection::rowOf(menuItem_).id);
         });
-        for (const MenuFlyoutItemBase& entry :
-             {MenuFlyoutItemBase(cardMergeSeparator_), MenuFlyoutItemBase(cardMerge_), MenuFlyoutItemBase(cardUnmerge_)})
+        cardUndoSplit_ = MenuFlyoutItem();
+        cardUndoSplit_.Text(tr(L"Library_UndoSplit/Text"));
+        cardUndoSplit_.Click([this](auto&&, auto&&) {
+            if (menuItem_) undoSplit(ui::LibraryCollection::rowOf(menuItem_).id);
+        });
+        for (const MenuFlyoutItemBase& entry : {MenuFlyoutItemBase(cardMergeSeparator_), MenuFlyoutItemBase(cardMerge_),
+                                                MenuFlyoutItemBase(cardUnmerge_), MenuFlyoutItemBase(cardUndoSplit_)})
             cardMenu_.Items().Append(entry);
     }
     for (uint32_t i = cardMarksFirst_; i < cardMenu_.Items().Size() - uint32_t(cardArtistMarks_.size()); ++i)
@@ -1960,12 +1989,17 @@ void LibraryView::OnCardContextRequested(UIElement const& sender, Input::Context
     cardMergeSeparator_.Visibility(merges ? Visibility::Visible : Visibility::Collapsed);
     cardMerge_.Visibility(merges ? Visibility::Visible : Visibility::Collapsed);
     cardUnmerge_.Visibility(Visibility::Collapsed);
+    cardUndoSplit_.Visibility(Visibility::Collapsed);
     if (merges)
-        background([server = server_, album = ui::LibraryCollection::rowOf(item).id, unmerge = cardUnmerge_] {
-            const bool merged = server->albumsMergedInto(album) > 0;
-            return std::function<void()>(
-                [merged, unmerge] { unmerge.Visibility(merged ? Visibility::Visible : Visibility::Collapsed); });
-        });
+        background(
+            [server = server_, album = ui::LibraryCollection::rowOf(item).id, unmerge = cardUnmerge_, undo = cardUndoSplit_] {
+                const bool merged = server->albumsMergedInto(album) > 0;
+                const bool split = server->serves("trackCorrections") && server->albumHasSplit(album);
+                return std::function<void()>([merged, split, unmerge, undo] {
+                    unmerge.Visibility(merged ? Visibility::Visible : Visibility::Collapsed);
+                    undo.Visibility(split ? Visibility::Visible : Visibility::Collapsed);
+                });
+            });
     showMenu(cardMenu_, element, e);
 }
 
@@ -1975,6 +2009,115 @@ void LibraryView::OnMergeAlbumClick(Windows::Foundation::IInspectable const&, Ro
 
 void LibraryView::OnUnmergeAlbumClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     unmergeAlbum(current_.album);
+}
+
+void LibraryView::OnUndoSplitClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    undoSplit(current_.album);
+}
+
+// The selected tracks of the album's page move to an album of their own, named as the user types (OP-R138).
+winrt::fire_and_forget LibraryView::splitSelection() {
+    auto strong = get_strong();
+    if (!server_ || !menuItem_ || !menuList_) co_return;
+    auto server = server_;
+    auto rows = selectionRows(menuList_, menuItem_, false);
+    ContentDialog dialog;
+    ui::placeDialog(dialog, XamlRoot());
+    dialog.Title(box_value(tr(L"Library_SplitTitle")));
+    StackPanel content;
+    content.Spacing(12);
+    TextBlock note;
+    note.Text(tr(L"Library_SplitNote"));
+    note.TextWrapping(TextWrapping::Wrap);
+    content.Children().Append(note);
+    TextBox name;
+    name.Header(box_value(tr(L"Library_SplitName")));
+    name.Text(HeaderTitle().Text());
+    name.SelectAll();
+    content.Children().Append(name);
+    dialog.Content(content);
+    dialog.PrimaryButtonText(tr(L"Library_SplitPrimary"));
+    dialog.CloseButtonText(tr(L"Reset_Cancel"));
+    dialog.DefaultButton(ContentDialogButton::Primary);
+    // The album's own title would join the tracks to it again.
+    const auto own = camel::toUtf8(std::wstring(HeaderTitle().Text()));
+    const auto usable = [own](hstring const& text) {
+        const auto typed = trimmed(camel::toUtf8(std::wstring(text)));
+        return !typed.empty() && typed != own;
+    };
+    dialog.IsPrimaryButtonEnabled(usable(name.Text()));
+    name.TextChanged([dialog, name, usable](auto&&, auto&&) { dialog.IsPrimaryButtonEnabled(usable(name.Text())); });
+    if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) co_return;
+    const auto title = trimmed(camel::toUtf8(std::wstring(name.Text())));
+    if (title.empty()) co_return;
+    winrt::apartment_context foreground;
+    co_await winrt::resume_background();
+    std::vector<int64_t> tracks;
+    for (const auto& row : rows())
+        if (row.id && !row.folder) tracks.push_back(row.id);
+    try {
+        if (!tracks.empty()) server->splitTracks(tracks, title);
+    } catch (const std::exception& e) {
+        camel::log::warn("split tracks: %s", e.what());
+        co_return;
+    }
+    co_await foreground;
+    open(current_, false);
+}
+
+// A disc number for the selected tracks in place of what their tags or folders give, or back to that.
+winrt::fire_and_forget LibraryView::setSelectionDisc(bool restore) {
+    auto strong = get_strong();
+    if (!server_ || !menuItem_ || !menuList_) co_return;
+    auto server = server_;
+    auto rows = selectionRows(menuList_, menuItem_, false);
+    std::optional<int64_t> disc;
+    if (!restore) {
+        ContentDialog dialog;
+        ui::placeDialog(dialog, XamlRoot());
+        dialog.Title(box_value(tr(L"Library_SetDiscTitle")));
+        NumberBox number;
+        number.Header(box_value(tr(L"Library_SetDiscNumber")));
+        number.Minimum(1);
+        number.Maximum(999);
+        number.Value(1);
+        number.SpinButtonPlacementMode(NumberBoxSpinButtonPlacementMode::Inline);
+        dialog.Content(number);
+        dialog.PrimaryButtonText(tr(L"Library_SetDiscPrimary"));
+        dialog.CloseButtonText(tr(L"Reset_Cancel"));
+        dialog.DefaultButton(ContentDialogButton::Primary);
+        if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary || std::isnan(number.Value())) co_return;
+        disc = std::clamp<int64_t>(int64_t(number.Value()), 1, 999);
+    }
+    winrt::apartment_context foreground;
+    co_await winrt::resume_background();
+    std::vector<int64_t> tracks;
+    for (const auto& row : rows())
+        if (row.id && !row.folder) tracks.push_back(row.id);
+    try {
+        if (!tracks.empty()) server->setTrackDisc(tracks, disc);
+    } catch (const std::exception& e) {
+        camel::log::warn("set disc: %s", e.what());
+        co_return;
+    }
+    co_await foreground;
+    open(current_, false);
+}
+
+winrt::fire_and_forget LibraryView::undoSplit(int64_t album) {
+    auto strong = get_strong();
+    if (!server_ || !album) co_return;
+    auto server = server_;
+    winrt::apartment_context foreground;
+    co_await winrt::resume_background();
+    try {
+        server->undoSplit(album);
+    } catch (const std::exception& e) {
+        camel::log::warn("undo split: %s", e.what());
+        co_return;
+    }
+    co_await foreground;
+    open(current_, false);
 }
 
 namespace {

@@ -113,3 +113,68 @@ TEST_F(AlbumMergeTest, LikelySameAlbumsAreSuggestedFirst) {
     EXPECT_EQ(mergeTitle(L"Kimi no Na wa [Disc 2]"), L"kimi no na wa");
     EXPECT_EQ(mergeTitle(L"\x541b\x306e\x540d\x306f\x3002\x3010Hi-Res\x3011"), L"\x541b\x306e\x540d\x306f\x3002");
 }
+
+namespace {
+
+int64_t trackId(LibraryStore& store, const char* fileLike) {
+    auto row = store.openReader().prepare("SELECT t.id FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.path LIKE ?");
+    row.bind(1, std::string(fileLike));
+    return row.step() ? row.integer(0) : 0;
+}
+
+void regroup(LibraryStore& store, LibraryScanner& scanner, int64_t root) {
+    store
+        .write([&](sqlite::Database& db) {
+            db.prepare("DELETE FROM app_state WHERE key=?").bind(1, "library_album_grouping:" + std::to_string(root)).run();
+        })
+        .get();
+    ASSERT_TRUE(scanner.scan(root).complete);
+}
+
+} // namespace
+
+// Tracks split into an album of their own stay so through a rebuild, until Undo split on either album (OP-R138).
+TEST_F(AlbumMergeTest, SplitTracksKeepAnAlbumOfTheirOwnUntilUndone) {
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto alpha = albumId(store, "Alpha");
+    scanner.splitTracks({trackId(store, "%alpha%2.flac")}, "Alpha Live");
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM albums"), 4);
+    EXPECT_EQ(albumId(store, "Alpha"), alpha) << "the tracks that stay keep the album's id, favorite and plays";
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks WHERE album_id=(SELECT id FROM albums WHERE title='Alpha Live')"), 1);
+    EXPECT_TRUE(albumHasSplit(store, alpha));
+    regroup(store, scanner, root);
+    EXPECT_NE(albumId(store, "Alpha Live"), 0) << "kept through a rebuild";
+
+    scanner.undoSplit(albumId(store, "Alpha Live"));
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM albums"), 3);
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks WHERE album_id=(SELECT id FROM albums WHERE title='Alpha')"), 2);
+    EXPECT_FALSE(albumHasSplit(store, albumId(store, "Alpha")));
+
+    scanner.splitTracks({trackId(store, "%alpha%2.flac")}, "Alpha Live");
+    scanner.undoSplit(albumId(store, "Alpha"));
+    EXPECT_EQ(albumId(store, "Alpha Live"), 0) << "undone from the album it was split from as well";
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM track_corrections"), 0);
+}
+
+// A disc set by hand takes the place of the one the tags give, through a rebuild, until restored.
+TEST_F(AlbumMergeTest, ADiscSetByHandStaysUntilRestored) {
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto two = trackId(store, "%alpha%2.flac");
+    scanner.setTrackDisc({two}, 3);
+    regroup(store, scanner, root);
+    auto detail = albumDetail(store, albumId(store, "Alpha"));
+    ASSERT_EQ(detail.tracks.size(), 2U);
+    EXPECT_EQ(detail.tracks.back().disc, 3);
+    EXPECT_EQ(detail.album.discs, 3);
+    EXPECT_THROW(scanner.setTrackDisc({two}, 0), std::invalid_argument);
+    scanner.setTrackDisc({two}, std::nullopt);
+    detail = albumDetail(store, albumId(store, "Alpha"));
+    EXPECT_NE(detail.tracks.back().disc, 3);
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM track_corrections"), 0);
+}

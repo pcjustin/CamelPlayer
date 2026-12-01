@@ -563,6 +563,12 @@ INSERT INTO track_tags(track_id,field,position,value,sort_source)
                     "ALTER TABLE tracks ADD COLUMN disc_shift INTEGER NOT NULL DEFAULT 0;"
                     "CREATE TABLE album_merges(member TEXT PRIMARY KEY, main TEXT NOT NULL, position INTEGER NOT NULL);");
         },
+        // Tracks split into an album of their own and discs set by hand (OP-R138), kept by the file's path; a disc set
+        // takes the place of the one the tags or folders give.
+        [](sqlite::Database& db) {
+            db.exec("CREATE TABLE track_corrections(path TEXT PRIMARY KEY, split_title TEXT, split_from TEXT, disc INTEGER);"
+                    "ALTER TABLE tracks ADD COLUMN disc_set INTEGER;");
+        },
     };
     return migrations;
 }

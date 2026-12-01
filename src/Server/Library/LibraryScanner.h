@@ -80,6 +80,13 @@ public:
     void mergeAlbums(int64_t main, const std::vector<int64_t>& others);
     // Takes apart the albums merged into `album`.
     void unmergeAlbum(int64_t album);
+    // Moves `tracks` to an album of their own named `title`, in their folder; kept in the library by each file's path, so
+    // a rescan or rebuild splits them again, and never written to the files (OP-R138).
+    void splitTracks(const std::vector<int64_t>& tracks, const std::string& title);
+    // Brings back the tracks split from `album`, or the tracks of `album` that were split from another.
+    void undoSplit(int64_t album);
+    // Gives `tracks` disc `disc` in place of what their tags or folders give, or goes back to that without one.
+    void setTrackDisc(const std::vector<int64_t>& tracks, std::optional<int64_t> disc);
     // Queues deleting every removed folder with its files and everything that hangs only on them, and compacting
     // library.db afterwards. Favorite artists and composers and artist pictures, kept by name, stay.
     std::future<void> deleteRemovedRoots();

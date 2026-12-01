@@ -34,8 +34,9 @@ constexpr const char* kDuration =
     "CASE WHEN t.sample_rate>0 THEN (coalesce(t.end_frame,t.total_frames,0)-t.start_frame)*1000/t.sample_rate ELSE 0 END";
 constexpr const char* kTrackColumns =
     "t.id,t.file_id,coalesce(t.title,''),coalesce(t.artist,''),coalesce(t.album,''),f.path,coalesce(t.format,''),"
-    "coalesce(t.year,0),CASE WHEN t.disc_shift>0 THEN coalesce(nullif(t.disc_number,0),1)+t.disc_shift ELSE "
-    "coalesce(t.disc_number,0) END,coalesce(t.track_number,0),coalesce(f.name,''),coalesce(s.favorite,0),";
+    "coalesce(t.year,0),CASE WHEN t.disc_shift>0 OR t.disc_set IS NOT NULL THEN "
+    "coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift ELSE coalesce(t.disc_number,0) END,"
+    "coalesce(t.track_number,0),coalesce(f.name,''),coalesce(s.favorite,0),";
 constexpr const char* kStats = " LEFT JOIN stats s ON s.file_id=t.file_id ";
 
 // A reader transaction with cancellation; the revision check makes every page of one listing come from one library state.
@@ -160,8 +161,9 @@ std::vector<T> inOrder(const std::vector<int64_t>& order, int64_t offset, int64_
 
 constexpr const char* kAlbumColumns =
     "a.id,coalesce(a.folder_id,0),coalesce(a.title,''),coalesce(a.album_artist,''),coalesce(a.year,0),COUNT(*),"
-    "coalesce(MAX(CASE WHEN t.disc_shift>0 THEN coalesce(nullif(t.disc_number,0),1)+t.disc_shift ELSE t.disc_number "
-    "END),1),coalesce(MIN(f.added),a.added),SUM(";
+    "coalesce(MAX(CASE WHEN t.disc_shift>0 OR t.disc_set IS NOT NULL THEN "
+    "coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift ELSE t.disc_number END),1),"
+    "coalesce(MIN(f.added),a.added),SUM(";
 constexpr const char* kAlbumFavorite = "),MAX(coalesce(s.album_favorite,0))";
 
 // The library's names for one revision, read once, so album artists divide as track credits do.
@@ -434,9 +436,11 @@ std::shared_ptr<const std::vector<int64_t>> trackOrder(const LibraryStore& store
     const std::string direction = descending ? " DESC" : "";
     const std::string orders[] = {
         "t.title_sort" + direction,
-        "t.artist_sort" + direction + ",t.album_sort,(coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number",
-        "t.album_sort" + direction + ",(coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number",
-        "coalesce(t.year,0)" + direction + ",t.album_sort,(coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number",
+        "t.artist_sort" + direction +
+            ",t.album_sort,(coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number",
+        "t.album_sort" + direction + ",(coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number",
+        "coalesce(t.year,0)" + direction +
+            ",t.album_sort,(coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number",
         std::string(kDuration) + direction,
         "coalesce(f.added,0)" + direction + ",t.id" + direction};
     return ordered<int64_t>(store, q.orderRevision, "tracks|" + std::to_string(int(sort)) + direction + condition, [&] {
@@ -635,11 +639,11 @@ LibraryArtistPage artistPage(const LibraryStore& store, const LibraryGroupFilter
     const auto tracks = groupTracks(store, q, artist);
     page.tracks = int64_t(tracks->size());
     if (!tracks->empty()) {
-        auto rows = q.db.prepare(
-            std::string("SELECT ") + kTrackColumns + kDuration + " FROM tracks t" + kJoins + kStats + "WHERE t.id IN (" +
-            idList(*tracks, 0, page.tracks) +
-            ") ORDER BY coalesce(s.play_count,0) DESC,coalesce(s.listened_ms,0) DESC,"
-            "coalesce(t.year,0),t.album_sort,(coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,t.id LIMIT ?");
+        auto rows = q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration + " FROM tracks t" + kJoins + kStats +
+                                 "WHERE t.id IN (" + idList(*tracks, 0, page.tracks) +
+                                 ") ORDER BY coalesce(s.play_count,0) DESC,coalesce(s.listened_ms,0) DESC,"
+                                 "coalesce(t.year,0),t.album_sort,(coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),"
+                                 "t.track_number,t.id LIMIT ?");
         rows.bind(1, songs);
         while (rows.step()) page.songs.push_back(trackRow(rows));
     }
@@ -665,7 +669,8 @@ LibraryTrackRowPage smartTracks(const LibraryStore& store, SmartList list, int64
     switch (list) {
     case SmartList::RecentlyAdded:
         order = "SELECT t.id" + from + " AND f.added>=" + std::to_string((days - 30) * 86400) +
-                " ORDER BY f.added DESC,t.album_sort,(coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,t.id";
+                " ORDER BY f.added "
+                "DESC,t.album_sort,(coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,t.id";
         break;
     case SmartList::MostPlayed:
         order = "SELECT t.id" + from + " AND s.play_count>0 ORDER BY s.play_count DESC,s.listened_ms DESC,t.id LIMIT 100";
@@ -681,7 +686,7 @@ LibraryTrackRowPage smartTracks(const LibraryStore& store, SmartList list, int64
     case SmartList::NeverPlayed:
         order = "SELECT t.id" + from +
                 " AND coalesce(s.play_count,0)=0 ORDER BY f.added DESC NULLS LAST,t.album_sort,"
-                "(coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,t.id";
+                "(coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,t.id";
         break;
     }
     // Plays and the date do not change the library revision, so they are part of the cached order's key.
@@ -766,7 +771,8 @@ void setArtistFavorite(LibraryStore& store, const std::vector<LibraryGroupFilter
         .get();
 }
 
-constexpr const char* kAlbumTrackOrder = " ORDER BY (coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path";
+constexpr const char* kAlbumTrackOrder =
+    " ORDER BY (coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path";
 
 std::wstring mergeTitle(std::wstring_view title) {
     std::wstring text = albumTitleWithoutDiscSuffix(title);
@@ -826,6 +832,15 @@ int64_t albumsMergedInto(const LibraryStore& store, int64_t album) {
     auto db = store.openReader();
     auto row = db.prepare("SELECT COUNT(*) FROM album_merges WHERE main=(SELECT identity FROM albums WHERE id=?)");
     return row.bind(1, album).step() ? row.integer(0) : 0;
+}
+
+bool albumHasSplit(const LibraryStore& store, int64_t album) {
+    auto db = store.openReader();
+    auto row =
+        db.prepare("SELECT EXISTS(SELECT 1 FROM track_corrections WHERE split_from=(SELECT identity FROM albums WHERE id=?1)) "
+                   "OR EXISTS(SELECT 1 FROM tracks t JOIN files f ON f.id=t.file_id JOIN track_corrections c ON "
+                   "c.path=f.path WHERE t.album_id=?1 AND c.split_title IS NOT NULL)");
+    return row.bind(1, album).step() && row.integer(0) != 0;
 }
 
 LibraryAlbumDetail albumDetail(const LibraryStore& store, int64_t id, const CancellationToken& token) {
@@ -938,7 +953,7 @@ LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64
         }
         auto rows = q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration + " FROM tracks t" + kJoins + kStats +
                                  "WHERE f.folder_id=? AND" + kVisible +
-                                 " ORDER BY (coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path");
+                                 " ORDER BY (coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path");
         rows.bind(1, *folder);
         while (rows.step()) listing.tracks.push_back(trackRow(rows));
     }
@@ -959,7 +974,7 @@ std::vector<LibraryTrackRow> folderTracks(const LibraryStore& store, int64_t fol
     std::unordered_map<int64_t, std::vector<LibraryTrackRow>> tracks; // by folder
     auto rows = q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration + ",f.folder_id FROM tracks t" + kJoins + kStats +
                              "WHERE f.path>?1||'\\' AND f.path<?1||']' AND" + kVisible +
-                             " ORDER BY (coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path");
+                             " ORDER BY (coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path");
     rows.bind(1, path);
     while (rows.step()) {
         if (token.cancelled()) throw std::runtime_error("library query cancelled");

@@ -29,9 +29,9 @@ constexpr const char* kTrackColumns =
 constexpr const char* kTrackJoins = " JOIN files f ON f.id=t.file_id JOIN roots r ON r.id=f.root_id "
                                     "LEFT JOIN albums al ON al.id=t.album_id ";
 // Album, then disc and track number; the file name orders tracks without numbers.
-constexpr const char* kNaturalOrder =
-    " ORDER BY "
-    "coalesce(al.sort_key,t.album_sort),t.album_id,(coalesce(nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path";
+constexpr const char* kNaturalOrder = " ORDER BY "
+                                      "coalesce(al.sort_key,t.album_sort),t.album_id,(coalesce(t.disc_set,nullif(t.disc_number,0)"
+                                      ",1)+t.disc_shift),t.track_number,f.path";
 
 int64_t nowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -426,7 +426,7 @@ PlaylistChange editPlaylist(LibraryStore& store, const PlaylistEdit& edit) {
                     {"t.album_sort"},
                     {"a.artist_sort_key"},
                     {"t.year"},
-                    {"(coalesce(nullif(t.disc_number,0),1)+t.disc_shift)", "t.track_number"},
+                    {"(coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift)", "t.track_number"},
                     {"CASE WHEN t.sample_rate>0 THEN (coalesce(t.end_frame,t.total_frames,0)-t.start_frame)*1000/t.sample_rate "
                      "END"},
                     {"i.added"}};
