@@ -602,6 +602,12 @@ std::string RemoteServer::serverVersion() const {
     return impl_->hello.contains("server") ? impl_->hello["server"].value("version", std::string()) : std::string();
 }
 
+bool RemoteServer::reversesAlbums() const {
+    std::lock_guard lock(impl_->mutex);
+    const auto features = impl_->hello.value("features", json::array());
+    return std::ranges::find(features, json("albumDescending")) != features.end();
+}
+
 std::string RemoteServer::serverName() const {
     std::lock_guard lock(impl_->mutex);
     return impl_->hello.contains("server") ? impl_->hello["server"].value("name", std::string()) : std::string();
@@ -796,10 +802,10 @@ LibraryAlbumPage RemoteServer::recentlyPlayedAlbums(int64_t offset, int64_t limi
 }
 
 LibraryAlbumPage RemoteServer::browseAlbums(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, int64_t offset,
-                                            int64_t limit, std::optional<uint64_t> revision,
-                                            const CancellationToken& token) const {
+                                            int64_t limit, std::optional<uint64_t> revision, const CancellationToken& token,
+                                            bool descending) const {
     return impl_->sawLibrary(
-        as<LibraryAlbumPage>(impl_->call("browseAlbums", args(sort, filter, offset, limit, revision), token)));
+        as<LibraryAlbumPage>(impl_->call("browseAlbums", args(sort, filter, offset, limit, revision, descending), token)));
 }
 
 LibraryGroupPage RemoteServer::browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
@@ -812,8 +818,8 @@ std::vector<LibraryInitial> RemoteServer::groupInitials(LibraryGroupField field,
     return as<std::vector<LibraryInitial>>(impl_->call("groupInitials", args(field), token));
 }
 
-std::vector<LibraryInitial> RemoteServer::albumInitials(AlbumSort sort, const CancellationToken& token) const {
-    return as<std::vector<LibraryInitial>>(impl_->call("albumInitials", args(sort), token));
+std::vector<LibraryInitial> RemoteServer::albumInitials(AlbumSort sort, const CancellationToken& token, bool descending) const {
+    return as<std::vector<LibraryInitial>>(impl_->call("albumInitials", args(sort, descending), token));
 }
 
 std::vector<std::vector<LibraryNamePart>> RemoteServer::creditParts(const std::vector<std::string>& credits,
@@ -829,8 +835,9 @@ LibraryTrackRowPage RemoteServer::browseTrackRows(TrackSort sort, bool descendin
 }
 
 std::optional<int64_t> RemoteServer::albumPosition(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter,
-                                                   bool favorites, int64_t album, const CancellationToken& token) const {
-    return as<std::optional<int64_t>>(impl_->call("albumPosition", args(sort, filter, favorites, album), token));
+                                                   bool favorites, int64_t album, const CancellationToken& token,
+                                                   bool descending) const {
+    return as<std::optional<int64_t>>(impl_->call("albumPosition", args(sort, filter, favorites, album, descending), token));
 }
 
 std::optional<int64_t> RemoteServer::trackRowPosition(TrackSort sort, bool descending,

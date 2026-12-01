@@ -188,7 +188,14 @@
   <data name="Library_SortYear" xml:space="preserve"><value>年份</value></data>
   <data name="Library_SortDuration" xml:space="preserve"><value>長度</value></data>
   <data name="Library_SortAdded" xml:space="preserve"><value>加入日期</value></data>
-  <data name="Library_Descending" xml:space="preserve"><value>遞減</value></data>
+  <data name="Library_OrderAZ" xml:space="preserve"><value>A 到 Z</value></data>
+  <data name="Library_OrderZA" xml:space="preserve"><value>Z 到 A</value></data>
+  <data name="Library_OrderNewest" xml:space="preserve"><value>最新的在前</value></data>
+  <data name="Library_OrderOldest" xml:space="preserve"><value>最舊的在前</value></data>
+  <data name="Library_OrderShortest" xml:space="preserve"><value>最短的在前</value></data>
+  <data name="Library_OrderLongest" xml:space="preserve"><value>最長的在前</value></data>
+  <data name="Library_OrderButton" xml:space="preserve"><value>順序：{0}</value></data>
+  <data name="Library_ReverseOrder" xml:space="preserve"><value>反轉順序</value></data>
   <data name="Settings_Library.Text" xml:space="preserve"><value>媒體庫</value></data>
   <data name="Settings_AddFolder.Content" xml:space="preserve"><value>加入資料夾…</value></data>
   <data name="Settings_RemoveFolder.Content" xml:space="preserve"><value>移除資料夾</value></data>

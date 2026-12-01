@@ -383,7 +383,12 @@ std::vector<std::vector<uint8_t>> sortKeyStarts(sqlite::Database& db) {
 }
 
 std::shared_ptr<const std::vector<int64_t>> albumOrder(const LibraryStore& store, Query& q, AlbumSort sort,
-                                                       const std::string& condition) {
+                                                       const std::string& condition, bool descending = false) {
+    if (descending) {
+        const auto ascending = albumOrder(store, q, sort, condition);
+        return ordered<int64_t>(store, q.orderRevision, "albumsDescending|" + std::to_string(int(sort)) + "|" + condition,
+                                [&] { return std::vector<int64_t>(ascending->rbegin(), ascending->rend()); });
+    }
     return ordered<int64_t>(store, q.orderRevision, "albums|" + std::to_string(int(sort)) + "|" + condition, [&] {
         return ids(q.db,
                    "SELECT a.id" + albumsFrom(condition) + " GROUP BY a.id ORDER BY " + kAlbumOrders[size_t(sort)] + ",a.id");
@@ -391,10 +396,10 @@ std::shared_ptr<const std::vector<int64_t>> albumOrder(const LibraryStore& store
 }
 
 LibraryAlbumPage albumPage(const LibraryStore& store, Query& q, AlbumSort sort, const std::optional<LibraryGroupFilter>& filter,
-                           int64_t offset, int64_t limit) {
+                           int64_t offset, int64_t limit, bool descending = false) {
     const std::string condition = filter ? albumCondition(store, q, *filter) : std::string{};
     const std::string from = albumsFrom(condition);
-    const auto order = albumOrder(store, q, sort, condition);
+    const auto order = albumOrder(store, q, sort, condition, descending);
     LibraryAlbumPage page;
     page.revision = q.revision;
     page.total = int64_t(order->size());
@@ -446,10 +451,10 @@ std::optional<int64_t> positionIn(const std::vector<int64_t>& order, int64_t id)
 
 LibraryAlbumPage browseAlbums(const LibraryStore& store, AlbumSort sort, const std::optional<LibraryGroupFilter>& filter,
                               int64_t offset, int64_t limit, std::optional<uint64_t> expectedRevision,
-                              const CancellationToken& token) {
+                              const CancellationToken& token, bool descending) {
     checkRange(offset, limit);
     Query q(store, expectedRevision, token);
-    return albumPage(store, q, sort, filter, offset, limit);
+    return albumPage(store, q, sort, filter, offset, limit, descending);
 }
 
 LibraryAlbumPage recentlyPlayedAlbums(const LibraryStore& store, int64_t offset, int64_t limit, const CancellationToken& token) {
@@ -557,9 +562,19 @@ std::vector<LibraryInitial> groupInitials(const LibraryStore& store, LibraryGrou
     });
 }
 
-std::vector<LibraryInitial> albumInitials(const LibraryStore& store, AlbumSort sort, const CancellationToken& token) {
+std::vector<LibraryInitial> albumInitials(const LibraryStore& store, AlbumSort sort, const CancellationToken& token,
+                                          bool descending) {
     if (sort != AlbumSort::Title && sort != AlbumSort::Artist) return {};
     Query q(store, std::nullopt, token);
+    if (descending) {
+        // Each initial's run, met from its far end: it starts where the next initial's run ended.
+        const auto ascending = albumInitials(store, sort, token);
+        const auto total = int64_t(albumOrder(store, q, sort, {})->size());
+        std::vector<LibraryInitial> out;
+        for (size_t i = ascending.size(); i-- > 0;)
+            out.push_back({ascending[i].label, total - (i + 1 < ascending.size() ? ascending[i + 1].offset : total)});
+        return out;
+    }
     return *ordered<LibraryInitial>(store, q.orderRevision, "albumInitials|" + std::to_string(int(sort)), [&] {
         const std::string query = std::string("SELECT ") + (sort == AlbumSort::Title ? "a.sort_key" : "a.artist_sort_key") +
                                   albumsFrom({}) + " GROUP BY a.id ORDER BY " + kAlbumOrders[size_t(sort)] + ",a.id";
@@ -590,10 +605,10 @@ LibraryTrackRowPage browseTrackRows(const LibraryStore& store, TrackSort sort, b
 }
 
 std::optional<int64_t> albumPosition(const LibraryStore& store, AlbumSort sort, const std::optional<LibraryGroupFilter>& filter,
-                                     bool favorites, int64_t album, const CancellationToken& token) {
+                                     bool favorites, int64_t album, const CancellationToken& token, bool descending) {
     Query q(store, std::nullopt, token);
     if (favorites) return positionIn(*favoriteAlbumOrder(store, q), album);
-    return positionIn(*albumOrder(store, q, sort, filter ? albumCondition(store, q, *filter) : std::string{}), album);
+    return positionIn(*albumOrder(store, q, sort, filter ? albumCondition(store, q, *filter) : std::string{}, descending), album);
 }
 
 std::optional<int64_t> trackRowPosition(const LibraryStore& store, TrackSort sort, bool descending,

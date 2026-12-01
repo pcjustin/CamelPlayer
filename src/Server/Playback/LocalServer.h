@@ -45,18 +45,21 @@ public:
     void clearArtworkCache() override;
     LibraryAlbumPage recentlyPlayedAlbums(int64_t offset, int64_t limit, const CancellationToken& token = {}) const override;
     LibraryAlbumPage browseAlbums(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, int64_t offset, int64_t limit,
-                                  std::optional<uint64_t> revision, const CancellationToken& token = {}) const override;
+                                  std::optional<uint64_t> revision, const CancellationToken& token = {},
+                                  bool descending = false) const override;
     LibraryGroupPage browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
                                   std::optional<uint64_t> revision, const CancellationToken& token = {}) const override;
     std::vector<LibraryInitial> groupInitials(LibraryGroupField field, const CancellationToken& token = {}) const override;
-    std::vector<LibraryInitial> albumInitials(AlbumSort sort, const CancellationToken& token = {}) const override;
+    std::vector<LibraryInitial> albumInitials(AlbumSort sort, const CancellationToken& token = {},
+                                              bool descending = false) const override;
     std::vector<std::vector<LibraryNamePart>> creditParts(const std::vector<std::string>& credits,
                                                           const CancellationToken& token = {}) const override;
     LibraryTrackRowPage browseTrackRows(TrackSort sort, bool descending, const std::optional<LibraryGroupFilter>& filter,
                                         int64_t offset, int64_t limit, std::optional<uint64_t> revision,
                                         const CancellationToken& token = {}) const override;
     std::optional<int64_t> albumPosition(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, bool favorites,
-                                         int64_t album, const CancellationToken& token = {}) const override;
+                                         int64_t album, const CancellationToken& token = {},
+                                         bool descending = false) const override;
     std::optional<int64_t> trackRowPosition(TrackSort sort, bool descending, const std::optional<LibraryGroupFilter>& filter,
                                             int64_t file, const CancellationToken& token = {}) const override;
     LibraryArtistPage artistPage(const LibraryGroupFilter& artist, const CancellationToken& token = {}) const override;

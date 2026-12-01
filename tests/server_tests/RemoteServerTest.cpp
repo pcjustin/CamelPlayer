@@ -167,6 +167,11 @@ TEST_F(RemoteServerTest, EveryCallAnswersAsTheServersOwn) {
     const LibraryGroupFilter amy{LibraryGroupField::Artist, "Amy"};
     EXPECT_EQ(json(remote->browseAlbums(AlbumSort::Year, amy, 0, 10, std::nullopt)),
               json(server.browseAlbums(AlbumSort::Year, amy, 0, 10, std::nullopt)));
+    const auto descending = server.browseAlbums(AlbumSort::Title, std::nullopt, 0, 10, std::nullopt, {}, true);
+    EXPECT_NE(json(descending), json(server.browseAlbums(AlbumSort::Title, std::nullopt, 0, 10, std::nullopt)));
+    EXPECT_EQ(json(remote->browseAlbums(AlbumSort::Title, std::nullopt, 0, 10, std::nullopt, {}, true)), json(descending));
+    EXPECT_EQ(json(remote->albumInitials(AlbumSort::Title, {}, true)), json(server.albumInitials(AlbumSort::Title, {}, true)));
+    EXPECT_TRUE(remote->reversesAlbums());
     EXPECT_EQ(json(remote->browseGroups(LibraryGroupField::Artist, false, 0, 10, std::nullopt)),
               json(server.browseGroups(LibraryGroupField::Artist, false, 0, 10, std::nullopt)));
     EXPECT_EQ(json(remote->groupInitials(LibraryGroupField::Artist)), json(server.groupInitials(LibraryGroupField::Artist)));
@@ -177,6 +182,8 @@ TEST_F(RemoteServerTest, EveryCallAnswersAsTheServersOwn) {
     const auto album = server.browseAlbums(AlbumSort::Title, std::nullopt, 0, 1, std::nullopt).albums.at(0).id;
     EXPECT_EQ(remote->albumPosition(AlbumSort::Title, std::nullopt, false, album),
               server.albumPosition(AlbumSort::Title, std::nullopt, false, album));
+    EXPECT_EQ(remote->albumPosition(AlbumSort::Title, std::nullopt, false, album, {}, true),
+              server.albumPosition(AlbumSort::Title, std::nullopt, false, album, {}, true));
     EXPECT_EQ(json(remote->artistPage(amy)), json(server.artistPage(amy)));
     EXPECT_EQ(json(remote->albumDetail(album)), json(server.albumDetail(album)));
     EXPECT_EQ(remote->albumTrackPaths({album}), server.albumTrackPaths({album}));
@@ -437,6 +444,34 @@ TEST_F(RemoteServerTest, APortAnotherProgramHoldsMovesToTheNext) {
     options.portsToTry = 1;
     EXPECT_THROW(ApiServer(*local, options), std::runtime_error);
     closesocket(held);
+}
+
+// A 0.6.1 Server says nothing of reversing albums, so a Control point keeps that Server's order; a 0.6.1 Control point's
+// call, without the direction, is answered in the usual order.
+TEST_F(RemoteServerTest, AServerThatCannotReverseAlbumsKeepsItsOwnOrder) {
+    ApiServer::Options options;
+    options.port = 0;
+    options.loopbackOnly = true;
+    options.features = {};
+    ApiServer older(*local, options);
+    RemoteServer::Options to;
+    to.host = "127.0.0.1";
+    to.port = older.port();
+    to.cache = dir / "cache-older";
+    to.token = RemoteServer::pair("127.0.0.1", older.port(), "Test Control", "").token;
+    EXPECT_FALSE(RemoteServer(to).reversesAlbums());
+
+    const auto raw = rawConnection(api->port(), token);
+    raw->send(R"({"id":7,"call":"browseAlbums","args":["title",null,0,10,null]})");
+    const auto ascending = json(local->browseAlbums(AlbumSort::Title, std::nullopt, 0, 10, std::nullopt))["albums"];
+    for (;;) {
+        const auto reply = raw->read(1 << 26);
+        ASSERT_TRUE(reply);
+        const auto j = json::parse(*reply);
+        if (j.value("id", json()) != 7) continue;
+        EXPECT_EQ(j["result"]["albums"], ascending);
+        break;
+    }
 }
 
 // Messages that are not the API's close their own connection and harm nothing else.

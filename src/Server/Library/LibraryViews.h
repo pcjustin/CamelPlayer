@@ -130,9 +130,10 @@ struct LibraryRootContents {
     int64_t tracks = 0, plays = 0, favorites = 0, playlistEntries = 0; // favorites: tracks and albums
 };
 
+// `descending` reverses the whole order.
 LibraryAlbumPage browseAlbums(const LibraryStore& store, AlbumSort sort, const std::optional<LibraryGroupFilter>& filter,
                               int64_t offset, int64_t limit, std::optional<uint64_t> expectedRevision = std::nullopt,
-                              const CancellationToken& token = {});
+                              const CancellationToken& token = {}, bool descending = false);
 // Visible albums by their latest play, newest first (docs/Plan.md §8.2 Home). Plays do not change the library
 // revision, so these pages are read fresh rather than from a cached order.
 LibraryAlbumPage recentlyPlayedAlbums(const LibraryStore& store, int64_t offset, int64_t limit,
@@ -179,14 +180,16 @@ std::vector<ArtistPictureName> artistPictureNames(const LibraryStore& store);
 // The initials of browseGroups(field); none for years.
 std::vector<LibraryInitial> groupInitials(const LibraryStore& store, LibraryGroupField field,
                                           const CancellationToken& token = {});
-// The initials of browseAlbums(sort) without a filter; none for the year and date sorts.
-std::vector<LibraryInitial> albumInitials(const LibraryStore& store, AlbumSort sort, const CancellationToken& token = {});
+// The initials of browseAlbums(sort, descending) without a filter; none for the year and date sorts.
+std::vector<LibraryInitial> albumInitials(const LibraryStore& store, AlbumSort sort, const CancellationToken& token = {},
+                                          bool descending = false);
 LibraryTrackRowPage browseTrackRows(const LibraryStore& store, TrackSort sort, bool descending,
                                     const std::optional<LibraryGroupFilter>& filter, int64_t offset, int64_t limit,
                                     std::optional<uint64_t> expectedRevision = std::nullopt, const CancellationToken& token = {});
-// Where an album stands in browseAlbums(sort, filter), or in favoriteAlbums with `favorites`; nothing when it is not listed.
+// Where an album stands in browseAlbums(sort, filter, descending), or in favoriteAlbums with `favorites`; nothing when it
+// is not listed.
 std::optional<int64_t> albumPosition(const LibraryStore& store, AlbumSort sort, const std::optional<LibraryGroupFilter>& filter,
-                                     bool favorites, int64_t album, const CancellationToken& token = {});
+                                     bool favorites, int64_t album, const CancellationToken& token = {}, bool descending = false);
 // Where the track of `file` stands in browseTrackRows(sort, descending, filter); nothing when it is not listed.
 std::optional<int64_t> trackRowPosition(const LibraryStore& store, TrackSort sort, bool descending,
                                         const std::optional<LibraryGroupFilter>& filter, int64_t file,

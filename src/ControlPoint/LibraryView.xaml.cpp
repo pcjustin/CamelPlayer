@@ -27,6 +27,7 @@
 #include "CreditText.h"
 #include "DialogPlacement.h"
 #include "FileDetailsWindow.h"
+#include "SortOrder.h"
 #include "ThemeBrush.h"
 #include "Substitute.h"
 #include "FilePicker.h"
@@ -221,8 +222,7 @@ ui::BrowsePage LibraryView::albumRows(const LibraryAlbumPage& page) {
 
 void LibraryView::InitializeComponent() {
     LibraryViewT::InitializeComponent();
-    ToolTipService::SetToolTip(DescendingToggle(), box_value(tr(L"Library_Descending")));
-    Automation::AutomationProperties::SetName(DescendingToggle(), tr(L"Library_Descending"));
+    ToolTipService::SetToolTip(OrderButton(), box_value(tr(L"Library_ReverseOrder")));
     followRowArrows(SearchAlbums(), SearchAlbumsBack(), SearchAlbumsForward());
     followRowArrows(SearchArtists(), SearchArtistsBack(), SearchArtistsForward());
     followRowArrows(ArtistOwn(), ArtistOwnBack(), ArtistOwnForward());
@@ -690,8 +690,8 @@ void LibraryView::goToPlaying() {
     if (!server_ || playing.file == 0) return;
     if (current_.mode == Mode::Albums && collection_ && !current_.fetch) {
         background([this, server = server_, playing, total = int64_t(collection_->Size()), favorites = current_.favoriteAlbums,
-                    sort = albumSort_, filter = current_.filter] {
-            const auto index = server->albumPosition(sort, filter, favorites, playing.album);
+                    sort = albumSort_, descending = albumsReversed(), filter = current_.filter] {
+            const auto index = server->albumPosition(sort, filter, favorites, playing.album, {}, descending);
             return std::function<void()>(
                 [this, index, total] { index && *index < total ? scrollToIndex(*index) : openPlayingAlbum(); });
         });
@@ -814,8 +814,9 @@ void LibraryView::fillSortChoices() {
     SortCombo().Visibility(keys.empty() ? Visibility::Collapsed : Visibility::Visible);
     if (!keys.empty()) SortCombo().SelectedIndex(selected);
     const bool sortable = current_.mode == Mode::Tracks && !current_.smart && !current_.fetch;
-    DescendingToggle().Visibility(sortable ? Visibility::Visible : Visibility::Collapsed);
-    DescendingToggle().IsChecked(descending_);
+    const bool albums = current_.mode == Mode::Albums && !keys.empty() && server_ && server_->reversesAlbums();
+    OrderButton().Visibility(sortable || albums ? Visibility::Visible : Visibility::Collapsed);
+    showOrder();
     TrackColumns().Visibility(sortable ? Visibility::Visible : Visibility::Collapsed);
     if (current_.mode == Mode::Tracks) showListColumns(!sortable);
     // The sorted column's header carries an arrow pointing the way it sorts, and says it in its name.
@@ -857,9 +858,9 @@ void LibraryView::startCollection() {
             return albumPage(server->favoriteAlbums(offset, limit, revision), texts);
         };
     } else if (current_.mode == Mode::Albums) {
-        fetch = [server, texts, sort = albumSort_, filter = current_.filter](int64_t offset, int64_t limit,
-                                                                             std::optional<uint64_t> revision) {
-            return albumPage(server->browseAlbums(sort, filter, offset, limit, revision), texts);
+        fetch = [server, texts, sort = albumSort_, descending = albumsReversed(),
+                 filter = current_.filter](int64_t offset, int64_t limit, std::optional<uint64_t> revision) {
+            return albumPage(server->browseAlbums(sort, filter, offset, limit, revision, {}, descending), texts);
         };
     } else if (current_.favoriteArtists) {
         fetch = [server, texts](int64_t offset, int64_t limit, std::optional<uint64_t> revision) {
@@ -2063,9 +2064,9 @@ void LibraryView::loadInitials() {
     const bool albums = current_.mode == Mode::Albums && (albumSort_ == AlbumSort::Title || albumSort_ == AlbumSort::Artist);
     const bool groups = current_.mode == Mode::Groups && current_.field != LibraryGroupField::Year;
     if (!albums && !groups) return;
-    background([this, server = server_, albums, sort = albumSort_, field = current_.field] {
-        auto initials =
-            std::make_shared<std::vector<LibraryInitial>>(albums ? server->albumInitials(sort) : server->groupInitials(field));
+    background([this, server = server_, albums, sort = albumSort_, descending = albumsReversed(), field = current_.field] {
+        auto initials = std::make_shared<std::vector<LibraryInitial>>(albums ? server->albumInitials(sort, {}, descending)
+                                                                             : server->groupInitials(field));
         return std::function<void()>([this, initials] { showInitials(std::move(*initials)); });
     });
 }
@@ -2256,9 +2257,25 @@ void LibraryView::OnSortChanged(Windows::Foundation::IInspectable const&, Select
     open(current_, false);
 }
 
-void LibraryView::OnDescendingClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    descending_ = DescendingToggle().IsChecked().Value();
+void LibraryView::OnOrderClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    auto& descending = current_.mode == Mode::Albums ? albumDescending_ : descending_;
+    descending = !descending;
     open(current_, false);
+}
+
+// A Server of 0.6.1 or earlier lists albums in its own order only.
+bool LibraryView::albumsReversed() const {
+    return albumDescending_ && server_ && server_->reversesAlbums();
+}
+
+// The arrow and the words say which way the list runs, and so does the name a screen reader reads.
+void LibraryView::showOrder() {
+    const bool albums = current_.mode == Mode::Albums;
+    const bool descending = albums ? albumDescending_ : descending_;
+    const hstring words = tr(albums ? ui::orderWords(albumSort_, descending) : ui::orderWords(trackSort_, descending));
+    OrderArrow().Glyph(descending ? L"\xE70D" : L"\xE70E");
+    OrderText().Text(words);
+    Automation::AutomationProperties::SetName(OrderButton(), ui::format(L"Library_OrderButton", {std::wstring(words)}));
 }
 
 void LibraryView::OnTrackColumnClick(Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&) {

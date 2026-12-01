@@ -527,13 +527,16 @@ public:
     virtual void clearArtworkCache() = 0;
     // Home (docs/Plan.md §8.2): albums by their latest play, newest first.
     virtual LibraryAlbumPage recentlyPlayedAlbums(int64_t offset, int64_t limit, const CancellationToken& token = {}) const = 0;
+    // `descending` reverses the whole order; a Server whose reversesAlbums is false keeps its own (0.6.1 and earlier).
     virtual LibraryAlbumPage browseAlbums(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, int64_t offset,
-                                          int64_t limit, std::optional<uint64_t> revision,
-                                          const CancellationToken& token = {}) const = 0;
+                                          int64_t limit, std::optional<uint64_t> revision, const CancellationToken& token = {},
+                                          bool descending = false) const = 0;
+    virtual bool reversesAlbums() const { return true; }
     virtual LibraryGroupPage browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
                                           std::optional<uint64_t> revision, const CancellationToken& token = {}) const = 0;
     virtual std::vector<LibraryInitial> groupInitials(LibraryGroupField field, const CancellationToken& token = {}) const = 0;
-    virtual std::vector<LibraryInitial> albumInitials(AlbumSort sort, const CancellationToken& token = {}) const = 0;
+    virtual std::vector<LibraryInitial> albumInitials(AlbumSort sort, const CancellationToken& token = {},
+                                                      bool descending = false) const = 0;
     // Each artist credit split into its names and the text between them; a part marked as a name opens that artist.
     virtual std::vector<std::vector<LibraryNamePart>> creditParts(const std::vector<std::string>& credits,
                                                                   const CancellationToken& token = {}) const = 0;
@@ -542,7 +545,8 @@ public:
                                                 const CancellationToken& token = {}) const = 0;
     // Where an album stands in browseAlbums, or in favoriteAlbums with `favorites`; nothing when it is not listed.
     virtual std::optional<int64_t> albumPosition(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, bool favorites,
-                                                 int64_t album, const CancellationToken& token = {}) const = 0;
+                                                 int64_t album, const CancellationToken& token = {},
+                                                 bool descending = false) const = 0;
     // Where the track of `file` stands in browseTrackRows; nothing when it is not listed.
     virtual std::optional<int64_t> trackRowPosition(TrackSort sort, bool descending,
                                                     const std::optional<LibraryGroupFilter>& filter, int64_t file,

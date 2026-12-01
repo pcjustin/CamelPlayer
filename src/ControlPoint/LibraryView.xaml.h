@@ -77,7 +77,7 @@ struct LibraryView : LibraryViewT<LibraryView> {
     void OnRowSizeChanged(Windows::Foundation::IInspectable const& sender, Microsoft::UI::Xaml::SizeChangedEventArgs const& e);
     void OnBackClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnSortChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
-    void OnDescendingClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnOrderClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnTrackColumnClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::ItemClickEventArgs const&);
     void OnRowClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::ItemClickEventArgs const&);
@@ -184,6 +184,8 @@ private:
     // Scrolls a list reopened by Back to where it was, once its items are there.
     void restoreOffset();
     void fillSortChoices();
+    void showOrder();
+    bool albumsReversed() const;
     void startCollection();
     // Explains an empty view: no library folder yet, or no album grouped by the scan yet.
     void showEmpty(int64_t total);
@@ -268,7 +270,8 @@ private:
     ui::LoadingRing loading_;
     camel::server::AlbumSort albumSort_ = camel::server::AlbumSort::Title;
     camel::server::TrackSort trackSort_ = camel::server::TrackSort::Title;
-    bool descending_ = false;
+    bool descending_ = false;      // the Tracks page's
+    bool albumDescending_ = false; // the Albums page's
     bool populating_ = false;
     std::optional<bool> hasRoots_;
     winrt::com_ptr<ui::LibraryCollection> collection_;

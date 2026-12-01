@@ -3662,9 +3662,9 @@ LibraryAlbumPage LocalServer::recentlyPlayedAlbums(int64_t offset, int64_t limit
 }
 
 LibraryAlbumPage LocalServer::browseAlbums(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, int64_t offset,
-                                           int64_t limit, std::optional<uint64_t> revision,
-                                           const CancellationToken& token) const {
-    return camel::server::browseAlbums(impl_->library(), sort, filter, offset, limit, revision, token);
+                                           int64_t limit, std::optional<uint64_t> revision, const CancellationToken& token,
+                                           bool descending) const {
+    return camel::server::browseAlbums(impl_->library(), sort, filter, offset, limit, revision, token, descending);
 }
 LibraryGroupPage LocalServer::browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
                                            std::optional<uint64_t> revision, const CancellationToken& token) const {
@@ -3673,8 +3673,8 @@ LibraryGroupPage LocalServer::browseGroups(LibraryGroupField field, bool favorit
 std::vector<LibraryInitial> LocalServer::groupInitials(LibraryGroupField field, const CancellationToken& token) const {
     return camel::server::groupInitials(impl_->library(), field, token);
 }
-std::vector<LibraryInitial> LocalServer::albumInitials(AlbumSort sort, const CancellationToken& token) const {
-    return camel::server::albumInitials(impl_->library(), sort, token);
+std::vector<LibraryInitial> LocalServer::albumInitials(AlbumSort sort, const CancellationToken& token, bool descending) const {
+    return camel::server::albumInitials(impl_->library(), sort, token, descending);
 }
 std::vector<std::vector<LibraryNamePart>> LocalServer::creditParts(const std::vector<std::string>& credits,
                                                                    const CancellationToken& token) const {
@@ -3690,8 +3690,8 @@ LibraryTrackRowPage LocalServer::browseTrackRows(TrackSort sort, bool descending
     return camel::server::browseTrackRows(impl_->library(), sort, descending, filter, offset, limit, revision, token);
 }
 std::optional<int64_t> LocalServer::albumPosition(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, bool favorites,
-                                                  int64_t album, const CancellationToken& token) const {
-    return camel::server::albumPosition(impl_->library(), sort, filter, favorites, album, token);
+                                                  int64_t album, const CancellationToken& token, bool descending) const {
+    return camel::server::albumPosition(impl_->library(), sort, filter, favorites, album, token, descending);
 }
 std::optional<int64_t> LocalServer::trackRowPosition(TrackSort sort, bool descending,
                                                      const std::optional<LibraryGroupFilter>& filter, int64_t file,

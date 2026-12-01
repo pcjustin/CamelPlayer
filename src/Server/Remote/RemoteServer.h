@@ -77,7 +77,8 @@ public:
     nlohmann::json hello() const;      // what the Server said of itself as the connection opened
     std::string device() const;        // this device's ID, as the Server knows it
     std::string serverVersion() const; // the Server's CamelPlayer version, as it said
-    std::string serverName() const;    // what the Server is called, as it said when this connection began
+    bool reversesAlbums() const override;
+    std::string serverName() const; // what the Server is called, as it said when this connection began
     // Update Server (docs/Plan.md §17.8): what an update of the Server would be, {"version", "release" (null or
     // {"version", "notes"}), "administrator", "playing", "connected"}, and having it install the release, after which
     // it restarts and this connection is made again.
@@ -125,18 +126,21 @@ public:
     void clearArtworkCache() override;
     LibraryAlbumPage recentlyPlayedAlbums(int64_t offset, int64_t limit, const CancellationToken& token = {}) const override;
     LibraryAlbumPage browseAlbums(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, int64_t offset, int64_t limit,
-                                  std::optional<uint64_t> revision, const CancellationToken& token = {}) const override;
+                                  std::optional<uint64_t> revision, const CancellationToken& token = {},
+                                  bool descending = false) const override;
     LibraryGroupPage browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
                                   std::optional<uint64_t> revision, const CancellationToken& token = {}) const override;
     std::vector<LibraryInitial> groupInitials(LibraryGroupField field, const CancellationToken& token = {}) const override;
-    std::vector<LibraryInitial> albumInitials(AlbumSort sort, const CancellationToken& token = {}) const override;
+    std::vector<LibraryInitial> albumInitials(AlbumSort sort, const CancellationToken& token = {},
+                                              bool descending = false) const override;
     std::vector<std::vector<LibraryNamePart>> creditParts(const std::vector<std::string>& credits,
                                                           const CancellationToken& token = {}) const override;
     LibraryTrackRowPage browseTrackRows(TrackSort sort, bool descending, const std::optional<LibraryGroupFilter>& filter,
                                         int64_t offset, int64_t limit, std::optional<uint64_t> revision,
                                         const CancellationToken& token = {}) const override;
     std::optional<int64_t> albumPosition(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, bool favorites,
-                                         int64_t album, const CancellationToken& token = {}) const override;
+                                         int64_t album, const CancellationToken& token = {},
+                                         bool descending = false) const override;
     std::optional<int64_t> trackRowPosition(TrackSort sort, bool descending, const std::optional<LibraryGroupFilter>& filter,
                                             int64_t file, const CancellationToken& token = {}) const override;
     LibraryArtistPage artistPage(const LibraryGroupFilter& artist, const CancellationToken& token = {}) const override;

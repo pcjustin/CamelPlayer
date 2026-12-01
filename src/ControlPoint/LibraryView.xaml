@@ -440,9 +440,13 @@
                     <TextBlock x:Uid="Library_FavoritesOnly" />
                 </StackPanel>
             </ToggleButton>
-            <ToggleButton x:Name="DescendingToggle" Grid.Column="2" VerticalAlignment="Center" Click="OnDescendingClick">
-                <SymbolIcon Symbol="Sort" />
-            </ToggleButton>
+            <!-- Says which way the list runs; a click reverses it. -->
+            <Button x:Name="OrderButton" Grid.Column="2" VerticalAlignment="Center" Click="OnOrderClick">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon x:Name="OrderArrow" FontSize="14" />
+                    <TextBlock x:Name="OrderText" />
+                </StackPanel>
+            </Button>
             <!-- Goes to the playing track on this page (Ctrl+L). -->
             <!-- The Folders, Artists and Composers pages as a list or a grid, each page keeping its own. -->
             <Button x:Name="LayoutButton" Grid.Column="3" VerticalAlignment="Center" Visibility="Collapsed" Click="OnLayoutClick">

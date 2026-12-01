@@ -380,6 +380,7 @@ struct ApiServer::Impl {
             server, [connection](const std::string& message) { connection->send(message); },
             json{{"api", {{"min", options.apiMin}, {"max", options.apiMax}}},
                  {"server", {{"id", options.serverId}, {"name", options.serverName}, {"version", options.appVersion}}},
+                 {"features", options.features},
                  {"device", device}},
             [this](const std::string& call, const json& args) { return pairingCall(call, args); },
             Caller{device, deviceName(device), id});

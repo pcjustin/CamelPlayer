@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -33,6 +34,8 @@ public:
         std::filesystem::path pairings;                     // the paired devices; in memory when empty
         uint32_t apiMin = kApiOldest, apiMax = kApiVersion; // the API versions served
         std::string appVersion;                             // this CamelPlayer's, told to Control points
+        // What this Server does beyond its API version, told to Control points: albumDescending, the reversed album wall.
+        std::vector<std::string> features{"albumDescending"};
         // Calls of the Server's computer rather than of its IServer, such as updating it; nothing for one it does not
         // know. They run as the caller (Caller.h).
         std::function<std::optional<ApiSession::Answer>(const std::string& call, const nlohmann::json& args)> calls;

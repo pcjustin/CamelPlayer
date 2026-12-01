@@ -112,6 +112,20 @@ TEST_F(LibraryViewsTest, TheAlbumWallListsVisibleAlbumsInEachSortOrder) {
     EXPECT_THROW(browseAlbums(*store, AlbumSort::Title, std::nullopt, 0, 0), std::invalid_argument);
 }
 
+// Each of the four orders reverses whole, Go to playing following it.
+TEST_F(LibraryViewsTest, TheAlbumWallReversesEachOfItsOrders) {
+    for (const auto sort : {AlbumSort::Title, AlbumSort::Artist, AlbumSort::Year, AlbumSort::Added}) {
+        auto up = titles(browseAlbums(*store, sort, std::nullopt, 0, 50));
+        std::ranges::reverse(up);
+        EXPECT_EQ(titles(browseAlbums(*store, sort, std::nullopt, 0, 50, std::nullopt, {}, true)), up) << int(sort);
+        EXPECT_EQ(titles(browseAlbums(*store, sort, std::nullopt, 1, 1, std::nullopt, {}, true)),
+                  std::vector<std::string>{up[1]});
+    }
+    const auto alpha = browseAlbums(*store, AlbumSort::Title, std::nullopt, 0, 1).albums.at(0).id;
+    EXPECT_EQ(albumPosition(*store, AlbumSort::Title, std::nullopt, false, alpha), 0);
+    EXPECT_EQ(albumPosition(*store, AlbumSort::Title, std::nullopt, false, alpha, {}, true), 1);
+}
+
 TEST_F(LibraryViewsTest, GroupFiltersNarrowTheAlbumWall) {
     const auto zed = browseAlbums(*store, AlbumSort::Title, LibraryGroupFilter{LibraryGroupField::Artist, "Zed"}, 0, 50);
     EXPECT_EQ(titles(zed), (std::vector<std::string>{"Beta"}));
@@ -225,9 +239,12 @@ INSERT INTO tracks(id,file_id,album_id,title,artist,album,year,disc_number,track
     EXPECT_EQ(titles(browseAlbums(*store, AlbumSort::Title, std::nullopt, 0, 50)),
               (std::vector<std::string>{"1999", "Alpha", "Beta", "delta", "あの夏"}));
     EXPECT_EQ(albumInitials(*store, AlbumSort::Title), (Initials{{"#", 0}, {"A", 1}, {"B", 2}, {"D", 3}, {"あ", 4}}));
+    EXPECT_EQ(albumInitials(*store, AlbumSort::Title, {}, true), (Initials{{"あ", 0}, {"D", 1}, {"B", 2}, {"A", 3}, {"#", 4}}))
+        << "reversed, the jump bar finds each initial where the reversed wall shows it";
     EXPECT_EQ(titles(browseAlbums(*store, AlbumSort::Artist, std::nullopt, 0, 50)),
               (std::vector<std::string>{"Alpha", "あの夏", "Beta", "1999", "delta"}));
     EXPECT_EQ(albumInitials(*store, AlbumSort::Artist), (Initials{{"A", 0}, {"E", 1}, {"Z", 2}, {"あ", 3}, {"漢", 4}}));
+    EXPECT_EQ(albumInitials(*store, AlbumSort::Artist, {}, true), (Initials{{"漢", 0}, {"あ", 1}, {"Z", 2}, {"E", 3}, {"A", 4}}));
     EXPECT_TRUE(albumInitials(*store, AlbumSort::Year).empty());
     EXPECT_TRUE(groupInitials(*store, LibraryGroupField::Year).empty());
     EXPECT_EQ(libraryInitialLabels().size(), 29u);

@@ -27,6 +27,11 @@ template <class T> T arg(const json& args, size_t i) {
     return args[i].get<T>();
 }
 
+// A flag added after 0.6.1, which a 0.6.1 Control point does not send.
+bool later(const json& args, size_t i) {
+    return args.is_array() && i < args.size() && arg<bool>(args, i);
+}
+
 using Revision = std::optional<uint64_t>;
 using Filter = std::optional<LibraryGroupFilter>;
 
@@ -75,7 +80,7 @@ const std::map<std::string, Handler, std::less<>>& calls() {
         {"browseAlbums",
          [](IServer& s, const json& a, const CancellationToken& t) {
              return json(s.browseAlbums(arg<AlbumSort>(a, 0), arg<Filter>(a, 1), arg<int64_t>(a, 2), arg<int64_t>(a, 3),
-                                        arg<Revision>(a, 4), t));
+                                        arg<Revision>(a, 4), t, later(a, 5)));
          }},
         {"browseGroups",
          [](IServer& s, const json& a, const CancellationToken& t) {
@@ -85,7 +90,7 @@ const std::map<std::string, Handler, std::less<>>& calls() {
         {"groupInitials", [](IServer& s, const json& a,
                              const CancellationToken& t) { return json(s.groupInitials(arg<LibraryGroupField>(a, 0), t)); }},
         {"albumInitials",
-         [](IServer& s, const json& a, const CancellationToken& t) { return json(s.albumInitials(arg<AlbumSort>(a, 0), t)); }},
+         [](IServer& s, const json& a, const CancellationToken& t) { return json(s.albumInitials(arg<AlbumSort>(a, 0), t, later(a, 1))); }},
         {"creditParts", [](IServer& s, const json& a,
                            const CancellationToken& t) { return json(s.creditParts(arg<std::vector<std::string>>(a, 0), t)); }},
         {"browseTrackRows",
@@ -95,7 +100,7 @@ const std::map<std::string, Handler, std::less<>>& calls() {
          }},
         {"albumPosition",
          [](IServer& s, const json& a, const CancellationToken& t) {
-             return json(s.albumPosition(arg<AlbumSort>(a, 0), arg<Filter>(a, 1), arg<bool>(a, 2), arg<int64_t>(a, 3), t));
+             return json(s.albumPosition(arg<AlbumSort>(a, 0), arg<Filter>(a, 1), arg<bool>(a, 2), arg<int64_t>(a, 3), t, later(a, 4)));
          }},
         {"trackRowPosition",
          [](IServer& s, const json& a, const CancellationToken& t) {
