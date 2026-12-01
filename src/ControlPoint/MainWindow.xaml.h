@@ -75,6 +75,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnQueueDragItemsCompleted(Microsoft::UI::Xaml::Controls::ListViewBase const&,
                                    Microsoft::UI::Xaml::Controls::DragItemsCompletedEventArgs const&);
     void OnCoverClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnPlayerBarTapped(Windows::Foundation::IInspectable const& sender,
+                           Microsoft::UI::Xaml::Input::TappedRoutedEventArgs const& e);
     void OnPlayerTrackContextRequested(Microsoft::UI::Xaml::UIElement const&,
                                        Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
     void OnPlaybackFavoriteClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);

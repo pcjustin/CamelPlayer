@@ -959,9 +959,9 @@
             </StackPanel>
         </Grid>
 
-        <!-- Full-width playback bar (docs/Plan.md §8.1) -->
+        <!-- Full-width playback bar (docs/Plan.md §8.1); a click on any empty part of it opens or closes the lyrics. -->
         <Grid Grid.Row="3" Padding="24,8,24,12" RowSpacing="4" Background="{ThemeResource LayerFillColorDefaultBrush}"
-              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Tapped="OnPlayerBarTapped">
             <Grid.Resources>
                 <Style x:Key="BadgeStyle" TargetType="Border">
                     <Setter Property="Padding" Value="10,2" />

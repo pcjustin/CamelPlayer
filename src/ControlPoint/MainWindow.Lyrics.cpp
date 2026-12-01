@@ -8,7 +8,9 @@
 #include "MainWindowParts.h"
 
 #include <utility>
+#include <vector>
 
+#include "PlayerBarClick.h"
 #include "UiText.h"
 #include "Server/Library/Lyrics.h"
 
@@ -25,6 +27,21 @@ namespace winrt::CamelPlayer::implementation {
 using namespace mainwindow;
 
 void MainWindow::OnCoverClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    openLyrics(!lyricsOpen_);
+}
+
+// As in Roon, any empty part of the bar opens or closes the lyrics; its controls, the cover among them, keep their own.
+void MainWindow::OnPlayerBarTapped(Windows::Foundation::IInspectable const& sender, Input::TappedRoutedEventArgs const& e) {
+    std::vector<ui::BarPart> parts;
+    const auto bar = sender.as<DependencyObject>();
+    for (auto at = e.OriginalSource().try_as<DependencyObject>(); at; at = Media::VisualTreeHelper::GetParent(at)) {
+        const bool control = at.try_as<Primitives::ButtonBase>() || at.try_as<Primitives::RangeBase>() ||
+                             at.try_as<Primitives::Selector>() || at.try_as<TextBox>() || at.try_as<InfoBar>();
+        parts.push_back(control ? ui::BarPart::Control : ui::BarPart::Plain);
+        if (at == bar) break;
+    }
+    if (!ui::togglesLyrics(parts)) return;
+    e.Handled(true);
     openLyrics(!lyricsOpen_);
 }
 
