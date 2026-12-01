@@ -1776,13 +1776,8 @@ public:
 
     void refreshRoots() { refresh_ = true; }
     void rescanAll() { rescan_ = true; }
-    void scanAdded(int64_t root) {
-        {
-            std::lock_guard lock(userMutex_);
-            userRoots_.insert(root);
-        }
-        refresh_ = true;
-    }
+    // A folder just added scans at the scan speed, as the scan at the start does (OP-R134).
+    void scanAdded(int64_t) { refresh_ = true; }
     void scanAll() { scanAll_ = true; }
     void scanFolder(int64_t root, const Path& folder) {
         std::lock_guard lock(userMutex_);

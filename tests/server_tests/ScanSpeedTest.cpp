@@ -4,6 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
+#include <atomic>
+
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -130,8 +134,9 @@ TEST(ScanSpeed, AChangeReachesWorkAlreadyRunning) {
 }
 
 // The follow-up work's mark stays until that work catches up; covers, which only the Server's cover warmer catches up,
-// keep it here, so it shows a scan the user asked for ran.
-TEST(ScanSpeed, RescanningAndAddingAFolderAreTheUsersScans) {
+// keep it here, so it shows a scan the user asked for ran. A folder just added scans at the scan speed, as the scan at
+// the start does: at High, the first scan of a large library kept several cores busy at the default Low (OP-R134).
+TEST(ScanSpeed, RescanningAndScanNowAreTheUsersScansAndAnAddedFolderIsNot) {
     const auto dir = freshDir("monitor");
     fs::create_directories(dir / "music" / "album");
     fs::copy_file(testutil::testFile("16-44.1k"), dir / "music" / "album" / "one.flac");
@@ -149,9 +154,23 @@ TEST(ScanSpeed, RescanningAndAddingAFolderAreTheUsersScans) {
 
     fs::create_directories(dir / "more" / "album");
     fs::copy_file(testutil::testFile("16-44.1k"), dir / "more" / "album" / "two.flac");
+    std::atomic<bool> stop = false;
+    std::atomic<unsigned> most = 0;
+    std::thread watcher([&] {
+        while (!stop) {
+            most = std::max({most.load(), store.backgroundWorkers(BackgroundWork::Scan, 16),
+                             store.backgroundWorkers(BackgroundWork::Covers, 4)});
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
     monitor.scanAdded(scanner.addRoot(dir / "more"));
-    EXPECT_TRUE(waitFor([&] { return store.backgroundWorkers(BackgroundWork::Covers, 4) == 4U; }));
-    EXPECT_TRUE(waitFor([&] { return filesIn(store) == 2; }));
+    EXPECT_TRUE(waitFor([&] { return filesIn(store) == 2 && store.scanProgress().scans == 0; }));
+    stop = true;
+    watcher.join();
+    EXPECT_EQ(most.load(), 1U) << "the added folder and the work after it keep to Low";
+
+    monitor.scanAll();
+    EXPECT_TRUE(waitFor([&] { return store.backgroundWorkers(BackgroundWork::Covers, 4) == 4U; })) << "Scan now runs at High";
 }
 
 namespace {

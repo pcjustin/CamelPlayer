@@ -40,14 +40,15 @@ std::vector<std::filesystem::path> playerData() {
 
 } // namespace
 
-// scan-bench <folder> [--data <dir>]: builds a fresh library of <folder> in <dir> (default %TEMP%\camelcli-scan-bench)
+// scan-bench <folder> [--data <dir>] [--speed low|medium|high]: builds a fresh library of <folder> in <dir> (default
+// %TEMP%\camelcli-scan-bench) at that scan speed (default low, the player's),
 // the way the player does: scan, fingerprints, cover thumbnails and search text; then scans it again unchanged, as
 // every start of the player does. <dir> must be missing, empty or one scan-bench made; the player's own data is never
 // used.
 int cmdScanBench(const Args& args) {
     const auto rest = positional(args);
     if (rest.empty()) {
-        std::puts("usage: scan-bench <folder> [--data <dir>]");
+        std::puts("usage: scan-bench <folder> [--data <dir>] [--speed low|medium|high]");
         return 2;
     }
     namespace fs = std::filesystem;
@@ -72,8 +73,11 @@ int cmdScanBench(const Args& args) {
         std::printf("%-12s %7.2f s  %s\n", what, seconds(at), result.c_str());
         std::fflush(stdout);
     };
-    // A folder just added is scanned as one the user asked for, at High, and the work following it until it catches up.
-    store.userScanStarted();
+    // A folder just added is scanned at the scan speed, as is the work following it.
+    const auto speed = option(args, L"--speed").value_or(L"low");
+    store.setScanSpeed(speed == L"high"     ? camel::ScanSpeed::High
+                       : speed == L"medium" ? camel::ScanSpeed::Medium
+                                            : camel::ScanSpeed::Low);
     step("scan", [&] {
         const auto report = scanner.scan(root);
         auto db = store.openReader();
@@ -83,7 +87,6 @@ int cmdScanBench(const Args& args) {
                std::to_string(db.scalar("SELECT COUNT(*) FROM albums").value_or(0)) + " albums, " +
                std::to_string(db.scalar("SELECT COUNT(*) FROM albums WHERE cover_id IS NOT NULL").value_or(0)) + " with covers";
     });
-    store.userScanEnded();
     step("fingerprint", [&] {
         const auto report = scanner.fingerprint(root);
         return "complete=" + std::to_string(report.complete) + ", " + std::to_string(report.hashed) + " files";

@@ -129,7 +129,7 @@ public:
     void refreshRoots();
     // Scans every online root now, at High as the user asked for it.
     void rescanAll();
-    // Scans a root the user just added, at High.
+    // Scans a root just added, at the scan speed, as the scan at the start does.
     void scanAdded(int64_t root);
     // Scan now and Scan this folder: every online root, or `folder` of `root` and everything below it, finding only what
     // changed, at High as the user asked for it; a root whose scan runs already is left to it.
