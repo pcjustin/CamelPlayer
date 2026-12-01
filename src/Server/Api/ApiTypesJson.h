@@ -163,6 +163,7 @@ inline void to_json(nlohmann::json& j, const LibraryRootInfo& r) {
          {"lastScan", r.lastScan},
          {"oneAtATime", r.oneAtATime}};
 }
+CAMEL_JSON_STRUCT(LibraryMergeCandidate, album, folder)
 // A Server of 0.6.1 sends no oneAtATime.
 inline void from_json(const nlohmann::json& j, LibraryRootInfo& r) {
     j.at("id").get_to(r.id);

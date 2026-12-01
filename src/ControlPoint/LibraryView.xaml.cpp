@@ -10,10 +10,12 @@
 #endif
 
 #include <shobjidl.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <random>
@@ -2003,6 +2005,17 @@ void LibraryView::OnCardContextRequested(UIElement const& sender, Input::Context
     showMenu(cardMenu_, element, e);
 }
 
+void LibraryView::OnItemContextRequested(UIElement const& sender, Input::ContextRequestedEventArgs const& e) {
+    const auto container = e.OriginalSource().try_as<ContentControl>();
+    if (!container || !e.OriginalSource().try_as<Primitives::SelectorItem>()) return;
+    const auto root = container.ContentTemplateRoot().try_as<UIElement>();
+    if (!root) return;
+    if (sender.as<ItemsControl>().ItemTemplate() == Resources().Lookup(box_value(L"AlbumTemplate")).as<DataTemplate>())
+        OnCardContextRequested(root, e);
+    else
+        OnRowContextRequested(root, e);
+}
+
 void LibraryView::OnMergeAlbumClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     mergeAlbum(current_.album, HeaderTitle().Text());
 }
@@ -2062,6 +2075,7 @@ winrt::fire_and_forget LibraryView::splitSelection() {
         co_return;
     }
     co_await foreground;
+    announce(ui::format(L"Library_SplitDone", {camel::toWide(title)}));
     open(current_, false);
 }
 
@@ -2101,6 +2115,7 @@ winrt::fire_and_forget LibraryView::setSelectionDisc(bool restore) {
         co_return;
     }
     co_await foreground;
+    announce(tr(disc ? L"Library_DiscSetDone" : L"Library_DiscRestoredDone"));
     open(current_, false);
 }
 
@@ -2117,6 +2132,7 @@ winrt::fire_and_forget LibraryView::undoSplit(int64_t album) {
         co_return;
     }
     co_await foreground;
+    announce(tr(L"Library_UndoSplitDone"));
     open(current_, false);
 }
 
@@ -2129,7 +2145,103 @@ hstring mergeRowText(const std::string& title, const std::string& artist, int64_
     return hstring(text);
 }
 
+// A row of the merge dialog: the album's cover, then its title, artist and track count over its folder, which tell a copy
+// or an edition apart (OP-R160).
+Grid mergeRow(const std::shared_ptr<IServer>& server, int64_t id, hstring const& text, hstring const& folder) {
+    Grid row;
+    row.ColumnSpacing(12);
+    row.ColumnDefinitions().Append(ColumnDefinition());
+    row.ColumnDefinitions().GetAt(0).Width(GridLengthHelper::FromPixels(40));
+    row.ColumnDefinitions().Append(ColumnDefinition());
+    Image cover;
+    cover.Width(40);
+    cover.Height(40);
+    cover.Stretch(Media::Stretch::UniformToFill);
+    ui::loadArtwork(cover, server, {ArtworkKind::Album, id, {}}, {});
+    row.Children().Append(cover);
+    StackPanel lines;
+    lines.VerticalAlignment(VerticalAlignment::Center);
+    TextBlock name;
+    name.Text(text);
+    name.TextTrimming(TextTrimming::CharacterEllipsis);
+    lines.Children().Append(name);
+    if (!folder.empty()) {
+        TextBlock where;
+        where.Text(folder);
+        where.TextTrimming(TextTrimming::CharacterEllipsis);
+        where.Style(Application::Current().Resources().Lookup(box_value(L"CaptionTextBlockStyle")).as<Style>());
+        where.Foreground(ui::themeBrush(ElementTheme::Default, L"TextFillColorSecondaryBrush"));
+        lines.Children().Append(where);
+    }
+    Grid::SetColumn(lines, 1);
+    row.Children().Append(lines);
+    Automation::AutomationProperties::SetName(row, folder.empty() ? text : text + L", " + folder);
+    return row;
+}
+
+// Albums matching what is typed, read off the interface's thread; only the latest typing's answer is shown (OP-R161).
+winrt::fire_and_forget searchMergeAlbums(AutoSuggestBox box, std::shared_ptr<IServer> server, std::string query, int64_t album,
+                                         std::shared_ptr<uint64_t> latest, uint64_t mine,
+                                         std::shared_ptr<std::vector<LibraryAlbumResult>> found, CountText count) {
+    winrt::apartment_context foreground;
+    co_await winrt::resume_background();
+    std::vector<LibraryAlbumResult> albums;
+    try {
+        albums = server->searchLibrary(query, 0, 10, std::nullopt, {}, false).albums;
+    } catch (const std::exception&) {
+    }
+    std::erase_if(albums, [album](const LibraryAlbumResult& a) { return a.id == album; });
+    co_await foreground;
+    if (*latest != mine) co_return;
+    *found = albums;
+    auto items = single_threaded_observable_vector<Windows::Foundation::IInspectable>();
+    for (const auto& a : albums) items.Append(box_value(mergeRowText(a.title, a.artist, 0, count)));
+    box.ItemsSource(items);
+}
+
+// The folder and track count of an album added from the search, which the search does not give.
+winrt::fire_and_forget describeMergeRow(Grid row, std::shared_ptr<IServer> server, int64_t id, std::string title,
+                                        std::string artist, CountText count) {
+    winrt::apartment_context foreground;
+    co_await winrt::resume_background();
+    hstring text, folder;
+    try {
+        const auto detail = server->albumDetail(id);
+        text = mergeRowText(title, artist, detail.album.tracks, count);
+        // Named as on disk, after its parent, as the suggestions are.
+        if (detail.album.folder) {
+            const auto trail = server->browseFolder(detail.album.folder).trail;
+            if (trail.size() > 1)
+                folder = ui::utf8(trail[trail.size() - 2].name) + L" \x203A " + ui::utf8(trail.back().name);
+            else if (!trail.empty())
+                folder = ui::utf8(trail.back().name);
+        }
+    } catch (const std::exception&) {
+        co_return;
+    }
+    co_await foreground;
+    const auto lines = row.Children().GetAt(1).as<StackPanel>();
+    lines.Children().GetAt(0).as<TextBlock>().Text(text);
+    if (!folder.empty() && lines.Children().Size() == 1) {
+        TextBlock where;
+        where.Text(folder);
+        where.TextTrimming(TextTrimming::CharacterEllipsis);
+        where.Style(Application::Current().Resources().Lookup(box_value(L"CaptionTextBlockStyle")).as<Style>());
+        where.Foreground(ui::themeBrush(ElementTheme::Default, L"TextFillColorSecondaryBrush"));
+        lines.Children().Append(where);
+    }
+    Automation::AutomationProperties::SetName(row, folder.empty() ? text : text + L", " + folder);
+}
+
 } // namespace
+
+// Said once an album change is done, for a screen reader (OP-R162).
+void LibraryView::announce(hstring const& text) {
+    if (const auto peer = Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(HeaderTitle()))
+        peer.RaiseNotificationEvent(Automation::Peers::AutomationNotificationKind::ActionCompleted,
+                                    Automation::Peers::AutomationNotificationProcessing::ImportantMostRecent, text,
+                                    L"CamelPlayer.AlbumChange");
+}
 
 // Lists the albums likely the same first, each to tick, with a search for any other; the album asked from is kept as the
 // main one unless another is chosen. Nothing is written to the files (OP-R137).
@@ -2140,7 +2252,7 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
     const Texts texts;
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
-    std::vector<LibraryAlbum> likely;
+    std::vector<LibraryMergeCandidate> likely;
     try {
         likely = server->mergeCandidates(album);
     } catch (const std::exception& e) {
@@ -2163,45 +2275,41 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
     Automation::AutomationProperties::SetName(choices, tr(L"Library_MergeChoices"));
     auto ids = std::make_shared<std::vector<int64_t>>();
     auto names = std::make_shared<std::vector<hstring>>();
-    const auto addChoice = [choices, ids, names](int64_t id, hstring const& text) {
-        if (std::ranges::find(*ids, id) != ids->end()) return;
+    const auto addChoice = [choices, ids, names, server](int64_t id, hstring const& text, hstring const& folder) {
+        if (std::ranges::find(*ids, id) != ids->end()) return Grid{nullptr};
         ids->push_back(id);
         names->push_back(text);
-        TextBlock row;
-        row.Text(text);
-        row.TextTrimming(TextTrimming::CharacterEllipsis);
+        auto row = mergeRow(server, id, text, folder);
         choices.Items().Append(row);
+        return row;
     };
-    for (const auto& a : likely) addChoice(a.id, mergeRowText(a.title, a.artist, a.tracks, texts.tracks));
+    for (const auto& c : likely)
+        addChoice(c.album.id, mergeRowText(c.album.title, c.album.artist, c.album.tracks, texts.tracks), ui::utf8(c.folder));
     AutoSuggestBox search;
+    search.Header(box_value(tr(L"Library_MergeSearchLabel")));
     search.PlaceholderText(tr(L"Library_MergeSearch"));
-    Automation::AutomationProperties::SetName(search, tr(L"Library_MergeSearch"));
     auto found = std::make_shared<std::vector<LibraryAlbumResult>>();
-    search.TextChanged([server, found, album, texts](AutoSuggestBox const& box, AutoSuggestBoxTextChangedEventArgs const& args) {
-        if (args.Reason() != AutoSuggestionBoxTextChangeReason::UserInput) return;
-        const auto query = camel::toUtf8(std::wstring(box.Text()));
-        if (query.size() < 2) return box.ItemsSource(nullptr);
-        std::vector<LibraryAlbumResult> albums;
-        try {
-            albums = server->searchLibrary(query, 0, 10, std::nullopt, {}, false).albums;
-        } catch (const std::exception&) {
-        }
-        std::erase_if(albums, [album](const LibraryAlbumResult& a) { return a.id == album; });
-        *found = albums;
-        auto items = single_threaded_observable_vector<Windows::Foundation::IInspectable>();
-        for (const auto& a : albums) items.Append(box_value(mergeRowText(a.title, a.artist, 0, texts.tracks)));
-        box.ItemsSource(items);
-    });
-    search.SuggestionChosen(
-        [found, addChoice, choices, texts](AutoSuggestBox const& box, AutoSuggestBoxSuggestionChosenEventArgs const& args) {
-            const auto chosen = unbox_value_or<hstring>(args.SelectedItem(), L"");
-            for (const auto& a : *found)
-                if (mergeRowText(a.title, a.artist, 0, texts.tracks) == chosen) {
-                    addChoice(a.id, chosen);
-                    choices.SelectRange(Data::ItemIndexRange(int32_t(choices.Items().Size()) - 1, 1));
-                }
-            box.Text(L"");
+    auto latest = std::make_shared<uint64_t>(0);
+    search.TextChanged(
+        [server, found, album, texts, latest](AutoSuggestBox const& box, AutoSuggestBoxTextChangedEventArgs const& args) {
+            if (args.Reason() != AutoSuggestionBoxTextChangeReason::UserInput) return;
+            const auto query = camel::toUtf8(std::wstring(box.Text()));
+            const auto mine = ++*latest;
+            if (query.size() < 2) return box.ItemsSource(nullptr);
+            searchMergeAlbums(box, server, query, album, latest, mine, found, texts.tracks);
         });
+    search.SuggestionChosen([found, addChoice, choices, texts, server](AutoSuggestBox const& box,
+                                                                       AutoSuggestBoxSuggestionChosenEventArgs const& args) {
+        const auto chosen = unbox_value_or<hstring>(args.SelectedItem(), L"");
+        for (const auto& a : *found)
+            if (mergeRowText(a.title, a.artist, 0, texts.tracks) == chosen) {
+                if (const auto row = addChoice(a.id, chosen, {})) {
+                    choices.SelectRange(Data::ItemIndexRange(int32_t(choices.Items().Size()) - 1, 1));
+                    describeMergeRow(row, server, a.id, a.title, a.artist, texts.tracks);
+                }
+            }
+        box.Text(L"");
+    });
     content.Children().Append(choices);
     content.Children().Append(search);
     ComboBox keep;
@@ -2210,7 +2318,9 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
     keep.SelectedIndex(0);
     keep.HorizontalAlignment(HorizontalAlignment::Stretch);
     auto kept = std::make_shared<std::vector<int64_t>>(std::vector<int64_t>{album});
-    choices.SelectionChanged([choices, keep, ids, names, kept, album, title](auto&&, auto&&) {
+    // Merge waits for an album ticked to merge with (OP-R158).
+    dialog.IsPrimaryButtonEnabled(false);
+    choices.SelectionChanged([choices, keep, ids, names, kept, album, title, dialog](auto&&, auto&&) {
         const auto was = kept->at(size_t(std::max(0, keep.SelectedIndex())));
         kept->assign({album});
         keep.Items().Clear();
@@ -2222,6 +2332,7 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
             }
         const auto at = std::ranges::find(*kept, was);
         keep.SelectedIndex(at == kept->end() ? 0 : int32_t(at - kept->begin()));
+        dialog.IsPrimaryButtonEnabled(kept->size() > 1);
     });
     content.Children().Append(keep);
     dialog.Content(content);
@@ -2241,6 +2352,7 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
         co_return;
     }
     co_await foreground;
+    announce(tr(L"Library_MergedDone"));
     if (current_.mode == Mode::AlbumDetail)
         showAlbum(main, HeaderTitle().Text(), nullptr, true);
     else
@@ -2260,6 +2372,7 @@ winrt::fire_and_forget LibraryView::unmergeAlbum(int64_t album) {
         co_return;
     }
     co_await foreground;
+    announce(tr(L"Library_UnmergedDone"));
     open(current_, false);
 }
 

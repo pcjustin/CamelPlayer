@@ -204,6 +204,13 @@
   <data name="Library_SetDiscTitle" xml:space="preserve"><value>設定光碟編號</value></data>
   <data name="Library_SetDiscNumber" xml:space="preserve"><value>選取曲目的光碟編號</value></data>
   <data name="Library_SetDiscPrimary" xml:space="preserve"><value>設定</value></data>
+  <data name="Library_MergeSearchLabel" xml:space="preserve"><value>加入其他專輯</value></data>
+  <data name="Library_MergedDone" xml:space="preserve"><value>已合併專輯</value></data>
+  <data name="Library_UnmergedDone" xml:space="preserve"><value>已取消合併</value></data>
+  <data name="Library_SplitDone" xml:space="preserve"><value>已拆成 {0}</value></data>
+  <data name="Library_UndoSplitDone" xml:space="preserve"><value>已取消拆分</value></data>
+  <data name="Library_DiscSetDone" xml:space="preserve"><value>已設定光碟編號</value></data>
+  <data name="Library_DiscRestoredDone" xml:space="preserve"><value>已還原光碟編號</value></data>
   <data name="Library_SortTitle" xml:space="preserve"><value>標題</value></data>
   <data name="Library_SortArtist" xml:space="preserve"><value>演出者</value></data>
   <data name="Library_SortAlbum" xml:space="preserve"><value>專輯</value></data>

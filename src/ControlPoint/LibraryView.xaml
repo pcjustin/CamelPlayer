@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
     This Source Code Form is subject to the terms of the Mozilla Public
     License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -469,12 +469,12 @@
             </Button>
         </Grid>
 
-        <GridView x:Name="AlbumGrid" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="Extended"
+        <GridView x:Name="AlbumGrid" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="Extended"
                   IsItemClickEnabled="True" ItemClick="OnAlbumClick" Visibility="Collapsed" SizeChanged="OnAlbumGridSizeChanged"
                   PreviewKeyDown="OnTilesKeyDown">
             <!-- On the Folders grid, the folder's own tracks as rows under its subfolders' tiles. -->
             <GridView.Footer>
-                <ListView x:Name="FolderTracks" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" ItemTemplate="{StaticResource FolderRowTemplate}"
+                <ListView x:Name="FolderTracks" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" ItemTemplate="{StaticResource FolderRowTemplate}"
                           SelectionMode="Extended" IsItemClickEnabled="True" ItemClick="OnFolderItemClick" Visibility="Collapsed" Margin="0,12,0,0"
                           PreviewKeyDown="OnFolderTracksKeyDown"
                           ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" />
@@ -526,7 +526,7 @@
                 <local:ColumnDivider Grid.Column="1" Boundary="0" HorizontalAlignment="Left" Margin="-16,0,0,0" />
                 <local:ColumnDivider Grid.Column="2" Boundary="1" HorizontalAlignment="Left" Margin="-16,0,0,0" />
             </Grid>
-            <ListView x:Name="RowList" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource RowTemplate}" SelectionMode="Extended"
+            <ListView x:Name="RowList" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource RowTemplate}" SelectionMode="Extended"
                       IsItemClickEnabled="True" ItemClick="OnRowClick" Visibility="Collapsed"
                       ContainerContentChanging="OnRowContainerContentChanging">
                 <ListView.Resources>
@@ -563,7 +563,7 @@
                                     <FontIcon Glyph="&#xE76C;" FontSize="12" />
                                 </Button>
                             </Grid>
-                            <GridView x:Name="SearchAlbums" AutomationProperties.LabeledBy="{x:Bind SearchAlbumsHeader}" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="None"
+                            <GridView x:Name="SearchAlbums" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind SearchAlbumsHeader}" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="None"
                                       IsItemClickEnabled="True" ItemClick="OnAlbumClick" Height="250"
                                       ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                                       ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
@@ -657,7 +657,7 @@
                             </Button>
                             <HyperlinkButton x:Name="ArtistOwnAll" Grid.Column="3" x:Uid="Home_ViewAll" Tag="own" Click="OnArtistViewAllClick" />
                         </Grid>
-                        <GridView x:Name="ArtistOwn" AutomationProperties.LabeledBy="{x:Bind ArtistOwnTitle}" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="None"
+                        <GridView x:Name="ArtistOwn" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind ArtistOwnTitle}" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="None"
                                   IsItemClickEnabled="True" ItemClick="OnAlbumClick" Height="250"
                                   ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                                   ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
@@ -683,7 +683,7 @@
                             </Button>
                             <HyperlinkButton x:Name="ArtistGuestAll" Grid.Column="3" x:Uid="Home_ViewAll" Tag="guest" Click="OnArtistViewAllClick" />
                         </Grid>
-                        <GridView x:Name="ArtistGuest" AutomationProperties.LabeledBy="{x:Bind ArtistGuestTitle}" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="None"
+                        <GridView x:Name="ArtistGuest" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind ArtistGuestTitle}" ItemTemplate="{StaticResource AlbumTemplate}" SelectionMode="None"
                                   IsItemClickEnabled="True" ItemClick="OnAlbumClick" Height="250"
                                   ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                                   ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">

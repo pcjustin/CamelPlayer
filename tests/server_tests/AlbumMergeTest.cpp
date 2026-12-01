@@ -107,8 +107,9 @@ TEST_F(AlbumMergeTest, LikelySameAlbumsAreSuggestedFirst) {
     ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
     const auto likely = mergeCandidates(store, albumId(store, "Alpha"));
     ASSERT_FALSE(likely.empty());
-    EXPECT_EQ(likely.front().title, "Alpha (Bonus Tracks)") << "the same title once its note is left out";
-    for (const auto& album : likely) EXPECT_NE(album.title, "Beta") << "another title by another artist";
+    EXPECT_EQ(likely.front().album.title, "Alpha (Bonus Tracks)") << "the same title once its note is left out";
+    EXPECT_EQ(likely.front().folder, "music \u203A alpha bonus") << "its folder, after its parent's, as on disk";
+    for (const auto& candidate : likely) EXPECT_NE(candidate.album.title, "Beta") << "another title by another artist";
     EXPECT_EQ(mergeTitle(L"Alpha (Bonus Tracks)"), L"alpha");
     EXPECT_EQ(mergeTitle(L"Kimi no Na wa [Disc 2]"), L"kimi no na wa");
     EXPECT_EQ(mergeTitle(L"\x541b\x306e\x540d\x306f\x3002\x3010Hi-Res\x3011"), L"\x541b\x306e\x540d\x306f\x3002");

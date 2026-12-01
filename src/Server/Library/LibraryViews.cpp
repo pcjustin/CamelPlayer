@@ -793,7 +793,8 @@ std::wstring mergeTitle(std::wstring_view title) {
     return out.empty() ? std::wstring(title) : out;
 }
 
-std::vector<LibraryAlbum> mergeCandidates(const LibraryStore& store, int64_t id, int64_t limit, const CancellationToken& token) {
+std::vector<LibraryMergeCandidate> mergeCandidates(const LibraryStore& store, int64_t id, int64_t limit,
+                                                   const CancellationToken& token) {
     Query q(store, std::nullopt, token);
     auto self = q.db.prepare("SELECT coalesce(a.title,''),coalesce(a.artist_norm,''),coalesce(d.parent_id,0) FROM albums a "
                              "LEFT JOIN folders d ON d.id=a.folder_id WHERE a.id=?");
@@ -825,7 +826,17 @@ std::vector<LibraryAlbum> mergeCandidates(const LibraryStore& store, int64_t id,
     auto statement = q.db.prepare(std::string("SELECT ") + kAlbumColumns + kDuration + kAlbumFavorite + albumsFrom({}) +
                                   " AND a.id IN (" + idList(order, 0, int64_t(order.size())) + ") GROUP BY a.id");
     while (statement.step()) found.push_back(album(statement));
-    return inOrder(order, 0, int64_t(order.size()), std::move(found), [](const LibraryAlbum& a) { return a.id; });
+    auto folder = q.db.prepare("SELECT coalesce(p.name,''),coalesce(d.name,'') FROM folders d LEFT JOIN folders p ON "
+                               "p.id=d.parent_id WHERE d.id=?");
+    std::vector<LibraryMergeCandidate> candidates;
+    for (auto& a : inOrder(order, 0, int64_t(order.size()), std::move(found), [](const LibraryAlbum& a) { return a.id; })) {
+        folder.reset();
+        std::string where;
+        if (folder.bind(1, a.folder).step())
+            where = folder.text(0).empty() ? folder.text(1) : folder.text(0) + " \u203A " + folder.text(1);
+        candidates.push_back({std::move(a), std::move(where)});
+    }
+    return candidates;
 }
 
 int64_t albumsMergedInto(const LibraryStore& store, int64_t album) {

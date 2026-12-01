@@ -84,7 +84,7 @@ public:
     std::vector<int64_t> fileFolders(int64_t file) const override;
     std::vector<LibraryRootInfo> libraryRoots() const override;
     void setRootOneAtATime(int64_t root, bool oneAtATime) override;
-    std::vector<LibraryAlbum> mergeCandidates(int64_t album, const CancellationToken& token = {}) const override;
+    std::vector<LibraryMergeCandidate> mergeCandidates(int64_t album, const CancellationToken& token = {}) const override;
     int64_t albumsMergedInto(int64_t album) const override;
     void mergeAlbums(int64_t main, const std::vector<int64_t>& others) override;
     void unmergeAlbum(int64_t album) override;

@@ -214,8 +214,12 @@ void setArtistFavorite(LibraryStore& store, const std::vector<LibraryGroupFilter
 LibraryAlbumDetail albumDetail(const LibraryStore& store, int64_t album, const CancellationToken& token = {});
 // Albums likely the same as `album`, to merge it with by hand (OP-R137): the same title once a disc number or a bracketed
 // note is left out, or the same album artist in a folder beside its own; the likeliest first, at most `limit`.
-std::vector<LibraryAlbum> mergeCandidates(const LibraryStore& store, int64_t album, int64_t limit = 30,
-                                          const CancellationToken& token = {});
+struct LibraryMergeCandidate {
+    LibraryAlbum album;
+    std::string folder; // its folder as it reads on disk, after its parent's
+};
+std::vector<LibraryMergeCandidate> mergeCandidates(const LibraryStore& store, int64_t album, int64_t limit = 30,
+                                                   const CancellationToken& token = {});
 // How many albums were merged into `album` by hand.
 int64_t albumsMergedInto(const LibraryStore& store, int64_t album);
 // Whether tracks were split from `album`, or `album` holds tracks split from another (OP-R138).
