@@ -100,6 +100,9 @@ int64_t deleteGoneFiles(sqlite::Database& db) {
     return files;
 }
 
+// The album grouping rules' version; a root grouped by an earlier one is grouped again by its next complete scan.
+constexpr int64_t kAlbumGrouping = 2;
+
 std::wstring lower(std::wstring s) {
     if (!s.empty() && !LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, s.data(), int(s.size()), s.data(), int(s.size()),
                                      nullptr, nullptr, 0))
@@ -521,6 +524,12 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         }
     };
     std::map<std::string, Album> albums;
+    struct GroupedTrack {
+        int64_t track = 0, folder = 0, year = 0, discs = 0, coverFile = 0;
+        std::wstring title;
+        std::string albumArtist, artist;
+    };
+    std::vector<GroupedTrack> grouped;
     auto rows = db.prepare("SELECT t.id,t.album,t.album_artist,t.artist,t.year,f.folder_id,COALESCE(d.parent_id,0),d.path,"
                            "t.file_id,t.embedded_cover,t.disc_number,t.disc_total "
                            "FROM tracks t JOIN files f ON f.id=t.file_id JOIN folders d ON d.id=f.folder_id "
@@ -575,21 +584,43 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             }
         }
         if (title.empty()) title = folderPath.filename().wstring();
-        const auto titleText = toUtf8(title);
-        const auto explicitArtist = rows.text(2);
-        const auto normalized = toUtf8(lower(title)) + "\n" + toUtf8(lower(toWide(explicitArtist)));
-        const auto keyText = std::to_string(folder) + "\n" + normalized;
+        auto& read = grouped.emplace_back();
+        read.track = track;
+        read.folder = folder;
+        read.title = std::move(title);
+        read.albumArtist = rows.text(2);
+        read.artist = rows.text(3);
+        read.year = rows.integer(4);
+        read.discs = std::max(rows.integer(10), rows.integer(11));
+        read.coverFile = rows.integer(9) != 0 ? rows.integer(8) : 0;
+    }
+    // Tracks without an album artist join the album artist the other tracks of their album in the folder give, when they
+    // give one: a tag left out does not disagree (OP-R137). Album artists that differ keep their albums apart.
+    std::map<std::string, std::set<std::string>> givenArtists; // folder and title: the album artists given, lowercased
+    std::map<std::string, std::string> givenSpelling;          // folder and title: an album artist as given
+    const auto albumOf = [](const GroupedTrack& t) { return std::to_string(t.folder) + "\n" + toUtf8(lower(t.title)); };
+    for (const auto& t : grouped)
+        if (!t.albumArtist.empty()) {
+            givenArtists[albumOf(t)].insert(toUtf8(lower(toWide(t.albumArtist))));
+            givenSpelling.try_emplace(albumOf(t), t.albumArtist);
+        }
+    for (const auto& t : grouped) {
+        auto explicitArtist = t.albumArtist;
+        if (const auto given = givenArtists.find(albumOf(t));
+            explicitArtist.empty() && given != givenArtists.end() && given->second.size() == 1)
+            explicitArtist = givenSpelling.at(albumOf(t));
+        const auto keyText = albumOf(t) + "\n" + toUtf8(lower(toWide(explicitArtist)));
         auto& album = albums[keyText];
-        album.folder = folder;
-        album.title = titleText;
-        if (const int64_t year = rows.integer(4)) ++album.years[year];
-        album.discs = std::max({album.discs, rows.integer(10), rows.integer(11)});
-        if (!album.coverTrackFile && rows.integer(9) != 0) album.coverTrackFile = rows.integer(8);
+        album.folder = t.folder;
+        album.title = toUtf8(t.title);
+        if (t.year) ++album.years[t.year];
+        album.discs = std::max(album.discs, t.discs);
+        if (!album.coverTrackFile) album.coverTrackFile = t.coverFile;
         if (!explicitArtist.empty())
             album.artist = explicitArtist;
-        else if (!rows.text(3).empty())
-            album.artists.insert(rows.text(3));
-        album.tracks.push_back(track);
+        else if (!t.artist.empty())
+            album.artists.insert(t.artist);
+        album.tracks.push_back(t.track);
     }
     auto upsert =
         db.prepare("INSERT INTO albums(folder_id,grouping_key,title,album_artist,year,disc_count,added,title_norm,artist_norm) "
@@ -1077,8 +1108,8 @@ std::future<void> LibraryScanner::deleteRemovedRoots() {
                 "DELETE FROM roots WHERE removed IS NOT NULL");
         auto state = db.prepare("DELETE FROM app_state WHERE key=?");
         for (const auto root : roots)
-            for (const auto* prefix :
-                 {"library_derived_dirty:", "library_refused_read:", "library_refused_from:", "library_reread:"}) {
+            for (const auto* prefix : {"library_derived_dirty:", "library_refused_read:", "library_refused_from:",
+                                       "library_reread:", "library_album_grouping:", "root_one_at_a_time:"}) {
                 state.reset();
                 state.bind(1, prefix + std::to_string(root)).run();
             }
@@ -1268,7 +1299,12 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     dirty.bind(1, rereadKey);
     const bool reread = dirty.step();
     dirty.reset();
-    derivedChanged = derivedChanged || reread;
+    // Albums grouped by the rules of an earlier version are grouped again once (OP-R137: tracks without an album artist).
+    const auto groupingKey = "library_album_grouping:" + std::to_string(root);
+    auto grouping = reader.prepare("SELECT value FROM app_state WHERE key=?");
+    const bool regroup = !grouping.bind(1, groupingKey).step() || grouping.integer(0) != kAlbumGrouping;
+    grouping.reset();
+    derivedChanged = derivedChanged || reread || regroup;
     // What an earlier scan left to rebuild may lie outside the folders this one scans.
     const bool rebuildOwed = derivedChanged;
     // The names the library knows, read by the first batch that writes tags; only the writer thread touches it.
@@ -1609,6 +1645,10 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                 // Names learned late in the scan, and names gone with removed files, can change how earlier credits split.
                 deriveLibraryNames(db, loadLibraryNames(db));
                 db.prepare("DELETE FROM app_state WHERE key=?").bind(1, derivedKey).run();
+                db.prepare("INSERT OR REPLACE INTO app_state(key,value) VALUES(?,?)")
+                    .bind(1, groupingKey)
+                    .bind(2, kAlbumGrouping)
+                    .run();
             })
             .get();
     if (report.deleted) {

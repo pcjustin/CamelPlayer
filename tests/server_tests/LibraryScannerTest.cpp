@@ -378,6 +378,44 @@ TEST_F(LibraryScannerTest, ReadsTagsValuesFormatAndEmbeddedCoverAndSkipsUnchange
     EXPECT_EQ(count(store, "SELECT rating FROM stats"), 5);
 }
 
+// In one folder, tracks of an album without an album artist join those whose album artist is one name: a tag left out
+// does not disagree, and the album showed twice, once under each track's artist (OP-R137). Where the album artists the
+// tracks give differ, nothing is joined.
+TEST_F(LibraryScannerTest, TracksWithoutAnAlbumArtistJoinTheOneTheirAlbumGives) {
+    const auto one = dir / "music" / "your name";
+    const auto two = dir / "music" / "mixed";
+    fs::create_directories(one);
+    fs::create_directories(two);
+    const auto addTrack = [&](const fs::path& path, const char* albumName, const char* artist, const char* albumArtist) {
+        fs::copy_file(testutil::testFile("16-44.1k"), path);
+        TagLib::FLAC::File tags(path.c_str());
+        TagLib::PropertyMap values;
+        values.insert("ALBUM", TagLib::StringList(albumName));
+        values.insert("ARTIST", TagLib::StringList(artist));
+        if (*albumArtist) values.insert("ALBUMARTIST", TagLib::StringList(albumArtist));
+        ASSERT_TRUE(tags.setProperties(values).isEmpty());
+        ASSERT_TRUE(tags.save());
+    };
+    addTrack(one / "1.flac", "Kimi no Na wa", "RADWIMPS", "RADWIMPS");
+    addTrack(one / "2.flac", "Kimi no Na wa", "RADWIMPS feat. Toko Miura", "");
+    addTrack(one / "3.flac", "Kimi no Na wa", "RADWIMPS", "");
+    addTrack(two / "1.flac", "Split", "A", "Album Artist A");
+    addTrack(two / "2.flac", "Split", "B", "Album Artist B");
+    addTrack(two / "3.flac", "Split", "C", "");
+
+    LibraryStore store(dir / "library.db");
+    LibraryScanner scanner(store);
+    ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
+    auto db = store.openReader();
+    auto kimi = db.prepare("SELECT a.album_artist,COUNT(t.id) FROM albums a JOIN tracks t ON t.album_id=a.id "
+                           "WHERE a.title='Kimi no Na wa' GROUP BY a.id");
+    ASSERT_TRUE(kimi.step());
+    EXPECT_EQ(kimi.text(0), "RADWIMPS");
+    EXPECT_EQ(kimi.integer(1), 3);
+    EXPECT_FALSE(kimi.step()) << "one album, not one per album artist given or left out";
+    EXPECT_EQ(db.scalar("SELECT COUNT(*) FROM albums WHERE title='Split'").value(), 3) << "album artists that differ";
+}
+
 TEST_F(LibraryScannerTest, GroupsDiscFoldersButKeepsEditionsSeparate) {
     const auto cd1 = dir / "music" / "album" / "CD1";
     const auto cd2 = dir / "music" / "album" / "CD2";
