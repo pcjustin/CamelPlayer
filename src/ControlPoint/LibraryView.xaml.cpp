@@ -36,7 +36,6 @@
 #include "TrimmedText.h"
 #include "ArtworkLoader.h"
 #include "ConsentWait.h"
-#include "RowArtwork.h"
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -1987,23 +1986,31 @@ void LibraryView::cancelArtwork() {
     artworkSlots_.clear();
 }
 
+// A scan refills the rows shown with each state of the library; a row still asking for what its image shows keeps it.
 void LibraryView::loadRowArtwork(Image const& image) {
     const auto it = artworkSlots_.find(get_abi(image));
     if (it == artworkSlots_.end()) return;
-    it->second.token.cancel();
-    it->second.token = {};
-    image.Source(nullptr);
-    const auto value = image.DataContext().try_as<CamelPlayer::BrowseItem>();
-    if (!value) return;
-    const auto& row = get_self<BrowseItem>(value)->row();
-    if (image.Name() == L"ArtistAvatar") {
-        if (row.avatar) ui::loadArtwork(image, server_, {ArtworkKind::Artist, 0, {}, row.value}, it->second.token);
-        return;
+    std::optional<ui::RowArtwork> wanted;
+    if (const auto value = image.DataContext().try_as<CamelPlayer::BrowseItem>()) {
+        const auto& row = get_self<BrowseItem>(value)->row();
+        const bool trackCover = image.Name() == L"TrackCover";
+        if (image.Name() == L"ArtistAvatar") {
+            if (row.avatar) wanted = ui::RowArtwork{ArtworkKind::Artist, 0, row.value};
+        } else if (row.id && (image.Name() != L"FolderCover" || row.folder) && (!trackCover || !row.folder)) {
+            const auto kind = row.folder ? ArtworkKind::Folder : trackCover ? ArtworkKind::Track : ArtworkKind::Album;
+            wanted = ui::RowArtwork{kind, row.id, trackCover ? row.value : std::string{}};
+        }
     }
-    const bool trackCover = image.Name() == L"TrackCover";
-    if (!row.id || (image.Name() == L"FolderCover" && !row.folder) || (trackCover && row.folder)) return;
-    const auto kind = row.folder ? ArtworkKind::Folder : trackCover ? ArtworkKind::Track : ArtworkKind::Album;
-    ui::loadArtwork(image, server_, {kind, row.id, trackCover ? row.value : std::string{}}, it->second.token);
+    auto& slot = it->second;
+    if (ui::keepsArtwork(slot.asked, wanted)) return;
+    slot.token.cancel();
+    slot.token = {};
+    slot.asked = wanted;
+    image.Source(nullptr);
+    if (!wanted) return;
+    ArtworkRequest request{wanted->kind, wanted->id};
+    (wanted->kind == ArtworkKind::Artist ? request.name : request.path) = wanted->value;
+    ui::loadArtwork(image, server_, request, slot.token);
 }
 
 void LibraryView::bindArtwork(Image const& image) {

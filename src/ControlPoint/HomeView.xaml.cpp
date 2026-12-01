@@ -17,6 +17,7 @@
 #include "ArtworkLoader.h"
 #include "BrowseItem.h"
 #include "CardSize.h"
+#include "ItemEdits.h"
 #include "PeriodPage.h"
 #include "TrackMarks.h"
 #include "ThemeBrush.h"
@@ -348,11 +349,15 @@ void HomeView::showMonthSummary(const PlayOverview& month, const std::optional<P
     SummaryAlbum().Text(line);
     SummaryAlbum().Visibility(album ? Visibility::Visible : Visibility::Collapsed);
     SummaryCoverFrame().Visibility(album ? Visibility::Visible : Visibility::Collapsed);
-    auto& token = covers_[winrt::get_abi(SummaryCover())];
-    token.cancel();
-    token = {};
-    SummaryCover().Source(nullptr);
-    if (album && album->album > 0) ui::loadArtwork(SummaryCover(), server_, {ArtworkKind::Album, album->album, {}}, token);
+    const int64_t shownAlbum = album ? album->album : 0;
+    if (shownAlbum != summaryAlbum_) { // the same album keeps the cover it shows or is reading
+        summaryAlbum_ = shownAlbum;
+        auto& token = covers_[winrt::get_abi(SummaryCover())];
+        token.cancel();
+        token = {};
+        SummaryCover().Source(nullptr);
+        if (shownAlbum > 0) ui::loadArtwork(SummaryCover(), server_, {ArtworkKind::Album, shownAlbum, {}}, token);
+    }
     Automation::AutomationProperties::SetName(MonthSummary(),
                                               tr(L"Home_Month/Text") + L", " + totals + (album ? L", " + line : hstring{}));
 }
@@ -576,13 +581,37 @@ void HomeView::OnChartSizeChanged(Windows::Foundation::IInspectable const&, Size
     drawChart();
 }
 
+// The row changes in place: the tiles of albums it still shows keep their containers and covers, which a new list
+// would have read again on every refresh while a scan ran.
 void HomeView::fill(ItemsControl const& row) {
+    using Windows::Foundation::IInspectable;
     const auto found = rows_.find(std::wstring(row.Name()));
     if (found == rows_.end()) return;
     const auto fit = ui::fitCovers(row.ActualWidth() + 4, kCoverExtra).columns;
-    auto shown = single_threaded_observable_vector<Windows::Foundation::IInspectable>();
-    for (size_t i = 0; i < found->second.size() && i < fit; ++i) shown.Append(found->second[i]);
-    row.ItemsSource(shown);
+    const std::vector<IInspectable> wanted(found->second.begin(),
+                                           found->second.begin() + std::ptrdiff_t(std::min(found->second.size(), fit)));
+    const auto rowOf = [](IInspectable const& item) -> const ui::BrowseRow& {
+        return get_self<BrowseItem>(item.as<CamelPlayer::BrowseItem>())->row();
+    };
+    auto shown = row.ItemsSource().try_as<Windows::Foundation::Collections::IObservableVector<IInspectable>>();
+    if (!shown) {
+        shown = single_threaded_observable_vector<IInspectable>();
+        for (const auto& item : wanted) shown.Append(item);
+        row.ItemsSource(shown);
+        return;
+    }
+    std::vector<int64_t> before, after;
+    std::unordered_map<int64_t, IInspectable> byId;
+    for (const auto& item : shown) before.push_back(rowOf(item).id);
+    for (const auto& item : wanted) {
+        after.push_back(rowOf(item).id);
+        byId.emplace(after.back(), item);
+    }
+    const auto edits = ui::editsBetween(before, after);
+    for (const auto index : edits.removals) shown.RemoveAt(index);
+    for (uint32_t i = 0; i < shown.Size(); ++i) // a kept tile shows its album's text as now read
+        get_self<BrowseItem>(shown.GetAt(i).as<CamelPlayer::BrowseItem>())->fill(rowOf(byId.at(rowOf(shown.GetAt(i)).id)));
+    for (const auto& [index, id] : edits.insertions) shown.InsertAt(index, byId.at(id));
 }
 
 // The last tile's container margin may hang past the row, so it does not count against the width.
@@ -726,17 +755,31 @@ void HomeView::OnCoverLoaded(Windows::Foundation::IInspectable const& sender, Ro
     const auto image = sender.as<Image>();
     const auto value = image.DataContext().try_as<CamelPlayer::BrowseItem>();
     if (!value || !server_) return;
-    const auto& row = get_self<BrowseItem>(value)->row();
     if (camel::measure::measuring() && !covers_.contains(winrt::get_abi(image)))
         image.RegisterPropertyChangedCallback(Image::SourceProperty(), [](DependencyObject const& sender,
                                                                           DependencyProperty const&) {
             if (sender.as<Image>().Source())
                 camel::log::info("measure: home cover shown %.0f ms after process start", camel::measure::sinceProcessStart());
         });
+    loadCover(image);
+}
+
+void HomeView::OnCoverContextChanged(FrameworkElement const& sender, DataContextChangedEventArgs const&) {
+    if (const auto image = sender.as<Image>(); image.IsLoaded()) loadCover(image);
+}
+
+void HomeView::loadCover(Image const& image) {
+    const auto value = image.DataContext().try_as<CamelPlayer::BrowseItem>();
+    if (!value || !server_) return;
+    const int64_t album = get_self<BrowseItem>(value)->row().id;
+    auto& asked = coverAlbums_[winrt::get_abi(image)];
+    if (asked == album && covers_.contains(winrt::get_abi(image))) return;
+    asked = album;
     auto& token = covers_[winrt::get_abi(image)];
     token.cancel();
     token = {};
-    if (row.id > 0) ui::loadArtwork(image, server_, {ArtworkKind::Album, row.id, {}}, token);
+    image.Source(nullptr);
+    if (album > 0) ui::loadArtwork(image, server_, {ArtworkKind::Album, album, {}}, token);
 }
 
 void HomeView::OnCoverUnloaded(Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&) {
@@ -745,6 +788,7 @@ void HomeView::OnCoverUnloaded(Windows::Foundation::IInspectable const& sender, 
         found->second.cancel();
         covers_.erase(found);
     }
+    coverAlbums_.erase(winrt::get_abi(image));
     image.Source(nullptr);
 }
 

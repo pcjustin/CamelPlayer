@@ -67,7 +67,8 @@
                         Background="{ThemeResource ControlFillColorSecondaryBrush}">
                     <Grid>
                         <FontIcon Glyph="&#xE93C;" FontSize="40" Opacity="0.4" />
-                        <Image Stretch="UniformToFill" Loaded="OnCoverLoaded" Unloaded="OnCoverUnloaded" />
+                        <Image Stretch="UniformToFill" Loaded="OnCoverLoaded" Unloaded="OnCoverUnloaded"
+                               DataContextChanged="OnCoverContextChanged" />
                     </Grid>
                 </Border>
                 <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"

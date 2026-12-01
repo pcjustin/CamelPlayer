@@ -9,6 +9,7 @@
 #include "LibraryCollection.h"
 #include "LoadingRing.h"
 #include "PlaylistMenu.h"
+#include "RowArtwork.h"
 #include "TrackMarks.h"
 #include "TreeReads.h"
 #include <set>
@@ -147,6 +148,7 @@ private:
     struct ArtworkSlot {
         CamelPlayer::BrowseItem::PropertyChanged_revoker changed;
         camel::server::CancellationToken token;
+        std::optional<ui::RowArtwork> asked; // what the image shows or is reading
     };
     void bindArtwork(Microsoft::UI::Xaml::Controls::Image const& image);
     void loadRowArtwork(Microsoft::UI::Xaml::Controls::Image const& image);

@@ -49,6 +49,10 @@ struct HomeView : HomeViewT<HomeView> {
     void OnChartSizeChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::SizeChangedEventArgs const&);
     void OnCoverLoaded(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCoverUnloaded(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    // A row changed in place gives a tile another album without loading it again.
+    void OnCoverContextChanged(Microsoft::UI::Xaml::FrameworkElement const& sender,
+                               Microsoft::UI::Xaml::DataContextChangedEventArgs const&);
+    void loadCover(Microsoft::UI::Xaml::Controls::Image const& image);
     void OnArtistContextRequested(Microsoft::UI::Xaml::UIElement const&,
                                   Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
 
@@ -78,12 +82,14 @@ private:
     uint64_t generation_ = 0, periodGeneration_ = 0;
     ui::LoadingRing loading_;
     Microsoft::UI::Dispatching::DispatcherQueueTimer changeTimer_{nullptr};
-    uint64_t revision_ = 0; // the library revision Home last read
+    uint64_t revision_ = 0;    // the library revision Home last read
+    int64_t summaryAlbum_ = 0; // the month's album whose cover the summary shows
     bool probing_ = false;
     std::map<std::wstring, std::vector<Windows::Foundation::IInspectable>> rows_; // by the row's x:Name
     std::unordered_map<void*, camel::server::CancellationToken> covers_;
-    hstring period_ = L"month"; // the chosen card's tag
-    bool listening_ = false;    // the Listening page shows rather than Home
+    std::unordered_map<void*, int64_t> coverAlbums_; // the album each tile's cover shows or is reading
+    hstring period_ = L"month";                      // the chosen card's tag
+    bool listening_ = false;                         // the Listening page shows rather than Home
     ChartData chart_;
     Microsoft::UI::Xaml::Controls::MenuFlyout artistMenu_{nullptr};
     std::string menuArtist_; // the artist the menu marks
