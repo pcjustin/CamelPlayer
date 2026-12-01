@@ -212,6 +212,14 @@ LibraryGroupPage favoriteArtists(const LibraryStore& store, int64_t offset, int6
 // it became one.
 void setArtistFavorite(LibraryStore& store, const std::vector<LibraryGroupFilter>& artists, bool favorite);
 LibraryAlbumDetail albumDetail(const LibraryStore& store, int64_t album, const CancellationToken& token = {});
+// Albums likely the same as `album`, to merge it with by hand (OP-R137): the same title once a disc number or a bracketed
+// note is left out, or the same album artist in a folder beside its own; the likeliest first, at most `limit`.
+std::vector<LibraryAlbum> mergeCandidates(const LibraryStore& store, int64_t album, int64_t limit = 30,
+                                          const CancellationToken& token = {});
+// How many albums were merged into `album` by hand.
+int64_t albumsMergedInto(const LibraryStore& store, int64_t album);
+// A title as merge suggestions compare it: lowercased, a disc number and bracketed notes left out.
+std::wstring mergeTitle(std::wstring_view title);
 // The paths of the albums' tracks, album after album, each in albumDetail's order.
 std::vector<std::string> albumTrackPaths(const LibraryStore& store, const std::vector<int64_t>& albums,
                                          const CancellationToken& token = {});

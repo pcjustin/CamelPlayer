@@ -86,6 +86,8 @@ struct LibraryView : LibraryViewT<LibraryView> {
                         Microsoft::UI::Xaml::Controls::BreadcrumbBarItemClickedEventArgs const&);
     void OnFolderItemClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::ItemClickEventArgs const&);
     void OnAddAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnMergeAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnUnmergeAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnPlayNextAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnPlayAlbumClick(Microsoft::UI::Xaml::Controls::SplitButton const&,
                           Microsoft::UI::Xaml::Controls::SplitButtonClickEventArgs const&);
@@ -310,6 +312,11 @@ private:
     // Favorite artist entries, for artist and composer rows and artist chips only.
     std::vector<Microsoft::UI::Xaml::Controls::MenuFlyoutItemBase> rowArtistMarks_, cardArtistMarks_;
     uint32_t cardMarksFirst_ = 0; // album entries, hidden for artists
+    // Merging albums by hand (OP-R137): the card menu's entries, and the dialog that picks the albums.
+    Microsoft::UI::Xaml::Controls::MenuFlyoutSeparator cardMergeSeparator_{nullptr};
+    Microsoft::UI::Xaml::Controls::MenuFlyoutItem cardMerge_{nullptr}, cardUnmerge_{nullptr};
+    winrt::fire_and_forget mergeAlbum(int64_t album, hstring title);
+    winrt::fire_and_forget unmergeAlbum(int64_t album);
     ui::BrowseRow menuRow_;
     Windows::Foundation::IInspectable menuItem_{nullptr};
     Microsoft::UI::Xaml::Controls::ListViewBase menuList_{nullptr};

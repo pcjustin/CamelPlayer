@@ -182,6 +182,17 @@
   <data name="Library_YearCount" xml:space="preserve"><value>{0} 個年份</value></data>
   <data name="Library_YearCount_One" xml:space="preserve"><value>{0} 個年份</value></data>
   <data name="Library_Folder" xml:space="preserve"><value>資料夾</value></data>
+  <data name="Library_MergeAlbums.Text" xml:space="preserve"><value>與其他專輯合併…</value></data>
+  <data name="Library_Unmerge.Text" xml:space="preserve"><value>取消合併</value></data>
+  <data name="Library_MergeTitle" xml:space="preserve"><value>將 {0} 與其他專輯合併</value></data>
+  <data name="Library_MergeNote" xml:space="preserve"><value>看起來是同一張的專輯排在最前面：勾選真的是同一張的，或搜尋其他專輯。保留的專輯提供名稱、演出者、封面和年份，其他專輯的光碟接在它後面。不會更動你的音樂檔。</value></data>
+  <data name="Library_MergeNone" xml:space="preserve"><value>找不到看起來是同一張的專輯：請搜尋要合併的專輯。不會更動你的音樂檔。</value></data>
+  <data name="Library_MergeChoices" xml:space="preserve"><value>要合併的專輯</value></data>
+  <data name="Library_MergeSearch" xml:space="preserve"><value>搜尋專輯</value></data>
+  <data name="Library_MergeKeep" xml:space="preserve"><value>保留哪張專輯的名稱、演出者和封面</value></data>
+  <data name="Library_MergePrimary" xml:space="preserve"><value>合併</value></data>
+  <data name="Library_MergedFrom" xml:space="preserve"><value>由 {0} 張專輯合併</value></data>
+  <data name="Library_MergedFrom_One" xml:space="preserve"><value>由 {0} 張專輯合併</value></data>
   <data name="Library_SortTitle" xml:space="preserve"><value>標題</value></data>
   <data name="Library_SortArtist" xml:space="preserve"><value>演出者</value></data>
   <data name="Library_SortAlbum" xml:space="preserve"><value>專輯</value></data>

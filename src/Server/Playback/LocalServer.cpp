@@ -3762,6 +3762,18 @@ std::vector<LibraryRootInfo> LocalServer::libraryRoots() const {
 void LocalServer::setRootOneAtATime(int64_t root, bool oneAtATime) {
     LibraryScanner(impl_->library()).setOneAtATime(root, oneAtATime);
 }
+std::vector<LibraryAlbum> LocalServer::mergeCandidates(int64_t album, const CancellationToken& token) const {
+    return camel::server::mergeCandidates(impl_->library(), album, 30, token);
+}
+int64_t LocalServer::albumsMergedInto(int64_t album) const {
+    return camel::server::albumsMergedInto(impl_->library(), album);
+}
+void LocalServer::mergeAlbums(int64_t main, const std::vector<int64_t>& others) {
+    LibraryScanner(impl_->library()).mergeAlbums(main, others);
+}
+void LocalServer::unmergeAlbum(int64_t album) {
+    LibraryScanner(impl_->library()).unmergeAlbum(album);
+}
 
 LibraryRootContents LocalServer::libraryRootContents(int64_t root) const {
     return camel::server::libraryRootContents(impl_->library(), root);

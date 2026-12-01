@@ -101,7 +101,7 @@ int64_t deleteGoneFiles(sqlite::Database& db) {
 }
 
 // The album grouping rules' version; a root grouped by an earlier one is grouped again by its next complete scan.
-constexpr int64_t kAlbumGrouping = 2;
+constexpr int64_t kAlbumGrouping = 3;
 
 std::wstring lower(std::wstring s) {
     if (!s.empty() && !LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, s.data(), int(s.size()), s.data(), int(s.size()),
@@ -512,6 +512,8 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         std::map<int64_t, int64_t> years; // tracks by the year they give
         std::set<std::string> artists;
         std::vector<int64_t> tracks;
+        std::string identity;              // its folder, title and album artist, which a merge names it by
+        std::map<int64_t, int64_t> shifts; // tracks of albums merged into it: how far their discs move
         // The year most of its tracks give, the earlier of two as many give; 0 when none gives one.
         int64_t year() const {
             int64_t best = 0, most = 0;
@@ -527,7 +529,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
     struct GroupedTrack {
         int64_t track = 0, folder = 0, year = 0, discs = 0, coverFile = 0;
         std::wstring title;
-        std::string albumArtist, artist;
+        std::string albumArtist, artist, place; // place: the album's folder, lowercased
     };
     std::vector<GroupedTrack> grouped;
     auto rows = db.prepare("SELECT t.id,t.album,t.album_artist,t.artist,t.year,f.folder_id,COALESCE(d.parent_id,0),d.path,"
@@ -593,6 +595,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         read.year = rows.integer(4);
         read.discs = std::max(rows.integer(10), rows.integer(11));
         read.coverFile = rows.integer(9) != 0 ? rows.integer(8) : 0;
+        read.place = toUtf8(lower(folderPath.wstring()));
     }
     // Tracks without an album artist join the album artist the other tracks of their album in the folder give, when they
     // give one: a tag left out does not disagree (OP-R137). Album artists that differ keep their albums apart.
@@ -611,6 +614,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             explicitArtist = givenSpelling.at(albumOf(t));
         const auto keyText = albumOf(t) + "\n" + toUtf8(lower(toWide(explicitArtist)));
         auto& album = albums[keyText];
+        album.identity = t.place + "\n" + toUtf8(lower(t.title)) + "\n" + toUtf8(lower(toWide(explicitArtist)));
         album.folder = t.folder;
         album.title = toUtf8(t.title);
         if (t.year) ++album.years[t.year];
@@ -622,12 +626,55 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             album.artists.insert(t.artist);
         album.tracks.push_back(t.track);
     }
-    auto upsert =
-        db.prepare("INSERT INTO albums(folder_id,grouping_key,title,album_artist,year,disc_count,added,title_norm,artist_norm) "
-                   "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(grouping_key) DO UPDATE SET folder_id=excluded.folder_id,"
-                   "title=excluded.title,album_artist=excluded.album_artist,year=excluded.year,disc_count=excluded.disc_count,"
-                   "title_norm=excluded.title_norm,"
-                   "artist_norm=excluded.artist_norm");
+    // Albums merged by hand join the album they were merged into (OP-R137), one this rebuild makes or one an earlier
+    // rebuild of another folder made; their discs follow that album's own, in the order they were merged.
+    {
+        auto merges = db.prepare("SELECT member,main FROM album_merges ORDER BY main,position");
+        std::vector<std::pair<std::string, std::string>> into;
+        while (merges.step()) into.emplace_back(merges.text(0), merges.text(1));
+        merges.reset();
+        std::map<std::string, std::string> byIdentity; // an album's identity: its key here
+        for (const auto& [key, album] : albums) byIdentity.emplace(album.identity, key);
+        auto elsewhere = db.prepare("SELECT id,max(coalesce(disc_count,1),1) FROM albums WHERE identity=?");
+        auto join = db.prepare("UPDATE tracks SET album_id=?1,disc_shift=?2 WHERE id=?3");
+        auto grow = db.prepare("UPDATE albums SET disc_count=?1 WHERE id=?2");
+        for (const auto& [member, main] : into) {
+            const auto found = byIdentity.find(member);
+            if (found == byIdentity.end()) continue;
+            const auto key = found->second;
+            auto& from = albums.at(key);
+            const int64_t discs = std::max<int64_t>(from.discs, 1);
+            if (const auto mainKey = byIdentity.find(main); mainKey != byIdentity.end() && mainKey->second != key) {
+                auto& to = albums.at(mainKey->second);
+                const int64_t shift = std::max<int64_t>(to.discs, 1);
+                for (const auto track : from.tracks) {
+                    to.tracks.push_back(track);
+                    const auto own = from.shifts.find(track);
+                    to.shifts[track] = shift + (own == from.shifts.end() ? 0 : own->second);
+                }
+                to.discs = shift + discs;
+            } else {
+                elsewhere.reset();
+                if (!elsewhere.bind(1, main).step()) continue; // the album it was merged into is gone: it stays itself
+                const int64_t id = elsewhere.integer(0), shift = elsewhere.integer(1);
+                elsewhere.reset();
+                for (const auto track : from.tracks) {
+                    join.reset();
+                    join.bind(1, id).bind(2, shift).bind(3, track).run();
+                }
+                grow.reset();
+                grow.bind(1, shift + discs).bind(2, id).run();
+            }
+            byIdentity.erase(found);
+            albums.erase(key);
+        }
+    }
+    auto upsert = db.prepare(
+        "INSERT INTO albums(folder_id,grouping_key,title,album_artist,year,disc_count,added,title_norm,artist_norm,identity) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(grouping_key) DO UPDATE SET folder_id=excluded.folder_id,"
+        "title=excluded.title,album_artist=excluded.album_artist,year=excluded.year,disc_count=excluded.disc_count,"
+        "title_norm=excluded.title_norm,artist_norm=excluded.artist_norm,identity=excluded.identity");
+    auto setShift = db.prepare("UPDATE tracks SET disc_shift=?1 WHERE id=?2 AND disc_shift IS NOT ?1");
     auto row = db.prepare("SELECT id FROM albums WHERE grouping_key=?");
     auto setAlbum = db.prepare("UPDATE tracks SET album_id=?1 WHERE id=?2 AND album_id IS NOT ?1");
     auto images = db.prepare("SELECT id,path,size FROM files WHERE folder_id=? AND kind='image' AND available=1");
@@ -647,6 +694,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             .bind(7, now())
             .bind(8, toUtf8(lower(toWide(album.title))))
             .bind(9, toUtf8(lower(toWide(album.artist))))
+            .bind(10, album.identity)
             .run();
         row.reset();
         row.bind(1, keyText).step();
@@ -655,6 +703,9 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         for (auto track : album.tracks) {
             setAlbum.reset();
             setAlbum.bind(1, albumId).bind(2, track).run();
+            const auto shift = album.shifts.find(track);
+            setShift.reset();
+            setShift.bind(1, shift == album.shifts.end() ? 0 : shift->second).bind(2, track).run();
         }
         updateLibraryAlbumText(db, albumId);
 
@@ -1061,6 +1112,60 @@ void LibraryScanner::setOneAtATime(int64_t root, bool oneAtATime) {
         })
         .get();
     library::diskTurns().choose(path, oneAtATime);
+}
+
+namespace {
+
+// The roots holding the tracks of `album`; its identity, given by a rebuild of those roots when none has given it yet.
+std::pair<std::string, std::set<int64_t>> albumIdentity(sqlite::Database& db, int64_t album) {
+    std::set<int64_t> roots;
+    auto rows = db.prepare("SELECT DISTINCT f.root_id FROM tracks t JOIN files f ON f.id=t.file_id WHERE t.album_id=?");
+    rows.bind(1, album);
+    while (rows.step()) roots.insert(rows.integer(0));
+    rows.reset();
+    if (roots.empty()) throw std::invalid_argument("unknown album");
+    const auto identity = [&] {
+        auto row = db.prepare("SELECT identity FROM albums WHERE id=?");
+        return row.bind(1, album).step() && !row.isNull(0) ? row.text(0) : std::string();
+    };
+    if (auto known = identity(); !known.empty()) return {known, roots};
+    for (const auto root : roots) rebuildAlbums(db, root);
+    auto known = identity();
+    if (known.empty()) throw std::invalid_argument("album without an identity");
+    return {known, roots};
+}
+
+} // namespace
+
+void LibraryScanner::mergeAlbums(int64_t main, const std::vector<int64_t>& others) {
+    store_
+        .write([&](sqlite::Database& db) {
+            auto [into, roots] = albumIdentity(db, main);
+            auto position = db.scalar("SELECT max(position) FROM album_merges").value_or(0);
+            auto add = db.prepare("INSERT OR REPLACE INTO album_merges(member,main,position) VALUES(?,?,?)");
+            auto follow = db.prepare("UPDATE album_merges SET main=?1 WHERE main=?2");
+            for (const auto other : others) {
+                if (other == main) continue;
+                auto [member, more] = albumIdentity(db, other);
+                roots.merge(more);
+                follow.reset();
+                follow.bind(1, into).bind(2, member).run(); // what was merged into it goes along
+                add.reset();
+                add.bind(1, member).bind(2, into).bind(3, ++position).run();
+            }
+            for (const auto root : roots) rebuildAlbums(db, root);
+        })
+        .get();
+}
+
+void LibraryScanner::unmergeAlbum(int64_t album) {
+    store_
+        .write([&](sqlite::Database& db) {
+            const auto [identity, roots] = albumIdentity(db, album);
+            db.prepare("DELETE FROM album_merges WHERE main=?").bind(1, identity).run();
+            for (const auto root : roots) rebuildAlbums(db, root);
+        })
+        .get();
 }
 
 void LibraryScanner::applyOneAtATime() {

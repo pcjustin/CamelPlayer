@@ -958,6 +958,22 @@ void RemoteServer::setRootOneAtATime(int64_t root, bool oneAtATime) {
     impl_->call("setRootOneAtATime", args(root, oneAtATime), {});
 }
 
+std::vector<LibraryAlbum> RemoteServer::mergeCandidates(int64_t album, const CancellationToken& token) const {
+    return as<std::vector<LibraryAlbum>>(impl_->call("mergeCandidates", args(album), token));
+}
+
+int64_t RemoteServer::albumsMergedInto(int64_t album) const {
+    return as<int64_t>(impl_->call("albumsMergedInto", args(album), {}));
+}
+
+void RemoteServer::mergeAlbums(int64_t main, const std::vector<int64_t>& others) {
+    impl_->call("mergeAlbums", args(main, others), {});
+}
+
+void RemoteServer::unmergeAlbum(int64_t album) {
+    impl_->call("unmergeAlbum", args(album), {});
+}
+
 LibraryRootContents RemoteServer::libraryRootContents(int64_t root) const {
     return as<LibraryRootContents>(impl_->call("libraryRootContents", args(root), {}));
 }

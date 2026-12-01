@@ -144,6 +144,19 @@ const std::map<std::string, Handler, std::less<>>& calls() {
          [](IServer& s, const json& a, const CancellationToken& t) { return json(s.folderTracksFrom(arg<int64_t>(a, 0), t)); }},
         {"fileFolders", [](IServer& s, const json& a, const auto&) { return json(s.fileFolders(arg<int64_t>(a, 0))); }},
         {"libraryRoots", [](IServer& s, const json&, const auto&) { return json(s.libraryRoots()); }},
+        {"mergeCandidates", [](IServer& s, const json& a,
+                               const CancellationToken& t) { return json(s.mergeCandidates(arg<int64_t>(a, 0), t)); }},
+        {"albumsMergedInto", [](IServer& s, const json& a, const auto&) { return json(s.albumsMergedInto(arg<int64_t>(a, 0))); }},
+        {"mergeAlbums",
+         [](IServer& s, const json& a, const auto&) {
+             s.mergeAlbums(arg<int64_t>(a, 0), arg<std::vector<int64_t>>(a, 1));
+             return json();
+         }},
+        {"unmergeAlbum",
+         [](IServer& s, const json& a, const auto&) {
+             s.unmergeAlbum(arg<int64_t>(a, 0));
+             return json();
+         }},
         {"setRootOneAtATime",
          [](IServer& s, const json& a, const auto&) {
              s.setRootOneAtATime(arg<int64_t>(a, 0), arg<bool>(a, 1));

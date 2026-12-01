@@ -532,8 +532,8 @@ public:
     virtual LibraryAlbumPage browseAlbums(AlbumSort sort, const std::optional<LibraryGroupFilter>& filter, int64_t offset,
                                           int64_t limit, std::optional<uint64_t> revision, const CancellationToken& token = {},
                                           bool descending = false) const = 0;
-    // Whether this Server does what a later version added: "albumDescending", "oneAtATime" (0.6.2). A Server of this
-    // process does all; a remote one says in its hello.
+    // Whether this Server does what a later version added: "albumDescending", "oneAtATime", "albumMerge" (0.6.2). A Server of
+    // this process does all; a remote one says in its hello.
     virtual bool serves(std::string_view) const { return true; }
     virtual LibraryGroupPage browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
                                           std::optional<uint64_t> revision, const CancellationToken& token = {}) const = 0;
@@ -588,6 +588,11 @@ public:
     virtual std::vector<LibraryRootInfo> libraryRoots() const = 0;
     // Reads a library folder one file at a time, or not, kept in the library (see LibraryRootInfo::oneAtATime).
     virtual void setRootOneAtATime(int64_t root, bool oneAtATime) = 0;
+    // Albums merged by hand (OP-R137, LibraryScanner::mergeAlbums), for a Server that serves "albumMerge".
+    virtual std::vector<LibraryAlbum> mergeCandidates(int64_t album, const CancellationToken& token = {}) const = 0;
+    virtual int64_t albumsMergedInto(int64_t album) const = 0;
+    virtual void mergeAlbums(int64_t main, const std::vector<int64_t>& others) = 0;
+    virtual void unmergeAlbum(int64_t album) = 0;
     virtual LibraryRootContents libraryRootContents(int64_t root) const = 0;
     virtual LibraryScanProgress libraryScanProgress() const = 0;
     // How far loudness analysis for ReplayGain has come (docs/Plan.md §5.9).

@@ -369,6 +369,14 @@
                                     <MenuFlyoutItem x:Uid="Library_AddAlbum" Click="OnAddAlbumClick">
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
+                                    <!-- Albums merged by hand, on a Server that merges them. -->
+                                    <MenuFlyoutSeparator x:Name="AlbumMergeSeparator" Visibility="Collapsed" />
+                                    <MenuFlyoutItem x:Name="AlbumMergeItem" x:Uid="Library_MergeAlbums" Click="OnMergeAlbumClick" Visibility="Collapsed">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE71B;" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem x:Name="AlbumUnmergeItem" x:Uid="Library_Unmerge" Click="OnUnmergeAlbumClick" Visibility="Collapsed">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C6;" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
                                 </MenuFlyout>
                             </SplitButton.Flyout>
                         </SplitButton>

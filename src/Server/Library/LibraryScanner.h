@@ -74,6 +74,12 @@ public:
     void setOneAtATime(int64_t root, bool oneAtATime);
     // Applies what each folder was set to, at the start.
     void applyOneAtATime();
+    // Merges `others` into `main`, which keeps its title, album artist, cover and year, the others' discs following its
+    // own; kept in the library by each album's folder, title and album artist, so a rescan or rebuild merges them again,
+    // and never written to the files (OP-R137). An album merged before stays merged into `main`.
+    void mergeAlbums(int64_t main, const std::vector<int64_t>& others);
+    // Takes apart the albums merged into `album`.
+    void unmergeAlbum(int64_t album);
     // Queues deleting every removed folder with its files and everything that hangs only on them, and compacting
     // library.db afterwards. Favorite artists and composers and artist pictures, kept by name, stay.
     std::future<void> deleteRemovedRoots();

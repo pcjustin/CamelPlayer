@@ -554,6 +554,15 @@ INSERT INTO track_tags(track_id,field,position,value,sort_source)
                     "DELETE FROM track_pairs WHERE track_id=old.id AND gram IN (SELECT value FROM " +
                     grams("old") + "); END;");
         },
+        // Albums merged by hand (OP-R137): each album has an identity a rebuild gives it again, its folder, title and
+        // album artist, and a merge joins the albums of one identity to another's; the tracks of each album joined keep
+        // their discs after the album's own.
+        [](sqlite::Database& db) {
+            db.exec("ALTER TABLE albums ADD COLUMN identity TEXT;"
+                    "CREATE INDEX albums_identity ON albums(identity);"
+                    "ALTER TABLE tracks ADD COLUMN disc_shift INTEGER NOT NULL DEFAULT 0;"
+                    "CREATE TABLE album_merges(member TEXT PRIMARY KEY, main TEXT NOT NULL, position INTEGER NOT NULL);");
+        },
     };
     return migrations;
 }
