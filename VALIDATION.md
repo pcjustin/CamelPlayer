@@ -4,6 +4,12 @@ This file records how each CamelPlayer release was checked beyond their ordinary
 
 ## Automated tests
 
+On 2026-12-02, for 0.6.2, the release build was made from clean intermediates, and its run on `add4406`, the commit the package was made from, passed all 1685 enabled C++ tests that run without their device or folder, 16 skipped, the 100k-track library targets included, and the Rust tests of every crate: 136 Engine tests, two ignored, 364 and 14 DTS decoder tests and its one doc test, and 6 Symphonia bridge tests. No Debug run was made for 0.6.2.
+
+The package was checked the same day: its three files matched their SHA-256 sums, the 251 installed files matched `install-manifest.txt` by path, size and hash, the program reports version 0.6.2 and is the build the tests ran on, and no PDB, sanitizer runtime, test or FFmpeg file is in it. Started through Explorer on an empty data folder, it showed the first-run guide and recorded the installation as checked for 0.6.2.
+
+The update was checked from the packaged 0.6.1 to the packaged 0.6.2, in a folder of its own, through a local stand-in for the release feed, on 2026-12-02. The data folder was a copy of the one 0.6.1's own update check had left: library schema 28 and settings schema 5, a queue of five tracks on the DAVE's ASIO zone paused at 0:50, repeat one and every output muted at -80 dB in software. The offer showed at the start, and the update downloaded, installed and restarted the player, which showed the changes since 0.6.1. The folder then held the 251 files matching the manifest and nothing else; the library was at schema 30 with `library.db.v28.bak` beside it, and `settings.json` was byte for byte the file 0.6.1 had left. The DAVE's ASIO output came back as the zone selected, with Walking Uptown current and paused at 0:50, repeat one as it was, and its volume muted.
+
 On 2026-11-29, for 0.6.1, the release build was made from clean intermediates, and its run on `a000d27`, the commit the package was made from, passed all 1658 enabled C++ tests that run without their device or folder, 16 skipped, the 100k-track library targets included, and the Rust tests of every crate: 135 Engine tests, two ignored, 364 and 14 DTS decoder tests and its one doc test, and 6 Symphonia bridge tests. No Debug run was made for 0.6.1.
 
 The package was checked the same day: its three files matched their SHA-256 sums, the 251 installed files matched `install-manifest.txt` by path, size and hash, the program reports version 0.6.1 and is the build the tests ran on, and no PDB, sanitizer runtime, test or FFmpeg file is in it. Started through Explorer on an empty data folder, it showed the first-run guide and recorded the installation as checked for 0.6.1.
@@ -64,6 +70,15 @@ On 2026-11-08, for 0.3.0, a full Release run of the release build passed all 904
 The package was checked the same day: its three files matched their SHA-256 sums, the 250 installed files matched `install-manifest.txt`, the program reports version 0.3.0 and is the build the tests ran on, and no PDB, sanitizer runtime, test or FFmpeg file is in it. Started on an empty data folder and closed through the tray at 6–20 s, it exited cleanly every time. Before the fix to exiting, 3 of 8 such runs crashed on exit.
 
 ## Sanitizers
+
+On 2026-12-02, for 0.6.2, every check passed on the code of `69518ed`, which `add4406` changes only by the version, the changelog and the README:
+
+- Loom on the Engine's ring, and Miri on the DTS and DSD-to-PCM C ABIs and the ring;
+- the C++ suite under UndefinedBehaviorSanitizer in 3,747 s, and under AddressSanitizer in 2,975 s;
+- 600 s each of fuzzing: the DTS frame reader, the format probe, the network messages and the Server API's, and the zip reader, none failing;
+- `/analyze` on the annotated locks, with no finding.
+
+The first run of `/analyze` stopped before it compiled, as the Visual Studio Installer folder, where `vcvars64.bat` finds `vswhere.exe`, was not on the path; with it on the path the check passed. The first AddressSanitizer run failed one test whose output was not kept; the suite then passed whole under AddressSanitizer, with nothing changed.
 
 On 2026-11-29, for 0.6.1, every check passed, Loom, Miri, UndefinedBehaviorSanitizer and fuzzing on the code of `47251f1`, and `/analyze` and AddressSanitizer again on that of `2244f31`, after the fixes for two of them:
 
@@ -132,6 +147,8 @@ From 0.3.0 on, every release runs `build.ps1 -Sanitizers` before it is published
 Two earlier runs that day also passed all 8: on `52449ef`, before Symphonia left FLAC covers out, in 4,884 s, and on `c245561`, before the three fixes ahead of that; `/analyze` had found a local variable shadowing another in `LocalServer.cpp`, renamed in `c245561`. A first run before that stopped in the AddressSanitizer step when the disk filled.
 
 ## Hardware
+
+On 2026-12-02, before 0.6.2, the 118 hardware tests of the Chord DAVE and the built-in Cirrus codec passed twice on the build of `add4406`, the release's, in 344 s and 330 s; the network-player cases read the Essential Bravo (the KECES) and the DMP-A6 as UPnP AV, took each one's events and sent them nothing. The AirPlay receiver tests and the zone tests that play on the network players, the HomePods or HQPlayer, or from the NAS were left out, as for 0.6.1.
 
 On 2026-11-29, before 0.6.1, the 118 hardware tests of the Chord DAVE and the built-in Cirrus codec passed twice on the build of `a000d27`, the release's, in 345 s and 330 s; the network-player cases read the Essential Bravo (the KECES) and the DMP-A6 as UPnP AV, took each one's events and sent them nothing. The AirPlay receiver tests and the zone tests that play on the network players, the HomePods or HQPlayer, or from the NAS were left out, as for 0.6.0.
 
