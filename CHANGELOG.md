@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.2
+
+Upgrading from 0.6.1: the library gains what albums merged, split or given a disc by hand need (library schema 30); a copy of it as it was is kept beside it as `library.db.v28.bak`, and 0.6.1 cannot open the new one. Each library folder's albums are grouped again once by its next complete scan, which joins an album some of whose tracks had no album artist. The settings are kept as they are. A 0.6.2 Control point and a 0.6.1 Server work together, the Control point leaving out what the older Server cannot do (the reversed album wall, merging, splitting and the per-folder reading switch).
+
+Added in 0.6.2:
+
+- **Albums merged by hand:** an album shown as two or more, such as a disc kept in a folder of its own name or a few tracks copied elsewhere, is merged from its right-click menu or its page's menu. **Merge with other albums…** lists first the albums that look like the same one, each with its cover and folder, and searches for any other; the album you keep gives its title, artist, cover and year, and the others' discs follow its own. **Unmerge** takes them apart again, and the album's page says how many it was merged from.
+- **Albums split and discs set by hand:** on an album's page, **Split into another album…** moves the tracks selected to an album of their own under a name you type, **Undo split** brings them back, and **Set disc…** and **Restore disc** give tracks a disc number of your choosing or the one their tags give. Merges, splits and discs are kept in the library, never in your files, and stay through rescans and rebuilds.
+- **The album wall reversed:** each of its four orders, by title, artist, year or date added, reverses with the button beside the sort box, which now says which way the list runs (A to Z, Z to A, Newest first, Oldest first) on the Albums and Tracks pages alike.
+- **The window where you left it:** CamelPlayer opens at the size and place it was closed, maximized or not; on a monitor no longer connected, or after Reset interface, it opens maximized on the main monitor.
+- **Lyrics from the playback bar:** a click on any empty part of the playback bar, as on its cover, opens and closes the lyrics, as in Roon; its buttons, slider, volume and links keep their own action.
+- **Read one file at a time:** a library folder on a hard disk in this computer is read by one reader at a time in folder order, so the disk's heads no longer seek back and forth through a first scan; a switch under each folder in Settings › Library sets it, to turn on for a NAS of hard disks that is loud while scanning.
+- **The skipped track said:** with conversion off, a bar names the track skipped and why while the next one plays.
+
+Fixed in 0.6.2:
+
+- **A first scan at Low:** a folder added, in the first-run guide or in Settings, was scanned at High whatever the scan speed, keeping several cores busy; it now scans at the speed set. Scan now, Scan this folder and rebuilding the library still run at High.
+- **Covers during a scan:** the covers on the album wall and Home no longer go blank and reload each time a scan adds albums; new albums still appear where they belong.
+- **Albums shown twice:** an album some of whose tracks in one folder named its album artist and the rest none showed once under each; they are now one album.
+- **The dither depth in the signal path:** a resampled track's dither was named by the source's bit depth rather than the device's.
+- **Searches with Control points:** each library reader keeps a cache a broad search fits in; with nine Control points on a library of 93,149 tracks, a search's first page went from 117 ms to 48.5 ms at the 95th percentile.
+- **Menus from the keyboard:** Shift+F10 or the Menu key on an album tile or a track row opens its menu.
+
 ## 0.6.1
 
 Upgrading from 0.6.0: the library and the settings are kept as they are, and 0.6.0 still reads both. Two computers that paired with each other, one on 0.6.0 and one on 0.6.1, pair the other way with a pairing code once, as 0.6.1 no longer accepts the proof that 0.6.0 sends in the clear; once both run 0.6.1 they pair without a code again. A data folder moved to another drive with 0.6.1 is not known to 0.6.0, which would start with an empty library: move it back to `%LOCALAPPDATA%\CamelPlayer` first. A library folder kept by a cloud sync client, such as OneDrive with Files On-Demand, is no longer downloaded by a scan: files whose data is only in the cloud are passed over until they are kept on this computer, and those the library already has stay in it.
