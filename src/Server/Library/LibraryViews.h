@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Server/Artwork/ArtworkProvider.h"
+#include "Server/Library/FileCheck.h"
 #include "Server/Library/LibraryNames.h"
 #include "Server/Library/LibraryStore.h"
 #include "Server/Library/PlayStatistics.h"
@@ -229,6 +230,36 @@ std::wstring mergeTitle(std::wstring_view title);
 // The paths of the albums' tracks, album after album, each in albumDetail's order.
 std::vector<std::string> albumTrackPaths(const LibraryStore& store, const std::vector<int64_t>& albums,
                                          const CancellationToken& token = {});
+// What in the library needs putting right (OP-R149), each kind's count with at most `limit` of it listed.
+struct LibraryNumberGap {
+    int64_t disc = 0, number = 0;
+    bool operator==(const LibraryNumberGap&) const = default;
+};
+struct LibraryNumbering {
+    LibraryAlbum album;
+    std::vector<LibraryNumberGap> missing;  // track numbers between 1 and a disc's highest that no track has
+    std::vector<LibraryNumberGap> repeated; // track numbers two or more tracks of a disc have
+};
+struct LibraryUntagged {
+    LibraryTrackRow track;
+    int64_t album = 0;
+    bool title = false, artist = false, albumName = false; // which tags it lacks
+};
+struct LibraryUnreadable {
+    int64_t file = 0;
+    std::string path;
+    std::optional<FileProblemKind> damaged; // what the last file check found; none when the scan could not read it
+};
+struct LibraryHealth {
+    uint64_t revision = 0;
+    int64_t noCoverCount = 0, untaggedCount = 0, numberingCount = 0, unreadableCount = 0;
+    std::vector<LibraryAlbum> noCover;
+    std::vector<LibraryUntagged> untagged;
+    std::vector<LibraryNumbering> numbering;
+    std::vector<LibraryUnreadable> unreadable;
+};
+LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit = 200, const CancellationToken& token = {});
+
 // Shows the names and root locations scans recorded, without reading the music storage.
 LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64_t> folder, const CancellationToken& token = {});
 std::vector<LibraryRootInfo> libraryRoots(const LibraryStore& store);

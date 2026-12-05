@@ -707,6 +707,10 @@
                 </Style>
             </ListView.ItemContainerStyle>
         </ListView>
+        <!-- Smart Playlists › Library health: a section for each kind of problem, built from code. -->
+        <ScrollViewer x:Name="HealthView" Grid.Row="1" Visibility="Collapsed">
+            <StackPanel x:Name="HealthSections" Spacing="4" Padding="0,0,20,16" />
+        </ScrollViewer>
         <TextBlock x:Name="EmptyText" Grid.Row="1" TextWrapping="Wrap" Visibility="Collapsed"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         <ProgressRing x:Name="LoadingIndicator" x:Uid="Library_Loading" Grid.Row="1" IsActive="False" Visibility="Collapsed"

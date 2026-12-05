@@ -96,6 +96,7 @@ public:
     std::vector<FileProblem> fileProblems() const override;
     void checkFiles(bool start) override;
     void setFileCheckMonthly(bool monthly) override;
+    LibraryHealth libraryHealth(const CancellationToken& token = {}) const override;
     LibraryRootContents libraryRootContents(int64_t root) const override;
     LibraryScanProgress libraryScanProgress() const override;
     LoudnessProgress loudnessProgress() const override;

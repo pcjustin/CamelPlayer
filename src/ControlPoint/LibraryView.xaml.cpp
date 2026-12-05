@@ -28,6 +28,7 @@
 #include "ArtistAvatar.h"
 #include "BackToStart.h"
 #include "Background.h"
+#include "ShowInFolder.h"
 #include "CardSize.h"
 #include "CreditText.h"
 #include "DialogPlacement.h"
@@ -269,6 +270,23 @@ void LibraryView::attach(std::shared_ptr<IServer> server, std::function<void(Com
     refreshTimer_.Interval(3s); // scans change the library continuously; refresh at a pace that keeps scrolling smooth
     refreshTimer_.Tick([this](auto&&, auto&&) {
         if (collection_) collection_->refresh();
+        // The health page is read again once the library changed: a one-row read fails while it has.
+        if (current_.mode == Mode::Health && !healthChecking_ && server_ && healthRevision_) {
+            healthChecking_ = true;
+            background([this, server = server_, revision = healthRevision_, generation = generation_] {
+                bool changed = false;
+                try {
+                    server->smartTracks(SmartList::RecentlyAdded, 0, 1, revision);
+                } catch (const LibraryRevisionChanged&) {
+                    changed = true;
+                } catch (const std::exception&) {
+                }
+                return std::function<void()>([this, changed, generation] {
+                    healthChecking_ = false;
+                    if (changed && generation == generation_ && current_.mode == Mode::Health) loadHealth();
+                });
+            });
+        }
     });
 }
 
@@ -285,7 +303,9 @@ void LibraryView::show(hstring const& tag, hstring const& title) {
         if (tag == name) view.smart = list;
     view.favoriteAlbums = tag == L"smart:favoriteAlbums";
     view.favoriteArtists = tag == L"smart:favoriteArtists";
-    if (tag == L"albums" || view.favoriteAlbums)
+    if (tag == L"smart:health")
+        view.mode = Mode::Health;
+    else if (tag == L"albums" || view.favoriteAlbums)
         view.mode = Mode::Albums;
     else if (tag == L"tracks" || view.smart)
         view.mode = Mode::Tracks;
@@ -606,6 +626,9 @@ void LibraryView::open(View view, bool push) {
         loadSearchGroups();
         startCollection();
         break;
+    case Mode::Health:
+        loadHealth();
+        break;
     default:
         startCollection();
         break;
@@ -633,6 +656,7 @@ void LibraryView::showList(Mode mode) {
     FolderList().Visibility(mode == Mode::Folders && !folderTree_ ? Visibility::Visible : Visibility::Collapsed);
     FolderTree().Visibility(mode == Mode::Folders && folderTree_ ? Visibility::Visible : Visibility::Collapsed);
     FolderTrail().Visibility(mode == Mode::Folders && current_.folder ? Visibility::Visible : Visibility::Collapsed);
+    HealthView().Visibility(mode == Mode::Health ? Visibility::Visible : Visibility::Collapsed);
 }
 
 ListViewBase LibraryView::listOf(Mode mode) {
@@ -1030,6 +1054,173 @@ void LibraryView::loadArtist() {
             restoreOffset();
         });
     });
+}
+
+void LibraryView::loadHealth() {
+    if (!server_->serves("libraryHealth")) {
+        HealthSections().Children().Clear();
+        TextBlock older;
+        older.Text(tr(L"Health_OlderServer"));
+        older.TextWrapping(TextWrapping::Wrap);
+        HealthSections().Children().Append(older);
+        return;
+    }
+    background([this, server = server_, generation = generation_] {
+        std::shared_ptr<LibraryHealth> health;
+        try {
+            health = std::make_shared<LibraryHealth>(server->libraryHealth());
+        } catch (const std::exception& e) {
+            camel::log::warn("library health: %s", e.what());
+        }
+        return std::function<void()>([this, health, generation] {
+            if (health && generation == generation_ && current_.mode == Mode::Health) showHealth(*health);
+        });
+    });
+}
+
+namespace {
+
+// "3" on an album of one disc, "2-3" on one of more.
+std::wstring numbersText(const std::vector<LibraryNumberGap>& gaps) {
+    const bool discs = std::ranges::any_of(gaps, [](const LibraryNumberGap& g) { return g.disc > 1; });
+    std::wstring text;
+    for (const auto& gap : gaps) {
+        if (!text.empty()) text += L", ";
+        text += (discs ? std::to_wstring(gap.disc) + L"-" : std::wstring()) + std::to_wstring(gap.number);
+    }
+    return text;
+}
+
+const wchar_t* damageKey(FileProblemKind kind) {
+    switch (kind) {
+    case FileProblemKind::Unreadable:
+        return L"FileCheck_Unreadable";
+    case FileProblemKind::CutShort:
+        return L"FileCheck_CutShort";
+    case FileProblemKind::ChecksumMismatch:
+        return L"FileCheck_ChecksumMismatch";
+    case FileProblemKind::None:
+    case FileProblemKind::Damaged:
+        break;
+    }
+    return L"FileCheck_Damaged";
+}
+
+} // namespace
+
+// A section for each kind of problem with any, its rows opening the album or, for a file, its folder in File Explorer.
+void LibraryView::showHealth(const LibraryHealth& health) {
+    healthRevision_ = health.revision;
+    auto sections = HealthSections().Children();
+    sections.Clear();
+    const auto secondary = ui::themeBrush(ActualTheme(), L"TextFillColorSecondaryBrush");
+    const auto lines = [&](hstring const& first, hstring const& second) {
+        StackPanel row;
+        row.Padding(ThicknessHelper::FromLengths(0, 4, 0, 4));
+        TextBlock top;
+        top.Text(first);
+        top.TextTrimming(TextTrimming::CharacterEllipsis);
+        row.Children().Append(top);
+        if (!second.empty()) {
+            TextBlock bottom;
+            bottom.Text(second);
+            bottom.TextTrimming(TextTrimming::CharacterEllipsis);
+            bottom.Foreground(secondary);
+            row.Children().Append(bottom);
+        }
+        Automation::AutomationProperties::SetName(row, second.empty() ? first : first + L", " + second);
+        return row;
+    };
+    const auto section = [&](const wchar_t* key, int64_t count, size_t shown, const std::vector<StackPanel>& rows,
+                             std::vector<std::function<void()>> actions) {
+        if (!count) return;
+        TextBlock header;
+        header.Text(tr(key) + L" · " + to_hstring(count));
+        header.Style(Application::Current()
+                         .Resources()
+                         .Lookup(box_value(L"BodyStrongTextBlockStyle"))
+                         .as<winrt::Microsoft::UI::Xaml::Style>());
+        header.Margin(ThicknessHelper::FromLengths(0, 12, 0, 0));
+        Automation::AutomationProperties::SetHeadingLevel(header, Automation::Peers::AutomationHeadingLevel::Level2);
+        sections.Append(header);
+        if (std::cmp_less(shown, count)) {
+            TextBlock more;
+            more.Text(ui::format(L"Health_Shown", {std::to_wstring(shown), std::to_wstring(count)}));
+            more.Foreground(secondary);
+            sections.Append(more);
+        }
+        ListView list;
+        list.SelectionMode(ListViewSelectionMode::None);
+        list.IsItemClickEnabled(true);
+        Automation::AutomationProperties::SetName(list, tr(key));
+        for (const auto& row : rows) list.Items().Append(row);
+        list.ItemClick([actions = std::move(actions), list](auto&&, ItemClickEventArgs const& e) {
+            uint32_t index = 0;
+            if (list.Items().IndexOf(e.ClickedItem(), index) && index < actions.size() && actions[index]) actions[index]();
+        });
+        sections.Append(list);
+    };
+    const auto openAlbum = [this](int64_t id, std::string title) {
+        return [this, id, title = std::move(title)] { showAlbum(id, ui::utf8(title), nullptr, true); };
+    };
+    {
+        std::vector<StackPanel> rows;
+        std::vector<std::function<void()>> actions;
+        for (const auto& a : health.noCover) {
+            rows.push_back(lines(ui::utf8(a.title), ui::utf8(a.artist)));
+            actions.emplace_back(openAlbum(a.id, a.title));
+        }
+        section(L"Health_NoCover", health.noCoverCount, health.noCover.size(), rows, std::move(actions));
+    }
+    {
+        std::vector<StackPanel> rows;
+        std::vector<std::function<void()>> actions;
+        for (const auto& t : health.untagged) {
+            std::wstring lacks;
+            for (const auto& [missing, key] : {std::pair{t.title, L"Health_Title"}, std::pair{t.artist, L"Health_Artist"},
+                                               std::pair{t.albumName, L"Health_Album"}})
+                if (missing) lacks += (lacks.empty() ? L"" : std::wstring(tr(L"Health_Separator"))) + std::wstring(tr(key));
+            const auto name = t.track.title.empty() ? std::filesystem::path(camel::toWide(t.track.path)).filename().wstring()
+                                                    : camel::toWide(t.track.title);
+            rows.push_back(lines(hstring(name), ui::format(L"Health_Lacks", {lacks}) + L" · " + ui::utf8(t.track.path)));
+            actions.push_back(t.album ? std::function<void()>(openAlbum(t.album, t.track.album)) : nullptr);
+        }
+        section(L"Health_Untagged", health.untaggedCount, health.untagged.size(), rows, std::move(actions));
+    }
+    {
+        std::vector<StackPanel> rows;
+        std::vector<std::function<void()>> actions;
+        for (const auto& n : health.numbering) {
+            std::wstring what;
+            if (!n.missing.empty()) what = ui::format(L"Health_Missing", {numbersText(n.missing)}).c_str();
+            if (!n.repeated.empty())
+                what += (what.empty() ? L"" : L" · ") + std::wstring(ui::format(L"Health_Repeated", {numbersText(n.repeated)}));
+            rows.push_back(lines(ui::utf8(n.album.title) + L" \x2014 " + ui::utf8(n.album.artist), hstring(what)));
+            actions.emplace_back(openAlbum(n.album.id, n.album.title));
+        }
+        section(L"Health_Numbering", health.numberingCount, health.numbering.size(), rows, std::move(actions));
+    }
+    {
+        std::vector<StackPanel> rows;
+        std::vector<std::function<void()>> actions;
+        const bool here = server_ && server_->filesHere();
+        for (const auto& f : health.unreadable) {
+            rows.push_back(lines(ui::utf8(f.path), tr(f.damaged ? damageKey(*f.damaged) : L"Health_ScanUnread")));
+            actions.push_back(
+                here ? std::function<void()>([path = std::filesystem::path(camel::toWide(f.path))] { ui::showInFolder(path); })
+                     : nullptr);
+        }
+        section(L"Health_Unreadable", health.unreadableCount, health.unreadable.size(), rows, std::move(actions));
+    }
+    const int64_t total = health.noCoverCount + health.untaggedCount + health.numberingCount + health.unreadableCount;
+    HeaderDetail().Text(total ? ui::counted(L"Health_Items", total) : hstring{});
+    if (!total) {
+        TextBlock nothing;
+        nothing.Text(tr(L"Health_Nothing"));
+        nothing.TextWrapping(TextWrapping::Wrap);
+        nothing.Foreground(secondary);
+        sections.Append(nothing);
+    }
 }
 
 void LibraryView::setFolderTree(bool on) {

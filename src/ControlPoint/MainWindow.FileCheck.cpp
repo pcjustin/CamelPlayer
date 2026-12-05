@@ -8,12 +8,10 @@
 
 #include "MainWindow.xaml.h"
 
-#include <shellapi.h>
-#include <shlobj.h>
-
 #include <chrono>
 #include <filesystem>
 
+#include "ShowInFolder.h"
 #include "UiText.h"
 #include "Common/util/Log.h"
 #include "Common/util/Text.h"
@@ -45,20 +43,11 @@ const wchar_t* problemKey(FileProblemKind kind) {
         return L"FileCheck_CutShort";
     case FileProblemKind::ChecksumMismatch:
         return L"FileCheck_ChecksumMismatch";
+    case FileProblemKind::None:
     case FileProblemKind::Damaged:
         break;
     }
     return L"FileCheck_Damaged";
-}
-
-// File Explorer opens the folder with the file selected, or the folder alone once the file is gone.
-void showInFolder(const std::filesystem::path& file) {
-    if (PIDLIST_ABSOLUTE item = ILCreateFromPathW(file.c_str())) {
-        SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
-        ILFree(item);
-        return;
-    }
-    ShellExecuteW(nullptr, L"open", file.parent_path().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 } // namespace
@@ -145,7 +134,7 @@ void MainWindow::showFileCheck(const FileCheckProgress& progress, std::optional<
             open.Content(box_value(tr(L"FileDetails_OpenFolder")));
             open.VerticalAlignment(VerticalAlignment::Center);
             Automation::AutomationProperties::SetName(open, tr(L"FileDetails_OpenFolder") + L", " + path.Text());
-            open.Click([file = std::filesystem::path(camel::toWide(problem.path))](auto&&, auto&&) { showInFolder(file); });
+            open.Click([file = std::filesystem::path(camel::toWide(problem.path))](auto&&, auto&&) { ui::showInFolder(file); });
             Grid::SetColumn(open, 1);
             row.Children().Append(open);
         }

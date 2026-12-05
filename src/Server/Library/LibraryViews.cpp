@@ -1061,4 +1061,114 @@ LibraryRootContents libraryRootContents(const LibraryStore& store, int64_t root)
     return {row.integer(0), row.integer(1), row.integer(2), row.integer(3)};
 }
 
+LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const CancellationToken& token) {
+    Query q(store, std::nullopt, token);
+    LibraryHealth health;
+    health.revision = q.revision;
+    const auto albums = [&](const std::string& condition, std::vector<LibraryAlbum>& out) {
+        auto rows = q.db.prepare(std::string("SELECT ") + kAlbumColumns + kDuration + kAlbumFavorite + albumsFrom(condition) +
+                                 " GROUP BY a.id ORDER BY a.sort_key,a.id");
+        while (rows.step()) out.push_back(album(rows));
+    };
+
+    const std::string noCover = " AND a.cover_id IS NULL";
+    health.noCoverCount = q.db.scalar("SELECT COUNT(DISTINCT a.id)" + albumsFrom(noCover)).value_or(0);
+    albums(noCover + " AND a.id IN (SELECT a.id" + albumsFrom(noCover) + " GROUP BY a.id ORDER BY a.sort_key,a.id LIMIT " +
+               std::to_string(limit) + ")",
+           health.noCover);
+
+    const std::string untagged = " AND (trim(coalesce(t.title,''))='' OR trim(coalesce(t.artist,''))='' OR "
+                                 "trim(coalesce(t.album,''))='')";
+    health.untaggedCount =
+        q.db.scalar(std::string("SELECT COUNT(*) FROM tracks t") + kJoins + "WHERE" + kVisible + untagged).value_or(0);
+    {
+        auto rows = q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration +
+                                 ",coalesce(t.album_id,0),trim(coalesce(t.title,''))='',trim(coalesce(t.artist,''))='',"
+                                 "trim(coalesce(t.album,''))='' FROM tracks t" +
+                                 kJoins + kStats + "WHERE" + kVisible + untagged + " ORDER BY f.path LIMIT ?");
+        rows.bind(1, limit);
+        while (rows.step())
+            health.untagged.push_back(
+                {trackRow(rows), rows.integer(13), rows.integer(14) != 0, rows.integer(15) != 0, rows.integer(16) != 0});
+    }
+
+    // Each album's discs and the numbers their tracks have, in one pass over the library.
+    std::vector<std::pair<int64_t, LibraryNumbering>> gaps;
+    {
+        auto rows = q.db.prepare(std::string("SELECT t.album_id,coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift,"
+                                             "t.track_number FROM tracks t") +
+                                 kJoins + "WHERE" + kVisible + " AND t.album_id IS NOT NULL AND coalesce(t.track_number,0)>0 " +
+                                 "ORDER BY t.album_id,2,3");
+        int64_t albumId = 0, disc = 0, last = 0;
+        bool repeatedLast = false;
+        LibraryNumbering current;
+        const auto flush = [&] {
+            if (albumId && (!current.missing.empty() || !current.repeated.empty()))
+                gaps.emplace_back(albumId, std::move(current));
+            current = {};
+        };
+        while (rows.step()) {
+            const auto a = rows.integer(0), d = rows.integer(1), n = rows.integer(2);
+            if (a != albumId) {
+                flush();
+                albumId = a;
+                disc = 0;
+            }
+            if (d != disc) {
+                disc = d;
+                last = 0;
+                repeatedLast = false;
+            }
+            if (n == last) {
+                if (!repeatedLast) current.repeated.push_back({d, n});
+                repeatedLast = true;
+                continue;
+            }
+            for (int64_t missing = last + 1; missing < n && current.missing.size() < 100; ++missing)
+                current.missing.push_back({d, missing});
+            last = n;
+            repeatedLast = false;
+        }
+        flush();
+    }
+    health.numberingCount = int64_t(gaps.size());
+    if (std::cmp_greater(gaps.size(), limit)) gaps.resize(size_t(limit));
+    if (!gaps.empty()) {
+        std::string ids;
+        for (const auto& [id, gap] : gaps) ids += (ids.empty() ? "" : ",") + std::to_string(id);
+        std::vector<LibraryAlbum> rows;
+        albums(" AND a.id IN (" + ids + ")", rows);
+        std::unordered_map<int64_t, LibraryAlbum> byId;
+        for (auto& a : rows) byId.emplace(a.id, std::move(a));
+        for (auto& [id, gap] : gaps)
+            if (const auto found = byId.find(id); found != byId.end()) {
+                gap.album = found->second;
+                health.numbering.push_back(std::move(gap));
+            }
+        std::ranges::sort(health.numbering, [](const LibraryNumbering& a, const LibraryNumbering& b) {
+            return std::tie(a.album.title, a.album.id) < std::tie(b.album.title, b.album.id);
+        });
+    }
+
+    // Audio files the scan could not read, then those the last file check found damaged.
+    const std::string unread = " AND f.kind='audio' AND NOT EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id)";
+    const std::string damaged = " AND EXISTS(SELECT 1 FROM file_checks c WHERE c.file_id=f.id AND c.problem IS NOT NULL)";
+    const auto fromFiles = std::string(" FROM files f JOIN roots r ON r.id=f.root_id WHERE") + kVisible;
+    health.unreadableCount =
+        q.db.scalar("SELECT COUNT(*)" + fromFiles + " AND ((1" + unread + ") OR (1" + damaged + "))").value_or(0);
+    {
+        auto rows = q.db.prepare("SELECT f.id,(SELECT c.problem FROM file_checks c WHERE c.file_id=f.id AND c.problem IS NOT "
+                                 "NULL)" +
+                                 fromFiles + " AND ((1" + unread + ") OR (1" + damaged + ")) ORDER BY f.path LIMIT ?");
+        rows.bind(1, limit);
+        while (rows.step())
+            health.unreadable.push_back(
+                {rows.integer(0), {}, rows.isNull(1) ? std::nullopt : std::optional(FileProblemKind(rows.integer(1)))});
+    }
+    for (auto& file : health.unreadable) file.path = libraryStoredPath(q.db, file.file).value_or(std::string());
+    // Shown as the file's own spelling, not the library's key.
+    for (auto& t : health.untagged) t.track.path = libraryStoredPath(q.db, t.track.track.file).value_or(t.track.path);
+    return health;
+}
+
 } // namespace camel::server

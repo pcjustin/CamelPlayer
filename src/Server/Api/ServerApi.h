@@ -534,7 +534,7 @@ public:
                                           int64_t limit, std::optional<uint64_t> revision, const CancellationToken& token = {},
                                           bool descending = false) const = 0;
     // Whether this Server does what a later version added: "albumDescending", "oneAtATime", "albumMerge",
-    // "trackCorrections" (0.6.2), "fileCheck" (0.6.3). A Server of
+    // "trackCorrections" (0.6.2), "fileCheck", "libraryHealth" (0.6.3). A Server of
     // this process does all; a remote one says in its hello.
     virtual bool serves(std::string_view) const { return true; }
     virtual LibraryGroupPage browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
@@ -606,6 +606,8 @@ public:
     virtual std::vector<FileProblem> fileProblems() const = 0;
     virtual void checkFiles(bool start) = 0;
     virtual void setFileCheckMonthly(bool monthly) = 0;
+    // What in the library needs putting right (OP-R149), for a Server that serves "libraryHealth".
+    virtual LibraryHealth libraryHealth(const CancellationToken& token = {}) const = 0;
     virtual LibraryRootContents libraryRootContents(int64_t root) const = 0;
     virtual LibraryScanProgress libraryScanProgress() const = 0;
     // How far loudness analysis for ReplayGain has come (docs/Plan.md §5.9).

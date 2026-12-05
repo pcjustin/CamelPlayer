@@ -19,7 +19,8 @@
 namespace camel::server {
 
 enum class FileProblemKind : uint8_t {
-    Unreadable = 1,   // it cannot be opened or its format is not known
+    None = 0,         // read whole without a problem; never listed
+    Unreadable,       // it cannot be opened or its format is not known
     Damaged,          // its audio stops decoding before its end: damaged, or cut short, which a decoder cannot tell apart
     CutShort,         // it reads to an end before the length it declares
     ChecksumMismatch, // a FLAC whose audio differs from the MD5 it keeps

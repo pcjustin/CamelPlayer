@@ -175,6 +175,7 @@ const std::map<std::string, Handler, std::less<>>& calls() {
         {"albumHasSplit", [](IServer& s, const json& a, const auto&) { return json(s.albumHasSplit(arg<int64_t>(a, 0))); }},
         {"fileCheckProgress", [](IServer& s, const json&, const auto&) { return json(s.fileCheckProgress()); }},
         {"fileProblems", [](IServer& s, const json&, const auto&) { return json(s.fileProblems()); }},
+        {"libraryHealth", [](IServer& s, const json&, const CancellationToken& t) { return json(s.libraryHealth(t)); }},
         {"checkFiles",
          [](IServer& s, const json& a, const auto&) {
              s.checkFiles(arg<bool>(a, 0));

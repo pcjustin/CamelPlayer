@@ -3813,6 +3813,9 @@ void LocalServer::checkFiles(bool start) {
 void LocalServer::setFileCheckMonthly(bool monthly) {
     impl_->fileChecker().setMonthly(monthly);
 }
+LibraryHealth LocalServer::libraryHealth(const CancellationToken& token) const {
+    return camel::server::libraryHealth(impl_->library(), 200, token);
+}
 
 LibraryRootContents LocalServer::libraryRootContents(int64_t root) const {
     return camel::server::libraryRootContents(impl_->library(), root);

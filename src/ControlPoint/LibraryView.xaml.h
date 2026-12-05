@@ -164,7 +164,7 @@ private:
     std::unordered_map<void*, ArtworkSlot> artworkSlots_;
     camel::server::CancellationToken detailArtwork_;
     camel::server::CancellationToken pictureToken_; // the artist page's picture lookup
-    enum class Mode { Albums, Groups, Tracks, AlbumDetail, Artist, Folders, Search };
+    enum class Mode { Albums, Groups, Tracks, AlbumDetail, Artist, Folders, Search, Health };
     struct View {
         Mode mode = Mode::Albums;
         camel::server::LibraryGroupField field = camel::server::LibraryGroupField::Artist;
@@ -205,6 +205,11 @@ private:
     void layoutInitials();
     void loadAlbumDetail();
     void loadArtist();
+    // Smart Playlists › Library health (OP-R149): what in the library needs putting right, read again as it changes.
+    void loadHealth();
+    void showHealth(const camel::server::LibraryHealth& health);
+    uint64_t healthRevision_ = 0;
+    bool healthChecking_ = false;
     // The page of an artist or composer, or the albums of a genre or year.
     void openGroup(camel::server::LibraryGroupField field, std::string value, hstring const& title, hstring const& detail,
                    bool push);

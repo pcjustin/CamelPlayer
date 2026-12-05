@@ -640,6 +640,24 @@
   <data name="Nav_SmartFavorites.Content" xml:space="preserve"><value>最愛</value></data>
   <data name="Nav_SmartFavoriteAlbums.Content" xml:space="preserve"><value>最愛專輯</value></data>
   <data name="Nav_SmartFavoriteArtists.Content" xml:space="preserve"><value>最愛演出者</value></data>
+  <data name="Nav_SmartHealth.Content" xml:space="preserve"><value>媒體庫健康</value></data>
+  <data name="Health_NoCover" xml:space="preserve"><value>沒有封面的專輯</value></data>
+  <data name="Health_Untagged" xml:space="preserve"><value>缺少標題、演出者或專輯的曲目</value></data>
+  <data name="Health_Numbering" xml:space="preserve"><value>曲目編號有缺漏或重複的專輯</value></data>
+  <data name="Health_Unreadable" xml:space="preserve"><value>無法讀取或已損壞的檔案</value></data>
+  <data name="Health_Shown" xml:space="preserve"><value>{1} 項中的前 {0} 項</value></data>
+  <data name="Health_Lacks" xml:space="preserve"><value>缺少{0}</value></data>
+  <data name="Health_Title" xml:space="preserve"><value>標題</value></data>
+  <data name="Health_Artist" xml:space="preserve"><value>演出者</value></data>
+  <data name="Health_Album" xml:space="preserve"><value>專輯</value></data>
+  <data name="Health_Separator" xml:space="preserve"><value>、</value></data>
+  <data name="Health_Missing" xml:space="preserve"><value>沒有第 {0} 首</value></data>
+  <data name="Health_Repeated" xml:space="preserve"><value>第 {0} 首重複</value></data>
+  <data name="Health_ScanUnread" xml:space="preserve"><value>掃描時無法讀取</value></data>
+  <data name="Health_Items" xml:space="preserve"><value>{0} 項待處理</value></data>
+  <data name="Health_Items_One" xml:space="preserve"><value>{0} 項待處理</value></data>
+  <data name="Health_OlderServer" xml:space="preserve"><value>這台電腦控制的那台執行的是較舊的 CamelPlayer，沒有這個頁面。更新那台電腦後就能看到媒體庫健康。</value></data>
+  <data name="Health_Nothing" xml:space="preserve"><value>沒有需要處理的項目：每張專輯都有封面，每首曲目都有標題、演出者、專輯和編號，每個檔案都能讀取。</value></data>
   <data name="Nav_SmartNeverPlayed.Content" xml:space="preserve"><value>從未播放</value></data>
   <data name="Smart_PlayAll.Text" xml:space="preserve"><value>全部播放</value></data>
   <data name="Smart_Shuffle.Text" xml:space="preserve"><value>隨機播放</value></data>

@@ -970,6 +970,10 @@ void RemoteServer::setFileCheckMonthly(bool monthly) {
     impl_->call("setFileCheckMonthly", args(monthly), {});
 }
 
+LibraryHealth RemoteServer::libraryHealth(const CancellationToken& token) const {
+    return as<LibraryHealth>(impl_->call("libraryHealth", json::array(), token));
+}
+
 void RemoteServer::setRootOneAtATime(int64_t root, bool oneAtATime) {
     impl_->call("setRootOneAtATime", args(root, oneAtATime), {});
 }
