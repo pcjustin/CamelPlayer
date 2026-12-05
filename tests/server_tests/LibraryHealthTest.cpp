@@ -6,6 +6,7 @@
 // gaps or repeats, and files that could not be read or that the file check found damaged.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -44,7 +45,8 @@ protected:
         fs::remove_all(dir, ec);
     }
 
-    void add(const char* path, const char* album, const char* artist, const char* number, const char* title) {
+    void add(const char* path, const char* album, const char* artist, const char* number, const char* title,
+             const char* disc = nullptr) {
         const auto file = dir / path;
         fs::create_directories(file.parent_path());
         fs::copy_file(testutil::testFile("16-44.1k"), file);
@@ -55,6 +57,7 @@ protected:
         if (*artist) values.insert("ARTIST", TagLib::StringList(artist));
         if (*title) values.insert("TITLE", TagLib::StringList(title));
         values.insert("TRACKNUMBER", TagLib::StringList(number));
+        if (disc) values.insert("DISCNUMBER", TagLib::StringList(disc));
         ASSERT_TRUE(tags.setProperties(values).isEmpty());
         ASSERT_TRUE(tags.save());
     }
@@ -143,4 +146,24 @@ TEST_F(LibraryHealthTest, TheReportCrossesTheServerApiWhole) {
     ASSERT_EQ(read.unreadable.size(), 2U);
     EXPECT_EQ(read.unreadable[0].damaged, health.unreadable[0].damaged);
     EXPECT_EQ(read.unreadable[1].damaged, health.unreadable[1].damaged);
+}
+
+TEST_F(LibraryHealthTest, NumbersCarriedOnAcrossDiscsAreNoGap) {
+    add("music/box/1.flac", "Box", "Ann", "1", "One", "1");
+    add("music/box/2.flac", "Box", "Ann", "2", "Two", "1");
+    add("music/box/3.flac", "Box", "Ann", "3", "Three", "2");
+    add("music/box/4.flac", "Box", "Ann", "4", "Four", "2");
+    add("music/set/1.flac", "Set", "Ann", "1", "One", "1");
+    add("music/set/2.flac", "Set", "Ann", "2", "Two", "1");
+    add("music/set/4.flac", "Set", "Ann", "4", "Four", "2");
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
+    const auto health = libraryHealth(store);
+    const auto of = [&](const char* title) {
+        return std::ranges::find_if(health.numbering, [&](const LibraryNumbering& n) { return n.album.album.title == title; });
+    };
+    EXPECT_EQ(of("Box"), health.numbering.end()) << "disc 2 goes on from disc 1's 2";
+    ASSERT_NE(of("Set"), health.numbering.end());
+    EXPECT_EQ(of("Set")->missing, (std::vector<LibraryNumberGap>{{2, 3}})) << "disc 2 goes on from 2 but skips 3";
 }
