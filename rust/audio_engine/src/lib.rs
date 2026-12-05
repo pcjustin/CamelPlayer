@@ -4605,8 +4605,9 @@ mod tests {
         assert_eq!(total, Some(24_000));
     }
 
+    // The engine a test created, failing the test on a null pointer rather than dereferencing it.
     fn engine_ref<'a>(engine: *mut CamelEngine) -> &'a CamelEngine {
-        unsafe { &*engine }
+        unsafe { engine.as_ref() }.expect("the engine was created")
     }
 
     fn state_total(engine: *mut CamelEngine) -> u64 {
@@ -5908,20 +5909,16 @@ mod tests {
         let stop_thread = thread::spawn(move || unsafe {
             camel_engine_stop_v1(engine_address as *mut CamelEngine, &stop)
         });
-        while unsafe { &*(engine as *const CamelEngine) }
-            .operation_epoch
-            .load(Ordering::Acquire)
-            < 2
-        {
+        while engine_ref(engine).operation_epoch.load(Ordering::Acquire) < 2 {
             thread::yield_now();
         }
         context.release_read.store(true, Ordering::Release);
 
         assert_eq!(prefill.join().unwrap(), (ENGINE_E_NOT_READY, 0));
         assert_eq!(stop_thread.join().unwrap(), ENGINE_OK);
-        assert_eq!(unsafe { &*engine }.ring.readable(), 0);
+        assert_eq!(engine_ref(engine).ring.readable(), 0);
         assert_eq!(
-            unsafe { &*engine }
+            engine_ref(engine)
                 .source
                 .lock()
                 .unwrap()
@@ -6000,7 +5997,7 @@ mod tests {
 
         assert_eq!(prefill.join().unwrap(), (ENGINE_OK, 4));
         assert_eq!(
-            unsafe { &*engine }
+            engine_ref(engine)
                 .source
                 .lock()
                 .unwrap()
@@ -6148,20 +6145,16 @@ mod tests {
         let seek_thread = thread::spawn(move || unsafe {
             camel_engine_seek_v1(engine_address as *mut CamelEngine, &seek, 2)
         });
-        while unsafe { &*(engine as *const CamelEngine) }
-            .operation_epoch
-            .load(Ordering::Acquire)
-            < 2
-        {
+        while engine_ref(engine).operation_epoch.load(Ordering::Acquire) < 2 {
             thread::yield_now();
         }
         context.release_read.store(true, Ordering::Release);
 
         assert_eq!(prefill.join().unwrap(), (ENGINE_E_NOT_READY, 0));
         assert_eq!(seek_thread.join().unwrap(), ENGINE_OK);
-        assert_eq!(unsafe { &*engine }.ring.readable(), 0);
+        assert_eq!(engine_ref(engine).ring.readable(), 0);
         assert_eq!(
-            unsafe { &*engine }
+            engine_ref(engine)
                 .source
                 .lock()
                 .unwrap()
@@ -6171,7 +6164,7 @@ mod tests {
             2
         );
         assert_eq!(
-            unsafe { &*engine }
+            engine_ref(engine)
                 .submitted_position
                 .load(Ordering::Acquire),
             2
@@ -6194,7 +6187,7 @@ mod tests {
         let mut output = [0xA5; 8];
         let request = render_request(2, &mut output);
         let mut result = render_result();
-        let source = unsafe { &*engine }.source.lock().unwrap();
+        let source = engine_ref(engine).source.lock().unwrap();
         assert_eq!(
             unsafe { camel_engine_render_v1(engine, &request, &mut result) },
             ENGINE_UNDERRUN
@@ -6281,7 +6274,7 @@ mod tests {
             ENGINE_OK
         );
         assert_eq!(load_mock_source(engine), ENGINE_OK);
-        let source = unsafe { &*engine }.source.lock().unwrap();
+        let source = engine_ref(engine).source.lock().unwrap();
         let current = timeline(engine);
         assert_eq!(current.has_source, 1);
         assert_eq!(current.total_frames, 4);
@@ -6375,7 +6368,7 @@ mod tests {
             unsafe { camel_engine_create_v1(&cfg, &mut engine) },
             ENGINE_OK
         );
-        let engine_ref = unsafe { &*engine };
+        let engine_ref = engine_ref(engine);
         let active = engine_ref.render_gate.enter().unwrap();
         engine_ref.render_gate.begin_close();
         let engine_address = engine as usize;
