@@ -19,14 +19,14 @@ using namespace Microsoft::UI::Xaml;
 
 namespace ui {
 
-namespace {
-
-using Windows::UI::ViewManagement::UISettings;
-
 bool highContrast() {
     static const Windows::UI::ViewManagement::AccessibilitySettings accessibility;
     return accessibility.HighContrast();
 }
+
+namespace {
+
+using Windows::UI::ViewManagement::UISettings;
 
 // One instance for the system colours and their changes: an instance raises ColorValuesChanged only while it lives.
 UISettings& systemColors() {

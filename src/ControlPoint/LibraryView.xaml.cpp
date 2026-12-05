@@ -1155,8 +1155,8 @@ void LibraryView::showHealth(const LibraryHealth& health) {
     {
         std::vector<StackPanel> rows;
         std::vector<std::function<void()>> actions;
-        for (const auto& a : health.noCover) {
-            rows.push_back(lines(ui::utf8(a.title), ui::utf8(a.artist)));
+        for (const auto& [a, folder] : health.noCover) {
+            rows.push_back(lines(ui::utf8(a.title) + L" \x2014 " + ui::utf8(a.artist), ui::utf8(folder)));
             actions.emplace_back(openAlbum(a.id, a.title));
         }
         section(L"Health_NoCover", health.noCoverCount, health.noCover.size(), rows, std::move(actions));
@@ -1180,12 +1180,14 @@ void LibraryView::showHealth(const LibraryHealth& health) {
         std::vector<StackPanel> rows;
         std::vector<std::function<void()>> actions;
         for (const auto& n : health.numbering) {
+            const auto& [album, folder] = n.album;
             std::wstring what;
             if (!n.missing.empty()) what = ui::format(L"Health_Missing", {numbersText(n.missing)}).c_str();
             if (!n.repeated.empty())
                 what += (what.empty() ? L"" : L" · ") + std::wstring(ui::format(L"Health_Repeated", {numbersText(n.repeated)}));
-            rows.push_back(lines(ui::utf8(n.album.title) + L" \x2014 " + ui::utf8(n.album.artist), hstring(what)));
-            actions.emplace_back(openAlbum(n.album.id, n.album.title));
+            if (!folder.empty()) what += L" · " + camel::toWide(folder);
+            rows.push_back(lines(ui::utf8(album.title) + L" \x2014 " + ui::utf8(album.artist), hstring(what)));
+            actions.emplace_back(openAlbum(album.id, album.title));
         }
         section(L"Health_Numbering", health.numberingCount, health.numbering.size(), rows, std::move(actions));
     }
@@ -2505,7 +2507,7 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
     const Texts texts;
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
-    std::vector<LibraryMergeCandidate> likely;
+    std::vector<LibraryAlbumInFolder> likely;
     try {
         likely = server->mergeCandidates(album);
     } catch (const std::exception& e) {

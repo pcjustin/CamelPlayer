@@ -603,7 +603,7 @@ public:
     // Reads a library folder one file at a time, or not, kept in the library (see LibraryRootInfo::oneAtATime).
     virtual void setRootOneAtATime(int64_t root, bool oneAtATime) = 0;
     // Albums merged by hand (OP-R137, LibraryScanner::mergeAlbums), for a Server that serves "albumMerge".
-    virtual std::vector<LibraryMergeCandidate> mergeCandidates(int64_t album, const CancellationToken& token = {}) const = 0;
+    virtual std::vector<LibraryAlbumInFolder> mergeCandidates(int64_t album, const CancellationToken& token = {}) const = 0;
     virtual int64_t albumsMergedInto(int64_t album) const = 0;
     virtual void mergeAlbums(int64_t main, const std::vector<int64_t>& others) = 0;
     virtual void unmergeAlbum(int64_t album) = 0;

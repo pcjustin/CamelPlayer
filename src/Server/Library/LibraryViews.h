@@ -215,12 +215,12 @@ void setArtistFavorite(LibraryStore& store, const std::vector<LibraryGroupFilter
 LibraryAlbumDetail albumDetail(const LibraryStore& store, int64_t album, const CancellationToken& token = {});
 // Albums likely the same as `album`, to merge it with by hand (OP-R137): the same title once a disc number or a bracketed
 // note is left out, or the same album artist in a folder beside its own; the likeliest first, at most `limit`.
-struct LibraryMergeCandidate {
+struct LibraryAlbumInFolder {
     LibraryAlbum album;
     std::string folder; // its folder as it reads on disk, after its parent's
 };
-std::vector<LibraryMergeCandidate> mergeCandidates(const LibraryStore& store, int64_t album, int64_t limit = 30,
-                                                   const CancellationToken& token = {});
+std::vector<LibraryAlbumInFolder> mergeCandidates(const LibraryStore& store, int64_t album, int64_t limit = 30,
+                                                  const CancellationToken& token = {});
 // How many albums were merged into `album` by hand.
 int64_t albumsMergedInto(const LibraryStore& store, int64_t album);
 // Whether tracks were split from `album`, or `album` holds tracks split from another (OP-R138).
@@ -236,7 +236,7 @@ struct LibraryNumberGap {
     bool operator==(const LibraryNumberGap&) const = default;
 };
 struct LibraryNumbering {
-    LibraryAlbum album;
+    LibraryAlbumInFolder album;
     std::vector<LibraryNumberGap> missing;  // track numbers between 1 and a disc's highest that no track has
     std::vector<LibraryNumberGap> repeated; // track numbers two or more tracks of a disc have
 };
@@ -266,7 +266,7 @@ struct LibraryHealth {
     int64_t noCoverCount = 0, untaggedCount = 0, numberingCount = 0, unreadableCount = 0;
     int64_t duplicatesCount = 0;                   // groups of which no copy is hidden yet
     std::vector<LibraryDuplicateGroup> duplicates; // those first, then the groups already put right
-    std::vector<LibraryAlbum> noCover;
+    std::vector<LibraryAlbumInFolder> noCover;
     std::vector<LibraryUntagged> untagged;
     std::vector<LibraryNumbering> numbering;
     std::vector<LibraryUnreadable> unreadable;

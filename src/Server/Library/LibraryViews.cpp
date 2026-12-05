@@ -777,6 +777,19 @@ void setArtistFavorite(LibraryStore& store, const std::vector<LibraryGroupFilter
 constexpr const char* kAlbumTrackOrder =
     " ORDER BY (coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path";
 
+static sqlite::Statement folderNames(sqlite::Database& db) {
+    return db.prepare("SELECT coalesce(p.name,''),coalesce(d.name,'') FROM folders d LEFT JOIN folders p ON p.id=d.parent_id "
+                      "WHERE d.id=?");
+}
+
+static LibraryAlbumInFolder inFolder(sqlite::Statement& folderNames, LibraryAlbum album) {
+    folderNames.reset();
+    std::string where;
+    if (folderNames.bind(1, album.folder).step())
+        where = folderNames.text(0).empty() ? folderNames.text(1) : folderNames.text(0) + " › " + folderNames.text(1);
+    return {std::move(album), std::move(where)};
+}
+
 std::wstring mergeTitle(std::wstring_view title) {
     std::wstring text = albumTitleWithoutDiscSuffix(title);
     std::wstring out;
@@ -796,8 +809,8 @@ std::wstring mergeTitle(std::wstring_view title) {
     return out.empty() ? std::wstring(title) : out;
 }
 
-std::vector<LibraryMergeCandidate> mergeCandidates(const LibraryStore& store, int64_t id, int64_t limit,
-                                                   const CancellationToken& token) {
+std::vector<LibraryAlbumInFolder> mergeCandidates(const LibraryStore& store, int64_t id, int64_t limit,
+                                                  const CancellationToken& token) {
     Query q(store, std::nullopt, token);
     auto self = q.db.prepare("SELECT coalesce(a.title,''),coalesce(a.artist_norm,''),coalesce(d.parent_id,0) FROM albums a "
                              "LEFT JOIN folders d ON d.id=a.folder_id WHERE a.id=?");
@@ -829,16 +842,10 @@ std::vector<LibraryMergeCandidate> mergeCandidates(const LibraryStore& store, in
     auto statement = q.db.prepare(std::string("SELECT ") + kAlbumColumns + kDuration + kAlbumFavorite + albumsFrom({}) +
                                   " AND a.id IN (" + idList(order, 0, int64_t(order.size())) + ") GROUP BY a.id");
     while (statement.step()) found.push_back(album(statement));
-    auto folder = q.db.prepare("SELECT coalesce(p.name,''),coalesce(d.name,'') FROM folders d LEFT JOIN folders p ON "
-                               "p.id=d.parent_id WHERE d.id=?");
-    std::vector<LibraryMergeCandidate> candidates;
-    for (auto& a : inOrder(order, 0, int64_t(order.size()), std::move(found), [](const LibraryAlbum& a) { return a.id; })) {
-        folder.reset();
-        std::string where;
-        if (folder.bind(1, a.folder).step())
-            where = folder.text(0).empty() ? folder.text(1) : folder.text(0) + " \u203A " + folder.text(1);
-        candidates.push_back({std::move(a), std::move(where)});
-    }
+    auto folder = folderNames(q.db);
+    std::vector<LibraryAlbumInFolder> candidates;
+    for (auto& a : inOrder(order, 0, int64_t(order.size()), std::move(found), [](const LibraryAlbum& a) { return a.id; }))
+        candidates.push_back(inFolder(folder, std::move(a)));
     return candidates;
 }
 
@@ -1102,10 +1109,11 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
     Query q(store, std::nullopt, token);
     LibraryHealth health;
     health.revision = q.revision;
-    const auto albums = [&](const std::string& condition, std::vector<LibraryAlbum>& out) {
+    auto folder = folderNames(q.db);
+    const auto albums = [&](const std::string& condition, std::vector<LibraryAlbumInFolder>& out) {
         auto rows = q.db.prepare(std::string("SELECT ") + kAlbumColumns + kDuration + kAlbumFavorite + albumsFrom(condition) +
                                  " GROUP BY a.id ORDER BY a.sort_key,a.id");
-        while (rows.step()) out.push_back(album(rows));
+        while (rows.step()) out.push_back(inFolder(folder, album(rows)));
     };
 
     const std::string noCover = " AND a.cover_id IS NULL";
@@ -1173,17 +1181,17 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
     if (!gaps.empty()) {
         std::string ids;
         for (const auto& [id, gap] : gaps) ids += (ids.empty() ? "" : ",") + std::to_string(id);
-        std::vector<LibraryAlbum> rows;
+        std::vector<LibraryAlbumInFolder> rows;
         albums(" AND a.id IN (" + ids + ")", rows);
-        std::unordered_map<int64_t, LibraryAlbum> byId;
-        for (auto& a : rows) byId.emplace(a.id, std::move(a));
+        std::unordered_map<int64_t, LibraryAlbumInFolder> byId;
+        for (auto& a : rows) byId.emplace(a.album.id, std::move(a));
         for (auto& [id, gap] : gaps)
             if (const auto found = byId.find(id); found != byId.end()) {
                 gap.album = found->second;
                 health.numbering.push_back(std::move(gap));
             }
         std::ranges::sort(health.numbering, [](const LibraryNumbering& a, const LibraryNumbering& b) {
-            return std::tie(a.album.title, a.album.id) < std::tie(b.album.title, b.album.id);
+            return std::tie(a.album.album.title, a.album.album.id) < std::tie(b.album.album.title, b.album.album.id);
         });
     }
 

@@ -163,7 +163,7 @@ inline void to_json(nlohmann::json& j, const LibraryRootInfo& r) {
          {"lastScan", r.lastScan},
          {"oneAtATime", r.oneAtATime}};
 }
-CAMEL_JSON_STRUCT(LibraryMergeCandidate, album, folder)
+CAMEL_JSON_STRUCT(LibraryAlbumInFolder, album, folder)
 CAMEL_JSON_ENUM(FileProblemKind, {{FileProblemKind::None, "none"},
                                   {FileProblemKind::Unreadable, "unreadable"},
                                   {FileProblemKind::Damaged, "damaged"},

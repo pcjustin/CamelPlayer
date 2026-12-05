@@ -1284,7 +1284,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     PathVerdictDot().Fill(lamp);
     PathVerdictText().Text(LampText().Text());
     Automation::AutomationProperties::SetName(LampButton(), LampText().Text());
-    NowPlayingLamp().Fill(ui::shapeBrush(NowPlayingView(), lampColor_));
+    NowPlayingLamp().Fill(nowPlayingLampBrush());
     NowPlayingLampText().Text(LampText().Text());
     Automation::AutomationProperties::SetName(NowPlayingLampButton(), LampText().Text());
     NowPlayingLampButton().Visibility(LampButton().Visibility());
@@ -1953,7 +1953,7 @@ void MainWindow::repaintTheme() {
     const auto lamp = ui::shapeBrush(Content().as<FrameworkElement>(), lampColor_);
     Lamp().Fill(lamp);
     PathVerdictDot().Fill(lamp);
-    NowPlayingLamp().Fill(ui::shapeBrush(NowPlayingView(), lampColor_));
+    NowPlayingLamp().Fill(nowPlayingLampBrush());
     DspButtonText().Foreground(themeBrush(dspColor_));
     if (playbackFavorite_) PlaybackFavoriteIcon().Foreground(themeBrush(L"AccentTextFillColorPrimaryBrush"));
     showSignalPath(std::exchange(shownPath_, {}), shownPathGroup_);
@@ -2183,6 +2183,7 @@ void MainWindow::OnSearchQuerySubmitted(AutoSuggestBox const& box, AutoSuggestBo
         }
         case Suggestion::Kind::Album: {
             // Over the page the search was made from, which Back returns to, as the player's album link does.
+            openNowPlaying(ui::NowPlayingState::Closed);
             auto leave = openLibraryOverPage();
             const bool keepHistory = !leave;
             view->showAlbum(suggestion.id, suggestion.title, std::move(leave), keepHistory);
@@ -2200,6 +2201,7 @@ void MainWindow::OnSearchQuerySubmitted(AutoSuggestBox const& box, AutoSuggestBo
 
 void MainWindow::showSearchResults(hstring const& query) {
     if (std::wstring_view(query).find_first_not_of(L" \t") == std::wstring_view::npos) return;
+    openNowPlaying(ui::NowPlayingState::Closed);
     // Back returns to the page the search started from, such as Settings.
     auto leave = openLibraryOverPage();
     Nav().SelectedItem(nullptr);

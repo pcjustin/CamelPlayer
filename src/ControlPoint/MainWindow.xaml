@@ -241,6 +241,8 @@
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                    AutomationProperties.LiveSetting="Polite" />
                                     </StackPanel>
+                                    <ProgressBar x:Name="FileCheckBar"
+                                                 Visibility="Collapsed" AutomationProperties.LabeledBy="{x:Bind FileCheckText}" />
                                     <ToggleSwitch x:Name="FileCheckMonthlySwitch" x:Uid="FileCheck_Monthly" Toggled="OnFileCheckMonthlyToggled" />
                                     <ListView x:Name="FileProblemList" x:Uid="FileCheck_List" SelectionMode="None" MaxHeight="300" CornerRadius="4"
                                               BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Visibility="Collapsed" />
@@ -945,6 +947,11 @@
                             <SolidColorBrush x:Key="NowPlayingScrimBrush" Color="#80000000" />
                             <SolidColorBrush x:Key="NowPlayingBadgeBrush" Color="#33FFFFFF" />
                             <SolidColorBrush x:Key="NowPlayingBadgeStrokeBrush" Color="#4DFFFFFF" />
+                            <SolidColorBrush x:Key="NowPlayingSystemFillColorSuccessBrush" Color="#6CCB5F" />
+                            <SolidColorBrush x:Key="NowPlayingSystemFillColorCautionBrush" Color="#FCE100" />
+                            <SolidColorBrush x:Key="NowPlayingSystemFillColorCriticalBrush" Color="#FF99A4" />
+                            <SolidColorBrush x:Key="NowPlayingSystemFillColorNeutralBrush" Color="#8BFFFFFF" />
+                            <SolidColorBrush x:Key="NowPlayingControlStrongFillColorDisabledBrush" Color="#3FFFFFFF" />
                             <SolidColorBrush x:Key="HyperlinkButtonForeground" Color="#D9FFFFFF" />
                             <SolidColorBrush x:Key="HyperlinkButtonForegroundPointerOver" Color="White" />
                             <SolidColorBrush x:Key="HyperlinkButtonForegroundPressed" Color="#B3FFFFFF" />

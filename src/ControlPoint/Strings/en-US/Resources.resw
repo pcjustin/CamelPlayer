@@ -668,6 +668,7 @@ Details: {0}</value></data>
   <data name="Sleep_Start" xml:space="preserve"><value>Start</value></data>
   <data name="Sleep_LeftTrack" xml:space="preserve"><value>after this track</value></data>
   <data name="Sleep_LeftAlbum" xml:space="preserve"><value>after this album</value></data>
+  <data name="Sleep_LeftTime" xml:space="preserve"><value>in {0}</value></data>
   <data name="Sleep_Left" xml:space="preserve"><value>Sleep timer: pauses {0}</value></data>
   <data name="Health_Duplicates" xml:space="preserve"><value>Duplicate tracks</value></data>
   <data name="Health_Identical" xml:space="preserve"><value>Identical files</value></data>

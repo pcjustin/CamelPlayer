@@ -79,19 +79,21 @@ void MainWindow::showSleep(const Snapshot& snapshot) {
     SleepPanel().Visibility(sleep ? Visibility::Visible : Visibility::Collapsed);
     if (!sleep) return;
     std::wstring left;
+    std::wstring spoken;
     if (sleep->kind == SleepKind::AfterTrack) {
-        left = tr(L"Sleep_LeftTrack");
+        left = spoken = tr(L"Sleep_LeftTrack");
     } else if (sleep->kind == SleepKind::AfterAlbum) {
-        left = tr(L"Sleep_LeftAlbum");
+        left = spoken = tr(L"Sleep_LeftAlbum");
     } else {
         const auto now =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         left = ui::formatTime(double(std::max<int64_t>(0, sleep->endsAt - now)) / 1000.0);
+        spoken = ui::format(L"Sleep_LeftTime", {left});
     }
     if (SleepText().Text() != left) {
         SleepText().Text(left);
-        const auto name = ui::format(L"Sleep_Left", {left});
-        Automation::AutomationProperties::SetName(SleepPanel(), name);
+        const auto name = ui::format(L"Sleep_Left", {spoken});
+        Automation::AutomationProperties::SetName(SleepText(), name);
         ToolTipService::SetToolTip(SleepPanel(), box_value(name));
     }
 }

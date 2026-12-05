@@ -8,6 +8,7 @@
 
 #include "MainWindow.xaml.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 
@@ -102,6 +103,10 @@ void MainWindow::showFileCheck(const FileCheckProgress& progress, std::optional<
         text = ui::format(L"FileCheck_Found",
                           {dayOf(progress.completed), std::wstring(ui::counted(L"FileCheck_Files", progress.problems))});
     if (FileCheckText().Text() != text) FileCheckText().Text(text);
+    FileCheckBar().Visibility(progress.running ? Visibility::Visible : Visibility::Collapsed);
+    FileCheckBar().IsIndeterminate(progress.total <= 0);
+    FileCheckBar().Maximum(double(std::max<int64_t>(progress.total, 1)));
+    FileCheckBar().Value(double(progress.checked));
     showingFileCheck_ = true;
     FileCheckMonthlySwitch().IsOn(progress.monthly);
     showingFileCheck_ = false;

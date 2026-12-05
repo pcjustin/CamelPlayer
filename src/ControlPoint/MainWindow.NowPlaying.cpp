@@ -122,6 +122,15 @@ void MainWindow::openNowPlaying(NowPlayingState state) {
     loadArtistBackdrop();
 }
 
+Media::Brush MainWindow::nowPlayingLampBrush() {
+    if (!ui::highContrast())
+        if (const auto dark = NowPlayingView().Resources().ThemeDictionaries().TryLookup(box_value(L"Default")))
+            if (const auto brush =
+                    dark.as<ResourceDictionary>().TryLookup(box_value(hstring(L"NowPlaying" + std::wstring(lampColor_)))))
+                return brush.as<Media::Brush>();
+    return ui::shapeBrush(ElementTheme::Dark, lampColor_);
+}
+
 void MainWindow::showFullScreen(bool fullScreen) {
     using Microsoft::UI::Windowing::AppWindowPresenterKind;
     if (fullScreen == (AppWindow().Presenter().Kind() == AppWindowPresenterKind::FullScreen)) return;

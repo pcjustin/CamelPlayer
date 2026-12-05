@@ -72,7 +72,8 @@ TEST_F(LibraryHealthTest, ListsWhatNeedsPuttingRight) {
 
     ASSERT_EQ(health.noCoverCount, 1);
     ASSERT_EQ(health.noCover.size(), 1U);
-    EXPECT_EQ(health.noCover[0].title, "Gaps") << "Whole has a cover.jpg";
+    EXPECT_EQ(health.noCover[0].album.title, "Gaps") << "Whole has a cover.jpg";
+    EXPECT_EQ(health.noCover[0].folder, "music › gaps");
 
     ASSERT_EQ(health.untaggedCount, 2);
     ASSERT_EQ(health.untagged.size(), 2U);
@@ -85,7 +86,8 @@ TEST_F(LibraryHealthTest, ListsWhatNeedsPuttingRight) {
 
     ASSERT_EQ(health.numberingCount, 1);
     ASSERT_EQ(health.numbering.size(), 1U);
-    EXPECT_EQ(health.numbering[0].album.title, "Gaps");
+    EXPECT_EQ(health.numbering[0].album.album.title, "Gaps");
+    EXPECT_EQ(health.numbering[0].album.folder, "music › gaps");
     EXPECT_EQ(health.numbering[0].missing, (std::vector<LibraryNumberGap>{{1, 3}}));
     EXPECT_EQ(health.numbering[0].repeated, (std::vector<LibraryNumberGap>{{1, 4}}));
 
@@ -132,9 +134,11 @@ TEST_F(LibraryHealthTest, TheReportCrossesTheServerApiWhole) {
     const auto health = libraryHealth(store);
     const auto read = nlohmann::json(health).get<LibraryHealth>();
     EXPECT_EQ(read.revision, health.revision);
-    EXPECT_EQ(read.noCover.size(), health.noCover.size());
+    ASSERT_EQ(read.noCover.size(), health.noCover.size());
+    EXPECT_EQ(read.noCover[0].folder, health.noCover[0].folder);
     ASSERT_EQ(read.numbering.size(), 1U);
     EXPECT_EQ(read.numbering[0].missing, health.numbering[0].missing);
+    EXPECT_EQ(read.numbering[0].album.folder, health.numbering[0].album.folder);
     EXPECT_EQ(read.untagged.size(), health.untagged.size());
     ASSERT_EQ(read.unreadable.size(), 2U);
     EXPECT_EQ(read.unreadable[0].damaged, health.unreadable[0].damaged);

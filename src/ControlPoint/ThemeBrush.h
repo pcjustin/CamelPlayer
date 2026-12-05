@@ -13,6 +13,8 @@
 
 namespace ui {
 
+bool highContrast();
+
 // The brush `key` in `theme` (Default: the Application's), or in high contrast while Windows uses it.
 winrt::Microsoft::UI::Xaml::Media::Brush themeBrush(winrt::Microsoft::UI::Xaml::ElementTheme theme, const wchar_t* key);
 // The brush `key` in the theme `element` shows.

@@ -668,6 +668,7 @@
   <data name="Sleep_Start" xml:space="preserve"><value>開始</value></data>
   <data name="Sleep_LeftTrack" xml:space="preserve"><value>播完這首</value></data>
   <data name="Sleep_LeftAlbum" xml:space="preserve"><value>播完這張專輯</value></data>
+  <data name="Sleep_LeftTime" xml:space="preserve"><value>{0}</value></data>
   <data name="Sleep_Left" xml:space="preserve"><value>睡眠計時器：{0}後暫停</value></data>
   <data name="Health_Duplicates" xml:space="preserve"><value>重複的曲目</value></data>
   <data name="Health_Identical" xml:space="preserve"><value>完全相同的檔案</value></data>

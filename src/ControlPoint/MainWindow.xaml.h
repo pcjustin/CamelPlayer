@@ -439,6 +439,7 @@ private:
     void showBackdrop();
     void redrawBackdrop();
     void showNowPlayingCover();
+    Microsoft::UI::Xaml::Media::Brush nowPlayingLampBrush();
     void showNowPlayingArtist(const std::vector<camel::server::LibraryNamePart>& parts,
                               const std::function<void(hstring const&)>& open);
     void fitNowPlayingArtist();
