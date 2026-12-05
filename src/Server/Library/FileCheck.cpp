@@ -24,6 +24,7 @@ constexpr const char* kRunKey = "file_check_run";         // when the check unde
 constexpr const char* kAutoKey = "file_check_auto";       // the check under way is the monthly one
 constexpr const char* kMonthlyKey = "file_check_monthly"; // checked again once a month
 constexpr const char* kCompletedKey = "file_check_completed";
+constexpr const char* kStoppedKey = "file_check_stopped";
 // The library's audio files whose storage can be read now.
 constexpr const char* kAudioFiles = " FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.available=1 AND "
                                     "EXISTS(SELECT 1 FROM roots r WHERE r.id=f.root_id AND r.online=1 AND r.removed IS NULL)";
@@ -42,6 +43,11 @@ void setState(sqlite::Database& db, const char* key, std::optional<int64_t> valu
 
 int64_t systemNow() {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+FileChecker::Options withClock(FileChecker::Options options) {
+    if (!options.now) options.now = systemNow;
+    return options;
 }
 
 } // namespace
@@ -111,9 +117,7 @@ std::vector<FileProblem> fileProblems(const LibraryStore& store) {
 }
 
 FileChecker::FileChecker(LibraryStore& store, Options options)
-    : store_(store), options_(std::move(options)), thread_([this](const std::stop_token& stop) { run(stop); }) {
-    if (!options_.now) options_.now = systemNow;
-}
+    : store_(store), options_(withClock(std::move(options))), thread_([this](const std::stop_token& stop) { run(stop); }) {}
 
 FileChecker::~FileChecker() {
     thread_.request_stop();
@@ -124,6 +128,7 @@ void FileChecker::check(bool start) {
     store_
         .write([&](sqlite::Database& db) {
             if (!start) {
+                if (stateOf(db, kRunKey)) setState(db, kStoppedKey, options_.now());
                 setState(db, kRunKey, std::nullopt);
                 setState(db, kAutoKey, std::nullopt);
                 return;
@@ -171,7 +176,8 @@ void FileChecker::run(const std::stop_token& stop) {
                 auto db = store_.openReader();
                 started = stateOf(db, kRunKey);
                 monthly = stateOf(db, kAutoKey) != 0;
-                const bool due = stateOf(db, kMonthlyKey) != 0 && options_.now() - stateOf(db, kCompletedKey) >= kMonth;
+                const auto last = std::max(stateOf(db, kCompletedKey), stateOf(db, kStoppedKey));
+                const bool due = stateOf(db, kMonthlyKey) != 0 && options_.now() - last >= kMonth;
                 if (!started && due && options_.playback().files.empty()) {
                     store_
                         .write([&](sqlite::Database& w) {
@@ -228,21 +234,19 @@ bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool m
     };
     for (const auto& file : files) {
         if (!running()) return false;
-        // Waits while playback needs the file's storage, or for the monthly check while anything plays.
-        const auto givingWay = [&] {
-            for (;;) {
-                if (stop.stop_requested()) return true;
-                const auto reads = options_.playback();
-                const bool wait = monthly ? !reads.files.empty() : backgroundPace(reads, file.path) == BackgroundPace::Wait;
-                if (!wait && store_.scanProgress().scans == 0) return false;
-                std::this_thread::sleep_for(std::chrono::milliseconds(200));
-            }
+        const auto mustGiveWay = [&] {
+            const auto reads = options_.playback();
+            const bool wait = monthly ? !reads.files.empty() : backgroundPace(reads, file.path) == BackgroundPace::Wait;
+            return wait || store_.scanProgress().scans > 0;
         };
-        if (givingWay()) return false;
+        while (mustGiveWay()) {
+            if (stop.stop_requested()) return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
         FileVerdict verdict;
         {
             const auto turn = library::diskTurns().turn(file.path);
-            verdict = checkFile(file.path, options_.decoders(), givingWay);
+            verdict = checkFile(file.path, options_.decoders(), [&] { return stop.stop_requested() || mustGiveWay(); });
         }
         if (verdict.cancelled) return false;
         std::error_code error;

@@ -1588,7 +1588,10 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                     file = db.lastInsertId();
                 } else {
                     const auto stored = library::storedVersion(old, 1);
-                    if (stored != entry.version) db.prepare("UPDATE files SET content_hash=NULL WHERE id=?").bind(1, file).run();
+                    if (stored != entry.version) {
+                        db.prepare("UPDATE files SET content_hash=NULL WHERE id=?").bind(1, file).run();
+                        db.prepare("DELETE FROM file_checks WHERE file_id=?").bind(1, file).run();
+                    }
                     sameAudio = stored.size == entry.version.size && stored.mtime == entry.version.mtime;
                     // A file changed on the disk is added again, as the scan reads it in again.
                     if (!sameAudio) {
