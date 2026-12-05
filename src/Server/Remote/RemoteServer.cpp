@@ -974,6 +974,14 @@ LibraryHealth RemoteServer::libraryHealth(const CancellationToken& token) const 
     return as<LibraryHealth>(impl_->call("libraryHealth", json::array(), token));
 }
 
+void RemoteServer::hideDuplicates(int64_t keep, const std::vector<int64_t>& hide) {
+    impl_->call("hideDuplicates", args(keep, hide), {});
+}
+
+void RemoteServer::showDuplicates(const std::vector<int64_t>& tracks) {
+    impl_->call("showDuplicates", args(tracks), {});
+}
+
 void RemoteServer::setRootOneAtATime(int64_t root, bool oneAtATime) {
     impl_->call("setRootOneAtATime", args(root, oneAtATime), {});
 }

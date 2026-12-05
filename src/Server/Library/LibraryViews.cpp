@@ -29,7 +29,9 @@ namespace camel::server {
 namespace {
 
 constexpr const char* kJoins = " JOIN files f ON f.id=t.file_id JOIN roots r ON r.id=f.root_id ";
-constexpr const char* kVisible = " f.available=1 AND r.online=1 AND r.removed IS NULL ";
+// A copy the user chose to hide among duplicates (OP-R148) is no longer listed.
+constexpr const char* kVisible = " f.available=1 AND r.online=1 AND r.removed IS NULL AND NOT EXISTS(SELECT 1 FROM "
+                                 "hidden_duplicates h WHERE h.path=f.path) ";
 constexpr const char* kDuration =
     "CASE WHEN t.sample_rate>0 THEN (coalesce(t.end_frame,t.total_frames,0)-t.start_frame)*1000/t.sample_rate ELSE 0 END";
 constexpr const char* kTrackColumns =
@@ -1061,6 +1063,41 @@ LibraryRootContents libraryRootContents(const LibraryStore& store, int64_t root)
     return {row.integer(0), row.integer(1), row.integer(2), row.integer(3)};
 }
 
+void hideDuplicates(LibraryStore& store, int64_t keep, const std::vector<int64_t>& hide) {
+    store
+        .write([&](sqlite::Database& db) {
+            auto path = db.prepare("SELECT f.path FROM tracks t JOIN files f ON f.id=t.file_id WHERE t.id=?");
+            if (!path.bind(1, keep).step()) throw std::invalid_argument("unknown track to keep");
+            const auto kept = path.text(0);
+            auto add = db.prepare("INSERT OR REPLACE INTO hidden_duplicates(path,kept) VALUES(?,?)");
+            for (const auto track : hide) {
+                if (track == keep) continue;
+                path.reset();
+                if (!path.bind(1, track).step()) continue;
+                const auto hidden = path.text(0);
+                path.reset();
+                add.reset();
+                add.bind(1, hidden).bind(2, kept).run();
+            }
+            db.exec("UPDATE library_revision SET value=value+1 WHERE id=1");
+        })
+        .get();
+}
+
+void showDuplicates(LibraryStore& store, const std::vector<int64_t>& tracks) {
+    store
+        .write([&](sqlite::Database& db) {
+            auto remove = db.prepare("DELETE FROM hidden_duplicates WHERE path=(SELECT f.path FROM tracks t JOIN files f ON "
+                                     "f.id=t.file_id WHERE t.id=?)");
+            for (const auto track : tracks) {
+                remove.reset();
+                remove.bind(1, track).run();
+            }
+            db.exec("UPDATE library_revision SET value=value+1 WHERE id=1");
+        })
+        .get();
+}
+
 LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const CancellationToken& token) {
     Query q(store, std::nullopt, token);
     LibraryHealth health;
@@ -1165,6 +1202,56 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
             health.unreadable.push_back(
                 {rows.integer(0), {}, rows.isNull(1) ? std::nullopt : std::optional(FileProblemKind(rows.integer(1)))});
     }
+    // Copies of one recording: by title and artist, then lengths within a second of the group's first.
+    {
+        auto rows =
+            q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration +
+                         ",coalesce(t.bits_per_sample,0),coalesce(t.sample_rate,0),f.size,coalesce(s.play_count,0),"
+                         "EXISTS(SELECT 1 FROM hidden_duplicates h WHERE h.path=f.path),f.content_hash,lower(trim(t.title)),"
+                         "lower(trim(t.artist)) FROM tracks t" +
+                         kJoins + kStats +
+                         "WHERE f.available=1 AND r.online=1 AND r.removed IS NULL AND trim(coalesce(t.title,''))<>'' AND "
+                         "trim(coalesce(t.artist,''))<>'' ORDER BY 20,21,13");
+        struct Pending {
+            LibraryDuplicateGroup group;
+            std::vector<std::vector<uint8_t>> hashes;
+            std::string title, artist;
+            int64_t first = 0;
+        } pending;
+        std::vector<LibraryDuplicateGroup> open, done;
+        const auto flush = [&] {
+            if (pending.group.copies.size() > 1) {
+                const auto& hashes = pending.hashes;
+                pending.group.identical =
+                    !hashes.front().empty() && std::ranges::all_of(hashes, [&](const auto& h) { return h == hashes.front(); });
+                const bool resolved =
+                    std::ranges::any_of(pending.group.copies, [](const LibraryDuplicate& c) { return c.hidden; });
+                (resolved ? done : open).push_back(std::move(pending.group));
+            }
+            pending = {};
+        };
+        while (rows.step()) {
+            LibraryDuplicate copy{trackRow(rows),   rows.integer(13), rows.integer(14),
+                                  rows.integer(15), rows.integer(16), rows.integer(17) != 0};
+            const auto title = rows.text(19), artist = rows.text(20);
+            if (title != pending.title || artist != pending.artist || copy.track.durationMs - pending.first >= 1000) {
+                flush();
+                pending.title = title;
+                pending.artist = artist;
+                pending.first = copy.track.durationMs;
+            }
+            pending.hashes.push_back(rows.isNull(18) ? std::vector<uint8_t>{} : rows.blob(18));
+            pending.group.copies.push_back(std::move(copy));
+        }
+        flush();
+        health.duplicatesCount = int64_t(open.size());
+        for (auto* groups : {&open, &done})
+            for (auto& group : *groups)
+                if (std::cmp_less(health.duplicates.size(), limit)) health.duplicates.push_back(std::move(group));
+    }
+    for (auto& group : health.duplicates)
+        for (auto& copy : group.copies)
+            copy.track.path = libraryStoredPath(q.db, copy.track.track.file).value_or(copy.track.path);
     for (auto& file : health.unreadable) file.path = libraryStoredPath(q.db, file.file).value_or(std::string());
     // Shown as the file's own spelling, not the library's key.
     for (auto& t : health.untagged) t.track.path = libraryStoredPath(q.db, t.track.track.file).value_or(t.track.path);

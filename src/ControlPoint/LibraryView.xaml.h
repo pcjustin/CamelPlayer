@@ -208,6 +208,7 @@ private:
     // Smart Playlists › Library health (OP-R149): what in the library needs putting right, read again as it changes.
     void loadHealth();
     void showHealth(const camel::server::LibraryHealth& health);
+    void showDuplicates(const std::vector<camel::server::LibraryDuplicateGroup>& groups, int64_t count);
     uint64_t healthRevision_ = 0;
     bool healthChecking_ = false;
     // The page of an artist or composer, or the albums of a genre or year.

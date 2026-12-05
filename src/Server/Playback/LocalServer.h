@@ -97,6 +97,8 @@ public:
     void checkFiles(bool start) override;
     void setFileCheckMonthly(bool monthly) override;
     LibraryHealth libraryHealth(const CancellationToken& token = {}) const override;
+    void hideDuplicates(int64_t keep, const std::vector<int64_t>& hide) override;
+    void showDuplicates(const std::vector<int64_t>& tracks) override;
     LibraryRootContents libraryRootContents(int64_t root) const override;
     LibraryScanProgress libraryScanProgress() const override;
     LoudnessProgress loudnessProgress() const override;

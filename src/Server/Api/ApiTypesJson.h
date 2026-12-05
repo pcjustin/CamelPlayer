@@ -175,8 +175,10 @@ CAMEL_JSON_STRUCT(LibraryNumberGap, disc, number)
 CAMEL_JSON_STRUCT(LibraryNumbering, album, missing, repeated)
 CAMEL_JSON_STRUCT(LibraryUntagged, track, album, title, artist, albumName)
 CAMEL_JSON_STRUCT(LibraryUnreadable, file, path, damaged)
-CAMEL_JSON_STRUCT(LibraryHealth, revision, noCoverCount, untaggedCount, numberingCount, unreadableCount, noCover, untagged,
-                  numbering, unreadable)
+CAMEL_JSON_STRUCT(LibraryDuplicate, track, bitsPerSample, sampleRate, size, plays, hidden)
+CAMEL_JSON_STRUCT(LibraryDuplicateGroup, identical, copies)
+CAMEL_JSON_STRUCT(LibraryHealth, revision, noCoverCount, untaggedCount, numberingCount, unreadableCount, duplicatesCount, noCover,
+                  untagged, numbering, unreadable, duplicates)
 // A Server of 0.6.1 sends no oneAtATime.
 inline void from_json(const nlohmann::json& j, LibraryRootInfo& r) {
     j.at("id").get_to(r.id);

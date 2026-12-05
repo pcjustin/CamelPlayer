@@ -657,7 +657,15 @@
   <data name="Health_Items" xml:space="preserve"><value>{0} 項待處理</value></data>
   <data name="Health_Items_One" xml:space="preserve"><value>{0} 項待處理</value></data>
   <data name="Health_OlderServer" xml:space="preserve"><value>這台電腦控制的那台執行的是較舊的 CamelPlayer，沒有這個頁面。更新那台電腦後就能看到媒體庫健康。</value></data>
-  <data name="Health_Nothing" xml:space="preserve"><value>沒有需要處理的項目：每張專輯都有封面，每首曲目都有標題、演出者、專輯和編號，每個檔案都能讀取。</value></data>
+  <data name="Health_Duplicates" xml:space="preserve"><value>重複的曲目</value></data>
+  <data name="Health_Identical" xml:space="preserve"><value>完全相同的檔案</value></data>
+  <data name="Health_Likely" xml:space="preserve"><value>可能是同一錄音：標題和演出者相同，長度相差不到一秒</value></data>
+  <data name="Health_KeepOnly" xml:space="preserve"><value>只保留這個</value></data>
+  <data name="Health_ShowAgain" xml:space="preserve"><value>重新顯示</value></data>
+  <data name="Health_Hidden" xml:space="preserve"><value>已從媒體庫隱藏</value></data>
+  <data name="Health_Plays" xml:space="preserve"><value>播放 {0} 次</value></data>
+  <data name="Health_Plays_One" xml:space="preserve"><value>播放 {0} 次</value></data>
+  <data name="Health_Nothing" xml:space="preserve"><value>沒有需要處理的項目：每張專輯都有封面，每首曲目都有標題、演出者、專輯和編號，每個檔案都能讀取，也沒有重複的錄音。</value></data>
   <data name="Nav_SmartNeverPlayed.Content" xml:space="preserve"><value>從未播放</value></data>
   <data name="Smart_PlayAll.Text" xml:space="preserve"><value>全部播放</value></data>
   <data name="Smart_Shuffle.Text" xml:space="preserve"><value>隨機播放</value></data>

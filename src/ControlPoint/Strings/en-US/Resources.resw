@@ -657,7 +657,15 @@ Details: {0}</value></data>
   <data name="Health_Items" xml:space="preserve"><value>{0} to put right</value></data>
   <data name="Health_Items_One" xml:space="preserve"><value>{0} to put right</value></data>
   <data name="Health_OlderServer" xml:space="preserve"><value>The computer this one controls runs an earlier CamelPlayer, without this page. Update it to see the library's health.</value></data>
-  <data name="Health_Nothing" xml:space="preserve"><value>Nothing to put right: every album has a cover, every track its title, artist, album and number, and every file reads.</value></data>
+  <data name="Health_Duplicates" xml:space="preserve"><value>Duplicate tracks</value></data>
+  <data name="Health_Identical" xml:space="preserve"><value>Identical files</value></data>
+  <data name="Health_Likely" xml:space="preserve"><value>Likely one recording: the same title and artist, their lengths within a second</value></data>
+  <data name="Health_KeepOnly" xml:space="preserve"><value>Keep only this</value></data>
+  <data name="Health_ShowAgain" xml:space="preserve"><value>Show again</value></data>
+  <data name="Health_Hidden" xml:space="preserve"><value>hidden from the library</value></data>
+  <data name="Health_Plays" xml:space="preserve"><value>{0} plays</value></data>
+  <data name="Health_Plays_One" xml:space="preserve"><value>{0} play</value></data>
+  <data name="Health_Nothing" xml:space="preserve"><value>Nothing to put right: every album has a cover, every track its title, artist, album and number, every file reads, and no recording is there twice.</value></data>
   <data name="Nav_SmartNeverPlayed.Content" xml:space="preserve"><value>Never played</value></data>
   <data name="Smart_PlayAll.Text" xml:space="preserve"><value>Play all</value></data>
   <data name="Smart_Shuffle.Text" xml:space="preserve"><value>Shuffle</value></data>

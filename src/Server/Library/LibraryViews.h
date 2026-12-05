@@ -250,15 +250,31 @@ struct LibraryUnreadable {
     std::string path;
     std::optional<FileProblemKind> damaged; // what the last file check found; none when the scan could not read it
 };
+// Files that are one recording (OP-R148): byte-identical copies, or tracks of one title and artist whose lengths differ by
+// under a second, as other encodings and rips of it are.
+struct LibraryDuplicate {
+    LibraryTrackRow track;
+    int64_t bitsPerSample = 0, sampleRate = 0, size = 0, plays = 0;
+    bool hidden = false; // hidden from the library by the user's choice
+};
+struct LibraryDuplicateGroup {
+    bool identical = false; // every copy has the same bytes
+    std::vector<LibraryDuplicate> copies;
+};
 struct LibraryHealth {
     uint64_t revision = 0;
     int64_t noCoverCount = 0, untaggedCount = 0, numberingCount = 0, unreadableCount = 0;
+    int64_t duplicatesCount = 0;                   // groups of which no copy is hidden yet
+    std::vector<LibraryDuplicateGroup> duplicates; // those first, then the groups already put right
     std::vector<LibraryAlbum> noCover;
     std::vector<LibraryUntagged> untagged;
     std::vector<LibraryNumbering> numbering;
     std::vector<LibraryUnreadable> unreadable;
 };
 LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit = 200, const CancellationToken& token = {});
+// Hides the tracks `hide` from every listing, `keep` kept in their place; no file is deleted, and showDuplicates undoes it.
+void hideDuplicates(LibraryStore& store, int64_t keep, const std::vector<int64_t>& hide);
+void showDuplicates(LibraryStore& store, const std::vector<int64_t>& tracks);
 
 // Shows the names and root locations scans recorded, without reading the music storage.
 LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64_t> folder, const CancellationToken& token = {});

@@ -3816,6 +3816,12 @@ void LocalServer::setFileCheckMonthly(bool monthly) {
 LibraryHealth LocalServer::libraryHealth(const CancellationToken& token) const {
     return camel::server::libraryHealth(impl_->library(), 200, token);
 }
+void LocalServer::hideDuplicates(int64_t keep, const std::vector<int64_t>& hide) {
+    camel::server::hideDuplicates(impl_->library(), keep, hide);
+}
+void LocalServer::showDuplicates(const std::vector<int64_t>& tracks) {
+    camel::server::showDuplicates(impl_->library(), tracks);
+}
 
 LibraryRootContents LocalServer::libraryRootContents(int64_t root) const {
     return camel::server::libraryRootContents(impl_->library(), root);

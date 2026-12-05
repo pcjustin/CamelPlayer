@@ -608,6 +608,9 @@ public:
     virtual void setFileCheckMonthly(bool monthly) = 0;
     // What in the library needs putting right (OP-R149), for a Server that serves "libraryHealth".
     virtual LibraryHealth libraryHealth(const CancellationToken& token = {}) const = 0;
+    // Copies of one recording hidden from the library, `keep` kept, and shown again (OP-R148, LibraryViews.h).
+    virtual void hideDuplicates(int64_t keep, const std::vector<int64_t>& hide) = 0;
+    virtual void showDuplicates(const std::vector<int64_t>& tracks) = 0;
     virtual LibraryRootContents libraryRootContents(int64_t root) const = 0;
     virtual LibraryScanProgress libraryScanProgress() const = 0;
     // How far loudness analysis for ReplayGain has come (docs/Plan.md §5.9).

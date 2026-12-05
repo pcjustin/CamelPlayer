@@ -17,7 +17,9 @@ namespace {
 // With at least 2% of the rows matching, a walk to row kWalkRows reads about 10k rows; deeper pages order every match.
 constexpr int64_t kHits = 2000, kWalkRows = 200;
 
-constexpr const char* kVisibleTrack = " f.available=1 AND r.online=1 ";
+// A copy the user chose to hide among duplicates (OP-R148) is no longer listed.
+constexpr const char* kVisibleTrack =
+    " f.available=1 AND r.online=1 AND NOT EXISTS(SELECT 1 FROM hidden_duplicates h WHERE h.path=f.path) ";
 // What tracks_fts indexes, matched as the trigram phrase matches it: a substring of the normalized text in ?1.
 constexpr const char* kTextMatch =
     " (instr(coalesce(t.title_norm,t.title,''),?1)>0 OR instr(coalesce(t.album_norm,t.album,''),?1)>0 "
@@ -27,7 +29,8 @@ constexpr const char* kFtsTracks = " FROM tracks_fts JOIN tracks t ON t.id=track
                                    "JOIN files f ON f.id=t.file_id JOIN roots r ON r.id=f.root_id ";
 constexpr const char* kArtistFtsTracks = " FROM track_artists_fts JOIN tracks t ON t.id=track_artists_fts.rowid "
                                          "JOIN files f ON f.id=t.file_id JOIN roots r ON r.id=f.root_id ";
-constexpr const char* kVisible = " f.available=1 AND r.online=1 ";
+constexpr const char* kVisible =
+    " f.available=1 AND r.online=1 AND NOT EXISTS(SELECT 1 FROM hidden_duplicates h WHERE h.path=f.path) ";
 
 // How well a normalized name matches the normalized query in ?4: all of it, its start, the start of a word, elsewhere.
 // Results rank by it where every match is ordered anyway; a walk keeps the sort order, which ranking would have to read

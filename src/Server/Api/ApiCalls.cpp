@@ -176,6 +176,16 @@ const std::map<std::string, Handler, std::less<>>& calls() {
         {"fileCheckProgress", [](IServer& s, const json&, const auto&) { return json(s.fileCheckProgress()); }},
         {"fileProblems", [](IServer& s, const json&, const auto&) { return json(s.fileProblems()); }},
         {"libraryHealth", [](IServer& s, const json&, const CancellationToken& t) { return json(s.libraryHealth(t)); }},
+        {"hideDuplicates",
+         [](IServer& s, const json& a, const auto&) {
+             s.hideDuplicates(arg<int64_t>(a, 0), arg<std::vector<int64_t>>(a, 1));
+             return json();
+         }},
+        {"showDuplicates",
+         [](IServer& s, const json& a, const auto&) {
+             s.showDuplicates(arg<std::vector<int64_t>>(a, 0));
+             return json();
+         }},
         {"checkFiles",
          [](IServer& s, const json& a, const auto&) {
              s.checkFiles(arg<bool>(a, 0));

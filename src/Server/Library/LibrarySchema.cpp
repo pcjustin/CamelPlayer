@@ -576,6 +576,8 @@ INSERT INTO track_tags(track_id,field,position,value,sort_source)
                     "checked_at INTEGER NOT NULL, run INTEGER NOT NULL, problem INTEGER, detail TEXT);"
                     "CREATE INDEX file_checks_run ON file_checks(run);");
         },
+        // Copies hidden among duplicates by the user (OP-R148), kept by the file's path with the copy kept in their place.
+        [](sqlite::Database& db) { db.exec("CREATE TABLE hidden_duplicates(path TEXT PRIMARY KEY, kept TEXT NOT NULL);"); },
     };
     return migrations;
 }

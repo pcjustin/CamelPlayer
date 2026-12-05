@@ -1212,7 +1212,9 @@ void LibraryView::showHealth(const LibraryHealth& health) {
         }
         section(L"Health_Unreadable", health.unreadableCount, health.unreadable.size(), rows, std::move(actions));
     }
-    const int64_t total = health.noCoverCount + health.untaggedCount + health.numberingCount + health.unreadableCount;
+    if (!health.duplicates.empty()) showDuplicates(health.duplicates, health.duplicatesCount);
+    const int64_t total =
+        health.noCoverCount + health.untaggedCount + health.numberingCount + health.unreadableCount + health.duplicatesCount;
     HeaderDetail().Text(total ? ui::counted(L"Health_Items", total) : hstring{});
     if (!total) {
         TextBlock nothing;
@@ -1220,6 +1222,104 @@ void LibraryView::showHealth(const LibraryHealth& health) {
         nothing.TextWrapping(TextWrapping::Wrap);
         nothing.Foreground(secondary);
         sections.Append(nothing);
+    }
+}
+
+// Each group's copies side by side, with what tells them apart, to keep one; a group put right shows its hidden copies, each
+// to show again. Nothing is deleted.
+void LibraryView::showDuplicates(const std::vector<LibraryDuplicateGroup>& groups, int64_t count) {
+    auto sections = HealthSections().Children();
+    const auto secondary = ui::themeBrush(ActualTheme(), L"TextFillColorSecondaryBrush");
+    TextBlock header;
+    header.Text(tr(L"Health_Duplicates") + L" · " + to_hstring(count));
+    header.Style(Application::Current()
+                     .Resources()
+                     .Lookup(box_value(L"BodyStrongTextBlockStyle"))
+                     .as<winrt::Microsoft::UI::Xaml::Style>());
+    header.Margin(ThicknessHelper::FromLengths(0, 12, 0, 0));
+    Automation::AutomationProperties::SetHeadingLevel(header, Automation::Peers::AutomationHeadingLevel::Level2);
+    sections.Append(header);
+    for (const auto& group : groups) {
+        StackPanel panel;
+        panel.Spacing(4);
+        panel.Padding(ThicknessHelper::FromLengths(0, 8, 0, 4));
+        const auto& first = group.copies.front().track;
+        TextBlock title;
+        title.Text(ui::utf8(first.title) + L" \x2014 " + ui::utf8(first.artist));
+        panel.Children().Append(title);
+        TextBlock kind;
+        kind.Text(tr(group.identical ? L"Health_Identical" : L"Health_Likely"));
+        kind.Foreground(secondary);
+        kind.TextWrapping(TextWrapping::Wrap);
+        panel.Children().Append(kind);
+        const bool settled = std::ranges::any_of(group.copies, [](const LibraryDuplicate& c) { return c.hidden; });
+        std::vector<int64_t> ids;
+        ids.reserve(group.copies.size());
+        for (const auto& copy : group.copies) ids.push_back(copy.track.id);
+        for (const auto& copy : group.copies) {
+            Grid row;
+            row.ColumnSpacing(12);
+            row.Padding(ThicknessHelper::FromLengths(12, 0, 0, 0));
+            row.ColumnDefinitions().Append(ColumnDefinition());
+            ColumnDefinition buttonColumn;
+            buttonColumn.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(buttonColumn);
+            StackPanel lines;
+            wchar_t size[32]{};
+            swprintf_s(size, L"%.1f MB", double(copy.size) / (1024.0 * 1024.0));
+            std::wstring what = std::wstring(formatLabel({copy.track.format, copy.bitsPerSample, copy.sampleRate, 1})) + L" · " +
+                                size + L" · " + std::wstring(ui::counted(L"Health_Plays", copy.plays));
+            if (copy.hidden) what += L" · " + std::wstring(tr(L"Health_Hidden"));
+            TextBlock top;
+            top.Text(hstring(what));
+            lines.Children().Append(top);
+            TextBlock path;
+            path.Text(ui::utf8(copy.track.path));
+            path.TextTrimming(TextTrimming::CharacterEllipsis);
+            path.Foreground(secondary);
+            ToolTipService::SetToolTip(path, box_value(ui::utf8(copy.track.path)));
+            lines.Children().Append(path);
+            row.Children().Append(lines);
+            Button act;
+            act.VerticalAlignment(VerticalAlignment::Center);
+            Grid::SetColumn(act, 1);
+            if (!settled) {
+                act.Content(box_value(tr(L"Health_KeepOnly")));
+                act.Click([this, keep = copy.track.id, ids](auto&&, auto&&) {
+                    background([this, server = server_, keep, ids] {
+                        try {
+                            server->hideDuplicates(keep, ids);
+                        } catch (const std::exception& e) {
+                            camel::log::warn("duplicates: %s", e.what());
+                        }
+                        return std::function<void()>([this] {
+                            if (current_.mode == Mode::Health) loadHealth();
+                        });
+                    });
+                });
+                row.Children().Append(act);
+            } else if (copy.hidden) {
+                act.Content(box_value(tr(L"Health_ShowAgain")));
+                act.Click([this, id = copy.track.id](auto&&, auto&&) {
+                    background([this, server = server_, id] {
+                        try {
+                            server->showDuplicates({id});
+                        } catch (const std::exception& e) {
+                            camel::log::warn("duplicates: %s", e.what());
+                        }
+                        return std::function<void()>([this] {
+                            if (current_.mode == Mode::Health) loadHealth();
+                        });
+                    });
+                });
+                row.Children().Append(act);
+            }
+            Automation::AutomationProperties::SetName(
+                act, (act.Content() ? unbox_value_or<hstring>(act.Content(), L"") : hstring{}) + L", " + path.Text());
+            Automation::AutomationProperties::SetName(row, hstring(what) + L", " + path.Text());
+            panel.Children().Append(row);
+        }
+        sections.Append(panel);
     }
 }
 
