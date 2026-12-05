@@ -252,6 +252,26 @@ std::vector<std::wstring> pickMusicFolders(HWND owner) {
     return folders;
 }
 
+void hideSelectionIndicators(DependencyObject const& at) {
+    const int32_t count = Media::VisualTreeHelper::GetChildrenCount(at);
+    for (int32_t i = 0; i < count; ++i) {
+        const auto child = Media::VisualTreeHelper::GetChild(at, i);
+        if (const auto element = child.try_as<FrameworkElement>(); element && element.Name() == L"SelectionIndicator")
+            element.Opacity(0);
+        hideSelectionIndicators(child);
+    }
+}
+
+void clearSelection(NavigationView const& nav) {
+    nav.SelectedItem(nullptr);
+    nav.DispatcherQueue().TryEnqueue(Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [weak = make_weak(nav)] {
+        const auto view = weak.get();
+        if (!view || view.SelectedItem()) return;
+        for (const auto& item : view.MenuItems())
+            if (const auto container = item.try_as<DependencyObject>()) hideSelectionIndicators(container);
+    });
+}
+
 } // namespace
 
 void MainWindow::InitializeComponent() {
@@ -436,7 +456,7 @@ void MainWindow::InitializeComponent() {
     // Like "View all", an album or artist opened from Home or Listening keeps Albums unselected and Back returns to
     // that page.
     const auto leaveHome = [this] {
-        Nav().SelectedItem(nullptr);
+        clearSelection(Nav());
         Home().Visibility(Visibility::Collapsed);
         Library().Visibility(Visibility::Visible);
         return [this, tag = shownTag_] { returnToPage(tag); };
@@ -1484,7 +1504,7 @@ void MainWindow::selectPage(hstring const& tag) {
 void MainWindow::viewAll(hstring const& list, hstring const& title, ui::BrowseFetch fetch) {
     auto server = server_;
     const auto back = [this, tag = shownTag_] { returnToPage(tag); };
-    Nav().SelectedItem(nullptr);
+    clearSelection(Nav());
     Home().Visibility(Visibility::Collapsed);
     Library().Visibility(Visibility::Visible);
     auto view = get_self<LibraryView>(Library());
@@ -2204,7 +2224,7 @@ void MainWindow::showSearchResults(hstring const& query) {
     openNowPlaying(ui::NowPlayingState::Closed);
     // Back returns to the page the search started from, such as Settings.
     auto leave = openLibraryOverPage();
-    Nav().SelectedItem(nullptr);
+    clearSelection(Nav());
     get_self<LibraryView>(Library())->showSearch(query, std::move(leave));
 }
 
@@ -2241,7 +2261,7 @@ void MainWindow::returnToPage(hstring const& tag) {
 std::function<void()> MainWindow::openLibraryOverPage() {
     if (Library().Visibility() == Visibility::Visible) return nullptr;
     const hstring tag = shownTag_;
-    Nav().SelectedItem(nullptr);
+    clearSelection(Nav());
     SettingsPanel().Visibility(Visibility::Collapsed);
     PlaceholderPanel().Visibility(Visibility::Collapsed);
     Home().Visibility(Visibility::Collapsed);
