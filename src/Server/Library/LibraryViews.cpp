@@ -30,8 +30,12 @@ namespace {
 
 constexpr const char* kJoins = " JOIN files f ON f.id=t.file_id JOIN roots r ON r.id=f.root_id ";
 // A copy the user chose to hide among duplicates (OP-R148) is no longer listed.
-constexpr const char* kVisible = " f.available=1 AND r.online=1 AND r.removed IS NULL AND NOT EXISTS(SELECT 1 FROM "
-                                 "hidden_duplicates h WHERE h.path=f.path) ";
+constexpr const char* kHiddenDuplicate =
+    "EXISTS(SELECT 1 FROM hidden_duplicates h JOIN files k ON k.path=h.kept AND k.available=1 JOIN roots kr ON "
+    "kr.id=k.root_id AND kr.online=1 AND kr.removed IS NULL WHERE h.path=f.path)";
+constexpr const char* kVisible = " f.available=1 AND r.online=1 AND r.removed IS NULL AND NOT "
+                                 "EXISTS(SELECT 1 FROM hidden_duplicates h JOIN files k ON k.path=h.kept AND k.available=1 "
+                                 "JOIN roots kr ON kr.id=k.root_id AND kr.online=1 AND kr.removed IS NULL WHERE h.path=f.path) ";
 constexpr const char* kDuration =
     "CASE WHEN t.sample_rate>0 THEN (coalesce(t.end_frame,t.total_frames,0)-t.start_frame)*1000/t.sample_rate ELSE 0 END";
 constexpr const char* kTrackColumns =
@@ -1158,10 +1162,11 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
                 flush();
                 albumId = a;
                 disc = 0;
+                last = 0;
             }
             if (d != disc) {
                 disc = d;
-                last = 0;
+                if (n <= last) last = 0;
                 repeatedLast = false;
             }
             if (n == last) {
@@ -1214,8 +1219,8 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
     {
         auto rows =
             q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration +
-                         ",coalesce(t.bits_per_sample,0),coalesce(t.sample_rate,0),f.size,coalesce(s.play_count,0),"
-                         "EXISTS(SELECT 1 FROM hidden_duplicates h WHERE h.path=f.path),f.content_hash,lower(trim(t.title)),"
+                         ",coalesce(t.bits_per_sample,0),coalesce(t.sample_rate,0),f.size,coalesce(s.play_count,0)," +
+                         kHiddenDuplicate + ",f.content_hash,lower(trim(t.title)),"
                          "lower(trim(t.artist)) FROM tracks t" +
                          kJoins + kStats +
                          "WHERE f.available=1 AND r.online=1 AND r.removed IS NULL AND trim(coalesce(t.title,''))<>'' AND "

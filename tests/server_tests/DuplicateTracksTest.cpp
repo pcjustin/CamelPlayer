@@ -112,3 +112,23 @@ TEST_F(DuplicateTracksTest, AHiddenCopyLeavesTheListingsUntilShownAgain) {
     EXPECT_EQ(trackCount(store), 5);
     EXPECT_EQ(libraryHealth(store).duplicatesCount, 1);
 }
+
+TEST_F(DuplicateTracksTest, AHiddenCopyShowsAgainOnceTheCopyKeptIsGone) {
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto copies = libraryHealth(store).duplicates.at(0).copies;
+    const auto hires = std::ranges::find_if(copies, [](const LibraryDuplicate& c) { return c.bitsPerSample == 24; });
+    ASSERT_NE(hires, copies.end());
+    std::vector<int64_t> others;
+    for (const auto& c : copies)
+        if (c.track.id != hires->track.id) others.push_back(c.track.id);
+    hideDuplicates(store, hires->track.id, others);
+    ASSERT_EQ(trackCount(store), 3);
+    fs::remove(dir / "music" / "hires" / "song.flac");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    EXPECT_EQ(trackCount(store), 4) << "the two copies hidden for the hi-res file are listed again";
+    const auto health = libraryHealth(store);
+    EXPECT_EQ(health.duplicatesCount, 1) << "the two left are duplicates again";
+}
