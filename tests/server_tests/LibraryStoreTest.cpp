@@ -79,30 +79,13 @@ TEST(LibraryStore, CreatesCurrentSchemaWithWalAndForeignKeys) {
     EXPECT_EQ(store.report().migratedFrom, 0);
     auto db = store.openReader();
     EXPECT_EQ(db.userVersion(), int(libraryMigrations().size()));
-    EXPECT_EQ(tables(db), (std::set<std::string>{"album_merges",
-                                                 "albums",
-                                                 "app_state",
-                                                 "artist_pictures",
-                                                 "change_log",
-                                                 "covers",
-                                                 "favorite_names",
-                                                 "files",
-                                                 "folders",
-                                                 "library_revision",
-                                                 "play_events",
-                                                 "playlist_items",
-                                                 "playlists",
-                                                 "queue",
-                                                 "roots",
-                                                 "stats",
-                                                 "track_artists_fts",
-                                                 "track_corrections",
-                                                 "track_pairs",
-                                                 "track_tags",
-                                                 "track_values",
-                                                 "tracks",
-                                                 "tracks_fts",
-                                                 "waveforms"}));
+    EXPECT_EQ(
+        tables(db),
+        (std::set<std::string>{
+            "album_merges", "albums", "app_state",  "artist_pictures",   "change_log",        "covers",         "favorite_names",
+            "file_checks",  "files",  "folders",    "library_revision",  "play_events",       "playlist_items", "playlists",
+            "queue",        "roots",  "stats",      "track_artists_fts", "track_corrections", "track_pairs",    "track_tags",
+            "track_values", "tracks", "tracks_fts", "waveforms"}));
     auto mode = db.prepare("PRAGMA journal_mode");
     ASSERT_TRUE(mode.step());
     EXPECT_EQ(mode.text(0), "wal");

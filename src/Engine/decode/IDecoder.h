@@ -46,6 +46,11 @@ public:
     virtual void followsOn(const std::filesystem::path& /*previous*/) {}
 };
 
+// What a FLAC's check against its STREAMINFO reports at its end: fewer frames than it declares, or audio that differs
+// from its MD5.
+inline constexpr std::string_view kFlacCutShort = "FLAC frame count does not match STREAMINFO";
+inline constexpr std::string_view kFlacMd5Mismatch = "FLAC MD5 mismatch";
+
 // Opens `path` with the chosen decoder. Lossy formats decode to 24-bit PCM.
 // Throws Error (FileOpen / UnsupportedStream / DecodeFailed).
 std::unique_ptr<IDecoder> openDecoder(DecoderKind kind, const std::filesystem::path& path);

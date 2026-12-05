@@ -84,6 +84,10 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnAlbumLinkClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnSliderValueChanged(Windows::Foundation::IInspectable const&,
                               Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
+    winrt::fire_and_forget OnFileCheckClick(Windows::Foundation::IInspectable const&,
+                                            Microsoft::UI::Xaml::RoutedEventArgs const&);
+    winrt::fire_and_forget OnFileCheckMonthlyToggled(Windows::Foundation::IInspectable const&,
+                                                     Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnNavItemInvoked(Microsoft::UI::Xaml::Controls::NavigationView const&,
                           Microsoft::UI::Xaml::Controls::NavigationViewItemInvokedEventArgs const& e);
     void OnNavSelectionChanged(Microsoft::UI::Xaml::Controls::NavigationView const&,
@@ -366,6 +370,14 @@ private:
     camel::server::Snapshot shown_; // the snapshot last applied
     std::vector<camel::server::LibraryRootInfo> roots_;
     bool showingRoot_ = false; // the switch shows the folder chosen, which changes nothing
+    // Settings › Library › Check files (MainWindow.FileCheck.cpp).
+    winrt::fire_and_forget refreshFileCheck();
+    void showFileCheck(const camel::server::FileCheckProgress& progress,
+                       std::optional<std::vector<camel::server::FileProblem>> problems);
+    std::optional<camel::server::FileCheckProgress> shownFileCheck_;
+    bool fileCheckReading_ = false;
+    bool showingFileCheck_ = false; // the switch shows the Server's choice, which changes nothing
+    int fileCheckTicks_ = 0;
     Microsoft::UI::Dispatching::DispatcherQueueTimer uiTimer_{nullptr};
     Microsoft::UI::Dispatching::DispatcherQueueTimer seekTimer_{nullptr};
     Microsoft::UI::Dispatching::DispatcherQueueTimer eqTimer_{nullptr};

@@ -954,6 +954,22 @@ std::vector<LibraryRootInfo> RemoteServer::libraryRoots() const {
     return as<std::vector<LibraryRootInfo>>(impl_->call("libraryRoots", json::array(), {}));
 }
 
+FileCheckProgress RemoteServer::fileCheckProgress() const {
+    return as<FileCheckProgress>(impl_->call("fileCheckProgress", json::array(), {}));
+}
+
+std::vector<FileProblem> RemoteServer::fileProblems() const {
+    return as<std::vector<FileProblem>>(impl_->call("fileProblems", json::array(), {}));
+}
+
+void RemoteServer::checkFiles(bool start) {
+    impl_->call("checkFiles", args(start), {});
+}
+
+void RemoteServer::setFileCheckMonthly(bool monthly) {
+    impl_->call("setFileCheckMonthly", args(monthly), {});
+}
+
 void RemoteServer::setRootOneAtATime(int64_t root, bool oneAtATime) {
     impl_->call("setRootOneAtATime", args(root, oneAtATime), {});
 }

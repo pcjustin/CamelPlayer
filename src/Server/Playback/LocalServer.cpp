@@ -373,6 +373,13 @@ public:
                 return playingTracks_;
             };
             loudness_ = std::make_unique<LoudnessAnalyzer>(*library_, std::move(loudness));
+            FileChecker::Options check;
+            check.decoders = [this] {
+                std::lock_guard lock(loudnessMutex_);
+                return loudnessDecoders_;
+            };
+            check.playback = [this] { return playbackReads(); };
+            fileChecker_ = std::make_unique<FileChecker>(*library_, std::move(check));
             pictureFinder_ = std::jthread([this](const std::stop_token& stop) { findArtistPicturesInBackground(stop); });
         }
         if (library_ && [&] {
@@ -436,6 +443,7 @@ public:
         const bool working = worker_.joinable();
         if (working) queueSaved_.get_future().wait();
         release(loudness_);
+        release(fileChecker_);
         release(libraryMonitor_);
         coverWarmer_ = {};
         pictureFinder_ = {};
@@ -709,6 +717,12 @@ public:
     LibraryStore& library() const {
         if (!library_) throw std::runtime_error("library is not configured");
         return *library_;
+    }
+
+    FileChecker& fileChecker() const {
+        std::shared_lock parts(partsMutex_);
+        if (!fileChecker_) throw std::runtime_error("no library");
+        return *fileChecker_;
     }
 
     LoudnessProgress loudnessProgress() const {
@@ -3518,6 +3532,7 @@ private:
     _Guarded_by_(loudnessMutex_) WaveformSettings waveformSettings_;
     _Guarded_by_(loudnessMutex_) std::vector<LoudnessAnalyzer::PlayingTrack> playingTracks_;
     std::unique_ptr<LoudnessAnalyzer> loudness_; // uses the four above, library_ and engine_
+    std::unique_ptr<FileChecker> fileChecker_;   // uses loudnessDecoders_, library_ and engine_
     std::optional<sqlite::Database> libraryReader_;
     mutable std::mutex readsMutex_; // each zone's queuedRead
     uint64_t marks_ = 0;
@@ -3785,6 +3800,18 @@ void LocalServer::setTrackDisc(const std::vector<int64_t>& tracks, std::optional
 }
 bool LocalServer::albumHasSplit(int64_t album) const {
     return camel::server::albumHasSplit(impl_->library(), album);
+}
+FileCheckProgress LocalServer::fileCheckProgress() const {
+    return impl_->fileChecker().progress();
+}
+std::vector<FileProblem> LocalServer::fileProblems() const {
+    return camel::server::fileProblems(impl_->library());
+}
+void LocalServer::checkFiles(bool start) {
+    impl_->fileChecker().check(start);
+}
+void LocalServer::setFileCheckMonthly(bool monthly) {
+    impl_->fileChecker().setMonthly(monthly);
 }
 
 LibraryRootContents LocalServer::libraryRootContents(int64_t root) const {

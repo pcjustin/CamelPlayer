@@ -773,6 +773,10 @@ void MainWindow::refreshFromServer() {
     }
     refreshFailed_ = false;
     // Who is paired and connected, while Settings shows it.
+    if (SettingsPanel().Visibility() == Visibility::Visible && ++fileCheckTicks_ >= 8) {
+        fileCheckTicks_ = 0;
+        refreshFileCheck();
+    }
     if (settings_.allowControl && SettingsPanel().Visibility() == Visibility::Visible && ++computersTicks_ >= 20) {
         computersTicks_ = 0;
         refreshComputers();
@@ -1491,6 +1495,7 @@ void MainWindow::showPage(hstring const& tag) {
     PlaceholderPanel().Visibility(placeholder ? Visibility::Visible : Visibility::Collapsed);
     if (tag == L"settings") {
         refreshRoots();
+        refreshFileCheck();
         showDataLocation();
         AboutVersionText().Text(L"CamelPlayer " CAMEL_VERSION_STRING);
     }

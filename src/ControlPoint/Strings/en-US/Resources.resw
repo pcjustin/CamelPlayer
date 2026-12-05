@@ -230,6 +230,22 @@
   <data name="Settings_RemoveFolder.Content" xml:space="preserve"><value>Remove folder</value></data>
   <data name="Settings_OneAtATime.Header" xml:space="preserve"><value>Read one file at a time</value></data>
   <data name="Settings_OneAtATimeNote.Text" xml:space="preserve"><value>Quiet reading for a hard disk: covers, fingerprints and analysis take turns with the scan instead of reading beside it. On by itself for a hard disk in this computer; turn it on for a NAS of hard disks that is loud while scanning. Slower on a NAS or an SSD.</value></data>
+  <data name="FileCheck_Header.Text" xml:space="preserve"><value>Check files</value></data>
+  <data name="FileCheck_Note.Text" xml:space="preserve"><value>Reads every file to its end as playback would, and compares each FLAC with the checksum it keeps, to find files a failing disk or a network share damaged or cut short. Nothing is changed. It gives way to playback and goes on where it stopped.</value></data>
+  <data name="FileCheck_Now" xml:space="preserve"><value>Check files now</value></data>
+  <data name="FileCheck_Stop" xml:space="preserve"><value>Stop checking</value></data>
+  <data name="FileCheck_Monthly.Header" xml:space="preserve"><value>Check again every month while nothing plays</value></data>
+  <data name="FileCheck_List.AutomationProperties.Name" xml:space="preserve"><value>Files with problems</value></data>
+  <data name="FileCheck_Running" xml:space="preserve"><value>Checking: {0} of {1} files</value></data>
+  <data name="FileCheck_Never" xml:space="preserve"><value>Not checked yet</value></data>
+  <data name="FileCheck_AllSound" xml:space="preserve"><value>Checked {0}: every file reads to its end</value></data>
+  <data name="FileCheck_Found" xml:space="preserve"><value>Checked {0}: {1} with problems</value></data>
+  <data name="FileCheck_Files" xml:space="preserve"><value>{0} files</value></data>
+  <data name="FileCheck_Files_One" xml:space="preserve"><value>{0} file</value></data>
+  <data name="FileCheck_Unreadable" xml:space="preserve"><value>Cannot be opened</value></data>
+  <data name="FileCheck_Damaged" xml:space="preserve"><value>Stops before its end: damaged or cut short</value></data>
+  <data name="FileCheck_CutShort" xml:space="preserve"><value>Shorter than its length says: cut short</value></data>
+  <data name="FileCheck_ChecksumMismatch" xml:space="preserve"><value>Its audio does not match the checksum it keeps</value></data>
   <data name="Settings_OneAtATimeMark" xml:space="preserve"><value>one file at a time</value></data>
   <data name="Settings_FolderOffline" xml:space="preserve"><value>offline</value></data>
   <data name="Settings_RemoveFolderTitle" xml:space="preserve"><value>Remove “{0}” from the library?</value></data>

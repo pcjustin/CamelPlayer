@@ -92,6 +92,10 @@ public:
     void undoSplit(int64_t album) override;
     void setTrackDisc(const std::vector<int64_t>& tracks, std::optional<int64_t> disc) override;
     bool albumHasSplit(int64_t album) const override;
+    FileCheckProgress fileCheckProgress() const override;
+    std::vector<FileProblem> fileProblems() const override;
+    void checkFiles(bool start) override;
+    void setFileCheckMonthly(bool monthly) override;
     LibraryRootContents libraryRootContents(int64_t root) const override;
     LibraryScanProgress libraryScanProgress() const override;
     LoudnessProgress loudnessProgress() const override;

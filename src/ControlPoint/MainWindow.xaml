@@ -228,6 +228,20 @@
                                     <Button x:Uid="Settings_RemoveFolder" Click="OnRemoveFolderClick" />
                                     <Button x:Name="ScanNowButton" x:Uid="Settings_ScanNow" Click="OnScanNowClick" />
                                 </StackPanel>
+                                <!-- Every file read whole on the Server, to find those damaged or cut short; nothing is changed. -->
+                                <StackPanel x:Name="FileCheckPanel" Spacing="8" Visibility="Collapsed">
+                                    <TextBlock x:Uid="FileCheck_Header" Style="{StaticResource GroupHeaderStyle}" />
+                                    <TextBlock x:Uid="FileCheck_Note" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <Button x:Name="FileCheckButton" Click="OnFileCheckClick" />
+                                        <TextBlock x:Name="FileCheckText" VerticalAlignment="Center" TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="FileCheckMonthlySwitch" x:Uid="FileCheck_Monthly" Toggled="OnFileCheckMonthlyToggled" />
+                                    <ListView x:Name="FileProblemList" x:Uid="FileCheck_List" SelectionMode="None" MaxHeight="300" CornerRadius="4"
+                                              BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Visibility="Collapsed" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 

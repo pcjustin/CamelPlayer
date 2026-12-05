@@ -149,6 +149,7 @@
     </ClCompile>
     <ClCompile Include="MainWindow.Computers.cpp" />
     <ClCompile Include="MainWindow.Dsp.cpp" />
+    <ClCompile Include="MainWindow.FileCheck.cpp" />
     <ClCompile Include="MainWindow.Guide.cpp" />
     <ClCompile Include="MainWindow.Lyrics.cpp" />
     <ClCompile Include="MainWindow.Outputs.cpp" />

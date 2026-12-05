@@ -16,6 +16,7 @@
 #include "Server/Playback/QueuePolicy.h"
 #include "Common/settings/Settings.h"
 #include "Server/Library/ArtistPictures.h"
+#include "Server/Library/FileCheck.h"
 #include "Server/Library/LibraryBrowse.h"
 #include "Server/Library/LibraryViews.h"
 #include "Server/Library/PlayStatistics.h"
@@ -533,7 +534,7 @@ public:
                                           int64_t limit, std::optional<uint64_t> revision, const CancellationToken& token = {},
                                           bool descending = false) const = 0;
     // Whether this Server does what a later version added: "albumDescending", "oneAtATime", "albumMerge",
-    // "trackCorrections" (0.6.2). A Server of
+    // "trackCorrections" (0.6.2), "fileCheck" (0.6.3). A Server of
     // this process does all; a remote one says in its hello.
     virtual bool serves(std::string_view) const { return true; }
     virtual LibraryGroupPage browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,
@@ -600,6 +601,11 @@ public:
     virtual void undoSplit(int64_t album) = 0;
     virtual void setTrackDisc(const std::vector<int64_t>& tracks, std::optional<int64_t> disc) = 0;
     virtual bool albumHasSplit(int64_t album) const = 0;
+    // The library's files checked whole (OP-R147, FileChecker), for a Server that serves "fileCheck".
+    virtual FileCheckProgress fileCheckProgress() const = 0;
+    virtual std::vector<FileProblem> fileProblems() const = 0;
+    virtual void checkFiles(bool start) = 0;
+    virtual void setFileCheckMonthly(bool monthly) = 0;
     virtual LibraryRootContents libraryRootContents(int64_t root) const = 0;
     virtual LibraryScanProgress libraryScanProgress() const = 0;
     // How far loudness analysis for ReplayGain has come (docs/Plan.md §5.9).

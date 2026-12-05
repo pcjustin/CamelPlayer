@@ -35,12 +35,13 @@ public:
         const size_t got = frames ? inner_->read(dst, frames) : 0;
         position_ += got;
         if (info_.totalFrames && !got && position_ != info_.totalFrames)
-            throw Error(ErrorCode::DecodeFailed, "FLAC frame count does not match STREAMINFO");
+            throw Error(ErrorCode::DecodeFailed, std::string(kFlacCutShort));
         if (got) {
             if (md5_) md5_->update(dst, got * info_.channels);
         } else {
             ended_ = true;
-            if (md5_ && info_.md5 && md5_->finish() != *info_.md5) throw Error(ErrorCode::DecodeFailed, "FLAC MD5 mismatch");
+            if (md5_ && info_.md5 && md5_->finish() != *info_.md5)
+                throw Error(ErrorCode::DecodeFailed, std::string(kFlacMd5Mismatch));
         }
         return got;
     }
