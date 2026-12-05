@@ -383,6 +383,9 @@ std::string didlLite(const DidlTrack& track) {
     item += "<res protocolInfo=\"" + escape(track.protocolInfo) + "\"";
     if (track.durationMs) item += " duration=\"" + formatDuration(track.durationMs) + ".000\"";
     if (track.sizeBytes) item += " size=\"" + std::to_string(track.sizeBytes) + "\"";
+    if (track.sampleFrequency) item += " sampleFrequency=\"" + std::to_string(track.sampleFrequency) + "\"";
+    if (track.bitsPerSample) item += " bitsPerSample=\"" + std::to_string(track.bitsPerSample) + "\"";
+    if (track.channels) item += " nrAudioChannels=\"" + std::to_string(track.channels) + "\"";
     item += ">" + escape(track.url) + "</res></item></DIDL-Lite>";
     return item;
 }

@@ -598,8 +598,15 @@ private:
                                       ? std::string()
                                       : base_ + "/c/" + std::to_string(generation_) + "/" + std::to_string(body.id) + ".jpg";
         const uint64_t durationMs = body.totalFrames * 1000 / std::max(format_.sampleRate, 1U);
-        body.didl = player_->metadata(
-            {details.title, details.artist, details.album, cover, body.protocolInfo, body.uri, durationMs, body.totalBytes});
+        // What the player is sent, as converted: a player that reads its format from these rather than the stream plays it
+        // right (OP-R127).
+        const bool dsd = format_.type == SampleType::Dsd8;
+        body.didl = player_->metadata({details.title, details.artist, details.album, cover, body.protocolInfo, body.uri,
+                                       durationMs, body.totalBytes, dsd ? format_.sampleRate * 8 : format_.sampleRate,
+                                       dsd                                 ? 1U
+                                       : format_.type == SampleType::Int16 ? 16U
+                                                                           : 24U,
+                                       format_.channels});
         return body;
     }
 

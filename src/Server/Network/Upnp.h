@@ -96,6 +96,8 @@ std::optional<std::pair<int64_t, int64_t>> parseVariableRange(std::string_view s
 struct DidlTrack {
     std::string title, artist, album, coverUrl, protocolInfo, url;
     uint64_t durationMs = 0, sizeBytes = 0;
+    // The format of the stream sent, after any conversion: DSD by its bit rate and 1 bit. 0 leaves an attribute out.
+    uint32_t sampleFrequency = 0, bitsPerSample = 0, channels = 0;
 };
 std::string didlLite(const DidlTrack& track);
 
