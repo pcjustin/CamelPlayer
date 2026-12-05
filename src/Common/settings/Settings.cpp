@@ -809,6 +809,7 @@ std::string toJson(const Settings& s) {
     j["folderGrid"] = s.folderGrid;
     j["artistGrid"] = s.artistGrid;
     j["composerGrid"] = s.composerGrid;
+    j["nowPlayingLyrics"] = s.nowPlayingLyrics;
     j["scanSpeed"] = kScanSpeedIds[int(s.scanSpeed)];
     j["waveform"] = {{"enabled", s.waveform.enabled},
                      {"anyTime", s.waveform.anyTime},
@@ -911,6 +912,7 @@ Settings fromJson(const std::string& text) {
     s.folderGrid = boolean(j, "folderGrid", false);
     s.artistGrid = boolean(j, "artistGrid", false);
     s.composerGrid = boolean(j, "composerGrid", false);
+    s.nowPlayingLyrics = boolean(j, "nowPlayingLyrics", true);
     s.role = str(j, "role", "play") == "control" ? Role::Control : Role::Play;
     if (const auto c = j.find("controlled"); c != j.end() && c->is_object()) {
         s.controlled.id = str(*c, "id", "");
@@ -1085,6 +1087,7 @@ Settings resetPlayback(const Settings& s) {
     reset.folderGrid = s.folderGrid;
     reset.artistGrid = s.artistGrid;
     reset.composerGrid = s.composerGrid;
+    reset.nowPlayingLyrics = s.nowPlayingLyrics;
     reset.waveform = s.waveform;
     reset.trackColumns = s.trackColumns;
     reset.window = s.window;
@@ -1117,6 +1120,7 @@ Settings resetInterface(const Settings& s) {
     reset.folderGrid = defaults.folderGrid;
     reset.artistGrid = defaults.artistGrid;
     reset.composerGrid = defaults.composerGrid;
+    reset.nowPlayingLyrics = defaults.nowPlayingLyrics;
     reset.waveform = defaults.waveform;
     reset.trackColumns = defaults.trackColumns;
     reset.window = defaults.window;
@@ -1137,6 +1141,7 @@ void copyComputerSettings(const Settings& from, Settings& to) {
     to.folderGrid = from.folderGrid;
     to.artistGrid = from.artistGrid;
     to.composerGrid = from.composerGrid;
+    to.nowPlayingLyrics = from.nowPlayingLyrics;
     to.trackColumns = from.trackColumns;
     to.window = from.window;
     to.discord = from.discord;

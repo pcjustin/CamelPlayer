@@ -152,7 +152,7 @@
     <ClCompile Include="MainWindow.FileCheck.cpp" />
     <ClCompile Include="MainWindow.Sleep.cpp" />
     <ClCompile Include="MainWindow.Guide.cpp" />
-    <ClCompile Include="MainWindow.Lyrics.cpp" />
+    <ClCompile Include="MainWindow.NowPlaying.cpp" />
     <ClCompile Include="MainWindow.Outputs.cpp" />
     <ClCompile Include="MainWindow.Playlists.cpp" />
     <ClCompile Include="MainWindow.Queue.cpp" />

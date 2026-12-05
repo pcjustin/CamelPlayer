@@ -310,18 +310,22 @@ void MainWindow::InitializeComponent() {
     ToolTipService::SetToolTip(PositionSlider(), positionTip_);
     eqEditor_ = std::make_unique<ui::EqEditor>(EqCurve(), EqBands(), EqAddBandButton(),
                                                [this](const camel::EqSettings&, bool final) { eqChanged(final); });
-    // The acrylic over the lyrics' cover keeps what it last saw beneath it, so a new cover is shown by hiding it a moment.
-    LyricsBackdrop().RegisterPropertyChangedCallback(Image::SourceProperty(), [this](auto&&, auto&&) {
-        if (!LyricsBackdrop().Source()) return;
-        LyricsBackdrop().Visibility(Visibility::Collapsed);
-        LyricsAcrylic().Visibility(Visibility::Collapsed);
-        DispatcherQueue().TryEnqueue(Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [weak = get_weak()] {
-            if (const auto self = weak.get()) {
-                self->LyricsBackdrop().Visibility(Visibility::Visible);
-                self->LyricsAcrylic().Visibility(Visibility::Visible);
-            }
+    for (const auto& backdrop : {NowPlayingBackdrop(), NowPlayingArtistBackdrop()})
+        backdrop.RegisterPropertyChangedCallback(Image::SourceProperty(), [this](DependencyObject const& image, auto&&) {
+            if (image.as<Image>().Source()) redrawBackdrop();
         });
+    NowPlayingDetails().SizeChanged([this](auto&&, SizeChangedEventArgs const& e) {
+        if (e.PreviousSize().Width != e.NewSize().Width) fitNowPlayingArtist();
     });
+    Content().AddHandler(UIElement::PointerMovedEvent(),
+                         box_value(Input::PointerEventHandler([this](auto&&, Input::PointerRoutedEventArgs const& e) {
+                             if (nowPlaying_ != ui::NowPlayingState::FullScreen) return;
+                             const auto at = e.GetCurrentPoint(nullptr).Position();
+                             if (pointerAt_ && pointerAt_->X == at.X && pointerAt_->Y == at.Y) return;
+                             pointerAt_ = at;
+                             wakeNowPlaying();
+                         })),
+                         true);
     // Scrolling the lyrics by hand stops them following the music for a few seconds.
     const auto scrolledByHand = [this] {
         lyricsScrolledAt_ = std::chrono::steady_clock::now();
@@ -364,6 +368,10 @@ void MainWindow::InitializeComponent() {
     eqTimer_.Interval(100ms);
     eqTimer_.IsRepeating(false);
     eqTimer_.Tick([this](auto&&, auto&&) { settingsChanged(); });
+    stillTimer_ = dq.CreateTimer();
+    stillTimer_.Interval(3s);
+    stillTimer_.IsRepeating(false);
+    stillTimer_.Tick([this](auto&&, auto&&) { restNowPlaying(); });
     seekTimer_ = dq.CreateTimer();
     seekTimer_.Interval(200ms);
     seekTimer_.IsRepeating(false);
@@ -561,10 +569,16 @@ void MainWindow::InitializeComponent() {
         minimized_ = minimized;
         setRefreshing(!minimized);
     });
+    AppWindow().Changed([this](auto&&, Microsoft::UI::Windowing::AppWindowChangedEventArgs const& e) {
+        if (e.DidPresenterChange() && nowPlaying_ == ui::NowPlayingState::FullScreen &&
+            AppWindow().Presenter().Kind() != Microsoft::UI::Windowing::AppWindowPresenterKind::FullScreen)
+            openNowPlaying(ui::NowPlayingState::Open);
+    });
     // Closing the bar brings no new snapshot, so the dot that keeps a playback error is shown here.
     ErrorBar().Closed(
         [this](auto&&, auto&&) { ErrorDot().Visibility(shown_.playback.error ? Visibility::Visible : Visibility::Collapsed); });
     AppWindow().Closing([this](auto&&, Microsoft::UI::Windowing::AppWindowClosingEventArgs const& e) {
+        if (nowPlaying_ == ui::NowPlayingState::FullScreen) openNowPlaying(ui::NowPlayingState::Open);
         if (!inTray_) keepPlace();
         if (exiting_) return;
         e.Cancel(true);
@@ -581,6 +595,8 @@ void MainWindow::InitializeComponent() {
         updateToken_.cancel();
         // A timer that ticked on would reach the closed window's elements, which throw.
         updateTimer_.Stop();
+        stillTimer_.Stop();
+        if (pointerHidden_) ShowCursor(TRUE);
         seekTimer_.Stop();
         eqTimer_.Stop();
         noticeTimer_.Stop();
@@ -952,10 +968,11 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         artworkPath_ = s.pathUtf8;
         artworkToken_.cancel();
         artworkToken_ = {};
-        for (const auto& image : {PlaybackCover(), LyricsBackdrop(), LyricsNoneCover()}) {
+        for (const auto& image : {PlaybackCover(), NowPlayingBackdrop()}) {
             image.Source(nullptr);
             if (!artworkPath_.empty()) ui::loadArtwork(image, server_, {ArtworkKind::Track, 0, artworkPath_}, artworkToken_);
         }
+        showNowPlayingCover();
     }
     if (s.pathUtf8 != lyricsPath_) loadLyrics(s.pathUtf8);
 
@@ -1056,6 +1073,9 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
                                    ? Visibility::Visible
                                    : Visibility::Collapsed);
     }
+    NowPlayingTitle().Text(TitleText().Text());
+    NowPlayingAlbumText().Text(AlbumLinkText().Text());
+    NowPlayingAlbum().Visibility(AlbumLink().Visibility());
 
     const bool marked = !s.pathUtf8.empty() && currentEntry != snapshot.queue.entries.end() && currentEntry->file;
     playbackFile_ = marked ? currentEntry->file : 0;
@@ -1264,6 +1284,12 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     PathVerdictDot().Fill(lamp);
     PathVerdictText().Text(LampText().Text());
     Automation::AutomationProperties::SetName(LampButton(), LampText().Text());
+    NowPlayingLamp().Fill(ui::shapeBrush(NowPlayingView(), lampColor_));
+    NowPlayingLampText().Text(LampText().Text());
+    Automation::AutomationProperties::SetName(NowPlayingLampButton(), LampText().Text());
+    NowPlayingLampButton().Visibility(LampButton().Visibility());
+    NowPlayingLossyBadge().Visibility(SourceBadge().Visibility());
+    showNowPlayingExtras(snapshot);
     dspColor_ = dspActive ? L"AccentTextFillColorPrimaryBrush" : L"TextFillColorPrimaryBrush";
     DspButtonText().Foreground(themeBrush(dspColor_));
     if (dspActive != dspActive_) {
@@ -1796,8 +1822,16 @@ void MainWindow::showHotkeys() {
 void MainWindow::OnWindowKeyDown(Windows::Foundation::IInspectable const&, Input::KeyRoutedEventArgs const& e) {
     using Windows::System::VirtualKey;
     const auto key = e.Key();
-    if (key == VirtualKey::Escape && lyricsOpen_) {
-        openLyrics(false);
+    if (nowPlaying_ == ui::NowPlayingState::FullScreen) wakeNowPlaying();
+    if (const auto next = key == VirtualKey::Escape ? ui::afterEscape(nowPlaying_) : std::nullopt) {
+        openNowPlaying(*next);
+        e.Handled(true);
+        return;
+    }
+    if (key == VirtualKey::F11) {
+        if (!e.KeyStatus().WasKeyDown)
+            openNowPlaying(nowPlaying_ == ui::NowPlayingState::FullScreen ? ui::NowPlayingState::Open
+                                                                          : ui::NowPlayingState::FullScreen);
         e.Handled(true);
         return;
     }
@@ -1919,6 +1953,7 @@ void MainWindow::repaintTheme() {
     const auto lamp = ui::shapeBrush(Content().as<FrameworkElement>(), lampColor_);
     Lamp().Fill(lamp);
     PathVerdictDot().Fill(lamp);
+    NowPlayingLamp().Fill(ui::shapeBrush(NowPlayingView(), lampColor_));
     DspButtonText().Foreground(themeBrush(dspColor_));
     if (playbackFavorite_) PlaybackFavoriteIcon().Foreground(themeBrush(L"AccentTextFillColorPrimaryBrush"));
     showSignalPath(std::exchange(shownPath_, {}), shownPathGroup_);
@@ -2029,7 +2064,7 @@ void MainWindow::OnSettingsScrolled(Windows::Foundation::IInspectable const&, Sc
 
 void MainWindow::showTitleBack() {
     AppTitleBar().IsBackButtonVisible(
-        lyricsOpen_ || listeningShown() ||
+        nowPlaying_ != ui::NowPlayingState::Closed || listeningShown() ||
         (Library().Visibility() == Visibility::Visible && get_self<LibraryView>(Library())->canGoBack()));
 }
 
@@ -2043,8 +2078,8 @@ void MainWindow::OnTitleBackRequested(TitleBar const&, Windows::Foundation::IIns
 }
 
 bool MainWindow::goBack() {
-    if (lyricsOpen_) {
-        openLyrics(false);
+    if (const auto next = ui::afterEscape(nowPlaying_)) {
+        openNowPlaying(*next);
         return true;
     }
     if (!AppTitleBar().IsBackButtonVisible()) return false;
@@ -2497,6 +2532,7 @@ void MainWindow::OnAlbumLinkClick(Windows::Foundation::IInspectable const&, Rout
     const auto current = std::find_if(snapshot.queue.entries.begin(), snapshot.queue.entries.end(),
                                       [&](const auto& entry) { return entry.id == snapshot.queueEntryId; });
     if (current == snapshot.queue.entries.end() || current->albumId <= 0) return;
+    openNowPlaying(ui::NowPlayingState::Closed);
     auto leave = openLibraryOverPage();
     const bool keepHistory = !leave;
     get_self<LibraryView>(Library())->showAlbum(current->albumId, ui::utf8(current->album), std::move(leave), keepHistory);
@@ -2514,10 +2550,13 @@ void MainWindow::showPlayerArtist(hstring const& artist) {
             ArtistCredit(), parts, open,
             ArtistCredit().Resources().Lookup(box_value(L"CreditSeparatorStyle")).as<Microsoft::UI::Xaml::Style>(), 12);
         fitPlayerArtist();
+        showNowPlayingArtist(parts, open);
     };
     show({{winrt::to_string(artist), false}});
-    ToolTipService::SetToolTip(ArtistCredit(), artist.empty() ? nullptr : box_value(artist));
-    ArtistCredit().Visibility(artist.empty() ? Visibility::Collapsed : Visibility::Visible);
+    for (const auto& credit : {ArtistCredit(), NowPlayingArtist()}) {
+        ToolTipService::SetToolTip(credit, artist.empty() ? nullptr : box_value(artist));
+        credit.Visibility(artist.empty() ? Visibility::Collapsed : Visibility::Visible);
+    }
     if (artist.empty() || !server_) return;
     [](winrt::weak_ref<MainWindow> weak, std::shared_ptr<IServer> server, Microsoft::UI::Dispatching::DispatcherQueue queue,
        hstring artist, std::function<void(const std::vector<LibraryNamePart>&)> show) -> winrt::fire_and_forget {
@@ -2537,6 +2576,7 @@ void MainWindow::showPlayerArtist(hstring const& artist) {
 }
 
 void MainWindow::openArtist(hstring const& artist) {
+    openNowPlaying(ui::NowPlayingState::Closed);
     auto leave = openLibraryOverPage();
     const bool keepHistory = !leave;
     get_self<LibraryView>(Library())->showArtist(artist, std::move(leave), keepHistory);

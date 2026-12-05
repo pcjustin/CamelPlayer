@@ -83,7 +83,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 ### Listening
 
-- **Lyrics** from a click on the player bar, over the whole window as in Roon: embedded or from a `.lrc` beside the file, synced lines following what you hear with a translation under the same stamp lit together, a click on a line playing from there.
+- **Now Playing** from a click on the player bar, over the whole window as in Roon: the cover as large as the window allows, the format with its bit depth and sample rate or bitrate, the signal path's state and the track up next, on the artist's picture where there is one, and **Full screen** (F11) for a television or a second screen. Its **lyrics**, shown or hidden as you last chose, come embedded or from a `.lrc` beside the file, synced lines following what you hear with a translation under the same stamp lit together, a click on a line playing from there.
 - **A waveform in the playback bar** as in Roon, from an audio analysis made at once for the playing track and in the background for the library, in a nightly window by default.
 - **File details** of any track in a window of its own: every text tag under each tag format the file carries, with its own key, a mark where the library shows a field otherwise, and the technical data, all selectable, with Open folder.
 - **Home** shows this month's listening time, plays and most played album, and opens the **Listening** page: totals for today, this week, this month, this year and all time, a listening-time chart, the most played albums, artists and tracks, and the play history.
@@ -152,6 +152,8 @@ DoP needs a PCM rate of the DSD rate / 16, so DSD512 over DoP plays only where t
 | Alt+← or the mouse back button | Back, like the title bar's Back button |
 | Ctrl+F | Search the library |
 | Ctrl+L | Go to the playing track |
+| F11 | Now Playing in full screen, or back in the window |
+| Esc | Leave full screen, then close Now Playing |
 | Alt+Enter | File details of the selected track |
 | Delete | Remove the selected queue or playlist entries |
 | Alt+↑ / Alt+↓ | Move the selected queue or playlist entries up or down |

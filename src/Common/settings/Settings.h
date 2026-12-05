@@ -513,6 +513,7 @@ struct Settings {
     bool folderGrid = false; // the Folders, Artists and Composers pages as a grid rather than a list
     bool artistGrid = false;
     bool composerGrid = false;
+    bool nowPlayingLyrics = true;
     ScanSpeed scanSpeed = ScanSpeed::Low;
     WaveformSettings waveform;
     TrackColumns trackColumns;

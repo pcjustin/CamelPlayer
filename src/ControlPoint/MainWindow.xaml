@@ -931,52 +931,153 @@
             </Grid>
         </NavigationView>
 
-        <!-- The lyrics (docs/Plan.md §8.1), over everything above the player bar as in Roon; the bar's cover opens them.
-             The playing track's cover, enlarged, shows blurred and darkened behind them, in either theme. -->
-        <!-- A contrast theme shows its own colours. -->
-        <Grid x:Name="LyricsView" Grid.Row="2" Visibility="Collapsed">
+        <Grid x:Name="NowPlayingView" x:Uid="NowPlaying_View" Grid.Row="2" Visibility="Collapsed" RequestedTheme="Dark"
+              SizeChanged="OnNowPlayingSizeChanged">
             <Grid.Resources>
                 <ResourceDictionary>
                     <ResourceDictionary.ThemeDictionaries>
                         <ResourceDictionary x:Key="Default">
-                            <SolidColorBrush x:Key="LyricsBackgroundBrush" Color="Black" />
-                            <SolidColorBrush x:Key="LyricsTextBrush" Color="White" />
-                            <AcrylicBrush x:Key="LyricsTintBrush" TintColor="Black" TintOpacity="0.7" TintLuminosityOpacity="0.35"
+                            <SolidColorBrush x:Key="NowPlayingBackgroundBrush" Color="Black" />
+                            <SolidColorBrush x:Key="NowPlayingTextBrush" Color="White" />
+                            <SolidColorBrush x:Key="NowPlayingSecondaryTextBrush" Color="#D9FFFFFF" />
+                            <AcrylicBrush x:Key="NowPlayingTintBrush" TintColor="Black" TintOpacity="0.7" TintLuminosityOpacity="0.35"
                                           FallbackColor="#E6101010" />
-                            <SolidColorBrush x:Key="LyricsScrimBrush" Color="#80000000" />
+                            <SolidColorBrush x:Key="NowPlayingScrimBrush" Color="#80000000" />
+                            <SolidColorBrush x:Key="NowPlayingBadgeBrush" Color="#33FFFFFF" />
+                            <SolidColorBrush x:Key="NowPlayingBadgeStrokeBrush" Color="#4DFFFFFF" />
+                            <SolidColorBrush x:Key="HyperlinkButtonForeground" Color="#D9FFFFFF" />
+                            <SolidColorBrush x:Key="HyperlinkButtonForegroundPointerOver" Color="White" />
+                            <SolidColorBrush x:Key="HyperlinkButtonForegroundPressed" Color="#B3FFFFFF" />
                         </ResourceDictionary>
                         <ResourceDictionary x:Key="HighContrast">
-                            <SolidColorBrush x:Key="LyricsBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                            <SolidColorBrush x:Key="LyricsTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                            <SolidColorBrush x:Key="LyricsTintBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                            <SolidColorBrush x:Key="LyricsScrimBrush" Color="Transparent" />
+                            <SolidColorBrush x:Key="NowPlayingBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                            <SolidColorBrush x:Key="NowPlayingTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                            <SolidColorBrush x:Key="NowPlayingSecondaryTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                            <SolidColorBrush x:Key="NowPlayingTintBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                            <SolidColorBrush x:Key="NowPlayingScrimBrush" Color="Transparent" />
+                            <SolidColorBrush x:Key="NowPlayingBadgeBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                            <SolidColorBrush x:Key="NowPlayingBadgeStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                         </ResourceDictionary>
                     </ResourceDictionary.ThemeDictionaries>
                 </ResourceDictionary>
             </Grid.Resources>
-            <Rectangle Fill="{ThemeResource LyricsBackgroundBrush}" />
-            <Image x:Name="LyricsBackdrop" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            <Rectangle x:Name="LyricsAcrylic" Fill="{ThemeResource LyricsTintBrush}" />
-            <!-- The acrylic passes a white cover's light through as rgb 165; this halves it, for dimmed lines at 4:1. -->
-            <Rectangle Fill="{ThemeResource LyricsScrimBrush}" />
-            <ScrollViewer x:Name="LyricsScroller" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
-                          VerticalScrollBarVisibility="Hidden" SizeChanged="OnLyricsScrollerSizeChanged"
-                          Foreground="{ThemeResource LyricsTextBrush}">
-                <StackPanel x:Name="LyricsLines" HorizontalAlignment="Center" MaxWidth="960" Padding="32,0" Spacing="16" />
-            </ScrollViewer>
-            <StackPanel x:Name="LyricsNone" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Padding="32"
-                        Visibility="Collapsed">
-                <Image x:Name="LyricsNoneCover" Width="220" Height="220" Stretch="Uniform" />
-                <TextBlock x:Name="LyricsNoneTitle" Style="{StaticResource TitleTextBlockStyle}"
-                           Foreground="{ThemeResource LyricsTextBrush}" TextAlignment="Center" TextWrapping="Wrap" />
-                <TextBlock x:Name="LyricsNoneArtist" Style="{StaticResource BodyLargeTextBlockStyle}"
-                           Foreground="{ThemeResource LyricsTextBrush}" Opacity="0.8" TextAlignment="Center" TextWrapping="Wrap" />
-                <TextBlock x:Uid="Lyrics_None" Style="{StaticResource BodyLargeTextBlockStyle}"
-                           Foreground="{ThemeResource LyricsTextBrush}" Opacity="0.75" TextAlignment="Center" Margin="0,12,0,0" />
-            </StackPanel>
+            <Rectangle Fill="{ThemeResource NowPlayingBackgroundBrush}" />
+            <Image x:Name="NowPlayingBackdrop" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Image x:Name="NowPlayingArtistBackdrop" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Visibility="Collapsed" />
+            <Rectangle x:Name="NowPlayingAcrylic" Fill="{ThemeResource NowPlayingTintBrush}" />
+            <Rectangle Fill="{ThemeResource NowPlayingScrimBrush}" />
+            <Grid Padding="32,24,32,16" ColumnSpacing="32" RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid x:Name="NowPlayingDetails" Grid.ColumnSpan="2" RowSpacing="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <FontIcon Glyph="&#xE93C;" FontSize="96" Opacity="0.4" Foreground="{ThemeResource NowPlayingTextBrush}" />
+                    <Image x:Name="NowPlayingCover" Stretch="Uniform" />
+                    <StackPanel Grid.Row="1" Spacing="4" HorizontalAlignment="Center" MaxWidth="900">
+                        <TextBlock x:Name="NowPlayingTitle" Style="{StaticResource TitleTextBlockStyle}" TextAlignment="Center"
+                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                   Foreground="{ThemeResource NowPlayingTextBrush}" AutomationProperties.HeadingLevel="Level1" />
+                        <StackPanel x:Name="NowPlayingArtist" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <StackPanel.Resources>
+                                <Style x:Key="CreditSeparatorStyle" TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{ThemeResource NowPlayingSecondaryTextBrush}" />
+                                    <Setter Property="VerticalAlignment" Value="Center" />
+                                </Style>
+                            </StackPanel.Resources>
+                        </StackPanel>
+                        <HyperlinkButton x:Name="NowPlayingAlbum" Click="OnAlbumLinkClick" Padding="0" HorizontalAlignment="Center"
+                                         Visibility="Collapsed">
+                            <TextBlock x:Name="NowPlayingAlbumText" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                       IsTextTrimmedChanged="OnTextTrimmedChanged" Style="{StaticResource BodyTextBlockStyle}" />
+                        </HyperlinkButton>
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,8,0,0">
+                            <TextBlock x:Name="NowPlayingFormat" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                       Foreground="{ThemeResource NowPlayingSecondaryTextBrush}" />
+                            <Button x:Name="NowPlayingLampButton" x:Uid="SignalPath_Lamp" Click="OnNowPlayingLampClick" Padding="10,2"
+                                    MinHeight="32" CornerRadius="16" VerticalAlignment="Center" Visibility="Collapsed"
+                                    Background="{ThemeResource NowPlayingBadgeBrush}"
+                                    BorderBrush="{ThemeResource NowPlayingBadgeStrokeBrush}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Ellipse x:Name="NowPlayingLamp" Width="8" Height="8" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="NowPlayingLampText" Style="{StaticResource CaptionTextBlockStyle}"
+                                               FontWeight="SemiBold" VerticalAlignment="Center"
+                                               Foreground="{ThemeResource NowPlayingTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <Border x:Name="NowPlayingLossyBadge" Padding="10,2" MinHeight="32" CornerRadius="16" BorderThickness="1"
+                                    VerticalAlignment="Center" Visibility="Collapsed"
+                                    Background="{ThemeResource NowPlayingBadgeBrush}"
+                                    BorderBrush="{ThemeResource NowPlayingBadgeStrokeBrush}">
+                                <TextBlock x:Uid="Badge_Lossy" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                                           Foreground="{ThemeResource NowPlayingTextBrush}" />
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                    <Button x:Name="UpNextButton" Grid.Row="2" Click="OnUpNextClick" HorizontalAlignment="Center" Padding="8"
+                            Background="Transparent" BorderThickness="0" Visibility="Collapsed">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="48" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE93C;" FontSize="20" Opacity="0.4" Foreground="{ThemeResource NowPlayingTextBrush}" />
+                            <Image x:Name="UpNextCover" Width="48" Height="48" Stretch="Uniform" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" MaxWidth="420">
+                                <TextBlock x:Uid="NowPlaying_UpNext" Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource NowPlayingSecondaryTextBrush}" />
+                                <TextBlock x:Name="UpNextTitle" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}" Foreground="{ThemeResource NowPlayingTextBrush}" />
+                                <TextBlock x:Name="UpNextArtist" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                           Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource NowPlayingSecondaryTextBrush}" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                </Grid>
+                <ScrollViewer x:Name="LyricsScroller" Grid.Column="1" HorizontalScrollMode="Disabled"
+                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden"
+                              SizeChanged="OnLyricsScrollerSizeChanged" Foreground="{ThemeResource NowPlayingTextBrush}"
+                              Visibility="Collapsed">
+                    <StackPanel x:Name="LyricsLines" HorizontalAlignment="Center" MaxWidth="960" Padding="32,0" Spacing="16" />
+                </ScrollViewer>
+                <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="NowPlayingPictureCredit" VerticalAlignment="Bottom" TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource NowPlayingSecondaryTextBrush}"
+                               Visibility="Collapsed" />
+                    <StackPanel x:Name="NowPlayingControls" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <ToggleButton x:Name="NowPlayingLyricsButton" Click="OnNowPlayingLyricsClick">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE8D2;" FontSize="16" />
+                                <TextBlock x:Name="NowPlayingLyricsText" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Button x:Name="FullScreenButton" Click="OnFullScreenClick">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon x:Name="FullScreenIcon" Glyph="&#xE740;" FontSize="16" />
+                                <TextBlock x:Name="FullScreenText" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Grid>
         </Grid>
 
-        <!-- Full-width playback bar (docs/Plan.md §8.1); a click on any empty part of it opens or closes the lyrics. -->
+        <!-- Full-width playback bar (docs/Plan.md §8.1). -->
         <Grid Grid.Row="3" Padding="24,8,24,12" RowSpacing="4" Background="{ThemeResource LayerFillColorDefaultBrush}"
               BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Tapped="OnPlayerBarTapped">
             <Grid.Resources>

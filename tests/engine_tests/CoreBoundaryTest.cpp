@@ -450,9 +450,9 @@ TEST(SettingsBoundary, AToolReadsTheSettingsWithoutWritingThem) {
 // speed with Reset playback, and the update a user skipped stays through both (the owner's choice, 2026-11-11).
 TEST(SettingsBoundary, EverySettingIsInAResetGroupOrKeptOnPurpose) {
     const std::set<std::string> interfaceGroup{
-        "language",     "closeAction",    "theme",      "trayNoticeShown", "firstRunDone",         "hotkeys",
-        "checkUpdates", "artistPictures", "folderTree", "folderGrid",      "artistGrid",           "composerGrid",
-        "waveform",     "trackColumns",   "window",     "discord",         "startWithWindowsAsked"};
+        "language",         "closeAction",    "theme",        "trayNoticeShown", "firstRunDone", "hotkeys",
+        "checkUpdates",     "artistPictures", "folderTree",   "folderGrid",      "artistGrid",   "composerGrid",
+        "nowPlayingLyrics", "waveform",       "trackColumns", "window",          "discord",      "startWithWindowsAsked"};
     const std::set<std::string> playbackGroup{"backend",
                                               "wasapi",
                                               "asio",

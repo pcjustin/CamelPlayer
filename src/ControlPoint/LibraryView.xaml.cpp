@@ -42,6 +42,8 @@
 #include "TrimmedText.h"
 #include "ArtworkLoader.h"
 #include "ConsentWait.h"
+#include "FormatText.h"
+#include "PictureCredit.h"
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -95,23 +97,10 @@ hstring titleOf(const std::string& title, const std::string& file, const Texts& 
     return hstring(std::filesystem::path(camel::toWide(file)).stem().wstring());
 }
 
-// "FLAC · 24-bit / 96 kHz", "MP3 · 44.1 kHz" (a lossy file's bit depth is only its decoder's) or "DSD64".
 hstring formatLabel(const LibraryAlbumFormat& f) {
-    std::wstring name(camel::toWide(f.format));
-    std::ranges::transform(name, name.begin(), towupper);
-    if (f.format == "dsd" && f.sampleRate > 0) return hstring(L"DSD" + std::to_wstring(f.sampleRate / 44100));
-    wchar_t rate[32]{};
-    if (f.sampleRate % 1000 == 0)
-        swprintf_s(rate, L"%lld kHz", static_cast<long long>(f.sampleRate / 1000));
-    else
-        swprintf_s(rate, L"%.1f kHz", double(f.sampleRate) / 1000.0);
-    static constexpr std::string_view kLossy[] = {"mp3", "aac", "m4a", "ogg", "vorbis", "opus", "wma", "dts", "adpcm"};
-    const bool lossy = std::ranges::find(kLossy, f.format) != std::end(kLossy);
-    std::wstring text = name;
-    if (f.sampleRate <= 0) return hstring(text);
-    if (!text.empty()) text += L" · ";
-    if (!lossy && f.bitsPerSample > 0) text += std::to_wstring(f.bitsPerSample) + L"-bit / ";
-    return hstring(text + rate);
+    camel::audio::AudioFormat format{};
+    const bool known = camel::audio::formatFromId(f.format, format);
+    return hstring(ui::formatText(known ? std::optional(format) : std::nullopt, f.sampleRate, f.bitsPerSample));
 }
 
 ui::BrowsePage albumPage(const LibraryAlbumPage& page, const Texts& texts) {
@@ -1950,35 +1939,7 @@ void LibraryView::showArtistPicture(const ArtistPicture& picture) {
     else
         ArtistPictureImage().Source(nullptr);
 
-    const auto credit = PictureCredit();
-    credit.Inlines().Clear();
-    const bool commons = !picture.chosen && picture.found && picture.source == "commons";
-    const auto add = [&](const std::string& text, const std::string& link) {
-        Documents::Run run;
-        run.Text(ui::utf8(text));
-        if (!link.empty()) {
-            try {
-                Documents::Hyperlink hyperlink;
-                hyperlink.NavigateUri(Windows::Foundation::Uri(ui::utf8(link)));
-                hyperlink.Inlines().Append(run);
-                credit.Inlines().Append(hyperlink);
-                return;
-            } catch (const hresult_error&) {
-                // An address Windows does not take shows as text.
-            }
-        }
-        credit.Inlines().Append(run);
-    };
-    if (commons) {
-        if (!picture.author.empty())
-            add(to_string(ui::format(L"Library_PictureBy", {std::wstring(ui::utf8(picture.author))})) + " · ", {});
-        if (!picture.license.empty()) {
-            add(picture.license, picture.licenseUrl);
-            add(" · ", {});
-        }
-        add("Wikimedia Commons", picture.page);
-    }
-    credit.Visibility(commons ? Visibility::Visible : Visibility::Collapsed);
+    PictureCredit().Visibility(ui::showPictureCredit(PictureCredit(), picture) ? Visibility::Visible : Visibility::Collapsed);
 
     RemovePictureItem().Visibility(picture.chosen ? Visibility::Visible : Visibility::Collapsed);
     const auto candidates = PictureCandidates();

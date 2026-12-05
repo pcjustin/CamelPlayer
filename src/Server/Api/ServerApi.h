@@ -77,6 +77,7 @@ struct SettingsDto {
     bool folderGrid = false;
     bool artistGrid = false;
     bool composerGrid = false;
+    bool nowPlayingLyrics = true;
     ScanSpeed scanSpeed = ScanSpeed::Low;
     WaveformSettings waveform;
     TrackColumns trackColumns;

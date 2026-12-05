@@ -25,6 +25,7 @@
 #include "Common/util/DataMove.h"
 #include "Engine/ImpulseResponse.h"
 #include "RepeatedPlay.h"
+#include "NowPlaying.h"
 
 namespace winrt::CamelPlayer::implementation {
 
@@ -149,6 +150,11 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnQueueMenuOpening(Windows::Foundation::IInspectable const&, Windows::Foundation::IInspectable const&);
     void OnStartWithWindowsToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnLyricsScrollerSizeChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::SizeChangedEventArgs const&);
+    void OnNowPlayingSizeChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::SizeChangedEventArgs const& e);
+    void OnNowPlayingLyricsClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnFullScreenClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnNowPlayingLampClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnUpNextClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAddFirewallRuleClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     // This computer and others (docs/Plan.md §17.8).
     void useRemoteAccess(std::shared_ptr<camel::server::RemoteAccess> access);
@@ -425,12 +431,39 @@ private:
     std::string skipZone_;
     void showReceiverVolumes();
     void showStartWithWindows();
-    // The lyrics view (docs/Plan.md §8.1).
-    void openLyrics(bool open);
+    void openNowPlaying(ui::NowPlayingState state);
+    void showFullScreen(bool fullScreen);
+    void wakeNowPlaying();
+    void restNowPlaying();
+    void layOutNowPlaying();
+    void showBackdrop();
+    void redrawBackdrop();
+    void showNowPlayingCover();
+    void showNowPlayingArtist(const std::vector<camel::server::LibraryNamePart>& parts,
+                              const std::function<void(hstring const&)>& open);
+    void fitNowPlayingArtist();
+    void showNowPlayingExtras(const camel::server::Snapshot& snapshot);
+    winrt::fire_and_forget loadBitrate(std::string path);
+    winrt::fire_and_forget loadArtistBackdrop();
     winrt::fire_and_forget loadLyrics(std::string path);
     void showLyrics();
     void followLyrics(double seconds);
-    bool lyricsOpen_ = false;
+    ui::NowPlayingState nowPlaying_ = ui::NowPlayingState::Closed;
+    Microsoft::UI::Windowing::AppWindowPresenter windowedPresenter_{nullptr};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer stillTimer_{nullptr};
+    std::optional<Windows::Foundation::Point> pointerAt_;
+    bool pointerHidden_ = false;
+    std::string coverPath_;
+    std::string bitratePath_;
+    std::optional<uint32_t> bitrateKbps_;
+    std::string upNextPath_;
+    camel::server::CancellationToken upNextToken_;
+    hstring leadArtist_, backdropArtist_;
+    camel::server::CancellationToken pictureToken_;
+    bool artistPicture_ = false;
+    bool pictureCredit_ = false;
+    ui::NowPlayingBackdrop shownBackdrop_ = ui::NowPlayingBackdrop::Cover;
+    bool lyricsReading_ = false;
     std::string lyricsPath_; // the track whose lyrics are shown or asked for
     camel::server::Lyrics lyrics_;
     std::optional<size_t> lyricsLit_; // the first line of the stamp being sung

@@ -14,9 +14,7 @@ namespace ui {
 // the position slider, the volume, a link, a notice) or a plain part (the bar, a panel, a text, a badge).
 enum class BarPart : uint8_t { Plain, Control };
 
-// Whether a click on the bar opens or closes the lyrics, given the element clicked and each element up to the bar: only
-// when none of them is a control (OP-R136).
-inline bool togglesLyrics(std::span<const BarPart> parts) {
+inline bool togglesNowPlaying(std::span<const BarPart> parts) {
     return !parts.empty() && std::ranges::none_of(parts, [](BarPart part) { return part == BarPart::Control; });
 }
 

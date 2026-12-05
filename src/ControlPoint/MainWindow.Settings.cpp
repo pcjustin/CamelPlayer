@@ -359,6 +359,7 @@ void MainWindow::populateSettings() {
     DiscordCoversSwitch().IsEnabled(settings_.discord.enabled);
     get_self<LibraryView>(Library())->setFolderTree(settings_.folderTree);
     showLibraryGrids();
+    layOutNowPlaying();
     get_self<LibraryView>(Library())->setFolderPlaysOn(settings_.folderPlaysOn);
     ui::trackColumns().columns(settings_.trackColumns);
     showDsp();
