@@ -34,7 +34,8 @@ constexpr const char* kDuration =
     "CASE WHEN t.sample_rate>0 THEN (coalesce(t.end_frame,t.total_frames,0)-t.start_frame)*1000/t.sample_rate ELSE 0 END";
 constexpr const char* kTrackColumns =
     "t.id,t.file_id,coalesce(t.title,''),coalesce(t.artist,''),coalesce(t.album,''),f.path,coalesce(t.format,''),"
-    "coalesce(t.year,0),CASE WHEN t.disc_shift>0 OR t.disc_set IS NOT NULL THEN "
+    "coalesce(t.year,0),CASE WHEN t.disc_shift>0 OR t.disc_set IS NOT NULL OR (coalesce(t.disc_number,0)=0 AND "
+    "(SELECT disc_count FROM albums WHERE id=t.album_id)>1) THEN "
     "coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift ELSE coalesce(t.disc_number,0) END,"
     "coalesce(t.track_number,0),coalesce(f.name,''),coalesce(s.favorite,0),";
 constexpr const char* kStats = " LEFT JOIN stats s ON s.file_id=t.file_id ";

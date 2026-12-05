@@ -83,6 +83,7 @@ TEST_F(AlbumMergeTest, MergedAlbumsStayOneThroughARebuildUntilUnmerged) {
     EXPECT_EQ(albumsMergedInto(store, alpha), 1);
     const auto detail = albumDetail(store, alpha);
     ASSERT_EQ(detail.tracks.size(), 3U);
+    EXPECT_EQ(detail.tracks.front().disc, 1) << "the album kept, without a disc number, as the first disc";
     EXPECT_EQ(detail.tracks.back().disc, 2) << "listed as the second disc";
 
     // Grouped again from scratch, as a later version's rules or Rebuild the library would, it stays merged.
