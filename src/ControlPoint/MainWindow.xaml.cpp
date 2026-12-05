@@ -2521,6 +2521,14 @@ void MainWindow::OnSliderValueChanged(Windows::Foundation::IInspectable const&,
     seekTimer_.Start(); // seek once the user pauses dragging
 }
 
+// A click on the item already selected changes no selection; from a page opened over that item's own, such as an album's
+// page over Albums, it returns to it (OP-R164).
+void MainWindow::OnNavItemInvoked(NavigationView const&, NavigationViewItemInvokedEventArgs const& e) {
+    const auto item = e.InvokedItemContainer();
+    if (e.IsSettingsInvoked() || !item || item != Nav().SelectedItem().try_as<NavigationViewItem>()) return;
+    if (Library().Visibility() == Visibility::Visible && get_self<LibraryView>(Library())->backToStart()) SearchBox().Text(L"");
+}
+
 void MainWindow::OnNavSelectionChanged(NavigationView const&, NavigationViewSelectionChangedEventArgs const& e) {
     if (navUpdating_) return;
     if (e.IsSettingsSelected()) {

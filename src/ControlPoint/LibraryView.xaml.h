@@ -71,6 +71,8 @@ struct LibraryView : LibraryViewT<LibraryView> {
     // Whether Back has somewhere to go; `changed` hears it after every page change. The window's title bar shows Back.
     bool canGoBack() const;
     void goBack();
+    // Returns to the page the navigation item opened, where it was left; false when no page was opened over it.
+    bool backToStart();
     void setBackChanged(std::function<void(bool)> changed) { backChanged_ = std::move(changed); }
 
     void OnTextTrimmedChanged(Microsoft::UI::Xaml::Controls::TextBlock const& text,

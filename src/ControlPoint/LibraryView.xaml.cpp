@@ -26,6 +26,7 @@
 #include "Common/util/Measure.h"
 #include "Common/util/Text.h"
 #include "ArtistAvatar.h"
+#include "BackToStart.h"
 #include "Background.h"
 #include "CardSize.h"
 #include "CreditText.h"
@@ -2685,6 +2686,15 @@ bool LibraryView::canGoBack() const {
 
 void LibraryView::goBack() {
     OnBackClick(nullptr, nullptr);
+}
+
+bool LibraryView::backToStart() {
+    auto start = ui::backToStart(back_);
+    if (!start) return false;
+    const double offset = start->offset;
+    open(std::move(*start), false);
+    restoreOffset_ = offset;
+    return true;
 }
 
 void LibraryView::OnBackClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {

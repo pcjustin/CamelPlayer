@@ -84,6 +84,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnAlbumLinkClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnSliderValueChanged(Windows::Foundation::IInspectable const&,
                               Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
+    void OnNavItemInvoked(Microsoft::UI::Xaml::Controls::NavigationView const&,
+                          Microsoft::UI::Xaml::Controls::NavigationViewItemInvokedEventArgs const& e);
     void OnNavSelectionChanged(Microsoft::UI::Xaml::Controls::NavigationView const&,
                                Microsoft::UI::Xaml::Controls::NavigationViewSelectionChangedEventArgs const&);
     // Settings › Playback and the queue panel switch the same autoplay setting (docs/Plan.md §8.1).
