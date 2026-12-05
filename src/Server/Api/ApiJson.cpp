@@ -76,7 +76,7 @@ template <class E, size_t N> E enumFrom(const json& v, const Names<E, N>& names,
     invalid("unknown " + std::string(what) + " " + s);
 }
 
-constexpr Names<CommandKind, 37> kCommandKinds = {{CommandKind::OpenAndPlay, "openAndPlay"},
+constexpr Names<CommandKind, 38> kCommandKinds = {{CommandKind::OpenAndPlay, "openAndPlay"},
                                                   {CommandKind::Load, "load"},
                                                   {CommandKind::Play, "play"},
                                                   {CommandKind::Pause, "pause"},
@@ -112,7 +112,10 @@ constexpr Names<CommandKind, 37> kCommandKinds = {{CommandKind::OpenAndPlay, "op
                                                   {CommandKind::DeleteOutput, "deleteOutput"},
                                                   {CommandKind::PauseAll, "pauseAll"},
                                                   {CommandKind::Transfer, "transfer"},
-                                                  {CommandKind::GroupZones, "groupZones"}};
+                                                  {CommandKind::GroupZones, "groupZones"},
+                                                  {CommandKind::SetSleepTimer, "setSleepTimer"}};
+constexpr Names<SleepKind, 3> kSleepKinds = {
+    {SleepKind::AtTime, "atTime"}, {SleepKind::AfterTrack, "afterTrack"}, {SleepKind::AfterAlbum, "afterAlbum"}};
 constexpr Names<AirPlayChannels, 3> kAirPlayChannels = {
     {AirPlayChannels::Stereo, "stereo"}, {AirPlayChannels::Left, "left"}, {AirPlayChannels::Right, "right"}};
 constexpr Names<LibraryGroupField, 2> kArtistFields = {{LibraryGroupField::Artist, "artist"},
@@ -521,31 +524,33 @@ json toJson(const Command& c) {
     for (const auto& s : c.sources) sources.push_back(toJson(s));
     for (const auto& t : c.tracks) tracks.push_back({{"file", t.file}});
     for (const auto& a : c.artists) artists.push_back({{"field", nameOf(a.field, kArtistFields)}, {"name", a.value}});
-    return {{"apiVersion", c.apiVersion},
-            {"kind", nameOf(c.kind, kCommandKinds)},
-            {"source", optionalJson(c.source)},
-            {"settings", optionalJson(c.settings)},
-            {"frame", c.frame},
-            {"sources", sources},
-            {"index", c.index},
-            {"entryIds", c.entryIds},
-            {"entryId", c.entryId},
-            {"rootId", c.rootId},
-            {"shuffle", c.shuffle ? json(*c.shuffle) : json(nullptr)},
-            {"repeat", c.repeat ? json(nameOf(*c.repeat, kRepeatModes)) : json(nullptr)},
-            {"tracks", tracks},
-            {"path", c.path},
-            {"favorite", c.favorite},
-            {"albums", c.albums},
-            {"artists", artists},
-            {"playerVolume", c.playerVolume ? json(*c.playerVolume) : json(nullptr)},
-            {"playerMute", c.playerMute ? json(*c.playerMute) : json(nullptr)},
-            {"receiver", c.receiver},
-            {"code", c.code},
-            {"zone", c.zone},
-            {"target", c.target},
-            {"zones", c.zones},
-            {"reset", c.reset}};
+    return {
+        {"apiVersion", c.apiVersion},
+        {"kind", nameOf(c.kind, kCommandKinds)},
+        {"source", optionalJson(c.source)},
+        {"settings", optionalJson(c.settings)},
+        {"frame", c.frame},
+        {"sources", sources},
+        {"index", c.index},
+        {"entryIds", c.entryIds},
+        {"entryId", c.entryId},
+        {"rootId", c.rootId},
+        {"shuffle", c.shuffle ? json(*c.shuffle) : json(nullptr)},
+        {"repeat", c.repeat ? json(nameOf(*c.repeat, kRepeatModes)) : json(nullptr)},
+        {"tracks", tracks},
+        {"path", c.path},
+        {"favorite", c.favorite},
+        {"albums", c.albums},
+        {"artists", artists},
+        {"playerVolume", c.playerVolume ? json(*c.playerVolume) : json(nullptr)},
+        {"playerMute", c.playerMute ? json(*c.playerMute) : json(nullptr)},
+        {"receiver", c.receiver},
+        {"code", c.code},
+        {"zone", c.zone},
+        {"target", c.target},
+        {"zones", c.zones},
+        {"reset", c.reset},
+        {"sleep", c.sleep ? json{{"kind", nameOf(c.sleep->kind, kSleepKinds)}, {"minutes", c.sleep->minutes}} : json(nullptr)}};
 }
 
 Command commandFromJson(const json& j) {
@@ -593,6 +598,9 @@ Command commandFromJson(const json& j) {
             c.zones.push_back(zone.get<std::string>());
         }
     if (j.contains("reset")) c.reset = value<bool>(j, "reset");
+    c.sleep = optional<SleepRequest>(j, "sleep", [](const json& v) {
+        return SleepRequest{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<uint32_t>(v, "minutes")};
+    });
     return c;
 }
 
@@ -618,7 +626,10 @@ json toJson(const ZoneSnapshot& z) {
             {"playback", toJson(z.playback)},
             {"inUseBy", z.inUseBy},
             {"played", z.played},
-            {"change", toJson(z.change)}};
+            {"change", toJson(z.change)},
+            {"sleep",
+             z.sleep ? json{{"kind", nameOf(z.sleep->kind, kSleepKinds)}, {"endsAt", z.sleep->endsAt}, {"entry", z.sleep->entry}}
+                     : json(nullptr)}};
 }
 
 ZoneSnapshot zoneFrom(const json& j) {
@@ -634,6 +645,10 @@ ZoneSnapshot zoneFrom(const json& j) {
     z.inUseBy = value<std::string>(j, "inUseBy");
     if (j.contains("played")) z.played = value<uint64_t>(j, "played");
     if (j.contains("change")) z.change = changeFrom(j["change"]);
+    z.sleep = optional<SleepTimerState>(j, "sleep", [](const json& v) {
+        return SleepTimerState{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<int64_t>(v, "endsAt"),
+                               value<uint64_t>(v, "entry")};
+    });
     return z;
 }
 

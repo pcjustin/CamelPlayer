@@ -657,6 +657,18 @@ Details: {0}</value></data>
   <data name="Health_Items" xml:space="preserve"><value>{0} to put right</value></data>
   <data name="Health_Items_One" xml:space="preserve"><value>{0} to put right</value></data>
   <data name="Health_OlderServer" xml:space="preserve"><value>The computer this one controls runs an earlier CamelPlayer, without this page. Update it to see the library's health.</value></data>
+  <data name="Sleep_Menu.Text" xml:space="preserve"><value>Sleep timer</value></data>
+  <data name="Sleep_AfterTrack.Text" xml:space="preserve"><value>After this track</value></data>
+  <data name="Sleep_AfterAlbum.Text" xml:space="preserve"><value>After this album</value></data>
+  <data name="Sleep_Other.Text" xml:space="preserve"><value>Other time…</value></data>
+  <data name="Sleep_Cancel.Text" xml:space="preserve"><value>Cancel the sleep timer</value></data>
+  <data name="Sleep_Minutes" xml:space="preserve"><value>In {0} minutes</value></data>
+  <data name="Sleep_OtherTitle" xml:space="preserve"><value>Pause after how many minutes?</value></data>
+  <data name="Sleep_MinutesLabel" xml:space="preserve"><value>Minutes, fading out over the last seconds</value></data>
+  <data name="Sleep_Start" xml:space="preserve"><value>Start</value></data>
+  <data name="Sleep_LeftTrack" xml:space="preserve"><value>after this track</value></data>
+  <data name="Sleep_LeftAlbum" xml:space="preserve"><value>after this album</value></data>
+  <data name="Sleep_Left" xml:space="preserve"><value>Sleep timer: pauses {0}</value></data>
   <data name="Health_Duplicates" xml:space="preserve"><value>Duplicate tracks</value></data>
   <data name="Health_Identical" xml:space="preserve"><value>Identical files</value></data>
   <data name="Health_Likely" xml:space="preserve"><value>Likely one recording: the same title and artist, their lengths within a second</value></data>

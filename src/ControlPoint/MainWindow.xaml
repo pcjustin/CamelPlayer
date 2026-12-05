@@ -1012,9 +1012,17 @@
                     <Slider x:Name="PositionSlider" x:Uid="Player_Position" Minimum="0" Maximum="1" StepFrequency="0.1" IsThumbToolTipEnabled="False"
                             VerticalAlignment="Center" ValueChanged="OnSliderValueChanged" PointerMoved="OnPositionPointerMoved" />
                 </Grid>
-                <TextBlock x:Name="TimeText" Grid.Column="1" VerticalAlignment="Center" MinWidth="100" TextAlignment="Right"
-                           Text="0:00 / 0:00"
-                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <!-- The sleep timer of the zone in view, while one is set: the time left, or the track or album it waits for. -->
+                    <StackPanel x:Name="SleepPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Visibility="Collapsed">
+                        <FontIcon Glyph="&#xE708;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="SleepText" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Off" />
+                    </StackPanel>
+                    <TextBlock x:Name="TimeText" VerticalAlignment="Center" MinWidth="100" TextAlignment="Right"
+                               Text="0:00 / 0:00"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
             </Grid>
             <Grid Grid.Row="2" ColumnSpacing="8" VerticalAlignment="Center">
                 <Grid.Resources>
@@ -1118,6 +1126,19 @@
                                         <SymbolIcon Symbol="Stop" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
+                                <MenuFlyoutSubItem x:Name="SleepMenu" x:Uid="Sleep_Menu">
+                                    <MenuFlyoutSubItem.Icon><FontIcon Glyph="&#xE708;" /></MenuFlyoutSubItem.Icon>
+                                    <MenuFlyoutItem x:Uid="Sleep_AfterTrack" Tag="track" Click="OnSleepClick" />
+                                    <MenuFlyoutItem x:Uid="Sleep_AfterAlbum" Tag="album" Click="OnSleepClick" />
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutItem x:Name="Sleep15Item" Tag="15" Click="OnSleepClick" />
+                                    <MenuFlyoutItem x:Name="Sleep30Item" Tag="30" Click="OnSleepClick" />
+                                    <MenuFlyoutItem x:Name="Sleep45Item" Tag="45" Click="OnSleepClick" />
+                                    <MenuFlyoutItem x:Name="Sleep60Item" Tag="60" Click="OnSleepClick" />
+                                    <MenuFlyoutItem x:Uid="Sleep_Other" Tag="other" Click="OnSleepClick" />
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutItem x:Name="SleepCancelItem" x:Uid="Sleep_Cancel" Tag="cancel" Click="OnSleepClick" />
+                                </MenuFlyoutSubItem>
                             </MenuFlyout>
                         </Button.ContextFlyout>
                         <SymbolIcon x:Name="PlayPauseIcon" Symbol="Play" />

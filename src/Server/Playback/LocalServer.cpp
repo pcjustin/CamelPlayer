@@ -55,6 +55,7 @@
 #include "Server/Library/PlayStatistics.h"
 #include "Server/Library/Playlists.h"
 #include "Server/Playback/QueueSession.h"
+#include "Server/Playback/SleepTimer.h"
 #include "Server/Playback/ReplayGain.h"
 #include "Server/Api/Caller.h"
 #include "Server/Support/DiagnosticBundle.h"
@@ -124,7 +125,7 @@ std::string partsReadBackOtherwise(const SettingsDto& sent, const SettingsDto& b
 }
 
 void validate(const Command& c) {
-    if (c.apiVersion < kApiOldest || c.apiVersion > kApiVersion || c.kind > CommandKind::GroupZones)
+    if (c.apiVersion < kApiOldest || c.apiVersion > kApiVersion || c.kind > CommandKind::SetSleepTimer)
         throw std::invalid_argument("unsupported Server command/version");
     const bool queueReplace = c.kind == CommandKind::QueueReplace;
     const bool queueSources = queueReplace || c.kind == CommandKind::QueueAdd || c.kind == CommandKind::QueuePlayNext;
@@ -252,6 +253,7 @@ bool actsOnZone(CommandKind kind) {
     case CommandKind::SetPlayerMute:
     case CommandKind::SetReceiverVolume:
     case CommandKind::Transfer:
+    case CommandKind::SetSleepTimer:
         return true;
     default:
         return false;
@@ -1783,6 +1785,14 @@ private:
             case CommandKind::GroupZones:
                 groupZones(c.zone, c.zones);
                 break;
+            case CommandKind::SetSleepTimer:
+                fadeForSleep(z, 1.0);
+                z.sleep.reset();
+                if (c.sleep)
+                    z.sleep = SleepTimerState{
+                        c.sleep->kind, c.sleep->kind == SleepKind::AtTime ? epochMs() + int64_t(c.sleep->minutes) * 60'000 : 0,
+                        c.sleep->kind == SleepKind::AfterTrack ? z.q.entryId : 0};
+                break;
             case CommandKind::PauseAll:
                 for (auto& zone : zones_)
                     if (zone->engine->snapshot().state == audio::PlayState::Playing) zone->engine->pause();
@@ -2512,6 +2522,8 @@ private:
         const std::string inUseBy = holder ? holder->id : std::string();
         changed = changed || inUseBy != z.state.inUseBy;
         z.state.inUseBy = inUseBy;
+        changed = changed || z.state.sleep != z.sleep;
+        z.state.sleep = z.sleep;
         z.queueChanged = false;
         return changed;
     }
@@ -3132,6 +3144,61 @@ private:
     }
 
     // Each zone's player's own volume is followed from when the zone is there, whether it plays or not.
+    static int64_t epochMs() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    }
+
+    // The sleep timer's look at its zone: the fade's volume, and the pause that ends it (OP-R151).
+    void followSleep(Zone& z) {
+        if (!z.sleep) return;
+        const auto playback = z.engine->snapshot();
+        const bool playing = playback.state == audio::PlayState::Playing;
+        // Paused by hand, a timer of a time ends at its time; one of a track or album waits for playback.
+        if (!playing) {
+            if (z.sleep->kind == SleepKind::AtTime && epochMs() >= z.sleep->endsAt) {
+                fadeForSleep(z, 1.0);
+                z.sleep.reset();
+            }
+            return;
+        }
+        SleepPlayback seen{true, z.q.entryId};
+        const auto& entries = z.q.entries;
+        if (const auto at = std::ranges::find(entries, z.q.entryId, &QueueEntry::id); at != entries.end()) {
+            const auto next = std::next(at);
+            seen.lastOfAlbum = at->albumId == 0 || next == entries.end() || next->albumId != at->albumId;
+        }
+        if (playback.source && playback.source->sampleRate) {
+            seen.position = double(playback.position) / playback.source->sampleRate;
+            seen.total = double(playback.total) / playback.source->sampleRate;
+        }
+        const auto step = sleepStep(*z.sleep, seen, epochMs());
+        if (step.pause) {
+            log::info("sleep timer: zone %s pauses", z.id.c_str());
+            z.engine->pause();
+            fadeForSleep(z, 1.0);
+            z.sleep.reset();
+            return;
+        }
+        fadeForSleep(z, step.gain);
+    }
+
+    // Turns the output's own volume to `gain` of its level, where CamelPlayer sets it: in software, or the network player's
+    // or HQPlayer's own; at fixed volume, or AirPlay's, which is a saved level of each receiver, nothing fades.
+    void fadeForSleep(Zone& z, double gain) {
+        if (std::abs(gain - z.sleepGain) < 0.02 && (gain < 1.0 || z.sleepGain == 1.0)) return;
+        z.sleepGain = gain;
+        if (z.settings.volume.mode == VolumeMode::Software) {
+            auto faded = z.settings;
+            if (gain < 1.0) faded.volume.db = gain > 0 ? faded.volume.db + 20.0 * std::log10(gain) : -120.0;
+            z.engine->applySettings(faded);
+        } else if (z.settings.volume.mode == VolumeMode::Player && z.volume && z.backend != Backend::AirPlay) {
+            if (gain < 1.0 && !z.sleepLevel)
+                if (const auto level = z.volume->current()) z.sleepLevel = level->level;
+            if (z.sleepLevel) z.volume->setLevel(uint32_t(std::lround(*z.sleepLevel * gain)));
+            if (gain >= 1.0) z.sleepLevel.reset();
+        }
+    }
+
     void followPlayerVolume() {
         for (auto& zone : zones_) {
             Zone& z = *zone;
@@ -3341,6 +3408,7 @@ private:
                     extendWithAutoplay(*zone);
                     ensureNextQueued(*zone);
                     recordPlaybackLength(*zone);
+                    followSleep(*zone);
                     updatePlaySession(*zone);
                 } catch (const std::exception& e) {
                     log::error("Server queue advance failed in zone %s: %s", zone->id.c_str(), e.what());
@@ -3478,6 +3546,10 @@ private:
     // An enabled output, or the AirPlay group in use, playing with an Engine session, output and queue of its own
     // (docs/Plan.md §5.12).
     struct Zone {
+        // Its sleep timer (OP-R151), and how far its fade has turned the output's volume down.
+        std::optional<SleepTimerState> sleep;
+        double sleepGain = 1.0;
+        std::optional<uint32_t> sleepLevel; // the player's own level before the fade
         Backend backend = Backend::Wasapi;
         std::string output;                         // empty on WASAPI is "Windows default device"
         std::string id;                             // zoneId(backend, output)

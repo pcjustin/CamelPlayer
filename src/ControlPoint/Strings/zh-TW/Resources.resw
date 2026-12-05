@@ -657,6 +657,18 @@
   <data name="Health_Items" xml:space="preserve"><value>{0} 項待處理</value></data>
   <data name="Health_Items_One" xml:space="preserve"><value>{0} 項待處理</value></data>
   <data name="Health_OlderServer" xml:space="preserve"><value>這台電腦控制的那台執行的是較舊的 CamelPlayer，沒有這個頁面。更新那台電腦後就能看到媒體庫健康。</value></data>
+  <data name="Sleep_Menu.Text" xml:space="preserve"><value>睡眠計時器</value></data>
+  <data name="Sleep_AfterTrack.Text" xml:space="preserve"><value>播完這首</value></data>
+  <data name="Sleep_AfterAlbum.Text" xml:space="preserve"><value>播完這張專輯</value></data>
+  <data name="Sleep_Other.Text" xml:space="preserve"><value>其他時間…</value></data>
+  <data name="Sleep_Cancel.Text" xml:space="preserve"><value>取消睡眠計時器</value></data>
+  <data name="Sleep_Minutes" xml:space="preserve"><value>{0} 分鐘後</value></data>
+  <data name="Sleep_OtherTitle" xml:space="preserve"><value>幾分鐘後暫停？</value></data>
+  <data name="Sleep_MinutesLabel" xml:space="preserve"><value>分鐘數，最後幾秒會淡出</value></data>
+  <data name="Sleep_Start" xml:space="preserve"><value>開始</value></data>
+  <data name="Sleep_LeftTrack" xml:space="preserve"><value>播完這首</value></data>
+  <data name="Sleep_LeftAlbum" xml:space="preserve"><value>播完這張專輯</value></data>
+  <data name="Sleep_Left" xml:space="preserve"><value>睡眠計時器：{0}後暫停</value></data>
   <data name="Health_Duplicates" xml:space="preserve"><value>重複的曲目</value></data>
   <data name="Health_Identical" xml:space="preserve"><value>完全相同的檔案</value></data>
   <data name="Health_Likely" xml:space="preserve"><value>可能是同一錄音：標題和演出者相同，長度相差不到一秒</value></data>

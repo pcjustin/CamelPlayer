@@ -16,6 +16,7 @@
 #include "Server/Playback/QueuePolicy.h"
 #include "Common/settings/Settings.h"
 #include "Server/Library/ArtistPictures.h"
+#include "Server/Playback/SleepTimer.h"
 #include "Server/Library/FileCheck.h"
 #include "Server/Library/LibraryBrowse.h"
 #include "Server/Library/LibraryViews.h"
@@ -150,7 +151,15 @@ enum class CommandKind : uint8_t {
     DeleteOutput,      // zone: the output it names, enabled or not; its zone's queue goes and a zone playing stops
     PauseAll,          // every zone playing pauses
     Transfer,          // zone + target: the zone's queue, current entry and position go to the target zone
-    GroupZones         // zone + zones: the zones that play with it from now on, of its kind; none ungroups it
+    GroupZones,        // zone + zones: the zones that play with it from now on, of its kind; none ungroups it
+    SetSleepTimer      // zone + sleep: its sleep timer (OP-R151), none cancelling it; for a Server serving "sleepTimer"
+};
+
+// A sleep timer asked for: after the track, after the album, or `minutes` from now.
+struct SleepRequest {
+    SleepKind kind = SleepKind::AtTime;
+    uint32_t minutes = 0;
+    bool operator==(const SleepRequest&) const = default;
 };
 
 struct Command {
@@ -183,7 +192,8 @@ struct Command {
     // Who sent it, which the Server takes from the call (Caller.h), never from the command: a paired device, or nobody
     // for its own window.
     std::string device, deviceName;
-    bool reset = false; // ApplySettings: Settings › Reset playback and output, which the other devices are told of
+    bool reset = false;                // ApplySettings: Settings › Reset playback and output, which the other devices are told of
+    std::optional<SleepRequest> sleep; // SetSleepTimer
     bool operator==(const Command&) const = default;
 };
 
@@ -427,6 +437,7 @@ struct ZoneSnapshot {
     std::string inUseBy;
     uint64_t played = 0; // the Server's count of starts when it last started playing: the zone started last has the most
     ZoneChange change;   // the last pause, stop or new queue a device gave it
+    std::optional<SleepTimerState> sleep; // its sleep timer, while one is set
     bool operator==(const ZoneSnapshot&) const = default;
 };
 
@@ -534,7 +545,7 @@ public:
                                           int64_t limit, std::optional<uint64_t> revision, const CancellationToken& token = {},
                                           bool descending = false) const = 0;
     // Whether this Server does what a later version added: "albumDescending", "oneAtATime", "albumMerge",
-    // "trackCorrections" (0.6.2), "fileCheck", "libraryHealth" (0.6.3). A Server of
+    // "trackCorrections" (0.6.2), "fileCheck", "libraryHealth", "sleepTimer" (0.6.3). A Server of
     // this process does all; a remote one says in its hello.
     virtual bool serves(std::string_view) const { return true; }
     virtual LibraryGroupPage browseGroups(LibraryGroupField field, bool favoritesOnly, int64_t offset, int64_t limit,

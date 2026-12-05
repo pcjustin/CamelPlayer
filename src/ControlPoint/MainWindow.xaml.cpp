@@ -490,10 +490,32 @@ void MainWindow::InitializeComponent() {
     };
     const auto playing = [this] { return server_ && server_->snapshot().playback.state == PlaybackState::Playing; };
     const auto anyPlaying = [this] { return server_ && !zonesPlaying().empty(); };
-    tray_ = std::make_unique<ui::TrayIcon>(ui::TrayIcon::Handlers{open, exit, dark, playPause, pauseAll, playing, anyPlaying},
-                                           ui::TrayIcon::Texts{std::wstring(tr(L"Tray_Open")), std::wstring(tr(L"Tray_Exit")),
-                                                               std::wstring(tr(L"Tip_Play")), std::wstring(tr(L"Tip_Pause")),
-                                                               std::wstring(tr(L"Zone_PauseAll"))});
+    // The tray's sleep timer: minutes, 0 after the track, -1 after the album, -2 cancelling it.
+    const auto sleep = [this](int choice) {
+        DispatcherQueue().TryEnqueue([weak = get_weak(), choice] {
+            auto self = weak.get();
+            if (!self) return;
+            if (choice == -2)
+                self->setSleep(std::nullopt);
+            else if (choice <= 0)
+                self->setSleep(SleepRequest{choice == 0 ? SleepKind::AfterTrack : SleepKind::AfterAlbum});
+            else
+                self->setSleep(SleepRequest{SleepKind::AtTime, uint32_t(choice)});
+        });
+    };
+    const auto sleeping = [this] {
+        if (!server_ || !server_->serves("sleepTimer")) return std::optional<bool>();
+        const auto snapshot = server_->snapshot();
+        const auto zone = std::ranges::find(snapshot.zones, snapshot.selectedZone, &ZoneSnapshot::id);
+        return std::optional<bool>(zone != snapshot.zones.end() && zone->sleep);
+    };
+    tray_ = std::make_unique<ui::TrayIcon>(
+        ui::TrayIcon::Handlers{open, exit, dark, playPause, pauseAll, playing, anyPlaying, sleep, sleeping},
+        ui::TrayIcon::Texts{std::wstring(tr(L"Tray_Open")), std::wstring(tr(L"Tray_Exit")), std::wstring(tr(L"Tip_Play")),
+                            std::wstring(tr(L"Tip_Pause")), std::wstring(tr(L"Zone_PauseAll")),
+                            std::wstring(tr(L"Sleep_Menu/Text")), std::wstring(tr(L"Sleep_AfterTrack/Text")),
+                            std::wstring(tr(L"Sleep_AfterAlbum/Text")), std::wstring(tr(L"Sleep_Minutes")),
+                            std::wstring(tr(L"Sleep_Cancel/Text"))});
     // The window carries the app's AUMID too: the media session takes its app from the window it was created for.
     if (winrt::com_ptr<IPropertyStore> properties; SUCCEEDED(SHGetPropertyStoreForWindow(
             Microsoft::UI::GetWindowFromWindowId(AppWindow().Id()), IID_PPV_ARGS(properties.put())))) {
@@ -761,7 +783,9 @@ void MainWindow::setRefreshing(bool refreshing) {
 void MainWindow::refreshFromServer() {
     if (!server_) return;
     showLink();
-    applySnapshot(server_->snapshot());
+    const auto snapshot = server_->snapshot();
+    applySnapshot(snapshot);
+    showSleep(snapshot);
     // Another computer's Server answers only while it is connected (docs/Plan.md §17.8).
     try {
         showScanProgress();

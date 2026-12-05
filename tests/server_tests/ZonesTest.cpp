@@ -504,6 +504,42 @@ TEST_F(ZonesTest, PauseAllPausesEveryZonePlaying) {
     EXPECT_EQ(commandFromJson(toJson(all)), all);
 }
 
+// The sleep timer (OP-R151) pauses its zone, here at once and after its track, leaving the others playing.
+TEST_F(ZonesTest, ASleepTimerPausesItsZone) {
+    start(2);
+    send(play(1, {track(1, 6.0)}));
+    send(play(2, {track(2, 1.5), track(2, 6.0)}));
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return playing(of(s, 1)) && playing(of(s, 2)); }));
+    Command now;
+    now.kind = CommandKind::SetSleepTimer;
+    now.zone = zone(1);
+    now.sleep = SleepRequest{SleepKind::AtTime, 0};
+    EXPECT_EQ(commandFromJson(toJson(now)), now);
+    send(now);
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return of(s, 1).playback.state == PlaybackState::Paused && !of(s, 1).sleep; }));
+    EXPECT_TRUE(playing(of(server->snapshot(), 2))) << "the other zone plays on";
+
+    Command afterTrack;
+    afterTrack.kind = CommandKind::SetSleepTimer;
+    afterTrack.zone = zone(2);
+    afterTrack.sleep = SleepRequest{SleepKind::AfterTrack};
+    const auto set = send(afterTrack);
+    ASSERT_TRUE(of(set, 2).sleep);
+    EXPECT_EQ(of(set, 2).sleep->entry, of(set, 2).queueEntryId);
+    const auto first = of(set, 2).queueEntryId;
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return of(s, 2).playback.state == PlaybackState::Paused; }));
+    EXPECT_EQ(of(server->snapshot(), 2).queueEntryId, first) << "paused at the end of its track, not into the next";
+    EXPECT_FALSE(of(server->snapshot(), 2).sleep);
+
+    Command cancel;
+    cancel.kind = CommandKind::SetSleepTimer;
+    cancel.zone = zone(1);
+    cancel.sleep = SleepRequest{SleepKind::AtTime, 30};
+    EXPECT_TRUE(of(send(cancel), 1).sleep);
+    cancel.sleep.reset();
+    EXPECT_FALSE(of(send(cancel), 1).sleep) << "cancelled";
+}
+
 TEST(ZonesApiJsonTest, ZonesAndTheZoneACommandNamesRoundTrip) {
     Snapshot s;
     s.revision = 7;
@@ -516,6 +552,7 @@ TEST(ZonesApiJsonTest, ZonesAndTheZoneACommandNamesRoundTrip) {
         z.track.emplace("C:/music/" + std::to_string(i) + ".flac");
         z.playback.state = i == 1 ? PlaybackState::Playing : PlaybackState::Paused;
         z.playback.position = 1000 * i;
+        if (i == 2) z.sleep = SleepTimerState{SleepKind::AfterAlbum, 0, 9};
         s.zones.push_back(z);
     }
     s.selectedZone = zone(2);

@@ -84,6 +84,7 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnAlbumLinkClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnSliderValueChanged(Windows::Foundation::IInspectable const&,
                               Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
+    void OnSleepClick(Windows::Foundation::IInspectable const& sender, Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnFileCheckClick(Windows::Foundation::IInspectable const&,
                                             Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnFileCheckMonthlyToggled(Windows::Foundation::IInspectable const&,
@@ -370,6 +371,10 @@ private:
     camel::server::Snapshot shown_; // the snapshot last applied
     std::vector<camel::server::LibraryRootInfo> roots_;
     bool showingRoot_ = false; // the switch shows the folder chosen, which changes nothing
+    // The sleep timer (MainWindow.Sleep.cpp).
+    void setSleep(std::optional<camel::server::SleepRequest> sleep);
+    winrt::fire_and_forget askSleepMinutes();
+    void showSleep(const camel::server::Snapshot& snapshot);
     // Settings › Library › Check files (MainWindow.FileCheck.cpp).
     winrt::fire_and_forget refreshFileCheck();
     void showFileCheck(const camel::server::FileCheckProgress& progress,
