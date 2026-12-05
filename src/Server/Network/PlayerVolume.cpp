@@ -169,12 +169,14 @@ struct PlayerVolume::Impl {
         auto nextRead = Clock::now();
         auto nextSubscribe = Clock::now();
         for (;;) {
+            bool stop = false;
             {
                 std::unique_lock lock(mutex);
                 wake.wait_for(lock, kTick, [&] { return stopping || levelToWrite || muteToWrite; });
-                if (stopping) break;
+                stop = stopping;
             }
             write();
+            if (stop) break;
             followEvents(nextSubscribe);
             if (Clock::now() < nextRead) continue;
             nextRead = Clock::now() + options.pollInterval;

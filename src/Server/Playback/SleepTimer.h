@@ -7,6 +7,8 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <optional>
+#include <ranges>
 
 namespace camel::server {
 
@@ -34,6 +36,15 @@ struct SleepStep {
     bool pause = false; // pause now, and the timer ends
 };
 
+template <class Entries>
+bool lastOfAlbum(const Entries& entries, uint64_t current, std::optional<uint64_t> upcoming, bool shuffle) {
+    const auto at = std::ranges::find_if(entries, [&](const auto& entry) { return entry.id == current; });
+    if (at == std::ranges::end(entries)) return false;
+    if (at->albumId == 0 || !upcoming) return true;
+    const auto next = std::ranges::find_if(entries, [&](const auto& entry) { return entry.id == *upcoming; });
+    return next == std::ranges::end(entries) || next == at || next->albumId != at->albumId || (!shuffle && next < at);
+}
+
 inline constexpr double kSleepFadeSeconds = 8.0;
 // A track's end is met this early, before the next track can be heard.
 inline constexpr double kSleepTrackEndSeconds = 0.25;
@@ -49,6 +60,7 @@ inline SleepStep sleepStep(SleepTimerState& state, const SleepPlayback& playback
         fading(double(state.endsAt - nowMs) / 1000.0);
         return step;
     }
+    if (state.kind == SleepKind::AfterTrack && !state.entry && playback.playing) state.entry = playback.entry;
     if (state.kind == SleepKind::AfterAlbum && !state.entry && playback.lastOfAlbum) state.entry = playback.entry;
     if (!state.entry) return step;
     // The track it waited for has ended and another plays, or nothing does.
