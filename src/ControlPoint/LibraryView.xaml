@@ -707,7 +707,6 @@
                 </Style>
             </ListView.ItemContainerStyle>
         </ListView>
-        <!-- Smart Playlists › Library health: a section for each kind of problem, built from code. -->
         <ScrollViewer x:Name="HealthView" Grid.Row="1" Visibility="Collapsed">
             <ScrollViewer.Resources>
                 <ResourceDictionary>

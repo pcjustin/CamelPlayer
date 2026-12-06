@@ -259,7 +259,6 @@ void LibraryView::attach(std::shared_ptr<IServer> server, std::function<void(Com
     refreshTimer_.Interval(3s); // scans change the library continuously; refresh at a pace that keeps scrolling smooth
     refreshTimer_.Tick([this](auto&&, auto&&) {
         if (collection_) collection_->refresh();
-        // The health page is read again once the library changed: a one-row read fails while it has.
         if (current_.mode == Mode::Health && !healthChecking_ && server_ && healthRevision_) {
             healthChecking_ = true;
             background([this, server = server_, revision = healthRevision_, generation = generation_] {
@@ -1069,7 +1068,6 @@ void LibraryView::loadHealth() {
 
 namespace {
 
-// "3" on an album of one disc, "2-3" on one of more.
 std::wstring numbersText(const std::vector<LibraryNumberGap>& gaps) {
     const bool discs = std::ranges::any_of(gaps, [](const LibraryNumberGap& g) { return g.disc > 1; });
     std::wstring text;
@@ -1097,7 +1095,6 @@ const wchar_t* damageKey(FileProblemKind kind) {
 
 } // namespace
 
-// A section for each kind of problem with any, its rows opening the album or, for a file, its folder in File Explorer.
 void LibraryView::showHealth(const LibraryHealth& health) {
     healthRevision_ = health.revision;
     auto sections = HealthSections().Children();
@@ -1216,8 +1213,6 @@ void LibraryView::showHealth(const LibraryHealth& health) {
     }
 }
 
-// Each group's copies side by side, with what tells them apart, to keep one; a group put right shows its hidden copies, each
-// to show again. Nothing is deleted.
 void LibraryView::showDuplicates(const std::vector<LibraryDuplicateGroup>& groups, int64_t count) {
     auto sections = HealthSections().Children();
     const auto secondary = ui::themeBrush(ActualTheme(), L"TextFillColorSecondaryBrush");

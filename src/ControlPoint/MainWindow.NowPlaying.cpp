@@ -317,7 +317,6 @@ winrt::fire_and_forget MainWindow::loadArtistBackdrop() {
 constexpr auto kLyricsFollowAgain = std::chrono::seconds(3);
 constexpr double kLyricsDimmed = 0.6;
 
-// Asked when a track starts, open or not, so that opening finds them; the Server reads them off this thread.
 winrt::fire_and_forget MainWindow::loadLyrics(std::string path) {
     auto strong = get_strong();
     lyricsPath_ = path;
@@ -332,7 +331,12 @@ winrt::fire_and_forget MainWindow::loadLyrics(std::string path) {
     auto server = server_;
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
-    auto read = server->lyrics(path);
+    Lyrics read;
+    try {
+        read = server->lyrics(path);
+    } catch (const std::exception& e) {
+        camel::log::warn("lyrics: %s", e.what());
+    }
     co_await foreground;
     if (lyricsPath_ != path) co_return;
     lyrics_ = std::move(read);
@@ -373,7 +377,6 @@ void MainWindow::showLyrics() {
         lines.Append(text);
     }
     LyricsScroller().ChangeView(nullptr, 0.0, nullptr, true);
-    // Paused, no snapshot follows to light the line, so the position is read once the lines are laid out.
     DispatcherQueue().TryEnqueue(Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [weak = get_weak()] {
         const auto self = weak.get();
         if (!self || !self->server_) return;
@@ -382,7 +385,6 @@ void MainWindow::showLyrics() {
     });
 }
 
-// The lines of the stamp being sung lit and brought to the middle, unless the user scrolled in the last seconds.
 void MainWindow::followLyrics(double seconds) {
     if (nowPlaying_ == NowPlayingState::Closed || !lyrics_.synced || lyrics_.lines.empty() ||
         LyricsScroller().Visibility() == Visibility::Collapsed)
@@ -410,7 +412,6 @@ void MainWindow::followLyrics(double seconds) {
 }
 
 void MainWindow::OnLyricsScrollerSizeChanged(Windows::Foundation::IInspectable const&, SizeChangedEventArgs const& e) {
-    // Room above the first line and below the last, so that either can stand in the middle.
     const double half = e.NewSize().Height / 2;
     LyricsLines().Padding(ThicknessHelper::FromLengths(32, half, 32, half));
     lyricsCentered_ = false;

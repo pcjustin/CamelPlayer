@@ -518,7 +518,6 @@ void MainWindow::InitializeComponent() {
     };
     const auto playing = [this] { return server_ && server_->snapshot().playback.state == PlaybackState::Playing; };
     const auto anyPlaying = [this] { return server_ && !zonesPlaying().empty(); };
-    // The tray's sleep timer: minutes, 0 after the track, -1 after the album, -2 cancelling it.
     const auto sleep = [this](int choice) {
         DispatcherQueue().TryEnqueue([weak = get_weak(), choice] {
             auto self = weak.get();
@@ -2612,8 +2611,6 @@ void MainWindow::OnSliderValueChanged(Windows::Foundation::IInspectable const&,
     seekTimer_.Start(); // seek once the user pauses dragging
 }
 
-// A click on the item already selected changes no selection; from a page opened over that item's own, such as an album's
-// page over Albums, it returns to it (OP-R164).
 void MainWindow::OnNavItemInvoked(NavigationView const&, NavigationViewItemInvokedEventArgs const& e) {
     const auto item = e.InvokedItemContainer();
     if (e.IsSettingsInvoked() || !item || item != Nav().SelectedItem().try_as<NavigationViewItem>()) return;

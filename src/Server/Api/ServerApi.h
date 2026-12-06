@@ -153,10 +153,9 @@ enum class CommandKind : uint8_t {
     PauseAll,          // every zone playing pauses
     Transfer,          // zone + target: the zone's queue, current entry and position go to the target zone
     GroupZones,        // zone + zones: the zones that play with it from now on, of its kind; none ungroups it
-    SetSleepTimer      // zone + sleep: its sleep timer (OP-R151), none cancelling it; for a Server serving "sleepTimer"
+    SetSleepTimer
 };
 
-// A sleep timer asked for: after the track, after the album, or `minutes` from now.
 struct SleepRequest {
     SleepKind kind = SleepKind::AtTime;
     uint32_t minutes = 0;
@@ -193,8 +192,8 @@ struct Command {
     // Who sent it, which the Server takes from the call (Caller.h), never from the command: a paired device, or nobody
     // for its own window.
     std::string device, deviceName;
-    bool reset = false;                // ApplySettings: Settings › Reset playback and output, which the other devices are told of
-    std::optional<SleepRequest> sleep; // SetSleepTimer
+    bool reset = false; // ApplySettings: Settings › Reset playback and output, which the other devices are told of
+    std::optional<SleepRequest> sleep;
     bool operator==(const Command&) const = default;
 };
 
@@ -438,7 +437,7 @@ struct ZoneSnapshot {
     std::string inUseBy;
     uint64_t played = 0; // the Server's count of starts when it last started playing: the zone started last has the most
     ZoneChange change;   // the last pause, stop or new queue a device gave it
-    std::optional<SleepTimerState> sleep; // its sleep timer, while one is set
+    std::optional<SleepTimerState> sleep;
     bool operator==(const ZoneSnapshot&) const = default;
 };
 
@@ -613,14 +612,11 @@ public:
     virtual void undoSplit(int64_t album) = 0;
     virtual void setTrackDisc(const std::vector<int64_t>& tracks, std::optional<int64_t> disc) = 0;
     virtual bool albumHasSplit(int64_t album) const = 0;
-    // The library's files checked whole (OP-R147, FileChecker), for a Server that serves "fileCheck".
     virtual FileCheckProgress fileCheckProgress() const = 0;
     virtual std::vector<FileProblem> fileProblems() const = 0;
     virtual void checkFiles(bool start) = 0;
     virtual void setFileCheckMonthly(bool monthly) = 0;
-    // What in the library needs putting right (OP-R149), for a Server that serves "libraryHealth".
     virtual LibraryHealth libraryHealth(const CancellationToken& token = {}) const = 0;
-    // Copies of one recording hidden from the library, `keep` kept, and shown again (OP-R148, LibraryViews.h).
     virtual void hideDuplicates(int64_t keep, const std::vector<int64_t>& hide) = 0;
     virtual void showDuplicates(const std::vector<int64_t>& tracks) = 0;
     virtual LibraryRootContents libraryRootContents(int64_t root) const = 0;

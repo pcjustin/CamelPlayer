@@ -504,7 +504,6 @@ TEST_F(ZonesTest, PauseAllPausesEveryZonePlaying) {
     EXPECT_EQ(commandFromJson(toJson(all)), all);
 }
 
-// The sleep timer (OP-R151) pauses its zone, here at once and after its track, leaving the others playing.
 TEST_F(ZonesTest, ASleepTimerPausesItsZone) {
     start(2);
     send(play(1, {track(1, 6.0)}));

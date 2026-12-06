@@ -17,7 +17,6 @@ namespace {
 constexpr UINT kIconId = 1;
 constexpr UINT kCallbackMessage = WM_APP + 1;
 constexpr UINT kOpenCommand = 1, kExitCommand = 2, kPlayPauseCommand = 3, kPauseAllCommand = 4;
-// The sleep timer's: minutes from kSleepMinutes, after the track, after the album, cancelled.
 constexpr UINT kSleepMinutes = 100, kSleepTrack = 99, kSleepAlbum = 98, kSleepCancel = 97;
 
 // Windows draws a process's popup menus light unless the process asks for dark ones, which uxtheme exports only by

@@ -12,7 +12,6 @@
 
 namespace ui {
 
-// File Explorer opens the folder with the file selected, or the folder alone once the file is gone.
 inline void showInFolder(const std::filesystem::path& file) {
     if (PIDLIST_ABSOLUTE item = ILCreateFromPathW(file.c_str())) {
         SHOpenFolderAndSelectItems(item, 0, nullptr, 0);

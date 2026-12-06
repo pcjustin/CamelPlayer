@@ -24,14 +24,12 @@ public:
         // Play or pause the selected zone, whether it plays now, Pause all and whether any zone plays (docs/Plan.md §5.12).
         std::function<void()> playPause, pauseAll;
         std::function<bool()> playing, anyPlaying;
-        // The zone's sleep timer: minutes, 0 after the track, -1 after the album, -2 cancelling it; and whether one is
-        // set, nothing when the Server has none.
         std::function<void(int)> sleep;
         std::function<std::optional<bool>()> sleeping;
     };
     struct Texts {
         std::wstring open, exit, play, pause, pauseAll;
-        std::wstring sleep, afterTrack, afterAlbum, minutes, cancelSleep; // minutes: "{0} minutes"
+        std::wstring sleep, afterTrack, afterAlbum, minutes, cancelSleep;
     };
     TrayIcon(Handlers handlers, Texts texts);
     ~TrayIcon();

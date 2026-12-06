@@ -230,49 +230,45 @@ std::wstring mergeTitle(std::wstring_view title);
 // The paths of the albums' tracks, album after album, each in albumDetail's order.
 std::vector<std::string> albumTrackPaths(const LibraryStore& store, const std::vector<int64_t>& albums,
                                          const CancellationToken& token = {});
-// What in the library needs putting right (OP-R149), each kind's count with at most `limit` of it listed.
 struct LibraryNumberGap {
     int64_t disc = 0, number = 0;
     bool operator==(const LibraryNumberGap&) const = default;
 };
 struct LibraryNumbering {
     LibraryAlbumInFolder album;
-    std::vector<LibraryNumberGap> missing;  // track numbers between 1 and a disc's highest that no track has
-    std::vector<LibraryNumberGap> repeated; // track numbers two or more tracks of a disc have
+    std::vector<LibraryNumberGap> missing;
+    std::vector<LibraryNumberGap> repeated;
 };
 struct LibraryUntagged {
     LibraryTrackRow track;
     int64_t album = 0;
-    bool title = false, artist = false, albumName = false; // which tags it lacks
+    bool title = false, artist = false, albumName = false;
 };
 struct LibraryUnreadable {
     int64_t file = 0;
     std::string path;
-    std::optional<FileProblemKind> damaged; // what the last file check found; none when the scan could not read it
+    std::optional<FileProblemKind> damaged;
 };
-// Files that are one recording (OP-R148): byte-identical copies, or tracks of one title and artist whose lengths differ by
-// under a second, as other encodings and rips of it are.
 struct LibraryDuplicate {
     LibraryTrackRow track;
     int64_t bitsPerSample = 0, sampleRate = 0, size = 0, plays = 0;
-    bool hidden = false; // hidden from the library by the user's choice
+    bool hidden = false;
 };
 struct LibraryDuplicateGroup {
-    bool identical = false; // every copy has the same bytes
+    bool identical = false;
     std::vector<LibraryDuplicate> copies;
 };
 struct LibraryHealth {
     uint64_t revision = 0;
     int64_t noCoverCount = 0, untaggedCount = 0, numberingCount = 0, unreadableCount = 0;
-    int64_t duplicatesCount = 0;                   // groups of which no copy is hidden yet
-    std::vector<LibraryDuplicateGroup> duplicates; // those first, then the groups already put right
+    int64_t duplicatesCount = 0;
+    std::vector<LibraryDuplicateGroup> duplicates;
     std::vector<LibraryAlbumInFolder> noCover;
     std::vector<LibraryUntagged> untagged;
     std::vector<LibraryNumbering> numbering;
     std::vector<LibraryUnreadable> unreadable;
 };
 LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit = 200, const CancellationToken& token = {});
-// Hides the tracks `hide` from every listing, `keep` kept in their place; no file is deleted, and showDuplicates undoes it.
 void hideDuplicates(LibraryStore& store, int64_t keep, const std::vector<int64_t>& hide);
 void showDuplicates(LibraryStore& store, const std::vector<int64_t>& tracks);
 

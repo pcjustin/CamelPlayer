@@ -608,3 +608,44 @@ TEST(NetworkZonesTest, APlayerBackUnderANewUdnWithItsMacKeepsItsZone) {
     EXPECT_EQ(saved->zone.crossfade, (CrossfadeSettings{true, 6.0}));
     server.shutdown();
 }
+
+TEST(NetworkZonesTest, AFadeCutShortLeavesThePlayerAtItsLevel) {
+    FakeRenderer one(RendererKind::UpnpAv, "uuid:fake-1", "Player 1");
+    one.limitFetch(uint64_t{44100} * 4);
+    one.setVolume(50, false);
+    Settings settings;
+    settings.autoplay = false;
+    settings.backend = Backend::Network;
+    settings.network.udn = "uuid:fake-1";
+    settings.volume.mode = VolumeMode::Player;
+    settings.outputs = {enabled(Backend::Network, "uuid:fake-1")};
+    settings = fromJson(toJson(settings));
+    LocalServer server(settings);
+    FinderOptions options;
+    options.searchHost = "127.0.0.1";
+    options.searchPort = one.ssdpPort();
+    options.notifyPort = 0;
+    options.searchInterval = 100ms;
+    server.setFinderOptions(options);
+    ASSERT_TRUE(waitFor([&] {
+        server.submit(refresh());
+        server.waitIdle();
+        return server.snapshot().devices.network.size() == 1;
+    }));
+    const auto zone = zoneId(Backend::Network, "uuid:fake-1");
+    server.submit(playIn(zone, testutil::generatedFile({"network-sleep-fade", 44100, 16, 2, 8.0})));
+    server.waitIdle();
+    ASSERT_TRUE(waitFor([&] {
+        const auto s = server.snapshot();
+        return playing(in(s, zone)) && in(s, zone).playback.playerVolume == 50U;
+    }));
+    Command sleep;
+    sleep.kind = CommandKind::SetSleepTimer;
+    sleep.zone = zone;
+    sleep.sleep = SleepRequest{SleepKind::AfterTrack};
+    server.submit(sleep);
+    server.waitIdle();
+    ASSERT_TRUE(waitFor([&] { return std::stoi(one.volume()) < 50; })) << "the fade turns the player down";
+    server.shutdown();
+    EXPECT_EQ(one.volume(), "50") << "and quitting puts it back";
+}

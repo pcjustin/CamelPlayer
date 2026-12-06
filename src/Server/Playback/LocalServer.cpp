@@ -1083,6 +1083,7 @@ private:
             }
             // An output turned off keeps its zone's queue, which comes back when it is turned on.
             zones.unlock();
+            restorePlayerLevel(**it);
             saveQueueSession(**it, true);
             emptyZone(**it);
             zones.lock();
@@ -1110,6 +1111,7 @@ private:
                 ordered.push_back(std::move(zone));
                 zonesChanged_ = true;
             } else {
+                restorePlayerLevel(**found);
                 (*found)->settings = std::move(settings);
                 (*found)->engine->applySettings((*found)->settings);
                 ordered.push_back(std::move(*found));
@@ -3148,12 +3150,10 @@ private:
         return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     }
 
-    // The sleep timer's look at its zone: the fade's volume, and the pause that ends it (OP-R151).
     void followSleep(Zone& z) {
         if (!z.sleep) return;
         const auto playback = z.engine->snapshot();
         const bool playing = playback.state == audio::PlayState::Playing;
-        // Paused by hand, a timer of a time ends at its time; one of a track or album waits for playback.
         if (!playing) {
             if (z.sleep->kind == SleepKind::AtTime && epochMs() >= z.sleep->endsAt) {
                 fadeForSleep(z, 1.0);
@@ -3162,11 +3162,9 @@ private:
             return;
         }
         SleepPlayback seen{true, z.q.entryId};
-        const auto& entries = z.q.entries;
-        if (const auto at = std::ranges::find(entries, z.q.entryId, &QueueEntry::id); at != entries.end()) {
-            const auto next = std::next(at);
-            seen.lastOfAlbum = at->albumId == 0 || next == entries.end() || next->albumId != at->albumId;
-        }
+        const auto upcoming = z.q.policy.upcoming();
+        seen.lastOfAlbum = lastOfAlbum(z.q.entries, z.q.entryId, upcoming ? std::optional(upcoming->entryId) : std::nullopt,
+                                       z.q.policy.shuffle());
         if (playback.source && playback.source->sampleRate) {
             seen.position = double(playback.position) / playback.source->sampleRate;
             seen.total = double(playback.total) / playback.source->sampleRate;
@@ -3182,8 +3180,6 @@ private:
         fadeForSleep(z, step.gain);
     }
 
-    // Turns the output's own volume to `gain` of its level, where CamelPlayer sets it: in software, or the network player's
-    // or HQPlayer's own; at fixed volume, or AirPlay's, which is a saved level of each receiver, nothing fades.
     void fadeForSleep(Zone& z, double gain) {
         if (std::abs(gain - z.sleepGain) < 0.02 && (gain < 1.0 || z.sleepGain == 1.0)) return;
         z.sleepGain = gain;
@@ -3197,6 +3193,12 @@ private:
             if (z.sleepLevel) z.volume->setLevel(uint32_t(std::lround(*z.sleepLevel * gain)));
             if (gain >= 1.0) z.sleepLevel.reset();
         }
+    }
+
+    void restorePlayerLevel(Zone& z) {
+        if (z.sleepLevel && z.volume) z.volume->setLevel(*z.sleepLevel);
+        z.sleepLevel.reset();
+        z.sleepGain = 1.0;
     }
 
     void followPlayerVolume() {
@@ -3457,7 +3459,10 @@ private:
         deferredWake_.notify_all();
         deferredWorker_.join();
         deviceWatcher.reset();
-        for (auto& zone : zones_) zone->volume.reset();
+        for (auto& zone : zones_) {
+            restorePlayerLevel(*zone);
+            zone->volume.reset();
+        }
         {
             std::scoped_lock lock(finderMutex_);
             finder_.reset();
@@ -3546,10 +3551,9 @@ private:
     // An enabled output, or the AirPlay group in use, playing with an Engine session, output and queue of its own
     // (docs/Plan.md §5.12).
     struct Zone {
-        // Its sleep timer (OP-R151), and how far its fade has turned the output's volume down.
         std::optional<SleepTimerState> sleep;
         double sleepGain = 1.0;
-        std::optional<uint32_t> sleepLevel; // the player's own level before the fade
+        std::optional<uint32_t> sleepLevel;
         Backend backend = Backend::Wasapi;
         std::string output;                         // empty on WASAPI is "Windows default device"
         std::string id;                             // zoneId(backend, output)
@@ -3604,7 +3608,7 @@ private:
     _Guarded_by_(loudnessMutex_) WaveformSettings waveformSettings_;
     _Guarded_by_(loudnessMutex_) std::vector<LoudnessAnalyzer::PlayingTrack> playingTracks_;
     std::unique_ptr<LoudnessAnalyzer> loudness_; // uses the four above, library_ and engine_
-    std::unique_ptr<FileChecker> fileChecker_;   // uses loudnessDecoders_, library_ and engine_
+    std::unique_ptr<FileChecker> fileChecker_;
     std::optional<sqlite::Database> libraryReader_;
     mutable std::mutex readsMutex_; // each zone's queuedRead
     uint64_t marks_ = 0;

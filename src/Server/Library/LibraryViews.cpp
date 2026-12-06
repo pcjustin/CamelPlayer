@@ -29,9 +29,12 @@ namespace camel::server {
 namespace {
 
 constexpr const char* kJoins = " JOIN files f ON f.id=t.file_id JOIN roots r ON r.id=f.root_id ";
-// A copy the user chose to hide among duplicates (OP-R148) is no longer listed.
-constexpr const char* kVisible = " f.available=1 AND r.online=1 AND r.removed IS NULL AND NOT EXISTS(SELECT 1 FROM "
-                                 "hidden_duplicates h WHERE h.path=f.path) ";
+constexpr const char* kHiddenDuplicate =
+    "EXISTS(SELECT 1 FROM hidden_duplicates h JOIN files k ON k.path=h.kept AND k.available=1 JOIN roots kr ON "
+    "kr.id=k.root_id AND kr.online=1 AND kr.removed IS NULL WHERE h.path=f.path)";
+constexpr const char* kVisible = " f.available=1 AND r.online=1 AND r.removed IS NULL AND NOT "
+                                 "EXISTS(SELECT 1 FROM hidden_duplicates h JOIN files k ON k.path=h.kept AND k.available=1 "
+                                 "JOIN roots kr ON kr.id=k.root_id AND kr.online=1 AND kr.removed IS NULL WHERE h.path=f.path) ";
 constexpr const char* kDuration =
     "CASE WHEN t.sample_rate>0 THEN (coalesce(t.end_frame,t.total_frames,0)-t.start_frame)*1000/t.sample_rate ELSE 0 END";
 constexpr const char* kTrackColumns =
@@ -1137,7 +1140,6 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
                 {trackRow(rows), rows.integer(13), rows.integer(14) != 0, rows.integer(15) != 0, rows.integer(16) != 0});
     }
 
-    // Each album's discs and the numbers their tracks have, in one pass over the library.
     std::vector<std::pair<int64_t, LibraryNumbering>> gaps;
     {
         auto rows = q.db.prepare(std::string("SELECT t.album_id,coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift,"
@@ -1158,10 +1160,11 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
                 flush();
                 albumId = a;
                 disc = 0;
+                last = 0;
             }
             if (d != disc) {
                 disc = d;
-                last = 0;
+                if (n <= last) last = 0;
                 repeatedLast = false;
             }
             if (n == last) {
@@ -1195,7 +1198,6 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
         });
     }
 
-    // Audio files the scan could not read, then those the last file check found damaged.
     const std::string unread = " AND f.kind='audio' AND NOT EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id)";
     const std::string damaged = " AND EXISTS(SELECT 1 FROM file_checks c WHERE c.file_id=f.id AND c.problem IS NOT NULL)";
     const auto fromFiles = std::string(" FROM files f JOIN roots r ON r.id=f.root_id WHERE") + kVisible;
@@ -1210,16 +1212,15 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
             health.unreadable.push_back(
                 {rows.integer(0), {}, rows.isNull(1) ? std::nullopt : std::optional(FileProblemKind(rows.integer(1)))});
     }
-    // Copies of one recording: by title and artist, then lengths within a second of the group's first.
     {
-        auto rows =
-            q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration +
-                         ",coalesce(t.bits_per_sample,0),coalesce(t.sample_rate,0),f.size,coalesce(s.play_count,0),"
-                         "EXISTS(SELECT 1 FROM hidden_duplicates h WHERE h.path=f.path),f.content_hash,lower(trim(t.title)),"
-                         "lower(trim(t.artist)) FROM tracks t" +
-                         kJoins + kStats +
-                         "WHERE f.available=1 AND r.online=1 AND r.removed IS NULL AND trim(coalesce(t.title,''))<>'' AND "
-                         "trim(coalesce(t.artist,''))<>'' ORDER BY 20,21,13");
+        auto rows = q.db.prepare(
+            std::string("SELECT ") + kTrackColumns + kDuration +
+            ",coalesce(t.bits_per_sample,0),coalesce(t.sample_rate,0),f.size,coalesce(s.play_count,0)," + kHiddenDuplicate +
+            ",f.content_hash,lower(trim(t.title)),"
+            "lower(trim(t.artist)) FROM tracks t" +
+            kJoins + kStats +
+            "WHERE f.available=1 AND r.online=1 AND r.removed IS NULL AND trim(coalesce(t.title,''))<>'' AND "
+            "trim(coalesce(t.artist,''))<>'' ORDER BY 20,21,13");
         struct Pending {
             LibraryDuplicateGroup group;
             std::vector<std::vector<uint8_t>> hashes;
@@ -1261,7 +1262,6 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
         for (auto& copy : group.copies)
             copy.track.path = libraryStoredPath(q.db, copy.track.track.file).value_or(copy.track.path);
     for (auto& file : health.unreadable) file.path = libraryStoredPath(q.db, file.file).value_or(std::string());
-    // Shown as the file's own spelling, not the library's key.
     for (auto& t : health.untagged) t.track.path = libraryStoredPath(q.db, t.track.track.file).value_or(t.track.path);
     return health;
 }

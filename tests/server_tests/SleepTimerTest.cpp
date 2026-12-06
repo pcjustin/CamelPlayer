@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The sleep timer (OP-R151) with a fake clock: each choice fades over its last seconds and then pauses.
 #include <gtest/gtest.h>
+
+#include <vector>
 
 #include "Server/Playback/SleepTimer.h"
 
@@ -56,4 +57,27 @@ TEST(SleepTimer, ATrackOfUnknownLengthWaitsForTheNextOne) {
     EXPECT_FALSE(sleepStep(state, playing(5, 1000, 0), 0).pause);
     EXPECT_EQ(sleepStep(state, playing(5, 1000, 0), 0).gain, 1.0);
     EXPECT_TRUE(sleepStep(state, playing(6, 0, 0), 0).pause);
+}
+
+TEST(SleepTimer, AfterTheTrackSetWithNothingPlayingTakesTheTrackThatPlaysFirst) {
+    SleepTimerState state{SleepKind::AfterTrack};
+    EXPECT_FALSE(sleepStep(state, playing(4, 1, 200), 0).pause);
+    EXPECT_EQ(state.entry, 4U);
+    EXPECT_TRUE(sleepStep(state, playing(5, 0.1, 200), 0).pause);
+}
+
+TEST(SleepTimer, TheAlbumsLastTrackIsTheOneBeforeAnotherAlbumPlays) {
+    struct Entry {
+        uint64_t id = 0;
+        int64_t albumId = 0;
+    };
+    const std::vector<Entry> entries{{1, 10}, {2, 10}, {3, 20}, {4, 0}};
+    EXPECT_FALSE(lastOfAlbum(entries, 1, 2, false));
+    EXPECT_TRUE(lastOfAlbum(entries, 2, 3, false));
+    EXPECT_TRUE(lastOfAlbum(entries, 1, 3, true)) << "shuffled, another album plays next";
+    EXPECT_FALSE(lastOfAlbum(entries, 2, 1, true)) << "shuffled, the album goes on";
+    EXPECT_TRUE(lastOfAlbum(entries, 2, 1, false)) << "repeating, the queue starts again";
+    EXPECT_TRUE(lastOfAlbum(entries, 2, 2, false)) << "the track repeats";
+    EXPECT_TRUE(lastOfAlbum(entries, 3, std::nullopt, false)) << "nothing follows";
+    EXPECT_TRUE(lastOfAlbum(entries, 4, 1, false)) << "a track of no album";
 }
