@@ -229,12 +229,16 @@
   <data name="Settings_AddFolder.Content" xml:space="preserve"><value>Add folder…</value></data>
   <data name="Settings_RemoveFolder.Content" xml:space="preserve"><value>Remove folder</value></data>
   <data name="Settings_OneAtATime.Header" xml:space="preserve"><value>Read one file at a time</value></data>
+  <data name="Settings_OneAtATime.OnContent" xml:space="preserve"><value>On</value></data>
+  <data name="Settings_OneAtATime.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="Settings_OneAtATimeNote.Text" xml:space="preserve"><value>Quiet reading for a hard disk: covers, fingerprints and analysis take turns with the scan instead of reading beside it. On by itself for a hard disk in this computer; turn it on for a NAS of hard disks that is loud while scanning. Slower on a NAS or an SSD.</value></data>
   <data name="FileCheck_Header.Text" xml:space="preserve"><value>Check files</value></data>
   <data name="FileCheck_Note.Text" xml:space="preserve"><value>Reads every file to its end as playback would, and compares each FLAC with the checksum it keeps, to find files a failing disk or a network share damaged or cut short. Nothing is changed. It gives way to playback and goes on where it stopped.</value></data>
   <data name="FileCheck_Now" xml:space="preserve"><value>Check files now</value></data>
   <data name="FileCheck_Stop" xml:space="preserve"><value>Stop checking</value></data>
   <data name="FileCheck_Monthly.Header" xml:space="preserve"><value>Check again every month while nothing plays</value></data>
+  <data name="FileCheck_Monthly.OnContent" xml:space="preserve"><value>On</value></data>
+  <data name="FileCheck_Monthly.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="FileCheck_List.AutomationProperties.Name" xml:space="preserve"><value>Files with problems</value></data>
   <data name="FileCheck_Running" xml:space="preserve"><value>Checking: {0} of {1} files</value></data>
   <data name="FileCheck_Never" xml:space="preserve"><value>Not checked yet</value></data>

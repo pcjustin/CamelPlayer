@@ -229,12 +229,16 @@
   <data name="Settings_AddFolder.Content" xml:space="preserve"><value>加入資料夾…</value></data>
   <data name="Settings_RemoveFolder.Content" xml:space="preserve"><value>移除資料夾</value></data>
   <data name="Settings_OneAtATime.Header" xml:space="preserve"><value>一次只讀一個檔案</value></data>
+  <data name="Settings_OneAtATime.OnContent" xml:space="preserve"><value>開啟</value></data>
+  <data name="Settings_OneAtATime.OffContent" xml:space="preserve"><value>關閉</value></data>
   <data name="Settings_OneAtATimeNote.Text" xml:space="preserve"><value>讓機械硬碟安靜地讀取：封面、指紋和分析會和掃描輪流讀，不會同時讀。這台電腦裡的機械硬碟會自動開啟；如果你的 NAS 是機械硬碟、掃描時很吵，可以手動開啟。用在 NAS 或 SSD 上會比較慢。</value></data>
   <data name="FileCheck_Header.Text" xml:space="preserve"><value>檢查檔案</value></data>
   <data name="FileCheck_Note.Text" xml:space="preserve"><value>像播放一樣把每個檔案讀到結尾，FLAC 也會和它保存的校驗碼比對，找出因為硬碟故障或網路分享而損壞、被截斷的檔案。不會更動任何檔案。播放時會讓路，中斷後會從停下的地方接著檢查。</value></data>
   <data name="FileCheck_Now" xml:space="preserve"><value>立即檢查檔案</value></data>
   <data name="FileCheck_Stop" xml:space="preserve"><value>停止檢查</value></data>
   <data name="FileCheck_Monthly.Header" xml:space="preserve"><value>每個月在沒有播放時重新檢查</value></data>
+  <data name="FileCheck_Monthly.OnContent" xml:space="preserve"><value>開啟</value></data>
+  <data name="FileCheck_Monthly.OffContent" xml:space="preserve"><value>關閉</value></data>
   <data name="FileCheck_List.AutomationProperties.Name" xml:space="preserve"><value>有問題的檔案</value></data>
   <data name="FileCheck_Running" xml:space="preserve"><value>檢查中：{0} / {1} 個檔案</value></data>
   <data name="FileCheck_Never" xml:space="preserve"><value>尚未檢查</value></data>
