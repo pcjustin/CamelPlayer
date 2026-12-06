@@ -36,12 +36,12 @@
 #include <string_view>
 #include <vector>
 
+#include "Common/platform/Paths.h"
 #include "DsdFixture.h"
 #include "LameFixture.h"
 #include "Server/Library/FileDetails.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryStore.h"
-#include "Common/util/Text.h"
 #include "TestUtil.h"
 #include "Tools/testaudio/TestAudio.h"
 
@@ -73,7 +73,7 @@ protected:
         return file;
     }
     static FileDetails read(const fs::path& file, sqlite::Database* db = nullptr) {
-        return readFileDetails(camel::toUtf8(file.wstring()), db);
+        return readFileDetails(camel::utf8Of(file), db);
     }
 };
 
@@ -350,7 +350,7 @@ TEST_F(FileDetailsTest, ATagTheLibraryShowsOtherwiseIsMarkedWithTheLibrarysValue
     auto db = store.openReader();
     const auto details = read(file, &db);
     EXPECT_TRUE(details.inLibrary);
-    EXPECT_EQ(details.path, camel::toUtf8(file.wstring()));
+    EXPECT_EQ(details.path, camel::utf8Of(file));
     const auto* v1 = sectionOf(details, "ID3v1");
     ASSERT_NE(tagOf(v1, "TITLE"), nullptr);
     EXPECT_EQ(tagOf(v1, "TITLE")->library, "Shown title");
@@ -392,7 +392,7 @@ TEST_F(FileDetailsTest, AFileThatIsGoneShowsTheLibrarysFieldsAndWhetherItsFolder
     EXPECT_EQ(details.library[1].values, (Values{"Ann", "Bob"}));
     EXPECT_EQ(details.format, "FLAC");
     EXPECT_EQ(details.sampleRate, 44100U);
-    EXPECT_EQ(details.path, camel::toUtf8(file.wstring()));
+    EXPECT_EQ(details.path, camel::utf8Of(file));
     fs::remove_all(dir / "music");
     EXPECT_FALSE(read(file, &db).folderPresent);
 }

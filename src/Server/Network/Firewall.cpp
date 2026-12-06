@@ -4,6 +4,9 @@
 
 #include "Server/Network/Firewall.h"
 
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
+
 #include <windows.h>
 // windows.h comes first
 #include <netfw.h>
@@ -22,10 +25,10 @@ namespace {
 
 constexpr wchar_t kRuleName[] = L"CamelPlayer network players";
 
-std::wstring programPath() {
+std::filesystem::path programPath() {
     std::vector<wchar_t> path(32768);
     const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
-    return {path.data(), length};
+    return {path.data(), path.data() + length};
 }
 
 } // namespace
@@ -35,7 +38,7 @@ bool firewallRuleExists() {
 }
 
 // Each copy of CamelPlayer has its own rule under one name, so every rule of that name is looked at.
-std::optional<FirewallRuleState> firewallRuleFor(const std::wstring& program) {
+std::optional<FirewallRuleState> firewallRuleFor(const std::filesystem::path& program) {
     const auto policy = wil::CoCreateInstanceNoThrow<NetFwPolicy2, INetFwPolicy2>();
     wil::com_ptr<INetFwRules> rules;
     if (!policy || FAILED(policy->get_Rules(&rules))) return std::nullopt;
@@ -59,7 +62,7 @@ std::optional<FirewallRuleState> firewallRuleFor(const std::wstring& program) {
         FirewallRuleState state;
         rule->get_Profiles(&state.profiles);
         if (wil::unique_bstr remote; SUCCEEDED(rule->get_RemoteAddresses(&remote)) && remote)
-            state.remoteAddresses = remote.get();
+            state.remoteAddresses = toUtf8(remote.get());
         return state;
     }
 }
@@ -77,22 +80,22 @@ bool publicNetworkConnected() {
     }
 }
 
-std::wstring firewallRuleArguments(const std::wstring& program) {
-    return std::wstring(L"advfirewall firewall add rule name=\"") + kRuleName + L"\" dir=in action=allow program=\"" + program +
-           L"\" profile=private enable=yes";
+std::string firewallRuleArguments(const std::filesystem::path& program) {
+    return "advfirewall firewall add rule name=\"" + toUtf8(kRuleName) + "\" dir=in action=allow program=\"" + utf8Of(program) +
+           "\" profile=private enable=yes";
 }
 
-std::wstring firewallTool() {
+std::filesystem::path firewallTool() {
     wchar_t system[MAX_PATH];
     const UINT length = GetSystemDirectoryW(system, MAX_PATH);
     if (length == 0 || length >= MAX_PATH) return {};
-    return std::wstring(system, length) + L"\\netsh.exe";
+    return std::filesystem::path(system, system + length) / L"netsh.exe";
 }
 
 bool addFirewallRule() {
-    const std::wstring tool = firewallTool();
+    const std::filesystem::path tool = firewallTool();
     if (tool.empty()) return false;
-    const std::wstring arguments = firewallRuleArguments(programPath());
+    const std::wstring arguments = toWide(firewallRuleArguments(programPath()));
     SHELLEXECUTEINFOW execute{};
     execute.cbSize = sizeof(execute);
     execute.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;

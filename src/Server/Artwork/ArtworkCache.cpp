@@ -16,11 +16,11 @@
 #include <set>
 #include <thread>
 #include <utility>
+#include "Common/platform/Paths.h"
 #include "Common/util/Md5.h"
 #include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryIdentity.h"
 #include "Server/Library/LibraryScanner.h"
-#include "Common/util/Text.h"
 
 namespace camel::server {
 namespace {
@@ -146,7 +146,7 @@ StoredCover storedCover(const sqlite::Statement& row) {
     md5.update(&version.created, sizeof(version.created));
     md5.update(version.volumeKey.data(), version.volumeKey.size());
     md5.update(version.index.data(), version.index.size());
-    return {"s" + toHex(md5.finish()), source == "embedded", Path(toWide(path))};
+    return {"s" + toHex(md5.finish()), source == "embedded", pathFromUtf8(path)};
 }
 
 std::optional<StoredCover> albumCover(sqlite::Database& db, int64_t album) {
@@ -167,7 +167,7 @@ std::optional<StoredCover> folderCover(sqlite::Database& db, int64_t folder) {
     std::optional<StoredCover> best;
     size_t bestRank = SIZE_MAX;
     while (images.step()) {
-        const auto rank = folderArtworkRank(Path(toWide(images.text(1))));
+        const auto rank = folderArtworkRank(pathFromUtf8(images.text(1)));
         if (rank && rank->first < bestRank && images.integer(2) > 0 && std::cmp_less_equal(images.integer(2), kMaxArtworkBytes)) {
             bestRank = rank->first;
             best = storedCover(images);
@@ -233,7 +233,7 @@ std::optional<ArtworkReference> ArtworkCache::get(const LibraryStore* store, con
                 auto db = store->openReader();
                 auto row = db.prepare("SELECT t.album_id FROM tracks t JOIN files f ON f.id=t.file_id "
                                       "WHERE f.path=? AND f.available=1 AND t.album_id IS NOT NULL LIMIT 1");
-                if (row.bind(1, toUtf8(spelledLibraryPath(Path(toWide(request.path))).wstring())).step()) {
+                if (row.bind(1, utf8Of(spelledLibraryPath(pathFromUtf8(request.path)))).step()) {
                     trackAlbum = row.integer(0);
                     if (auto ref = stored(*store, {ArtworkKind::Album, trackAlbum, {}, {}, request.pixels}, token)) return ref;
                 }
@@ -284,7 +284,7 @@ std::optional<ArtworkReference> ArtworkCache::get(const LibraryStore* store, con
         Path folder, first;
         int64_t album = request.id;
         if (request.kind == ArtworkKind::Track) {
-            first = Path(toWide(request.path));
+            first = pathFromUtf8(request.path);
             if (auto ref = track(first)) return ref;
             folder = first.parent_path();
             album = trackAlbum;
@@ -294,7 +294,7 @@ std::optional<ArtworkReference> ArtworkCache::get(const LibraryStore* store, con
                 "SELECT d.path FROM folders d JOIN roots r ON r.id=d.root_id WHERE d.id=? AND r.online=1 AND r.removed IS NULL");
             row.bind(1, request.id);
             if (!row.step()) return {};
-            folder = Path(toWide(row.text(0)));
+            folder = pathFromUtf8(row.text(0));
             if (auto ref = use(folderImage(folder, token))) return ref;
             auto child = db.prepare(
                 "WITH RECURSIVE below(id) AS (SELECT ? UNION ALL SELECT d.id FROM folders d JOIN below b ON d.parent_id=b.id) "
@@ -309,20 +309,20 @@ std::optional<ArtworkReference> ArtworkCache::get(const LibraryStore* store, con
                                   "WHERE a.id=? AND r.online=1 AND r.removed IS NULL");
             row.bind(1, album);
             if (!row.step()) return {};
-            folder = Path(toWide(row.text(0)));
+            folder = pathFromUtf8(row.text(0));
             auto source =
                 db.prepare("SELECT f.path FROM tracks t JOIN files f ON f.id=t.file_id WHERE t.album_id=? AND f.available=1 "
                            "ORDER BY t.disc_number,t.track_number,t.id LIMIT 1");
             source.bind(1, album);
             if (source.step()) {
-                first = Path(toWide(source.text(0)));
+                first = pathFromUtf8(source.text(0));
                 folder = first.parent_path();
             }
         }
         if (auto ref = use(folderImage(folder, token))) return ref;
         if (!first.empty())
             if (auto ref = track(first)) return ref;
-        if (isDiscFolderName(folder.filename().wstring())) return use(folderImage(folder.parent_path(), token));
+        if (isDiscFolderName(utf8Of(folder.filename()))) return use(folderImage(folder.parent_path(), token));
     } catch (const std::exception&) {
     }
     return {};
@@ -484,7 +484,7 @@ size_t ArtworkCache::forgetDeleted(const LibraryStore& store) {
     size_t removed = 0;
     std::error_code ec;
     for (const auto& entry : std::filesystem::directory_iterator(directory_, ec)) {
-        const auto name = toUtf8(entry.path().stem().wstring());
+        const auto name = utf8Of(entry.path().stem());
         if (!name.starts_with('s') || kept.contains(name.substr(0, name.find('-')))) continue;
         if (std::filesystem::remove(entry.path(), ec)) ++removed;
     }
@@ -534,7 +534,7 @@ std::optional<ArtworkReference> ArtworkCache::generate(const ArtworkCandidate& i
     check(factory->CreateBitmapScaler(&scaler));
     check(scaler->Initialize(source.Get(), std::max(1u, UINT(width * scale)), std::max(1u, UINT(height * scale)),
                              WICBitmapInterpolationModeFant));
-    const auto temporary = Path(target.wstring() + L"." + std::to_wstring(GetCurrentThreadId()) + L".tmp");
+    const auto temporary = Path(target).concat("." + std::to_string(GetCurrentThreadId()) + ".tmp");
     auto cleanup = wil::scope_exit([&] { std::filesystem::remove(temporary, ec); });
     {
         ComPtr<IWICStream> output;

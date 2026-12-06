@@ -21,7 +21,7 @@
 #include "Server/Library/LibraryScanner.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Engine/SamplePacker.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Engine/decode/IDecoder.h"
 #include "LameFixture.h"
 #include "TestUtil.h"
@@ -77,7 +77,7 @@ Command select(const char* name = "24-96k", CommandKind kind = CommandKind::Open
                std::optional<DecoderKind> decoder = std::nullopt) {
     Command c;
     c.kind = kind;
-    c.source.emplace(toUtf8(testutil::testFile(name).wstring()), FrameRange{}, decoder);
+    c.source.emplace(utf8Of(testutil::testFile(name)), FrameRange{}, decoder);
     return c;
 }
 
@@ -394,7 +394,7 @@ TEST_P(ServerTest, SuppressesBlockedOldGenerationAfterNewSelection) {
     api().setListener({});
     ASSERT_FALSE(events.empty());
     for (const auto& e : events) EXPECT_EQ(e.command.generation, 2u);
-    EXPECT_EQ(api().snapshot().playback.pathUtf8, toUtf8(testutil::testFile("16-44.1k").wstring()));
+    EXPECT_EQ(api().snapshot().playback.pathUtf8, utf8Of(testutil::testFile("16-44.1k")));
 }
 
 TEST_P(ServerTest, ListenerMayReadSnapshotAndSubmitButExceptionsAreIsolated) {
@@ -415,7 +415,7 @@ TEST_P(ServerTest, ListenerMayReadSnapshotAndSubmitButExceptionsAreIsolated) {
 
 TEST_P(ServerTest, FileErrorsRemainVisibleAndNextSelectionRecovers) {
     Command c = command(CommandKind::OpenAndPlay);
-    c.source.emplace(toUtf8((testutil::tempDir() / "server-missing.flac").wstring()));
+    c.source.emplace(utf8Of(testutil::tempDir() / "server-missing.flac"));
     auto s = send(c);
     ASSERT_TRUE(s.playback.error);
     EXPECT_EQ(s.playback.error, ErrorCode::FileOpen);
@@ -519,7 +519,7 @@ TEST(ServerPersistenceTest, SavesSettingsAndProtectsServerOwnedLastFile) {
     LocalServer server(Settings{}, path);
     auto stale = server.snapshot().settings;
     const auto load = select("16-44.1k", CommandKind::Load);
-    const auto loadPath = toUtf8(testutil::testFile("16-44.1k").wstring());
+    const auto loadPath = utf8Of(testutil::testFile("16-44.1k"));
     server.submit(load);
     Command c = command(CommandKind::ApplySettings);
     c.settings = stale;
@@ -531,7 +531,7 @@ TEST(ServerPersistenceTest, SavesSettingsAndProtectsServerOwnedLastFile) {
     EXPECT_EQ(s.settings.lastFileUtf8, loadPath);
     auto saved = loadSettings(path);
     EXPECT_EQ(saved.language, "en-US");
-    EXPECT_EQ(toUtf8(saved.lastFile), loadPath);
+    EXPECT_EQ(utf8Of(saved.lastFile), loadPath);
     std::filesystem::remove(path);
 }
 
@@ -585,11 +585,11 @@ TEST(ServerPersistenceTest, ReportsSaveFailureWhileApplyingSettings) {
 
 TEST(ServerPersistenceTest, RestoresExistingSelectionWithoutAutoplayAndIgnoresMissingFile) {
     Settings settings;
-    settings.lastFile = testutil::testFile("16-44.1k").wstring();
+    settings.lastFile = testutil::testFile("16-44.1k");
     {
         LocalServer server(settings);
         server.waitIdle();
-        EXPECT_EQ(server.snapshot().playback.pathUtf8, toUtf8(settings.lastFile));
+        EXPECT_EQ(server.snapshot().playback.pathUtf8, utf8Of(settings.lastFile));
         EXPECT_EQ(server.snapshot().playback.state, PlaybackState::Stopped);
         EXPECT_FALSE(server.snapshot().playback.output);
     }
@@ -601,11 +601,11 @@ TEST(ServerPersistenceTest, RestoresExistingSelectionWithoutAutoplayAndIgnoresMi
 }
 
 TrackSource source(const char* name) {
-    return TrackSource(toUtf8(testutil::testFile(name).wstring()));
+    return TrackSource(utf8Of(testutil::testFile(name)));
 }
 
 TrackSource missingSource(const char* name) {
-    return TrackSource(toUtf8((testutil::tempDir() / name).wstring()));
+    return TrackSource(utf8Of(testutil::tempDir() / name));
 }
 
 Command queueReplace(std::vector<TrackSource> sources, uint64_t index = 0) {
@@ -818,7 +818,7 @@ TEST(ServerGaplessTest, MatchingTracksConcatenateBitExactlyThroughOneDeviceOpen)
         const auto reference = testaudio::referenceDecode(file);
         ASSERT_TRUE(reference.error.empty()) << reference.error;
         expected.insert(expected.end(), reference.samples.begin(), reference.samples.end());
-        sources.emplace_back(toUtf8(file.wstring()));
+        sources.emplace_back(utf8Of(file));
     }
     const auto capture = testutil::tempDir() / "server-gapless.raw";
     std::atomic<int> opens = 0;
@@ -898,18 +898,16 @@ protected:
     }
     int64_t file(const std::filesystem::path& path) {
         auto row = store->openReader().prepare("SELECT id FROM files WHERE path LIKE ? AND available=1");
-        return row.bind(1, "%" + toUtf8(path.filename().wstring())).step() ? row.integer(0) : 0;
+        return row.bind(1, "%" + utf8Of(path.filename())).step() ? row.integer(0) : 0;
     }
-    TrackSource track(const std::filesystem::path& path) {
-        return TrackSource(toUtf8((dir / "music" / path.filename()).wstring()));
-    }
+    TrackSource track(const std::filesystem::path& path) { return TrackSource(utf8Of(dir / "music" / path.filename())); }
 };
 
 // The window's background reads go on while the Server closes; the parts they read are never freed under them.
 // A use after free shows under ASan.
 TEST_P(LibraryPlaybackTest, ReadsWhileTheServerClosesFindItsPartsOrNothing) {
     const auto music = setUp({testutil::generatedFile({"closing-reads", 44100, 16, 2, 0.5})});
-    const std::string path = toUtf8((music / "closing-reads.flac").wstring());
+    const std::string path = utf8Of(music / "closing-reads.flac");
     std::atomic<bool> closed = false;
     std::atomic<int> reads = 0;
     constexpr int kReaders = 4;
@@ -945,7 +943,7 @@ TEST_P(LibraryPlaybackTest, AnAddedRootIsIndexedPromptlyAndBrowsable) {
     std::filesystem::copy_file(testutil::generatedFile({"added-root", 48000, 16, 2, 0.2}), second / "album" / "a.flac");
     Command add = command(CommandKind::AddLibraryRoot);
     EXPECT_THROW(api().submit(add), std::invalid_argument);
-    add.path = toUtf8(second.wstring());
+    add.path = utf8Of(second);
     ASSERT_FALSE(send(add).commandError);
     EXPECT_EQ(api().libraryRoots().size(), 2u);
     // The monitor rereads roots on its next pass rather than after its 60-second availability interval.
@@ -957,7 +955,7 @@ TEST_P(LibraryPlaybackTest, AnAddedRootIsIndexedPromptlyAndBrowsable) {
     const auto roots = api().browseFolder(std::nullopt);
     EXPECT_EQ(roots.folders.size(), 2u);
     Command missing = command(CommandKind::AddLibraryRoot);
-    missing.path = toUtf8((dir / "does-not-exist").wstring());
+    missing.path = utf8Of(dir / "does-not-exist");
     const auto refused = send(missing); // added beside the command thread, so it says how in `finished`
     EXPECT_FALSE(refused.commandError);
     EXPECT_EQ(refused.finished.command, refused.command.id);
@@ -967,7 +965,7 @@ TEST_P(LibraryPlaybackTest, AnAddedRootIsIndexedPromptlyAndBrowsable) {
 TEST_P(LibraryPlaybackTest, RemovingARootTakesItsTracksOutOfTheQueue) {
     const auto a = testutil::generatedFile({"remove-root", 48000, 16, 2, 0.3});
     setUp({a});
-    const auto outside = toUtf8(testutil::testFile("16-44.1k").wstring());
+    const auto outside = utf8Of(testutil::testFile("16-44.1k"));
     send(queueReplace({track(a), TrackSource(outside)}));
     send(command(CommandKind::Stop));
     EXPECT_EQ(api().libraryRootContents(root).tracks, 1);
@@ -988,7 +986,7 @@ TEST_P(LibraryPlaybackTest, ALibraryTrackPlaysUnderItsOnDiskSpelling) {
     ASSERT_NE(rows.tracks[0].path.find("mixed case.flac"), std::string::npos); // the lowercase index key
     send(queueReplace({TrackSource(rows.tracks[0].path)}));
     const auto path = api().snapshot().playback.pathUtf8;
-    EXPECT_EQ(std::filesystem::path(toWide(path)).filename(), L"Mixed Case.flac");
+    EXPECT_EQ(pathFromUtf8(path).filename(), L"Mixed Case.flac");
     EXPECT_FALSE(path.starts_with(R"(\\?\)"));
     EXPECT_EQ(api().snapshot().queue.entries[0].source.pathUtf8(), path);
 }
@@ -997,7 +995,7 @@ TEST_P(LibraryPlaybackTest, SavingTheQueueKeepsDuplicatesAndEntriesOutsideTheLib
     const auto a = testutil::generatedFile({"queue-save-a", 48000, 16, 2, 0.3});
     setUp({a});
     const auto outside = testutil::testFile("16-44.1k");
-    send(queueReplace({track(a), TrackSource(toUtf8(outside.wstring())), track(a)}));
+    send(queueReplace({track(a), TrackSource(utf8Of(outside)), track(a)}));
     send(command(CommandKind::Stop));
     const auto saved = api().saveQueueAsPlaylist("Queue");
     EXPECT_EQ(saved.added, 3);
@@ -1005,7 +1003,7 @@ TEST_P(LibraryPlaybackTest, SavingTheQueueKeepsDuplicatesAndEntriesOutsideTheLib
     ASSERT_EQ(page.items.size(), 3u);
     EXPECT_EQ(page.items[0].track, (LibraryTrackKey{file(a)}));
     EXPECT_FALSE(page.items[1].track);
-    EXPECT_EQ(page.items[1].source, toUtf8(outside.wstring()));
+    EXPECT_EQ(page.items[1].source, utf8Of(outside));
     EXPECT_EQ(page.items[2].track, page.items[0].track);
     EXPECT_TRUE(api().undoPlaylistChange(saved.undo));
     EXPECT_TRUE(api().playlists().empty());
@@ -1116,7 +1114,7 @@ TEST_P(LibraryPlaybackTest, AQueueSaveThatFailedIsWrittenAgain) {
     const auto rows = [&] {
         std::vector<std::string> paths;
         auto row = store->openReader().prepare("SELECT path FROM queue ORDER BY position");
-        while (row.step()) paths.push_back(std::filesystem::path(toWide(row.text(0))).filename().string());
+        while (row.step()) paths.push_back(pathFromUtf8(row.text(0)).filename().string());
         return paths;
     };
     send(queueReplace({track(files[0]), track(files[1])}));
@@ -1188,8 +1186,8 @@ TEST_P(LibraryPlaybackTest, AnUntitledTrackKeepsItsFileNameTitleAfterARestart) {
     api().waitIdle();
     const auto s = api().snapshot();
     ASSERT_EQ(s.queue.entries.size(), 2u);
-    EXPECT_EQ(s.queue.entries[0].title, toUtf8(a.stem().wstring()) + " · Artist"); // the file is gone: what it showed
-    EXPECT_EQ(s.queue.entries[1].title, "");                                       // the control point shows the file name
+    EXPECT_EQ(s.queue.entries[0].title, utf8Of(a.stem()) + " · Artist"); // the file is gone: what it showed
+    EXPECT_EQ(s.queue.entries[1].title, "");                             // the control point shows the file name
     EXPECT_EQ(s.queue.entries[1].artist, "Artist");
 }
 
@@ -1531,7 +1529,7 @@ TEST_P(ServerTest, RemovingTheRootOfALargeQueueEmptiesIt) {
     server = std::make_unique<LocalServer>(withoutAutoplay(), dir / "db" / "settings.json",
                                            [&](const Settings&) { return std::make_unique<ManualOutput>(probe); });
     Command add = command(CommandKind::QueueAdd);
-    add.sources = std::vector(2500, TrackSource(toUtf8(a.wstring())));
+    add.sources = std::vector(2500, TrackSource(utf8Of(a)));
     ASSERT_EQ(send(add).queue.entries.size(), 2500u);
     Command remove = command(CommandKind::RemoveLibraryRoot);
     remove.rootId = root;
@@ -1556,7 +1554,7 @@ TEST_P(ServerTest, RemovingThePlayingTracksRootFinishesTheTrackAndEmptiesTheQueu
     ASSERT_TRUE(scanner.scan(root).complete);
     server = std::make_unique<LocalServer>(withoutAutoplay(), dir / "db" / "settings.json",
                                            [&](const Settings&) { return std::make_unique<ManualOutput>(probe); });
-    auto playing = send(queueReplace({TrackSource(toUtf8(a.wstring())), TrackSource(toUtf8(b.wstring()))}));
+    auto playing = send(queueReplace({TrackSource(utf8Of(a)), TrackSource(utf8Of(b))}));
     const auto ids = entryIds(playing);
     std::vector<int32_t> heard;
     const auto pull = [&] {
@@ -1613,7 +1611,7 @@ TEST_P(ServerTest, PlaybackReplacesAnEstimatedMp3LengthWithTheExactOne) {
     store.write([](sqlite::Database& db) { db.exec("UPDATE tracks SET total_frames=1 WHERE length_estimated=1"); }).get();
     server = std::make_unique<LocalServer>(withoutAutoplay(), dir / "db" / "settings.json",
                                            [&](const Settings&) { return std::make_unique<ManualOutput>(probe); });
-    ASSERT_EQ(send(queueReplace({TrackSource(toUtf8(path.wstring()))})).playback.state, PlaybackState::Playing);
+    ASSERT_EQ(send(queueReplace({TrackSource(utf8Of(path))})).playback.state, PlaybackState::Playing);
     const auto end = std::chrono::steady_clock::now() + 5s;
     const auto corrected = [&] {
         return store.openReader().scalar("SELECT COUNT(*) FROM tracks WHERE length_estimated=0 AND total_frames=" +
@@ -1647,7 +1645,7 @@ TEST_P(ServerTest, PlayingALibraryTrackRecordsOneCountedSessionThatResetClears) 
     const auto file = store.openReader().scalar("SELECT id FROM files WHERE kind='audio'").value();
     server = std::make_unique<LocalServer>(withoutAutoplay(), dir / "db" / "settings.json",
                                            [&](const Settings&) { return std::make_unique<ManualOutput>(probe); });
-    ASSERT_EQ(send(queueReplace({TrackSource(toUtf8(path.wstring()))})).playback.state, PlaybackState::Playing);
+    ASSERT_EQ(send(queueReplace({TrackSource(utf8Of(path))})).playback.state, PlaybackState::Playing);
     const auto end = std::chrono::steady_clock::now() + 10s;
     while (api().snapshot().playback.state == PlaybackState::Playing && std::chrono::steady_clock::now() < end) {
         {
@@ -1730,7 +1728,7 @@ TEST(ServerGaplessTest, ReorderReplacesTheQueuedFileNotTheOneAlreadyDecoding) {
             settings, {}, [&](const Settings&) { return std::make_unique<CountingOutput>(createCaptureOutput(options), opens); });
         std::vector<TrackSource> sources;
         sources.reserve(files.size());
-        for (const auto& file : files) sources.emplace_back(toUtf8(file.wstring()));
+        for (const auto& file : files) sources.emplace_back(utf8Of(file));
         server.submit(queueReplace(sources));
         server.waitIdle();
         const auto ids = entryIds(server.snapshot());
@@ -1769,7 +1767,7 @@ TEST(ServerGaplessTest, ARemovedEntryAlreadyDecodingIsNotHeardAndTheNextPlays) {
         });
         std::vector<TrackSource> sources;
         sources.reserve(files.size());
-        for (const auto& file : files) sources.emplace_back(toUtf8(file.wstring()));
+        for (const auto& file : files) sources.emplace_back(utf8Of(file));
         server.submit(queueReplace(sources));
         server.waitIdle();
         const auto ids = entryIds(server.snapshot());
@@ -1814,7 +1812,7 @@ TEST(ServerGaplessTest, ClearingTheQueueDropsTheEntryAlreadyDecoding) {
         LocalServer server(withoutAutoplay(), {}, [&](const Settings&) {
             return std::make_unique<CountingOutput>(createCaptureOutput(options), opens);
         });
-        server.submit(queueReplace({TrackSource(toUtf8(files[0].wstring())), TrackSource(toUtf8(files[1].wstring()))}));
+        server.submit(queueReplace({TrackSource(utf8Of(files[0])), TrackSource(utf8Of(files[1]))}));
         server.waitIdle();
         const auto ids = entryIds(server.snapshot());
         std::this_thread::sleep_for(500ms); // b is already decoding behind a
@@ -1850,7 +1848,7 @@ TEST(ServerGaplessTest, SeekPlaysOnTheOpenDeviceAndQueuesTheNextFileAgain) {
         LocalServer server(withoutAutoplay(), {}, [&](const Settings&) {
             return std::make_unique<CountingOutput>(createCaptureOutput(options), opens);
         });
-        server.submit(queueReplace({TrackSource(toUtf8(files[0].wstring())), TrackSource(toUtf8(files[1].wstring()))}));
+        server.submit(queueReplace({TrackSource(utf8Of(files[0])), TrackSource(utf8Of(files[1]))}));
         server.waitIdle();
         const auto ids = entryIds(server.snapshot());
         Command seek = command(CommandKind::Seek);

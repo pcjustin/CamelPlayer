@@ -8,7 +8,8 @@
 #include <iostream>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "DsdFixture.h"
 #include "Server/Playback/LocalServer.h"
 #include "TestUtil.h"
@@ -92,7 +93,7 @@ TEST(NetworkPlayerDidl, DISABLED_APlayerPlaysWithTheFormatInItsDidl) {
         Command play;
         play.kind = CommandKind::QueueReplace;
         play.zone = zone;
-        play.sources.emplace_back(toUtf8(file.wstring()));
+        play.sources.emplace_back(utf8Of(file));
         server.submit(play);
         server.waitIdle();
         const auto deadline = std::chrono::steady_clock::now() + 40s;

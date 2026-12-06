@@ -16,7 +16,7 @@
 #include "UiText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "Server/Network/Firewall.h"
 #include "Server/Network/HQPlayer.h"
 #include "Server/Playback/Outputs.h"

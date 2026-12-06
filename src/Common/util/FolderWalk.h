@@ -13,14 +13,14 @@ namespace camel {
 
 // Removes every entry of `folder`; returns the names of those that could not be removed. Never throws: the walk ends
 // where the folder can no longer be read, rather than taking the program with it.
-inline std::vector<std::wstring> removeEntries(const std::filesystem::path& folder) {
-    std::vector<std::wstring> kept;
+inline std::vector<std::filesystem::path> removeEntries(const std::filesystem::path& folder) {
+    std::vector<std::filesystem::path> kept;
     std::error_code error;
     std::filesystem::directory_iterator entry(folder, error);
     for (const std::filesystem::directory_iterator end; !error && entry != end; entry.increment(error)) {
         std::error_code removing;
         std::filesystem::remove_all(entry->path(), removing);
-        if (removing) kept.push_back(entry->path().filename().wstring());
+        if (removing) kept.push_back(entry->path().filename());
     }
     return kept;
 }

@@ -12,7 +12,7 @@
 #include <optional>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Library/LibraryIdentity.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
@@ -365,9 +365,9 @@ TEST_F(LibraryIdentityTest, PlaybackSourceGatesOnlyTheSameStorage) {
     EXPECT_EQ(scanner.fingerprint(root).hashed, 1);
     EXPECT_EQ(library::storageKey(source), library::storageKey(music));
     EXPECT_FALSE(library::storageKey(source).empty());
-    EXPECT_EQ(library::storageKey(L"\\\\TACHIKOMA\\Music\\album\\track.flac"), L"\\\\tachikoma\\music");
-    EXPECT_EQ(library::storageKey(L"\\\\?\\UNC\\TACHIKOMA\\Music"), L"\\\\tachikoma\\music");
-    EXPECT_NE(library::storageKey(L"\\\\TACHIKOMA\\Other\\track.flac"), L"\\\\tachikoma\\music");
+    EXPECT_EQ(library::storageKey(L"\\\\TACHIKOMA\\Music\\album\\track.flac"), "\\\\tachikoma\\music");
+    EXPECT_EQ(library::storageKey(L"\\\\?\\UNC\\TACHIKOMA\\Music"), "\\\\tachikoma\\music");
+    EXPECT_NE(library::storageKey(L"\\\\TACHIKOMA\\Other\\track.flac"), "\\\\tachikoma\\music");
 }
 
 TEST_F(LibraryIdentityTest, AFingerprintPassWithNothingLeftIsCompleteWhenPlaybackFallsBehind) {
@@ -409,7 +409,7 @@ TEST_F(LibraryIdentityTest, AScanCancelledBeforeItsWritesRunWritesNoFolder) {
     ASSERT_TRUE(scanner.scan(root).complete);
     auto row = store.openReader().prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
-    const fs::path stored(camel::toWide(row.text(0)));
+    const fs::path stored = camel::pathFromUtf8(row.text(0));
     fs::create_directories(music / "a" / "b" / "c");
     fs::copy_file(testutil::testFile("16-44.1k"), music / "a" / "b" / "c" / "one.flac");
     const auto before = scalar(store, "SELECT COUNT(*) FROM folders");

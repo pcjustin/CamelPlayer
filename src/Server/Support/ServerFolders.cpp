@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 
 #pragma comment(lib, "netapi32.lib")
 #pragma comment(lib, "shlwapi.lib")

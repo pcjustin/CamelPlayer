@@ -32,7 +32,7 @@
 #include "OutputBridge/OutputChoices.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 
 namespace camel::audio {
 
@@ -366,8 +366,8 @@ public:
         return point.track != 0;
     }
 
-    static uint64_t trackKey(const std::wstring& file) { return std::hash<std::wstring>{}(file) | 1; }
-    void keyTrack(uint64_t transition, const std::wstring& file) {
+    static uint64_t trackKey(const std::filesystem::path& file) { return std::hash<std::filesystem::path>{}(file) | 1; }
+    void keyTrack(uint64_t transition, const std::filesystem::path& file) {
         trackKeys_[transition % trackKeys_.size()].store(trackKey(file), std::memory_order_release);
     }
 
@@ -385,7 +385,7 @@ public:
     void openAndPlay(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb, bool afterEnd) {
         resumeOnDefault_ = false;
         waitingForSource_ = false;
-        file_ = file.wstring();
+        file_ = file;
         measuredFile_.clear(); // the link may have changed since it was measured
         fileDecoder_ = decoder;
         gainDb_ = gainDb;
@@ -403,7 +403,7 @@ public:
         const auto next = fades ? prepareNext(file, requested, gainDb) : std::nullopt;
         if (!next || !rust_->crossfadeTo(file, next->decoder, gainDb, {crossfadeMs(), next->convert})) {
             if (fades)
-                log::info("engine: %s opens without a crossfade: %s", toUtf8(file.wstring()).c_str(),
+                log::info("engine: %s opens without a crossfade: %s", utf8Of(file).c_str(),
                           next ? "nothing plays that it can be mixed with" : "it cannot follow in the open format");
             return openAndPlay(file, requested, gainDb, false);
         }
@@ -418,11 +418,10 @@ public:
         }
         // Not the next transition: a queued track whose start is already on its way to the device is heard before it.
         manualTransition_ = rust_->decodingTrack();
-        keyTrack(manualTransition_, file.wstring());
+        keyTrack(manualTransition_, file);
         heldUntil_.store(manualTransition_, std::memory_order_release);
         fadeSkip_ = FadeSkip::None;
-        adopt(
-            {file.wstring(), next->source, next->shown, next->format, requested, next->decoder, next->plan, next->lossy, gainDb});
+        adopt({file, next->source, next->shown, next->format, requested, next->decoder, next->plan, next->lossy, gainDb});
         publishQueue();
     }
 
@@ -430,7 +429,7 @@ public:
         resumeOnDefault_ = false;
         waitingForSource_ = false;
         teardown();
-        file_ = file.wstring();
+        file_ = file;
         measuredFile_.clear();
         fileDecoder_ = decoder;
         gainDb_ = gainDb;
@@ -444,7 +443,7 @@ public:
             source = opened->info();
             total = shownLength(*opened);
         } catch (const Error& e) {
-            log::info("engine: %s is reported when playback starts (%s)", toUtf8(file_).c_str(), e.what());
+            log::info("engine: %s is reported when playback starts (%s)", utf8Of(file_).c_str(), e.what());
         }
         {
             std::lock_guard lock(snapMutex_);
@@ -541,7 +540,7 @@ public:
         const auto& file = settings.convolution.file;
         if (settings.convolution.enabled && !file.empty() && !impulseFailedLately(file)) {
             try {
-                impulse = loadImpulse(toWide(file), dspRate(plan)).impulse;
+                impulse = loadImpulse(pathFromUtf8(file), dspRate(plan)).impulse;
             } catch (const ImpulseError& e) {
                 log::warn("impulse response: %s", e.what());
                 std::lock_guard lock(impulseMutex_);
@@ -654,8 +653,8 @@ public:
         const auto next = prepareNext(file, requested, gainDb);
         if (!next || !rust_->queueNext(file, next->decoder, gainDb, {fadeMs, next->convert})) return false;
         queued_.push_back(
-            {file.wstring(), next->source, next->shown, next->format, requested, next->decoder, next->plan, next->lossy, gainDb});
-        keyTrack(handledTransitions_ + queued_.size(), file.wstring());
+            {file, next->source, next->shown, next->format, requested, next->decoder, next->plan, next->lossy, gainDb});
+        keyTrack(handledTransitions_ + queued_.size(), file);
         {
             std::lock_guard lock(streamMutex_);
             nextStream_.push_back(streamTrackOf(file, *next));
@@ -699,7 +698,7 @@ public:
         if (!plan || plan->format != fmt_ || plan->modulatorOrder != negotiated_.modulatorOrder) {
             plan = settings_.crossfade.enabled ? intoOpenFormat(next.source, lossy) : std::nullopt;
             if (!plan) {
-                refusedFile_ = file.wstring();
+                refusedFile_ = file;
                 refusedSkip_ = rawDsd_ || next.source.bitsPerSample == 1 ? FadeSkip::RawDsd : FadeSkip::Format;
                 return std::nullopt;
             }
@@ -712,7 +711,7 @@ public:
     // `next` as a stream output is told of it, its length in the stream's frames.
     _Requires_lock_held_(streamMutex_) StreamTrack streamTrackOf(const std::filesystem::path& file, const Prepared& next) {
         const uint32_t in = next.source.sampleRate, out = fmt_.sampleRate;
-        return {file.wstring(), in == out || !in ? next.shown : (next.shown * out + in / 2) / in, 0, ++streamSequence_};
+        return {file, in == out || !in ? next.shown : (next.shown * out + in / 2) / in, 0, ++streamSequence_};
     }
 
     // `src` converted to the open stream's format; nullopt for a raw DSD stream, or DSD without permission to become PCM.
@@ -947,7 +946,7 @@ private:
         if (count <= loggedUnderruns_ || now - underrunsLoggedAt_ < std::chrono::seconds(1)) return;
         underrunsLoggedAt_ = now;
         log::info("engine: %llu underrun(s) at %.1f s of %s", (unsigned long long)(count - loggedUnderruns_),
-                  framesToSeconds(currentPosition(), sourceRate_.load(std::memory_order_relaxed)), toUtf8(file_).c_str());
+                  framesToSeconds(currentPosition(), sourceRate_.load(std::memory_order_relaxed)), utf8Of(file_).c_str());
         loggedUnderruns_ = count;
     }
 
@@ -959,7 +958,7 @@ private:
         lateCallbacksLoggedAt_ = now;
         log::info("output: %llu late driver callback(s) at %.1f s of %s (longest gap %.1f ms, period %.1f ms)",
                   (unsigned long long)(status.lateCallbacks - loggedLateCallbacks_),
-                  framesToSeconds(currentPosition(), sourceRate_.load(std::memory_order_relaxed)), toUtf8(file_).c_str(),
+                  framesToSeconds(currentPosition(), sourceRate_.load(std::memory_order_relaxed)), utf8Of(file_).c_str(),
                   status.longestGapMs, status.periodMs);
         loggedLateCallbacks_ = status.lateCallbacks;
     }
@@ -1115,7 +1114,7 @@ private:
     bool streamsSlowSource() const { return readRate_ && isStreamed(settings_.backend); }
 
     // The bytes per second `file` plays at, from its size and length; 0 when either is unknown.
-    static double playedBytesPerSecond(const std::wstring& file, uint64_t frames, uint32_t rate) {
+    static double playedBytesPerSecond(const std::filesystem::path& file, uint64_t frames, uint32_t rate) {
         std::error_code error;
         const uint64_t bytes = std::filesystem::file_size(file, error);
         const double seconds = framesToSeconds(frames, rate);
@@ -1165,7 +1164,7 @@ private:
         const double wait = bufferSeconds(left, *read / needed) <= 0
                                 ? 0.0
                                 : bufferSeconds(left, *read * (streamed ? kStreamReadShare : 1.0) / needed);
-        log::info("engine: %s reads at %.2f MB/s%s, plays at %.2f MB/s%s", toUtf8(file_).c_str(), *read / 1e6,
+        log::info("engine: %s reads at %.2f MB/s%s, plays at %.2f MB/s%s", utf8Of(file_).c_str(), *read / 1e6,
                   kept         ? " (as measured when it started)"
                   : others > 0 ? " (what the others reading its share leave)"
                                : "",
@@ -1205,7 +1204,7 @@ private:
         const auto measured = load::shareRate(share_);
         const double others = load::othersRead(this, share_);
         if (!measured || others <= 0) {
-            log::info("engine: %s reads its share alone now", toUtf8(file_).c_str());
+            log::info("engine: %s reads its share alone now", utf8Of(file_).c_str());
             sharePace_ = 0;
             return;
         }
@@ -1222,7 +1221,7 @@ private:
     // Another engine ran short and this one, started last among those upsampling or modulating, pauses for the others.
     void giveWay() {
         log::warn("engine: pausing %s, as this computer cannot keep up with its upsampling beside the others playing",
-                  toUtf8(file_).c_str());
+                  utf8Of(file_).c_str());
         pause();
         {
             std::lock_guard lock(snapMutex_);
@@ -1277,7 +1276,7 @@ private:
                 publish();
             }
         } else if (state_ == PlayState::Playing && ahead < kLowWaterSeconds && left > ahead + 1.0 && wanted > 0) {
-            log::info("engine: %.1f s buffered at %.1f s of %s; buffering again", ahead, submitted, toUtf8(file_).c_str());
+            log::info("engine: %.1f s buffered at %.1f s of %s; buffering again", ahead, submitted, utf8Of(file_).c_str());
             pause();
             buffering_ = true;
             bufferingShown_ = uint32_t(std::ceil(wanted / std::max(ratio, 0.05)));
@@ -1286,7 +1285,7 @@ private:
     }
 
     void resumeBuffered() {
-        log::info("engine: buffered %s", toUtf8(file_).c_str());
+        log::info("engine: buffered %s", utf8Of(file_).c_str());
         buffering_ = false;
         if (state_ == PlayState::Paused)
             play();
@@ -1545,7 +1544,7 @@ private:
             snap_.error.reset();
             snap_.errorDetail.clear();
         }
-        log::info("engine: %s via %s, %s, start %llu", toUtf8(file_).c_str(), decoderName(decoder), describe(fmt_).c_str(),
+        log::info("engine: %s via %s, %s, start %llu", utf8Of(file_).c_str(), decoderName(decoder), describe(fmt_).c_str(),
                   (unsigned long long)startFrame);
         if (playNow) {
             playing_ = true;
@@ -1703,7 +1702,7 @@ private:
     }
 
     struct Queued {
-        std::wstring file;
+        std::filesystem::path file;
         SourceInfo source;
         uint64_t shown = 0; // shownLength()
         AudioFormat format;
@@ -1911,7 +1910,7 @@ private:
     std::atomic<bool> switching_{false};     // the open stream plays silence while another session is prepared
     std::atomic<int> rendering_{0};          // device requests inside render()
     std::unique_ptr<RustSession> rust_;
-    std::wstring file_;
+    std::filesystem::path file_;
     std::optional<DecoderKind> fileDecoder_; // per-file override of the per-format setting
     std::optional<AudioFormat> format_;
     PlayState state_ = PlayState::Stopped;
@@ -1973,19 +1972,19 @@ private:
     uint64_t manualTransition_ = 0;      // the transition that makes a manual crossfade's file audible
     std::atomic<uint64_t> heldUntil_{0}; // its position stays 0 until that transition
     FadeSkip fadeSkip_ = FadeSkip::None; // why the change into the current file did not crossfade
-    std::wstring refusedFile_;           // the last file that could not follow in the open format, and why
+    std::filesystem::path refusedFile_;  // the last file that could not follow in the open format, and why
     FadeSkip refusedSkip_ = FadeSkip::None;
     std::deque<Queued> queued_; // queued files not yet audible: those decoding has reached, then the one in the slot
     // A source read slower than it plays (Engine/SlowSource.h).
-    std::optional<double> readRate_; // bytes per second: measured, then followed while the ring fills
-    std::wstring measuredFile_;      // the file measureReadRate() last measured, at measuredRate_
+    std::optional<double> readRate_;     // bytes per second: measured, then followed while the ring fills
+    std::filesystem::path measuredFile_; // the file measureReadRate() last measured, at measuredRate_
     std::optional<double> measuredRate_;
     double neededRate_ = 0;             // bytes per second neededFor_ plays at
     double streamRate_ = 0;             // bytes per second it is read at while it streams; 0 when it does not
     std::atomic<double> streamPace_{0}; // seconds of it decoded per second while it streams; 0 when unpaced
     // The server the file is read from (Engine/SharedLoad.h), empty for a local file; what it plays at and what this
     // engine reads of it while it reads.
-    std::wstring share_;
+    std::filesystem::path share_;
     double shareNeeded_ = 0, shareRead_ = 0;
     std::atomic<double> sharePace_{0}; // seconds of it decoded per second, leaving the readers before it theirs; 0 unpaced
     static constexpr double kLeastShare = 0.01;   // of the share's rate, read however much the others read
@@ -1996,7 +1995,7 @@ private:
     mutable std::mutex impulseMutex_;
     _Guarded_by_(impulseMutex_) mutable std::string impulseFailed_; // the response file that could not be read
     _Guarded_by_(impulseMutex_) mutable std::chrono::steady_clock::time_point impulseFailedAt_;
-    std::wstring neededFor_;
+    std::filesystem::path neededFor_;
     std::chrono::steady_clock::time_point fillAt_; // where the read rate is being measured from
     uint64_t fillFrom_ = 0;
     std::atomic<bool> buffering_{false}; // paused until enough is buffered ahead

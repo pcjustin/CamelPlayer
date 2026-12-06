@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "Engine/decode/Quantize.h"
 
 namespace camel::audio {
@@ -46,14 +46,14 @@ struct LibraryLength {
 };
 
 std::mutex libraryLengthsMutex;
-std::vector<std::pair<std::wstring, LibraryLength>> libraryLengths; // the latest last
+std::vector<std::pair<std::filesystem::path, LibraryLength>> libraryLengths; // the latest last
 
-std::wstring libraryLengthKey(const std::filesystem::path& path) {
-    return path.lexically_normal().wstring();
+std::filesystem::path libraryLengthKey(const std::filesystem::path& path) {
+    return path.lexically_normal();
 }
 
 std::optional<LibraryLength> libraryLength(const std::filesystem::path& path) {
-    const std::wstring key = libraryLengthKey(path);
+    const std::filesystem::path key = libraryLengthKey(path);
     const std::scoped_lock lock(libraryLengthsMutex);
     for (const auto& [stored, length] : std::views::reverse(libraryLengths))
         if (_wcsicmp(stored.c_str(), key.c_str()) == 0) return length;
@@ -430,7 +430,7 @@ std::unique_ptr<IDecoder> openMpg123(const std::filesystem::path& path, uint32_t
 
 void rememberLibraryLength(const std::filesystem::path& path, uint64_t frames, bool estimated) {
     constexpr size_t kKept = 8;
-    const std::wstring key = libraryLengthKey(path);
+    const std::filesystem::path key = libraryLengthKey(path);
     const std::scoped_lock lock(libraryLengthsMutex);
     std::erase_if(libraryLengths, [&](const auto& e) { return _wcsicmp(e.first.c_str(), key.c_str()) == 0; });
     libraryLengths.emplace_back(key, LibraryLength{frames, estimated});

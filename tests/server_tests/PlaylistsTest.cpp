@@ -10,7 +10,8 @@
 #include <filesystem>
 #include <fstream>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "ControlPoint/EditSequence.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryText.h"
@@ -289,12 +290,12 @@ TEST_F(PlaylistsTest, ItemsCarryTheirTracksFavoriteMark) {
 TEST_F(PlaylistsTest, AnM3u8ImportResolvesPathsAndKeepsOrderDuplicatesAndOutsideEntries) {
     const auto music = dir / L"音樂";
     std::filesystem::create_directories(music);
-    const auto local = (music / L"夜に駆ける.flac").wstring();
+    const auto local = music / L"夜に駆ける.flac";
     store
         ->write([&](sqlite::Database& db) {
             // As the scanner stores a path: extended and case-folded.
             db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(7,2,1,?,'audio',1,1,1)")
-                .bind(1, camel::toUtf8(spelledLibraryPath(local).wstring()))
+                .bind(1, camel::utf8Of(spelledLibraryPath(local)))
                 .run();
             db.exec("INSERT INTO tracks(id,file_id,album_id,title,sample_rate,total_frames,start_frame) "
                     "VALUES(10,7,1,'Yoru',1000,1000,0)");
@@ -336,19 +337,19 @@ TEST_F(PlaylistsTest, AnM3uWithoutUtf8IsReadInTheSystemCodePage) {
 TEST_F(PlaylistsTest, AnM3u8ExportWritesRelativePathsOnTheSameDriveAndRoundTrips) {
     const auto music = dir / L"音樂";
     std::filesystem::create_directories(music);
-    const auto inside = (music / L"a.flac").wstring();
+    const auto inside = music / L"a.flac";
     store
         ->write([&](sqlite::Database& db) {
             db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(7,2,1,?,'audio',1,1,1)")
-                .bind(1, camel::toUtf8(spelledLibraryPath(inside).wstring()))
+                .bind(1, camel::utf8Of(spelledLibraryPath(inside)))
                 .run();
             db.exec("INSERT INTO tracks(id,file_id,album_id,title,artist,sample_rate,total_frames,start_frame) "
                     "VALUES(10,7,1,'A','B',1000,2400,0)");
         })
         .get();
     const auto saved = savePlaylist(*store, "Out",
-                                    {{LibraryTrackKey{7}, camel::toUtf8(inside)},
-                                     {LibraryTrackKey{7}, camel::toUtf8(inside)},
+                                    {{LibraryTrackKey{7}, camel::utf8Of(inside)},
+                                     {LibraryTrackKey{7}, camel::utf8Of(inside)},
                                      {std::nullopt, R"(\\nas\share\x.flac)"}});
     const auto file = dir / "lists" / "out.m3u8";
     std::filesystem::create_directories(file.parent_path());

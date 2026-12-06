@@ -20,7 +20,7 @@ extern "C" {
 
 #include "Common/AudioTypes.h"
 #include "Common/DsdBits.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "Engine/decode/DecoderImpl.h"
 
 namespace camel::audio {

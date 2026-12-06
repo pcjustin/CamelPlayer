@@ -15,7 +15,6 @@
 #include <stdexcept>
 #include <thread>
 
-#include "Common/util/Text.h"
 #include "Server/Support/Http.h"
 
 namespace camel::server::online {
@@ -288,14 +287,23 @@ std::string plainText(std::string_view html) {
                     code = uint32_t(std::strtoul(std::string(entity.substr(entity[1] == 'x' ? 2 : 1)).c_str(), nullptr,
                                                  entity[1] == 'x' ? 16 : 10));
                 if (code && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF)) {
-                    std::wstring wide;
-                    if (code >= 0x10000) {
-                        wide += wchar_t(0xD800 + ((code - 0x10000) >> 10));
-                        wide += wchar_t(0xDC00 + ((code - 0x10000) & 0x3FF));
+                    std::string utf8;
+                    if (code < 0x80) {
+                        utf8 += char(code);
+                    } else if (code < 0x800) {
+                        utf8 += char(0xC0 | (code >> 6));
+                        utf8 += char(0x80 | (code & 0x3F));
+                    } else if (code < 0x10000) {
+                        utf8 += char(0xE0 | (code >> 12));
+                        utf8 += char(0x80 | ((code >> 6) & 0x3F));
+                        utf8 += char(0x80 | (code & 0x3F));
                     } else {
-                        wide += wchar_t(code);
+                        utf8 += char(0xF0 | (code >> 18));
+                        utf8 += char(0x80 | ((code >> 12) & 0x3F));
+                        utf8 += char(0x80 | ((code >> 6) & 0x3F));
+                        utf8 += char(0x80 | (code & 0x3F));
                     }
-                    piece = toUtf8(wide);
+                    piece = utf8;
                     i = end;
                 }
             }

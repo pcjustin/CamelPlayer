@@ -20,7 +20,7 @@
 #include "Common/settings/EqText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "Engine/Dsp.h"
 
 using namespace winrt;

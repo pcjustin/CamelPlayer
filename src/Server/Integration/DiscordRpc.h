@@ -33,7 +33,7 @@ std::string discordActivityJson(const DiscordActivity& activity, bool statusDisp
 bool discordActivityChanged(const std::optional<DiscordActivity>& shown, const std::optional<DiscordActivity>& next);
 
 struct DiscordClientOptions {
-    std::wstring pipePrefix = L"\\\\.\\pipe\\discord-ipc-";
+    std::string pipePrefix = R"(\\.\pipe\discord-ipc-)";
     std::string clientId = "1566326816900251688"; // the "CamelPlayer" Discord application
     std::chrono::milliseconds reconnect{15000}, retry{5000}, merge{300}, timeout{5000};
 };

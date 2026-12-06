@@ -47,16 +47,16 @@ TEST(LibraryText, NormalizesTextWindowsRejectsOrExpandsBeyondItsEstimate) {
 }
 
 TEST(LibraryText, SupportsStrokeAndBopomofoWithVersionedKeys) {
-    const auto stroke = librarySortKey("一", L"zh-TW");
-    const auto phonetic = librarySortKey("一", L"zh-TW_pronun");
+    const auto stroke = librarySortKey("一", "zh-TW");
+    const auto phonetic = librarySortKey("一", "zh-TW_pronun");
     EXPECT_FALSE(stroke.empty());
     EXPECT_FALSE(phonetic.empty());
-    EXPECT_FALSE(libraryNlsVersion(L"zh-TW").empty());
-    EXPECT_FALSE(libraryNlsVersion(L"zh-TW_pronun").empty());
-    EXPECT_EQ(stroke, librarySortKey("一", L"zh-TW"));
-    EXPECT_LT(stroke, librarySortKey("阿", L"zh-TW"));
-    EXPECT_LT(librarySortKey("阿", L"zh-TW_pronun"), phonetic);
-    EXPECT_THROW(librarySortKey("text", L"not-a-locale"), std::invalid_argument);
+    EXPECT_FALSE(libraryNlsVersion("zh-TW").empty());
+    EXPECT_FALSE(libraryNlsVersion("zh-TW_pronun").empty());
+    EXPECT_EQ(stroke, librarySortKey("一", "zh-TW"));
+    EXPECT_LT(stroke, librarySortKey("阿", "zh-TW"));
+    EXPECT_LT(librarySortKey("阿", "zh-TW_pronun"), phonetic);
+    EXPECT_THROW(librarySortKey("text", "not-a-locale"), std::invalid_argument);
 }
 
 TEST(LibraryText, SortTagsOfOnlyQuestionMarksGiveWayToTheName) {
@@ -117,7 +117,7 @@ TEST(LibraryText, RebuildsOnNlsVersionAndLocaleChangesWhileReadersRemainAvailabl
     std::promise<void> entered, release;
     auto released = release.get_future().share();
     {
-        LibraryTextIndex index(store, [&](std::wstring_view) {
+        LibraryTextIndex index(store, [&](std::string_view) {
             entered.set_value();
             released.wait();
             return std::vector<uint8_t>{1};
@@ -141,7 +141,7 @@ TEST(LibraryText, RebuildsOnNlsVersionAndLocaleChangesWhileReadersRemainAvailabl
     }
     store.write([](sqlite::Database& db) { db.exec("UPDATE tracks SET title_sort=X'01'"); }).get();
     {
-        LibraryTextIndex index(store, [](std::wstring_view) { return std::vector<uint8_t>{2}; });
+        LibraryTextIndex index(store, [](std::string_view) { return std::vector<uint8_t>{2}; });
         index.waitIdle();
         {
             auto reader = store.openReader();
@@ -151,12 +151,12 @@ TEST(LibraryText, RebuildsOnNlsVersionAndLocaleChangesWhileReadersRemainAvailabl
             EXPECT_EQ(value.text(0), "音乐");
             EXPECT_EQ(value.blob(1), librarySortKey("before"));
         }
-        index.setLocale(L"zh-TW_pronun");
+        index.setLocale("zh-TW_pronun");
         index.waitIdle();
         auto reader = store.openReader();
         auto row = reader.prepare("SELECT title_sort FROM tracks WHERE id=1");
         ASSERT_TRUE(row.step());
-        EXPECT_EQ(row.blob(0), librarySortKey("zzz", L"zh-TW_pronun"));
+        EXPECT_EQ(row.blob(0), librarySortKey("zzz", "zh-TW_pronun"));
         auto locale = reader.prepare("SELECT value FROM app_state WHERE key='sort_locale'");
         ASSERT_TRUE(locale.step());
         EXPECT_EQ(locale.text(0), "zh-TW_pronun");
@@ -178,7 +178,7 @@ TEST(LibraryText, ALocaleSwitchedBackMidRebuildLeavesNoOtherKeys) {
                     "INSERT INTO tracks(id,file_id,title) SELECT id,id,'臺灣音樂' FROM files;");
         })
         .get();
-    const auto stroke = librarySortKey("臺灣音樂", L"zh-TW"), bopomofo = librarySortKey("臺灣音樂", L"zh-TW_pronun");
+    const auto stroke = librarySortKey("臺灣音樂", "zh-TW"), bopomofo = librarySortKey("臺灣音樂", "zh-TW_pronun");
     ASSERT_NE(stroke, bopomofo);
     const auto count = [&](const std::vector<uint8_t>& key) {
         auto reader = store.openReader();
@@ -186,15 +186,15 @@ TEST(LibraryText, ALocaleSwitchedBackMidRebuildLeavesNoOtherKeys) {
         rows.bind(1, std::span<const uint8_t>(key));
         return rows.step() ? rows.integer(0) : 0;
     };
-    LibraryTextIndex index(store, [](std::wstring_view) { return std::vector<uint8_t>{1}; });
-    index.setLocale(L"zh-TW");
+    LibraryTextIndex index(store, [](std::string_view) { return std::vector<uint8_t>{1}; });
+    index.setLocale("zh-TW");
     index.waitIdle();
     ASSERT_EQ(count(stroke), 20000);
-    index.setLocale(L"zh-TW_pronun");
+    index.setLocale("zh-TW_pronun");
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (count(bopomofo) == 0 && std::chrono::steady_clock::now() < until) {
     }
-    index.setLocale(L"zh-TW");
+    index.setLocale("zh-TW");
     const auto rewritten = count(bopomofo);
     ASSERT_GT(rewritten, 0);
     ASSERT_LT(rewritten, 20000) << "the rebuild finished before it was switched back";
@@ -220,8 +220,8 @@ TEST(LibraryText, AlbumsListedDuringARebuildFollowTheNewOrder) {
                     "INSERT INTO tracks(id,file_id,album_id,title,album) SELECT id,id,id,'t',title FROM albums;");
         })
         .get();
-    const auto bopomofo = librarySortKey("一", L"zh-TW_pronun");
-    ASSERT_NE(librarySortKey("一", L"zh-TW"), bopomofo);
+    const auto bopomofo = librarySortKey("一", "zh-TW_pronun");
+    ASSERT_NE(librarySortKey("一", "zh-TW"), bopomofo);
     const auto order = [&] {
         std::vector<int64_t> ids;
         for (int64_t offset = 0; offset < kAlbums; offset += 500)
@@ -235,11 +235,11 @@ TEST(LibraryText, AlbumsListedDuringARebuildFollowTheNewOrder) {
         row.bind(1, album);
         return row.step() ? row.blob(0) : std::vector<uint8_t>{};
     };
-    LibraryTextIndex index(store, [](std::wstring_view) { return std::vector<uint8_t>{1}; });
-    index.setLocale(L"zh-TW");
+    LibraryTextIndex index(store, [](std::string_view) { return std::vector<uint8_t>{1}; });
+    index.setLocale("zh-TW");
     index.waitIdle();
     ASSERT_EQ(order().front(), 1);
-    index.setLocale(L"zh-TW_pronun");
+    index.setLocale("zh-TW_pronun");
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30) * testutil::kSlowdown;
     while (keyOf(1) != bopomofo && std::chrono::steady_clock::now() < until) {
     }
@@ -260,7 +260,7 @@ TEST(LibraryText, ARebuildThatFailsIsLogged) {
     LibraryStore store(directory / "db");
     camel::log::init(directory / "logs", L"text");
     {
-        LibraryTextIndex index(store, [](std::wstring_view) -> std::vector<uint8_t> {
+        LibraryTextIndex index(store, [](std::string_view) -> std::vector<uint8_t> {
             throw std::runtime_error("no sorting version for the locale");
         });
         EXPECT_THROW(index.waitIdle(), std::runtime_error);

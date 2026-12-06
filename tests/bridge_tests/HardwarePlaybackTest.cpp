@@ -214,7 +214,7 @@ void measureResponse(std::filesystem::path first, std::filesystem::path second, 
         engine.openAndPlay(next);
         changes.push_back(msUntil([&] {
             const auto s = engine.snapshot();
-            return s.file == next.wstring() && s.state == PlayState::Playing && s.position > 0 && s.position < 5ull * rate;
+            return s.file == next && s.state == PlayState::Playing && s.position > 0 && s.position < 5ull * rate;
         }));
         std::this_thread::sleep_for(1s);
 

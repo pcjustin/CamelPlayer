@@ -16,7 +16,7 @@
 #include "UiText.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "TrackMarks.h"
 
 using namespace winrt;

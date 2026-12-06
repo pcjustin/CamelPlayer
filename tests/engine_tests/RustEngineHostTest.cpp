@@ -19,7 +19,7 @@
 #include "Tools/testaudio/TestAudio.h"
 #include "Engine/EngineAbi.h"
 #include "Engine/SamplePacker.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "TestUtil.h"
 
 namespace {
@@ -51,7 +51,7 @@ CamelEngine* createEngine(uint32_t rate = 96000) {
 
 int32_t loadSource(CamelEngine* engine, const std::filesystem::path& path, uint32_t decoderKind, uint64_t start = 0,
                    uint64_t end = 0, bool hasEnd = false) {
-    const auto utf8Path = camel::toUtf8(path.wstring());
+    const auto utf8Path = camel::utf8Of(path);
     CamelCommandStampV1 command{sizeof(CamelCommandStampV1), CAMEL_ENGINE_ABI_VERSION, 1, 1, 1};
     CamelTrackSourceV1 source{sizeof(CamelTrackSourceV1),
                               CAMEL_ENGINE_ABI_VERSION,

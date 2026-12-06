@@ -44,7 +44,8 @@
 #include <vector>
 
 #include "Common/AudioFormat.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
 
@@ -272,11 +273,11 @@ std::optional<double> realOf(const sqlite::Statement& row, int column) {
 
 std::optional<int64_t> libraryFile(sqlite::Database& db, const std::string& pathUtf8) {
     auto find = db.prepare("SELECT id FROM files WHERE path=? AND kind='audio' ORDER BY available DESC LIMIT 1");
-    const std::filesystem::path given(toWide(pathUtf8));
-    if (find.bind(1, toUtf8(spelledLibraryPath(given).wstring())).step()) return find.integer(0);
+    const std::filesystem::path given = pathFromUtf8(pathUtf8);
+    if (find.bind(1, utf8Of(spelledLibraryPath(given))).step()) return find.integer(0);
     try {
         find.reset();
-        if (find.bind(1, toUtf8(canonicalLibraryPath(given).wstring())).step()) return find.integer(0);
+        if (find.bind(1, utf8Of(canonicalLibraryPath(given))).step()) return find.integer(0);
     } catch (const std::exception&) { // the file is not there to resolve
     }
     return std::nullopt;
@@ -403,7 +404,7 @@ std::vector<FileTag> libraryFields(const LibraryRow& row) {
 
 FileDetails readFileDetails(const std::string& pathUtf8, sqlite::Database* db) {
     FileDetails details;
-    const std::filesystem::path path(toWide(pathUtf8));
+    const std::filesystem::path path = pathFromUtf8(pathUtf8);
     std::optional<LibraryRow> row;
     if (db)
         if (const auto file = libraryFile(*db, pathUtf8)) {

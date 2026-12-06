@@ -32,14 +32,14 @@
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
 #include "Common/util/StartWithWindows.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "Common/Version.h"
 
 namespace {
 
 // Settings › Reset everything leaves this marker and restarts; the data, logs included, goes before logging starts
 // and the Server opens it, so the next start is a fresh installation. Returns what could not be removed.
-std::vector<std::wstring> applyPendingReset(const std::filesystem::path& data) {
+std::vector<std::filesystem::path> applyPendingReset(const std::filesystem::path& data) {
     std::error_code error;
     if (!std::filesystem::exists(data / L"reset-pending", error)) return {};
     return camel::removeEntries(data);
@@ -150,7 +150,7 @@ std::string applyPendingMove(const std::filesystem::path& data) {
         return "data folder: not moved to " + camel::toUtf8(to.wstring()) + ": " + *failure;
     }
     std::string moved = "data folder: moved from " + camel::toUtf8(data.wstring()) + " to " + camel::toUtf8(to.wstring());
-    for (const auto& name : camel::removeEntries(data)) moved += "; could not remove " + camel::toUtf8(name);
+    for (const auto& name : camel::removeEntries(data)) moved += "; could not remove " + camel::toUtf8(name.native());
     std::filesystem::remove(data, error);
     return moved;
 }
@@ -386,7 +386,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     camel::log::init(logs, L"CamelPlayer");
     camel::log::info("CamelPlayer starting");
     if (!moved.empty()) camel::log::info("%s", moved.c_str());
-    for (const auto& name : notRemoved) camel::log::warn("reset: could not remove %s", camel::toUtf8(name).c_str());
+    for (const auto& name : notRemoved) camel::log::warn("reset: could not remove %s", camel::toUtf8(name.native()).c_str());
     camel::server::update::signalStarting(camel::dataDirectory()); // before the Server opens, and may migrate, the data
 
     SetCurrentProcessExplicitAppUserModelID(L"CamelPlayer.CamelPlayer");

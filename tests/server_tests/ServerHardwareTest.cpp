@@ -8,8 +8,8 @@
 #include <thread>
 #include <tuple>
 
+#include "Common/platform/Paths.h"
 #include "Server/Playback/LocalServer.h"
-#include "Common/util/Text.h"
 #include "TestUtil.h"
 
 using namespace camel;
@@ -67,7 +67,7 @@ TEST_P(ServerHardware, DISABLED_PlayPauseSeekStop) {
     c.kind = CommandKind::OpenAndPlay;
     const auto file = testutil::tempDir().parent_path().parent_path() / "testdata" / "Sample_BeeMoved_96kHz24bit.flac";
     ASSERT_TRUE(std::filesystem::exists(file));
-    c.source.emplace(toUtf8(file.wstring()));
+    c.source.emplace(utf8Of(file));
     s = send(c);
     ASSERT_FALSE(s.playback.error) << s.playback.errorDetail;
     ASSERT_EQ(s.playback.state, PlaybackState::Playing);

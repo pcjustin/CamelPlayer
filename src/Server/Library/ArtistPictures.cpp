@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Artwork/ArtworkCache.h"
 #include "Server/Library/LibraryViews.h"
 
@@ -197,13 +197,13 @@ std::optional<Local> localPicture(const LibraryStore& store, const std::string& 
         auto files = db.prepare("SELECT f.path FROM folders d JOIN files f ON f.folder_id=d.id JOIN roots r ON r.id=f.root_id "
                                 "WHERE d.name=? AND f.kind='image' AND f.available=1 AND r.online=1 AND r.removed IS NULL");
         files.bind(1, name);
-        while (files.step()) images.emplace_back(toWide(files.text(0)));
+        while (files.step()) images.push_back(pathFromUtf8(files.text(0)));
         // A few of the tracks credited to the name alone, from different albums.
         auto credited = db.prepare("SELECT f.path FROM track_values v JOIN tracks t ON t.id=v.track_id JOIN files f ON "
                                    "f.id=t.file_id JOIN roots r ON r.id=f.root_id WHERE v.field='artist' AND v.value=? AND "
                                    "f.available=1 AND r.online=1 AND r.removed IS NULL GROUP BY t.album_id LIMIT 3");
         credited.bind(1, name);
-        while (credited.step()) tracks.emplace_back(toWide(credited.text(0)));
+        while (credited.step()) tracks.push_back(pathFromUtf8(credited.text(0)));
     }
     for (const auto* wanted : {L"artist.jpg", L"artist.jpeg", L"artist.png", L"artist.webp"})
         for (const auto& image : images) {

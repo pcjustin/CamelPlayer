@@ -20,7 +20,7 @@
 #include "Server/Artwork/ArtworkCache.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Playback/LocalServer.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Tools/testaudio/TestAudio.h"
 #include "DsdFixture.h"
 #include "LameFixture.h"
@@ -139,6 +139,7 @@ TEST_F(ArtworkCacheTest, GeneratesTheThumbnailPreservingAspectAndReusesTheCache)
 TEST_F(ArtworkCacheTest, SeveralThreadsMakeThumbnailsAtOnce) {
     ArtworkCache cache(dir / "thumbs");
     std::vector<std::future<std::optional<ArtworkReference>>> made;
+    made.reserve(8);
     for (int i = 0; i < 8; ++i)
         made.push_back(
             std::async(std::launch::async, [&cache, i] { return cache.thumbnail(bitmap(800, 400, uint8_t(40 + i / 2 * 30))); }));
@@ -241,7 +242,7 @@ TEST_F(ArtworkCacheTest, AnEmbeddedPictureOfTypeOtherIsTheCoverWithoutAFrontCove
         tags.addPicture(picture);
         ASSERT_TRUE(tags.save());
     }
-    const ArtworkRequest request{ArtworkKind::Track, 0, camel::toUtf8(file.wstring())};
+    const ArtworkRequest request{ArtworkKind::Track, 0, camel::utf8Of(file)};
     const auto shown = cache.get(nullptr, request);
     ASSERT_TRUE(shown);
     EXPECT_EQ(dimensions(shown->path), (std::pair<unsigned, unsigned>{60, 30}));
@@ -294,7 +295,7 @@ TEST_F(ArtworkCacheTest, APictureOfTypeOtherIsTheCoverInEveryTaggedFormat) {
         ASSERT_TRUE(tags.save());
     }
     for (const char* name : {"other.mp3", "other.wav", "other.aiff", "other.dsf"}) {
-        const auto cover = cache.get(nullptr, {ArtworkKind::Track, 0, camel::toUtf8((music / name).wstring())});
+        const auto cover = cache.get(nullptr, {ArtworkKind::Track, 0, camel::utf8Of(music / name)});
         EXPECT_TRUE(cover) << name;
         if (cover) EXPECT_EQ(dimensions(cover->path), (std::pair<unsigned, unsigned>{48, 24})) << name;
     }
@@ -316,10 +317,10 @@ TEST_F(ArtworkCacheTest, AnyEmbeddedPictureButAFileIconIsTheCoverWhenNothingBett
         tags.addPicture(picture);
         ASSERT_TRUE(tags.save());
     }
-    const auto shown = cache.get(nullptr, {ArtworkKind::Track, 0, camel::toUtf8(back.wstring())});
+    const auto shown = cache.get(nullptr, {ArtworkKind::Track, 0, camel::utf8Of(back)});
     ASSERT_TRUE(shown);
     EXPECT_EQ(dimensions(shown->path), (std::pair<unsigned, unsigned>{50, 25}));
-    EXPECT_FALSE(cache.get(nullptr, {ArtworkKind::Track, 0, camel::toUtf8(icon.wstring())}));
+    EXPECT_FALSE(cache.get(nullptr, {ArtworkKind::Track, 0, camel::utf8Of(icon)}));
 }
 
 // An album whose first track holds no picture takes the cover of a later one that does.
@@ -379,7 +380,7 @@ TEST_F(ArtworkCacheTest, APictureInTheVorbisCommentsIsTheCover) {
         ASSERT_TRUE(tags.pictureList().isEmpty()) << "the picture is in the comments alone";
     }
     ArtworkCache cache(dir / "thumbs");
-    const auto track = cache.get(nullptr, {ArtworkKind::Track, 0, camel::toUtf8(file.wstring())});
+    const auto track = cache.get(nullptr, {ArtworkKind::Track, 0, camel::utf8Of(file)});
     ASSERT_TRUE(track);
     EXPECT_EQ(dimensions(track->path), (std::pair<unsigned, unsigned>{64, 32}));
     LibraryStore store(dir / "db");
@@ -411,10 +412,10 @@ TEST_F(ArtworkCacheTest, PlaybackPrefersEmbeddedThenFolderThenDiscParent) {
         ASSERT_TRUE(tags.save());
     }
     save(file.parent_path() / "cover.jpg", folder);
-    const ArtworkRequest request{ArtworkKind::Track, 0, camel::toUtf8(file.wstring())};
+    const ArtworkRequest request{ArtworkKind::Track, 0, camel::utf8Of(file)};
     const auto renamed = dir / "music" / "wrong-extension.wav";
     std::filesystem::copy_file(file, renamed);
-    const auto renamedCover = cache.get(nullptr, {ArtworkKind::Track, 0, camel::toUtf8(renamed.wstring())});
+    const auto renamedCover = cache.get(nullptr, {ArtworkKind::Track, 0, camel::utf8Of(renamed)});
     ASSERT_TRUE(renamedCover);
     EXPECT_EQ(dimensions(renamedCover->path), (std::pair<unsigned, unsigned>{80, 40}));
     const auto preferred = cache.get(nullptr, request);
@@ -443,13 +444,11 @@ TEST_F(ArtworkCacheTest, AlbumAndFolderUseOwnImagesThenTheFirstAlbumAndHideOffli
     store
         .write([&](camel::server::sqlite::Database& db) {
             db.exec("INSERT INTO roots(id,path,online,added) VALUES(1,'test',1,0)");
-            db.prepare("INSERT INTO folders(id,root_id,path) VALUES(1,1,?)").bind(1, camel::toUtf8(music.wstring())).run();
-            db.prepare("INSERT INTO folders(id,root_id,parent_id,path) VALUES(2,1,1,?)")
-                .bind(1, camel::toUtf8(disc.wstring()))
-                .run();
+            db.prepare("INSERT INTO folders(id,root_id,path) VALUES(1,1,?)").bind(1, camel::utf8Of(music)).run();
+            db.prepare("INSERT INTO folders(id,root_id,parent_id,path) VALUES(2,1,1,?)").bind(1, camel::utf8Of(disc)).run();
             db.exec("INSERT INTO albums(id,folder_id,grouping_key,title,added) VALUES(1,1,'album','Album',0)");
             db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime) VALUES(1,2,1,?,'audio',1,1)")
-                .bind(1, camel::toUtf8(song.wstring()))
+                .bind(1, camel::utf8Of(song))
                 .run();
             db.exec("INSERT INTO tracks(id,file_id,album_id,title) VALUES(1,1,1,'Song')");
         })
@@ -610,7 +609,7 @@ TEST(ArtworkCacheWarmer, AScanLeavesItsAlbumsThumbnailsMade) {
     LocalServer server(camel::Settings{}, dir / "data" / "settings.json");
     Command add;
     add.kind = CommandKind::AddLibraryRoot;
-    add.path = camel::toUtf8((dir / "music").wstring());
+    add.path = camel::utf8Of(dir / "music");
     server.submit(add);
     const auto waitFor = [](const std::function<bool()>& done, std::chrono::milliseconds limit) {
         const auto end = std::chrono::steady_clock::now() + limit;
@@ -680,12 +679,12 @@ TEST(ArtworkCacheHang, ACoverReadThatHangsHoldsUpNoOtherCover) {
     }
     HeldOpen held(slow);
     ASSERT_TRUE(held.granted());
-    auto hanging = std::async(std::launch::async,
-                              [&] { return cache.get(nullptr, {ArtworkKind::Track, 0, camel::toUtf8(slow.wstring())}); });
+    auto hanging =
+        std::async(std::launch::async, [&] { return cache.get(nullptr, {ArtworkKind::Track, 0, camel::utf8Of(slow)}); });
     for (int i = 0; i < 500 && !held.asked(); ++i) std::this_thread::sleep_for(10ms);
     ASSERT_TRUE(held.asked());
-    auto second = std::async(std::launch::async,
-                             [&] { return cache.get(nullptr, {ArtworkKind::Track, 0, camel::toUtf8(other.wstring())}); });
+    auto second =
+        std::async(std::launch::async, [&] { return cache.get(nullptr, {ArtworkKind::Track, 0, camel::utf8Of(other)}); });
     const bool soon = second.wait_for(1s) == std::future_status::ready;
     held.release();
     EXPECT_TRUE(soon);

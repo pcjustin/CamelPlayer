@@ -17,8 +17,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 #include "Server/Library/LibraryIdentity.h"
 #include "Server/Library/LibraryText.h"
 
@@ -48,7 +48,7 @@ void unlessDamaged(const std::filesystem::path& path, const sqlite::Error& e) {
     const int primary = e.code() & 0xff;
     if (primary != SQLITE_CORRUPT && primary != SQLITE_NOTADB)
         throw LibraryUnavailableError("library.db cannot be opened, and was left as it is: " + std::string(e.what()));
-    log::warn("library: %s is damaged: %s", toUtf8(path.wstring()).c_str(), e.what());
+    log::warn("library: %s is damaged: %s", utf8Of(path).c_str(), e.what());
 }
 
 std::optional<sqlite::Database> openIfHealthy(const std::filesystem::path& path) {
@@ -77,12 +77,12 @@ std::optional<sqlite::Database> openIfReadable(const std::filesystem::path& path
 std::vector<std::pair<int, std::filesystem::path>> backups(const std::filesystem::path& db) {
     std::vector<std::pair<int, std::filesystem::path>> out;
     std::error_code ec;
-    const std::wstring prefix = db.filename().wstring() + L".v";
+    const std::string prefix = utf8Of(db.filename()) + ".v";
     for (const auto& entry : std::filesystem::directory_iterator(db.parent_path(), ec)) {
-        const std::wstring name = entry.path().filename().wstring();
-        if (name.size() <= prefix.size() + 4 || !name.starts_with(prefix) || !name.ends_with(L".bak")) continue;
-        const std::wstring number = name.substr(prefix.size(), name.size() - prefix.size() - 4);
-        if (number.empty() || number.find_first_not_of(L"0123456789") != std::wstring::npos) continue;
+        const std::string name = utf8Of(entry.path().filename());
+        if (name.size() <= prefix.size() + 4 || !name.starts_with(prefix) || !name.ends_with(".bak")) continue;
+        const std::string number = name.substr(prefix.size(), name.size() - prefix.size() - 4);
+        if (number.empty() || number.find_first_not_of("0123456789") != std::string::npos) continue;
         out.emplace_back(std::stoi(number), entry.path());
     }
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -93,11 +93,11 @@ std::vector<std::pair<int, std::filesystem::path>> backups(const std::filesystem
 std::vector<std::filesystem::path> dailyBackups(const std::filesystem::path& db) {
     std::vector<std::filesystem::path> out;
     std::error_code ec;
-    const std::wstring prefix = db.filename().wstring() + L".daily-";
+    const std::string prefix = utf8Of(db.filename()) + ".daily-";
     for (const auto& entry : std::filesystem::directory_iterator(db.parent_path(), ec)) {
-        const std::wstring name = entry.path().filename().wstring();
-        if (name.size() != prefix.size() + 12 || !name.starts_with(prefix) || !name.ends_with(L".bak")) continue;
-        if (name.substr(prefix.size(), 8).find_first_not_of(L"0123456789") != std::wstring::npos) continue;
+        const std::string name = utf8Of(entry.path().filename());
+        if (name.size() != prefix.size() + 12 || !name.starts_with(prefix) || !name.ends_with(".bak")) continue;
+        if (name.substr(prefix.size(), 8).find_first_not_of("0123456789") != std::string::npos) continue;
         out.push_back(entry.path());
     }
     std::sort(out.begin(), out.end(), std::greater<>());
@@ -184,8 +184,7 @@ bool isNetworkPath(const std::filesystem::path& path) {
 
 LibraryStore::LibraryStore(const std::filesystem::path& directory, const std::vector<Migration>& migrations)
     : path_(directory / L"library.db") {
-    if (isNetworkPath(directory))
-        throw std::runtime_error("library.db must be on a local disk, not " + toUtf8(directory.wstring()));
+    if (isNetworkPath(directory)) throw std::runtime_error("library.db must be on a local disk, not " + utf8Of(directory));
     std::filesystem::create_directories(directory);
 
     std::error_code ec;
@@ -211,7 +210,7 @@ LibraryStore::LibraryStore(const std::filesystem::path& directory, const std::ve
             if (restored) {
                 db_.emplace(std::move(*restored));
                 report_.restoredBackup = true;
-                log::warn("library: damaged database replaced by %s", toUtf8(backup.filename().wstring()).c_str());
+                log::warn("library: damaged database replaced by %s", utf8Of(backup.filename()).c_str());
                 break;
             }
             removeDatabase(path_);
@@ -353,7 +352,7 @@ bool LibraryStore::backupIfDue() {
     }
     const auto all = dailyBackups(path_);
     for (size_t i = kKeptDailyBackups; i < all.size(); i++) std::filesystem::remove(all[i], ec);
-    log::info("library: daily backup %s", toUtf8(target.filename().wstring()).c_str());
+    log::info("library: daily backup %s", utf8Of(target.filename()).c_str());
     return true;
 }
 

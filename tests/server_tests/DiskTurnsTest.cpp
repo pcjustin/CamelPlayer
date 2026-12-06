@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "Common/platform/Paths.h"
 #include "Common/platform/Storage.h"
 #include "Server/Library/DiskTurns.h"
 
@@ -23,7 +24,7 @@ namespace {
 
 // The storage of a fake path is its first letter; "h" stands for a hard disk.
 DiskTurns fakeDisks() {
-    return DiskTurns([](const std::filesystem::path& file) { return file.wstring().substr(0, 1); },
+    return DiskTurns([](const std::filesystem::path& file) { return camel::utf8Of(file).substr(0, 1); },
                      [](const std::filesystem::path& file) { return file.wstring().starts_with(L"h"); });
 }
 

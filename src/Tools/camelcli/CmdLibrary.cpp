@@ -16,8 +16,8 @@
 #include <vector>
 
 #include "Commands.h"
+#include "Common/platform/Paths.h"
 #include "Tools/testaudio/TestAudio.h"
-#include "Common/util/Text.h"
 
 #pragma comment(lib, "windowscodecs.lib")
 
@@ -94,7 +94,7 @@ void writeCover(IWICImagingFactory* factory, const std::filesystem::path& path, 
         FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(size, size)) || FAILED(frame->SetPixelFormat(&format)) ||
         FAILED(frame->WritePixels(size, size * 3, UINT(pixels.size()), pixels.data())) || FAILED(frame->Commit()) ||
         FAILED(encoder->Commit()))
-        throw std::runtime_error("cannot write cover " + camel::toUtf8(path.wstring()));
+        throw std::runtime_error("cannot write cover " + camel::utf8Of(path));
 }
 
 // Deterministic names mixing Latin, Traditional Chinese and Japanese, so search and sorting see varied text.
@@ -115,14 +115,14 @@ int cmdGenLibrary(const Args& args) {
         std::puts("usage: gen-library <dir> [--tracks N] [--per-album N]");
         return 2;
     }
-    const uint32_t tracks = option(args, L"--tracks") ? uint32_t(std::stoul(*option(args, L"--tracks"))) : 100000;
-    const long perAlbumAsked = option(args, L"--per-album") ? std::stol(*option(args, L"--per-album")) : 12;
+    const uint32_t tracks = option(args, "--tracks") ? uint32_t(std::stoul(*option(args, "--tracks"))) : 100000;
+    const long perAlbumAsked = option(args, "--per-album") ? std::stol(*option(args, "--per-album")) : 12;
     if (perAlbumAsked <= 0) {
         std::puts("gen-library: --per-album must be 1 or more");
         return 2;
     }
     const auto perAlbum = uint32_t(perAlbumAsked);
-    const std::filesystem::path music = std::filesystem::path(pos[0]) / L"music";
+    const std::filesystem::path music = camel::pathFromUtf8(pos[0]) / L"music";
     std::filesystem::create_directories(music);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     ComPtr<IWICImagingFactory> factory;
@@ -138,7 +138,7 @@ int cmdGenLibrary(const Args& args) {
         const uint32_t artist = album % artists;
         const std::string artistName = word(artist) + " " + word(artist / 24 + 7) + " " + std::to_string(artist);
         const std::string albumName = word(album * 7 + 3) + " " + word(album / 3 + 11) + " " + std::to_string(album);
-        const auto folder = music / camel::toWide(artistName) / camel::toWide(albumName);
+        const auto folder = music / camel::pathFromUtf8(artistName) / camel::pathFromUtf8(albumName);
         std::filesystem::create_directories(folder);
         writeCover(factory.Get(), folder / L"cover.jpg", album);
         const std::string year = std::to_string(1960 + album % 66);
@@ -146,7 +146,7 @@ int cmdGenLibrary(const Args& args) {
             const std::string title = word(written * 5 + n) + " " + word(written / 7 + 2) + " " + std::to_string(written);
             char number[8];
             std::snprintf(number, sizeof number, "%02u", n);
-            writeTagged(folder / camel::toWide(std::string(number) + " - " + title + ".flac"), flac,
+            writeTagged(folder / camel::pathFromUtf8(std::string(number) + " - " + title + ".flac"), flac,
                         {"TITLE=" + title, "ARTIST=" + artistName, "ALBUMARTIST=" + artistName, "ALBUM=" + albumName,
                          "TRACKNUMBER=" + std::to_string(n), "DATE=" + year,
                          std::string("GENRE=") + genres[album % genres.size()],
@@ -154,8 +154,7 @@ int cmdGenLibrary(const Args& args) {
         }
         if (album % 500 == 0) std::printf("\r%u / %u tracks", written, tracks);
     }
-    std::printf("\r%u tracks in %u albums by %u artists under %s\n", written, albums, artists,
-                camel::toUtf8(music.wstring()).c_str());
+    std::printf("\r%u tracks in %u albums by %u artists under %s\n", written, albums, artists, camel::utf8Of(music).c_str());
     return 0;
 }
 

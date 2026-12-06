@@ -26,7 +26,7 @@ enum class PlayState : uint8_t { Stopped, Playing, Paused };
 
 struct EngineSnapshot {
     PlayState state = PlayState::Stopped;
-    std::wstring file;
+    std::filesystem::path file;
     uint64_t position = 0; // frames handed to the device
     uint64_t total = 0;    // source->totalFrames, or an estimate while the decoder measures the length
     std::optional<SourceInfo> source;

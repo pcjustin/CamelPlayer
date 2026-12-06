@@ -41,7 +41,7 @@ struct ZoneLoad {
 
 struct State {
     std::mutex mutex;
-    std::map<std::wstring, Share> shares;
+    std::map<std::filesystem::path, Share> shares;
     std::map<const void*, Player> players;
     std::optional<std::chrono::steady_clock::time_point> gaveWay;
 };
@@ -53,7 +53,7 @@ State& state() {
 
 } // namespace
 
-void setShareRead(const void* reader, const std::wstring& share, double bytesPerSecond) {
+void setShareRead(const void* reader, const std::filesystem::path& share, double bytesPerSecond) {
     auto& s = state();
     std::scoped_lock lock(s.mutex);
     const bool reads = !share.empty() && bytesPerSecond > 0;
@@ -70,7 +70,7 @@ void setShareRead(const void* reader, const std::wstring& share, double bytesPer
     }
 }
 
-double othersRead(const void* reader, const std::wstring& share) {
+double othersRead(const void* reader, const std::filesystem::path& share) {
     auto& s = state();
     std::scoped_lock lock(s.mutex);
     const auto found = s.shares.find(share);
@@ -81,14 +81,14 @@ double othersRead(const void* reader, const std::wstring& share) {
     return read;
 }
 
-std::optional<double> shareRate(const std::wstring& share) {
+std::optional<double> shareRate(const std::filesystem::path& share) {
     auto& s = state();
     std::scoped_lock lock(s.mutex);
     const auto found = s.shares.find(share);
     return found == s.shares.end() ? std::nullopt : found->second.rate;
 }
 
-void setShareRate(const std::wstring& share, double bytesPerSecond) {
+void setShareRate(const std::filesystem::path& share, double bytesPerSecond) {
     if (share.empty()) return;
     auto& s = state();
     std::scoped_lock lock(s.mutex);

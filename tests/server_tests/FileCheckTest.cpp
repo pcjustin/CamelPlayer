@@ -13,7 +13,7 @@
 #include <thread>
 
 #include "Server/Library/DiskTurns.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Library/FileCheck.h"
 #include "Server/Library/LibraryViews.h"
 #include "Server/Library/LibraryScanner.h"
@@ -155,7 +155,7 @@ TEST_F(FileCheckTest, AFileCheckWaitingForPlaybackLeavesTheDriveToOtherReaders) 
     while (!reading && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     ASSERT_TRUE(reading);
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    const auto sameDrive = fs::path(camel::toWide(libraryRoots(store).front().path)) / "24-96k.flac";
+    const auto sameDrive = camel::pathFromUtf8(libraryRoots(store).front().path) / "24-96k.flac";
     ASSERT_TRUE(library::diskTurns().seeks(sameDrive));
     auto other = std::async(std::launch::async, [&] { auto turn = library::diskTurns().turn(sameDrive); });
     const bool turnGiven = other.wait_for(std::chrono::seconds(5)) == std::future_status::ready;

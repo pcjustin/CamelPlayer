@@ -20,7 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Engine/SlowSource.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
@@ -102,8 +102,8 @@ TEST(ZoneLoad, DISABLED_SixZonesWithAScanMeanwhile) {
         testutil::generatedFile({"zone-load-2", 96000, 24, 2, 120.0}),
         testutil::generatedFile({"zone-load-3", 44100, 24, 2, 120.0}),
     };
-    const auto rate = measureReadRate(shared.front().wstring(), 0, uint64_t{8} << 20);
-    ASSERT_TRUE(rate) << "cannot read " << toUtf8(shared.front().wstring());
+    const auto rate = measureReadRate(shared.front(), 0, uint64_t{8} << 20);
+    ASSERT_TRUE(rate) << "cannot read " << utf8Of(shared.front());
 
     Settings settings;
     settings.autoplay = false;
@@ -132,7 +132,7 @@ TEST(ZoneLoad, DISABLED_SixZonesWithAScanMeanwhile) {
             Command play;
             play.kind = CommandKind::QueueReplace;
             play.zone = zone(i);
-            play.sources.emplace_back(toUtf8((i <= 3 ? local[i - 1] : shared[i - 4]).wstring()));
+            play.sources.emplace_back(utf8Of(i <= 3 ? local[i - 1] : shared[i - 4]));
             server.submit(play);
         }
         server.waitIdle();
@@ -152,7 +152,7 @@ TEST(ZoneLoad, DISABLED_SixZonesWithAScanMeanwhile) {
         // A scan of the NAS meanwhile, which gives way to the zones playing from it.
         Command add;
         add.kind = CommandKind::AddLibraryRoot;
-        add.path = toUtf8(scanned.wstring());
+        add.path = utf8Of(scanned);
         server.submit(add);
         server.waitIdle();
 
@@ -211,9 +211,7 @@ TEST(ZoneLoad, DISABLED_SixZonesWithAScanMeanwhile) {
             {"zones", zones},
             {"samples", samples}};
         std::ofstream(dir / "report.json") << report.dump(2);
-        std::cout << "zone load report: " << toUtf8((dir / "report.json").wstring()) << '\n'
-                  << report.dump() << '\n'
-                  << std::flush;
+        std::cout << "zone load report: " << utf8Of(dir / "report.json") << '\n' << report.dump() << '\n' << std::flush;
         for (const auto& z : s.zones) {
             EXPECT_EQ(z.playback.state, PlaybackState::Playing) << z.id;
             EXPECT_EQ(z.playback.underruns, 0U) << z.id;

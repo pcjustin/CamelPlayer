@@ -13,8 +13,8 @@
 #include <numbers>
 #include <thread>
 
+#include "Common/platform/Paths.h"
 #include "Common/settings/Settings.h"
-#include "Common/util/Text.h"
 #include "Server/Library/LibraryStore.h"
 #include "Server/Library/Loudness.h"
 #include "Server/Playback/ReplayGain.h"
@@ -298,7 +298,7 @@ TEST(Loudness, FilesThatFailedDoNotHoldUpTheRest) {
             for (int64_t id = 1; id <= 201; ++id) {
                 file.reset();
                 track.reset();
-                const auto path = id <= 200 ? "C:/no such folder/" + std::to_string(id) + ".wav" : toUtf8(good.wstring());
+                const auto path = id <= 200 ? "C:/no such folder/" + std::to_string(id) + ".wav" : utf8Of(good);
                 file.bind(1, id).bind(2, path).run();
                 track.bind(1, id).bind(2, int64_t(id <= 200 ? 1 : 2)).run();
             }
@@ -325,11 +325,11 @@ TEST(Loudness, AnAlbumWithAnUnreadableTrackIsNotAnalyzedAgainAtTheNextStart) {
             auto file = db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) "
                                    "VALUES(?,1,1,?,'audio',1,1,1)");
             auto track = db.prepare("INSERT INTO tracks(id,file_id,album_id,title,format) VALUES(?1,?1,1,'T','wav')");
-            file.bind(1, int64_t{1}).bind(2, toUtf8(good.wstring())).run();
+            file.bind(1, int64_t{1}).bind(2, utf8Of(good)).run();
             track.bind(1, int64_t{1}).run();
             file.reset();
             track.reset();
-            file.bind(1, int64_t{2}).bind(2, toUtf8(bad.wstring())).run();
+            file.bind(1, int64_t{2}).bind(2, utf8Of(bad)).run();
             track.bind(1, int64_t{2}).run();
         })
         .get();
@@ -360,10 +360,10 @@ TEST(Loudness, AFileWhoseStorageWasAwayIsTriedAgainOnceItIsBack) {
     LibraryStore store(directory);
     store
         .write([&](sqlite::Database& db) {
-            db.prepare("INSERT INTO roots(id,path,added) VALUES(1,?,0)").bind(1, toUtf8(music.wstring())).run();
+            db.prepare("INSERT INTO roots(id,path,added) VALUES(1,?,0)").bind(1, utf8Of(music)).run();
             db.exec("INSERT INTO folders(id,root_id,path) VALUES(1,1,'music');");
             db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(1,1,1,?,'audio',1,1,1)")
-                .bind(1, toUtf8(path.wstring()))
+                .bind(1, utf8Of(path))
                 .run();
             db.exec("INSERT INTO tracks(id,file_id,title,format) VALUES(1,1,'T','wav');");
         })
@@ -396,7 +396,7 @@ TEST(Loudness, AnalyzingLeavesTheLibraryRevisionAsItWas) {
                     "INSERT INTO folders(id,root_id,path) VALUES(1,1,'C:/music');"
                     "INSERT INTO albums(id,folder_id,grouping_key,title,added) VALUES(1,1,'a','Album',0);");
             db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(1,1,1,?,'audio',1,1,1)")
-                .bind(1, toUtf8(file.wstring()))
+                .bind(1, utf8Of(file))
                 .run();
             db.exec("INSERT INTO tracks(id,file_id,album_id,title,format) VALUES(1,1,1,'T','wav');");
         })

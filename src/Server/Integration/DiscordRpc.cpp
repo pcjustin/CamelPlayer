@@ -11,8 +11,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 
 namespace camel::server {
 
@@ -232,7 +232,7 @@ void DiscordClient::run(const std::stop_token& stop) {
 
 bool DiscordClient::connect() {
     for (int i = 0; i < 10 && !stop_.stop_requested(); ++i) {
-        const auto name = options_.pipePrefix + std::to_wstring(i);
+        const auto name = toWide(options_.pipePrefix + std::to_string(i));
         HANDLE pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
         if (pipe == INVALID_HANDLE_VALUE) continue;
         const json handshake = {{"v", 1}, {"client_id", options_.clientId}};

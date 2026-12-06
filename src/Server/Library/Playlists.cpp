@@ -15,9 +15,10 @@
 #include <unordered_map>
 #include <sqlite3.h>
 
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
-#include "Common/util/Text.h"
 
 namespace camel::server {
 namespace {
@@ -54,14 +55,14 @@ std::wstring folded(std::wstring text);
 // A path source (a queue entry) uses the usual path form and case; the library stores the extended, case-folded form.
 void bindPathKeys(sqlite::Statement& statement, const std::string& path) {
     const auto wide = toWide(path);
-    statement.bind(1, toUtf8(spelledLibraryPath(wide).wstring())).bind(2, toUtf8(folded(wide)));
+    statement.bind(1, utf8Of(spelledLibraryPath(wide))).bind(2, toUtf8(folded(wide)));
 }
 
 // A track without a title tag is named after its file.
 std::string trackName(sqlite::Statement& row) {
     if (!row.step()) return {};
     if (!row.text(0).empty()) return row.text(0);
-    return toUtf8(std::filesystem::path(toWide(row.text(1))).stem().wstring());
+    return utf8Of(pathFromUtf8(row.text(1)).stem());
 }
 
 std::string sourceName(sqlite::Database& db, const PlaylistSource& source) {
@@ -69,7 +70,7 @@ std::string sourceName(sqlite::Database& db, const PlaylistSource& source) {
     case PlaylistSource::Kind::Folder: {
         auto row = db.prepare("SELECT path,coalesce(name,'') FROM folders WHERE id=?");
         if (!row.bind(1, source.id).step()) return {};
-        return row.text(1).empty() ? toUtf8(std::filesystem::path(toWide(row.text(0))).filename().wstring()) : row.text(1);
+        return row.text(1).empty() ? utf8Of(pathFromUtf8(row.text(0)).filename()) : row.text(1);
     }
     case PlaylistSource::Kind::Album: {
         auto row = db.prepare("SELECT title FROM albums WHERE id=?");
@@ -475,7 +476,7 @@ bool undoPlaylistChange(LibraryStore& store, const PlaylistUndo& undo) {
 
 PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot open playlist file: " + toUtf8(file.wstring()));
+    if (!in) throw std::runtime_error("cannot open playlist file: " + utf8Of(file));
     const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const auto text = playlistText(bytes, folded(file.extension().wstring()) == L".m3u8");
 
@@ -519,10 +520,10 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
             } catch (const std::exception&) {
             }
         }
-        entries.push_back({found ? std::optional(LibraryTrackKey{*found}) : std::nullopt, toUtf8(path.wstring())});
+        entries.push_back({found ? std::optional(LibraryTrackKey{*found}) : std::nullopt, utf8Of(path)});
     }
     available.reset(); // no read stays open over the write
-    auto change = savePlaylist(store, toUtf8(file.stem().wstring()), entries);
+    auto change = savePlaylist(store, utf8Of(file.stem()), entries);
     change.skippedUnavailable = urls;
     return change;
 }
@@ -537,12 +538,12 @@ void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::
             // The stored path is case-folded; a library file is spelled as it is on disk, its folders included.
             const auto onDisk = item.track ? libraryStoredPath(db, item.track->file) : std::nullopt;
             auto path = usualPath(toWide(onDisk.value_or(item.path)));
-            if (!onDisk && !item.name.empty()) path.replace_filename(toWide(item.name));
-            auto title = item.title.empty() ? toUtf8(path.stem().wstring()) : item.title;
+            if (!onDisk && !item.name.empty()) path.replace_filename(pathFromUtf8(item.name));
+            auto title = item.title.empty() ? utf8Of(path.stem()) : item.title;
             if (!item.artist.empty()) title.insert(0, item.artist + " - ");
             std::replace_if(title.begin(), title.end(), [](char c) { return c == '\r' || c == '\n'; }, ' ');
             out += "#EXTINF:" + std::to_string(item.durationMs > 0 ? (item.durationMs + 500) / 1000 : -1) + "," + title + "\r\n";
-            out += toUtf8(relativeTo(path, target.parent_path()).wstring()) + "\r\n";
+            out += utf8Of(relativeTo(path, target.parent_path())) + "\r\n";
         }
         offset += int64_t(page.items.size());
         if (page.items.empty() || offset >= page.total) break;
@@ -553,11 +554,11 @@ void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::
         std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
         stream.write(out.data(), std::streamsize(out.size()));
         stream.close();
-        if (!stream) throw std::runtime_error("cannot write playlist file: " + toUtf8(target.wstring()));
+        if (!stream) throw std::runtime_error("cannot write playlist file: " + utf8Of(target));
     }
     if (!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
         std::filesystem::remove(temporary);
-        throw std::runtime_error("cannot write playlist file: " + toUtf8(target.wstring()));
+        throw std::runtime_error("cannot write playlist file: " + utf8Of(target));
     }
 }
 

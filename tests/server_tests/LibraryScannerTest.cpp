@@ -28,7 +28,7 @@
 #include "Engine/decode/FormatProbe.h"
 #include "DsdFixture.h"
 #include "LameFixture.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "TestUtil.h"
 
 using namespace camel::server;
@@ -127,7 +127,7 @@ TEST_F(LibraryScannerTest, ASpelledPathMatchesTheStoredKey) {
     auto reader = store.openReader();
     auto stored = reader.prepare("SELECT path FROM files WHERE kind='audio'");
     ASSERT_TRUE(stored.step());
-    EXPECT_EQ(camel::toUtf8(spelledLibraryPath(file).wstring()), stored.text(0));
+    EXPECT_EQ(camel::utf8Of(spelledLibraryPath(file)), stored.text(0));
     EXPECT_EQ(spelledLibraryPath(file), canonicalLibraryPath(file));
     EXPECT_EQ(spelledLibraryPath(dir / "music" / "ALBUM" / ".." / "album" / "One.FLAC"), canonicalLibraryPath(file));
     EXPECT_EQ(spelledLibraryPath(canonicalLibraryPath(file)), canonicalLibraryPath(file));
@@ -1698,7 +1698,7 @@ TEST_F(LibraryScannerTest, AFolderScanReconcilesOnlyThatSubtree) {
     const auto scanned = count(store, "SELECT last_scan FROM roots");
     auto row = store.openReader().prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
-    const fs::path stored(camel::toWide(row.text(0)));
+    const fs::path stored = camel::pathFromUtf8(row.text(0));
 
     audio("two.flac");
     fs::copy_file(testutil::testFile("16-44.1k"), dir / "music" / "other" / "y.flac");
@@ -1775,9 +1775,9 @@ TEST(FolderWalk, AnEntryThatCannotBeReadOrRemovedIsPassedOver) {
     std::ofstream(root / "held.bin", std::ios::binary) << 'z';
     const wil::unique_hfile held(
         CreateFileW((root / "held.bin").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
-    std::vector<std::wstring> kept;
+    std::vector<fs::path> kept;
     EXPECT_NO_THROW(kept = camel::removeEntries(root));
-    EXPECT_EQ(kept, std::vector<std::wstring>{L"held.bin"});
+    EXPECT_EQ(kept, std::vector<fs::path>{L"held.bin"});
     EXPECT_FALSE(fs::exists(root / "a.bin"));
     EXPECT_FALSE(fs::exists(root / "locked"));
 }
@@ -1795,7 +1795,7 @@ TEST_F(LibraryScannerTest, AFolderThatCannotBeCheckedKeepsItsFiles) {
     ASSERT_EQ(count(store), 1);
     auto row = store.openReader().prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
-    const fs::path stored(camel::toWide(row.text(0)));
+    const fs::path stored = camel::pathFromUtf8(row.text(0));
     {
         const Denied listing(dir / "music" / "album", FILE_LIST_DIRECTORY);
         const Denied attributes(disc, FILE_READ_ATTRIBUTES);

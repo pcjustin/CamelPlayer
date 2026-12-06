@@ -17,8 +17,8 @@
 #include <thread>
 #include <utility>
 
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 #include "OutputBridge/GuidText.h"
 #include "OutputBridge/Mmcss.h"
 #include "OutputBridge/OutputChoices.h"

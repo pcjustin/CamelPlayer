@@ -12,6 +12,8 @@
 #include "Commands.h"
 #include "Common/Version.h"
 
+#include "Common/platform/win/WideText.h"
+
 namespace {
 
 void usage() {
@@ -56,30 +58,31 @@ void usage() {
 
 int wmain(int argc, wchar_t** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    std::vector<std::wstring> args(argv + 1, argv + argc);
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) args.push_back(camel::toUtf8(argv[i]));
     if (args.empty()) {
         usage();
         return 2;
     }
-    std::wstring cmd = args[0];
+    std::string cmd = args[0];
     args.erase(args.begin());
-    if (cmd == L"--version") {
+    if (cmd == "--version") {
         std::puts("camelcli " CAMEL_VERSION_STRING);
         return 0;
     }
     try {
-        if (cmd == L"decode") return camelcli::cmdDecode(args);
-        if (cmd == L"list-devices") return camelcli::cmdListDevices(args);
-        if (cmd == L"play") return camelcli::cmdPlay(args);
-        if (cmd == L"play-queue") return camelcli::cmdPlayQueue(args);
-        if (cmd == L"capture") return camelcli::cmdCapture(args);
-        if (cmd == L"gen-test-audio") return camelcli::cmdGenTestAudio(args);
-        if (cmd == L"split-flac") return camelcli::cmdSplitFlac(args);
-        if (cmd == L"gen-library") return camelcli::cmdGenLibrary(args);
-        if (cmd == L"bench-one") return camelcli::cmdBenchOne(args);
-        if (cmd == L"bench-decoders") return camelcli::cmdBenchDecoders(args);
-        if (cmd == L"scan-bench") return camelcli::cmdScanBench(args);
-        if (cmd == L"load") return camelcli::cmdLoad(args);
+        if (cmd == "decode") return camelcli::cmdDecode(args);
+        if (cmd == "list-devices") return camelcli::cmdListDevices(args);
+        if (cmd == "play") return camelcli::cmdPlay(args);
+        if (cmd == "play-queue") return camelcli::cmdPlayQueue(args);
+        if (cmd == "capture") return camelcli::cmdCapture(args);
+        if (cmd == "gen-test-audio") return camelcli::cmdGenTestAudio(args);
+        if (cmd == "split-flac") return camelcli::cmdSplitFlac(args);
+        if (cmd == "gen-library") return camelcli::cmdGenLibrary(args);
+        if (cmd == "bench-one") return camelcli::cmdBenchOne(args);
+        if (cmd == "bench-decoders") return camelcli::cmdBenchDecoders(args);
+        if (cmd == "scan-bench") return camelcli::cmdScanBench(args);
+        if (cmd == "load") return camelcli::cmdLoad(args);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;

@@ -10,7 +10,7 @@
 #include <mutex>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "ControlPoint/OutputsFollow.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
@@ -532,7 +532,7 @@ TEST(OutputsServerTest, PlayingToANetworkPlayerFailsWithoutSubstitutingADevice) 
     LocalServer server(s);
     Command replace;
     replace.kind = CommandKind::QueueReplace;
-    replace.sources = {TrackSource(toUtf8(testutil::testFile("24-96k").wstring()))};
+    replace.sources = {TrackSource(utf8Of(testutil::testFile("24-96k")))};
     server.submit(std::move(replace));
     server.waitIdle();
     const auto deadline = std::chrono::steady_clock::now() + 10s;
@@ -736,7 +736,7 @@ protected:
         const auto second = testutil::generatedFile({"output-switch-second", 44100, 16, 2, 1.0});
         Command replace;
         replace.kind = CommandKind::QueueReplace;
-        replace.sources = {TrackSource(toUtf8(first.wstring())), TrackSource(toUtf8(second.wstring()))};
+        replace.sources = {TrackSource(utf8Of(first)), TrackSource(utf8Of(second))};
         server_.submit(std::move(replace));
     }
 

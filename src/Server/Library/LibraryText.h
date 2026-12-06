@@ -29,26 +29,26 @@ std::vector<std::string> cjkGrams(std::string_view text);
 // What a name sorts by: its sort tag, unless the tag is empty, only question marks or holds two in a row, which is text
 // a wrong encoding lost.
 std::string librarySortSource(const std::string& tag, const std::string& name);
-std::vector<uint8_t> librarySortKey(std::string_view text, std::wstring_view locale = L"zh-TW");
-std::vector<uint8_t> libraryNlsVersion(std::wstring_view locale = L"zh-TW");
-void updateLibraryTrackText(sqlite::Database& db, int64_t track, std::wstring_view locale = {});
-void updateLibraryAlbumText(sqlite::Database& db, int64_t album, std::wstring_view locale = {});
+std::vector<uint8_t> librarySortKey(std::string_view text, std::string_view locale = "zh-TW");
+std::vector<uint8_t> libraryNlsVersion(std::string_view locale = "zh-TW");
+void updateLibraryTrackText(sqlite::Database& db, int64_t track, std::string_view locale = {});
+void updateLibraryAlbumText(sqlite::Database& db, int64_t album, std::string_view locale = {});
 
 class LibraryTextIndex {
 public:
     explicit LibraryTextIndex(LibraryStore& store,
-                              std::function<std::vector<uint8_t>(std::wstring_view)> version = libraryNlsVersion);
+                              std::function<std::vector<uint8_t>(std::string_view)> version = libraryNlsVersion);
     ~LibraryTextIndex();
-    void setLocale(std::wstring locale);
+    void setLocale(std::string locale);
     void waitIdle();
 
 private:
     void run(std::stop_token stop);
     LibraryStore& store_;
-    std::function<std::vector<uint8_t>(std::wstring_view)> version_;
+    std::function<std::vector<uint8_t>(std::string_view)> version_;
     std::mutex mutex_;
     std::condition_variable_any cv_;
-    std::wstring requested_;
+    std::string requested_;
     uint64_t generation_ = 1;
     bool pending_ = true, running_ = false;
     std::exception_ptr failure_;

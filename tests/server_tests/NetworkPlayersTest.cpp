@@ -328,11 +328,11 @@ TEST(UpnpMessages, ReadsTimesAsTheyAreWritten) {
 
 TEST(FirewallTest, TheRuleIsForThisProgramOnPrivateNetworksOnly) {
     const auto arguments = firewallRuleArguments(L"C:\\Program Files\\Camel\\CamelPlayer.exe");
-    EXPECT_NE(arguments.find(L"dir=in"), std::wstring::npos);
-    EXPECT_NE(arguments.find(L"action=allow"), std::wstring::npos);
-    EXPECT_NE(arguments.find(L"profile=private"), std::wstring::npos);
-    EXPECT_NE(arguments.find(L"program=\"C:\\Program Files\\Camel\\CamelPlayer.exe\""), std::wstring::npos);
-    EXPECT_EQ(arguments.find(L"profile=public"), std::wstring::npos);
+    EXPECT_NE(arguments.find("dir=in"), std::string::npos);
+    EXPECT_NE(arguments.find("action=allow"), std::string::npos);
+    EXPECT_NE(arguments.find("profile=private"), std::string::npos);
+    EXPECT_NE(arguments.find("program=\"C:\\Program Files\\Camel\\CamelPlayer.exe\""), std::string::npos);
+    EXPECT_EQ(arguments.find("profile=public"), std::string::npos);
 }
 
 // The rule as Windows keeps it for the built CamelPlayer, which this PC has: any remote address, so a Control point on
@@ -342,13 +342,13 @@ TEST(FirewallTest, TheRuleReadBackTakesAnyAddressOnPrivateNetworksOnly) {
     ASSERT_GT(GetModuleFileNameW(nullptr, self, MAX_PATH), 0U);
     const auto program = std::filesystem::path(self).parent_path().parent_path() / L"App" / L"CamelPlayer.exe";
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    const auto rule = firewallRuleFor(program.wstring());
+    const auto rule = firewallRuleFor(program);
     const auto missing = firewallRuleFor(L"C:\\nowhere\\CamelPlayer.exe");
     if (SUCCEEDED(com)) CoUninitialize();
     EXPECT_FALSE(missing);
     if (!rule) GTEST_SKIP() << "no rule for " << program.string() << " on this PC";
     EXPECT_EQ(rule->profiles, NET_FW_PROFILE2_PRIVATE);
-    EXPECT_EQ(rule->remoteAddresses, L"*");
+    EXPECT_EQ(rule->remoteAddresses, "*");
 }
 
 // Started elevated, so it is never looked for where others could have put one of that name, the current directory first.
@@ -356,7 +356,7 @@ TEST(FirewallTest, NetshIsStartedFromTheSystemDirectory) {
     wchar_t system[MAX_PATH];
     const UINT length = GetSystemDirectoryW(system, MAX_PATH);
     ASSERT_GT(length, 0U);
-    EXPECT_EQ(firewallTool(), std::wstring(system, length) + L"\\netsh.exe");
+    EXPECT_EQ(firewallTool(), std::filesystem::path(system, system + length) / L"netsh.exe");
     EXPECT_EQ(GetFileAttributesW(firewallTool().c_str()) & FILE_ATTRIBUTE_DIRECTORY, 0U) << "it is there";
 }
 

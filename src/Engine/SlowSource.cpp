@@ -33,7 +33,7 @@ struct Handle {
 
 struct SlowShare {
     std::mutex mutex;
-    std::wstring folder;
+    std::filesystem::path folder;
     double rate = 0;
 };
 
@@ -42,10 +42,11 @@ SlowShare& slowShare() {
     return share;
 }
 
-std::optional<double> slowShareRate(const std::wstring& path) {
+std::optional<double> slowShareRate(const std::filesystem::path& path) {
     auto& share = slowShare();
     std::scoped_lock lock(share.mutex);
-    if (share.folder.empty() || _wcsnicmp(path.c_str(), share.folder.c_str(), share.folder.size()) != 0) return std::nullopt;
+    if (share.folder.empty() || _wcsnicmp(path.c_str(), share.folder.c_str(), share.folder.native().size()) != 0)
+        return std::nullopt;
     return share.rate;
 }
 
@@ -56,19 +57,19 @@ std::wstring lowered(std::wstring text) {
 
 } // namespace
 
-void setSlowShareForTest(const std::wstring& folder, double bytesPerSecond) {
+void setSlowShareForTest(const std::filesystem::path& folder, double bytesPerSecond) {
     auto& share = slowShare();
     std::scoped_lock lock(share.mutex);
     share.folder = folder;
     share.rate = bytesPerSecond;
 }
 
-std::wstring shareOf(const std::wstring& path) {
+std::filesystem::path shareOf(const std::filesystem::path& path) {
     if (slowShareRate(path)) {
         std::scoped_lock lock(slowShare().mutex);
-        return lowered(slowShare().folder);
+        return lowered(slowShare().folder.native());
     }
-    std::wstring p = path;
+    std::wstring p = path.native();
     if (_wcsnicmp(p.c_str(), LR"(\\?\UNC\)", 8) == 0)
         p = LR"(\\)" + p.substr(8);
     else if (p.starts_with(LR"(\\?\)"))
@@ -84,9 +85,9 @@ std::wstring shareOf(const std::wstring& path) {
     return lowered(p.substr(0, p.find(L'\\', 2)));
 }
 
-bool onNetworkShare(const std::wstring& path) {
+bool onNetworkShare(const std::filesystem::path& path) {
     if (slowShareRate(path)) return true;
-    std::wstring p = path;
+    std::wstring p = path.native();
     if (p.starts_with(L"\\\\?\\UNC\\") || p.starts_with(L"\\\\?\\unc\\")) return true;
     if (p.starts_with(L"\\\\?\\")) p = p.substr(4);
     if (p.starts_with(L"\\\\")) return true;
@@ -94,7 +95,7 @@ bool onNetworkShare(const std::wstring& path) {
     return GetDriveTypeW(p.substr(0, 3).c_str()) == DRIVE_REMOTE;
 }
 
-std::optional<double> measureReadRate(const std::wstring& path, uint64_t offset, uint64_t bytes) {
+std::optional<double> measureReadRate(const std::filesystem::path& path, uint64_t offset, uint64_t bytes) {
     if (const auto rate = slowShareRate(path)) return *rate;
     const Handle file{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                   OPEN_EXISTING, FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN, nullptr)};

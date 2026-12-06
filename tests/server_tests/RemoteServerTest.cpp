@@ -32,7 +32,7 @@
 #include "Server/Remote/Connection.h"
 #include "Server/Remote/RemoteServer.h"
 #include "Common/util/ReadWholeFile.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "TestUtil.h"
 
 using namespace camel::server;
@@ -343,7 +343,7 @@ TEST_F(RemoteServerTest, ACoverAnotherAskerIsWritingAtOnceIsStillInItsFile) {
     const auto first = remote->artwork({ArtworkKind::Track, 0, track});
     ASSERT_TRUE(first);
     std::filesystem::remove(first->path);
-    const auto partial = first->path.parent_path() / (camel::toWide(first->key) + L".part");
+    const auto partial = first->path.parent_path() / camel::pathFromUtf8(first->key + ".part");
     const wil::unique_hfile writing(CreateFileW(partial.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
     ASSERT_TRUE(writing);
@@ -657,7 +657,7 @@ TEST_F(RemoteServerTest, FoldersAndFilesGoThroughTheServer) {
     const auto drives = remote->serverFolders("");
     EXPECT_EQ(drives, local->serverFolders(""));
     EXPECT_TRUE(std::ranges::any_of(drives, [](const ServerFolder& d) { return d.pathUtf8 == "C:\\"; }));
-    const auto here = camel::toUtf8(dir.wstring());
+    const auto here = camel::utf8Of(dir);
     const auto listed = remote->serverFolders(here);
     EXPECT_EQ(listed, local->serverFolders(here));
     EXPECT_TRUE(
@@ -667,7 +667,7 @@ TEST_F(RemoteServerTest, FoldersAndFilesGoThroughTheServer) {
     const auto chosen = dir / "control" / "room.wav";
     std::filesystem::create_directories(chosen.parent_path());
     std::ofstream(chosen, std::ios::binary) << "an impulse response";
-    const auto kept = std::filesystem::path(camel::toWide(remote->keepFile(chosen)));
+    const auto kept = camel::pathFromUtf8(remote->keepFile(chosen));
     EXPECT_EQ(kept.parent_path(), dir / "data" / "uploads");
     EXPECT_TRUE(kept.filename().wstring().ends_with(L"room.wav"));
     const auto read = [](const std::filesystem::path& file) {
@@ -675,10 +675,10 @@ TEST_F(RemoteServerTest, FoldersAndFilesGoThroughTheServer) {
         return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     };
     EXPECT_EQ(read(kept), "an impulse response");
-    EXPECT_EQ(read(remote->readableFile(camel::toUtf8(kept.wstring()))), "an impulse response");
-    EXPECT_EQ(local->readableFile(camel::toUtf8(kept.wstring())), kept);
+    EXPECT_EQ(read(remote->readableFile(camel::utf8Of(kept))), "an impulse response");
+    EXPECT_EQ(local->readableFile(camel::utf8Of(kept)), kept);
 
-    const auto track = camel::toUtf8((dir / "music" / "Amy-First.flac").wstring());
+    const auto track = camel::utf8Of(dir / "music" / "Amy-First.flac");
     EXPECT_THROW(remote->readableFile(track), std::runtime_error);
     auto settings = local->snapshot().settings;
     settings.convolution.file = track;
@@ -687,7 +687,7 @@ TEST_F(RemoteServerTest, FoldersAndFilesGoThroughTheServer) {
     command.settings = settings;
     local->submit(command);
     local->waitIdle();
-    EXPECT_EQ(read(remote->readableFile(track)), read(camel::toWide(track)));
+    EXPECT_EQ(read(remote->readableFile(track)), read(camel::pathFromUtf8(track)));
 
     EXPECT_EQ(remote->playerFirewallRule(), local->playerFirewallRule());
 }

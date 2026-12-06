@@ -15,8 +15,8 @@
 #include <limits>
 #include <memory>
 
+#include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
 #include "Server/Library/DiskTurns.h"
@@ -195,7 +195,7 @@ bool AlbumMeasure::run(const DecoderByFormat& decoders, unsigned threads, const 
                 const auto diskTurn = library::diskTurns().turn(files_[file]);
                 result = measure(files_[file], decoders, stop, waveforms_);
             } catch (const std::exception& e) {
-                log::warn("loudness: %s: %s", toUtf8(files_[file].wstring()).c_str(), e.what());
+                log::warn("loudness: %s: %s", utf8Of(files_[file]).c_str(), e.what());
             }
             if (interrupted) return;
             std::optional<Loudness> track;
@@ -321,8 +321,7 @@ std::vector<LoudnessAnalyzer::Track> LoudnessAnalyzer::nextAlbum(bool queuedOnly
         " AND (t.file_id=?1 OR t.album_id=(SELECT album_id FROM tracks "
         "WHERE file_id=?1)) ORDER BY f.id");
     members.bind(1, *chosen);
-    while (members.step())
-        tracks.push_back({members.integer(0), std::filesystem::path(toWide(members.text(1))), members.integer(2)});
+    while (members.step()) tracks.push_back({members.integer(0), pathFromUtf8(members.text(1)), members.integer(2)});
     return tracks;
 }
 
@@ -518,7 +517,7 @@ bool LoudnessAnalyzer::waveformsNow(const std::stop_token& stop) {
         try {
             peaks = readWaveform(track.path, options_.decoders(), givingWay(stop, track.path, stillPlaying));
         } catch (const std::exception& e) {
-            log::warn("waveform: %s: %s", toUtf8(track.path.wstring()).c_str(), e.what());
+            log::warn("waveform: %s: %s", utf8Of(track.path).c_str(), e.what());
         }
         if (stop.stop_requested() || !waveformsOn()) return true;
         if (!peaks && !stillPlaying()) return true;
@@ -547,7 +546,7 @@ bool LoudnessAnalyzer::waveformsInBackground(const std::stop_token& stop) {
                                            "LEFT JOIN waveforms w ON w.file_id=f.id WHERE f.available=1 AND ") +
                                rootOnline() + " AND w.file_id IS NULL" + leftOut("f.id", waveformFailed_, away_) +
                                " ORDER BY t.album_id,f.id LIMIT 200");
-        while (rows.step()) tracks.push_back({rows.integer(0), std::filesystem::path(toWide(rows.text(1))), rows.integer(2)});
+        while (rows.step()) tracks.push_back({rows.integer(0), pathFromUtf8(rows.text(1)), rows.integer(2)});
     }
     if (tracks.empty()) {
         store_.caughtUp(BackgroundWork::Waveforms);
@@ -572,7 +571,7 @@ bool LoudnessAnalyzer::waveformsInBackground(const std::stop_token& stop) {
                 const auto diskTurn = library::diskTurns().turn(track.path);
                 peaks = readWaveform(track.path, options_.decoders(), givingWay(stop, track.path));
             } catch (const std::exception& e) {
-                log::warn("waveform: %s: %s", toUtf8(track.path.wstring()).c_str(), e.what());
+                log::warn("waveform: %s: %s", utf8Of(track.path).c_str(), e.what());
             }
             if (stop.stop_requested() || !waveformsOn()) return;
             if (!peaks) {

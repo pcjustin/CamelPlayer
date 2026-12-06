@@ -18,7 +18,7 @@
 #include <mutex>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "DsdFixture.h"
 #include "Engine/SamplePacker.h"
 #include "Engine/SlowSource.h"
@@ -159,7 +159,7 @@ protected:
 
     static Command play(size_t number, const std::vector<std::filesystem::path>& files) {
         Command c = command(CommandKind::QueueReplace, number);
-        for (const auto& file : files) c.sources.emplace_back(toUtf8(file.wstring()));
+        for (const auto& file : files) c.sources.emplace_back(utf8Of(file));
         return c;
     }
 
@@ -284,8 +284,8 @@ TEST_F(ZonesTest, TwoZonesPlayDifferentTracksAtOnce) {
     send(play(2, two));
     ASSERT_TRUE(waitFor([](const Snapshot& s) { return playing(of(s, 1)) && playing(of(s, 2)); }));
     const auto both = server->snapshot();
-    EXPECT_EQ(of(both, 1).playback.pathUtf8, toUtf8(one[0].wstring()));
-    EXPECT_EQ(of(both, 2).playback.pathUtf8, toUtf8(two[0].wstring()));
+    EXPECT_EQ(of(both, 1).playback.pathUtf8, utf8Of(one[0]));
+    EXPECT_EQ(of(both, 2).playback.pathUtf8, utf8Of(two[0]));
     // The window follows the selected zone, the first.
     EXPECT_EQ(both.queueEntryId, of(both, 1).queueEntryId);
     EXPECT_EQ(both.playback.pathUtf8, of(both, 1).playback.pathUtf8);
@@ -380,7 +380,7 @@ TEST_F(ZonesTest, ASeekNextStopAndErrorInOneZoneLeaveTheOthersAsTheyWere) {
 
     before = server->snapshot();
     Command missing = command(CommandKind::OpenAndPlay, 4);
-    missing.source.emplace(toUtf8((dir / "missing.flac").wstring()));
+    missing.source.emplace(utf8Of(dir / "missing.flac"));
     send(std::move(missing));
     ASSERT_TRUE(waitFor([](const Snapshot& s) { return of(s, 4).playback.error == ErrorCode::FileOpen; }));
     for (const size_t other : {1, 2}) unchanged(other);
@@ -446,7 +446,7 @@ TEST_F(ZonesTest, EachZonesStateIsCurrentAfterCommandsToAnother) {
     send(play(2, {track(2, 0.5)}));
     for (int i = 0; i < 20; ++i) {
         Command add = command(CommandKind::QueueAdd, 2);
-        add.sources.emplace_back(toUtf8(track(2, 0.5).wstring()));
+        add.sources.emplace_back(utf8Of(track(2, 0.5)));
         server->submit(std::move(add));
     }
     server->waitIdle();
@@ -935,7 +935,7 @@ Command playIn(const std::string& zoneOf, const std::filesystem::path& file) {
     Command c;
     c.kind = CommandKind::QueueReplace;
     c.zone = zoneOf;
-    c.sources.emplace_back(toUtf8(file.wstring()));
+    c.sources.emplace_back(utf8Of(file));
     return c;
 }
 
@@ -1107,7 +1107,7 @@ TEST_F(ZonesTest, ASecondZoneOnASlowShareLeavesTheFirstItsReadsAndBuffersOnWhatI
     const double needed = double(std::filesystem::file_size(first)) / 30.0;
     ASSERT_GT(needed, 1e6) << "a share's rate is measured only for files played at 1 MB/s or more";
     // Read at 1.6 times what the first plays at: enough for either alone, not for both at once.
-    setSlowShareForTest(first.parent_path().wstring(), needed * 1.6);
+    setSlowShareForTest(first.parent_path(), needed * 1.6);
     struct Restore {
         ~Restore() { setSlowShareForTest({}, 0); }
     } restore;

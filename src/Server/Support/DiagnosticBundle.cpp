@@ -15,7 +15,8 @@
 #include <nlohmann/json.hpp>
 
 #include "Common/DecoderKind.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Server/Library/LibraryStore.h"
 #include "Server/Support/Updates.h"
 #include "Server/Support/ZipWriter.h"
@@ -63,9 +64,9 @@ std::string systemText(const DiagnosticInput& input, const std::filesystem::path
     std::array<char, 32> time{};
     snprintf(time.data(), time.size(), "%04u-%02u-%02u %02u:%02u:%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     out << "Created: " << time.data() << "\n";
-    if (input.includePaths) out << "Data folder: " << toUtf8(input.dataDirectory.wstring()) << "\n";
+    if (input.includePaths) out << "Data folder: " << utf8Of(input.dataDirectory) << "\n";
     if (!leftOut.empty())
-        out << "Crash report " << toUtf8(leftOut.filename().wstring())
+        out << "Crash report " << utf8Of(leftOut.filename())
             << " left out: it holds file and folder paths, and goes in with them included\n";
     return out.str();
 }
@@ -94,7 +95,7 @@ std::string rootsText(const DiagnosticInput& input) {
     std::ostringstream out;
     for (const auto& root : input.roots) {
         out << "Root " << root.id << ": " << (root.online ? "online" : "offline") << ", "
-            << (isNetworkPath(toWide(root.path)) ? "network" : "local") << ", last scan " << root.lastScan;
+            << (isNetworkPath(pathFromUtf8(root.path)) ? "network" : "local") << ", last scan " << root.lastScan;
         if (input.includePaths) out << ", " << root.path;
         out << "\n";
     }
@@ -215,7 +216,7 @@ void writeDiagnosticBundle(const std::filesystem::path& zip, const DiagnosticInp
         for (const auto& entry : std::filesystem::directory_iterator(input.dataDirectory / L"logs", ec))
             if (entry.path().extension() == L".log") logs.push_back(entry.path());
         for (const auto& entry : std::filesystem::directory_iterator(input.dataDirectory / L"crashdumps", ec))
-            if (entry.path().filename().wstring().starts_with(L"crash-") && entry.path().extension() == L".dmp")
+            if (utf8Of(entry.path().filename()).starts_with("crash-") && entry.path().extension() == L".dmp")
                 dumps.push_back(entry.path());
         // crash-YYYYMMDD-hhmmss.dmp sorts by time. A dump holds the process's memory, its paths among it: no redaction
         // reaches them, so it goes in only with paths.
@@ -230,10 +231,9 @@ void writeDiagnosticBundle(const std::filesystem::path& zip, const DiagnosticInp
         std::sort(logs.begin(), logs.end());
         for (const auto& log : logs) {
             const auto text = readFile(log);
-            writer.add("logs/" + toUtf8(log.filename().wstring()), input.includePaths ? text : redactPaths(text));
+            writer.add("logs/" + utf8Of(log.filename()), input.includePaths ? text : redactPaths(text));
         }
-        if (!newest.empty() && input.includePaths)
-            writer.add("crashdumps/" + toUtf8(newest.filename().wstring()), readFile(newest));
+        if (!newest.empty() && input.includePaths) writer.add("crashdumps/" + utf8Of(newest.filename()), readFile(newest));
         writer.finish();
     } catch (...) {
         std::error_code ec;

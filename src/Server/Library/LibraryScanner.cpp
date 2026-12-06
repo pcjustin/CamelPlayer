@@ -48,7 +48,8 @@
 #include "Server/Library/LibraryText.h"
 #include "Common/Version.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
 
@@ -127,7 +128,7 @@ Path finalPath(HANDLE handle) {
 
 Path canonicalRoot(const Path& path) {
     auto handle = openPath(path);
-    if (!handle) throw std::runtime_error("cannot access library path: " + toUtf8(path.wstring()));
+    if (!handle) throw std::runtime_error("cannot access library path: " + utf8Of(path));
     return finalPath(handle.get());
 }
 
@@ -353,7 +354,7 @@ int year(const Metadata& m) {
 
 // One upsert carries the derived search and sort columns, so the row is written and FTS-indexed once. The loudness
 // measured from the audio stays while the file is as it was (`sameAudio`), as its waveform does.
-void writeMetadata(sqlite::Database& db, int64_t file, const Metadata& m, std::wstring_view locale, LibraryNameSplitter& names,
+void writeMetadata(sqlite::Database& db, int64_t file, const Metadata& m, std::string_view locale, LibraryNameSplitter& names,
                    bool sameAudio) {
     auto s = db.prepare("INSERT INTO tracks(file_id,title,album,album_artist,artist,composer,genre,year,track_number,track_total,"
                         "disc_number,disc_total,format,sample_rate,bits_per_sample,channels,total_frames,embedded_cover,lyrics,"
@@ -496,7 +497,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         for (const auto id : *fileFolders) {
             folder.reset();
             if (!folder.bind(1, id).step()) continue;
-            const bool disc = !folder.isNull(0) && isDiscFolderName(Path(toWide(folder.text(1))).filename().wstring());
+            const bool disc = !folder.isNull(0) && isDiscFolderName(utf8Of(pathFromUtf8(folder.text(1)).filename()));
             albumFolders.insert(disc ? folder.integer(0) : id);
         }
         if (albumFolders.empty()) return;
@@ -546,15 +547,15 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         const auto track = rows.integer(0);
         const auto discFolder = rows.integer(5);
         const auto parentFolder = rows.integer(6);
-        Path folderPath(toWide(rows.text(7)));
-        const bool discSubfolder = parentFolder && isDiscFolderName(folderPath.filename().wstring());
+        Path folderPath = pathFromUtf8(rows.text(7));
+        const bool discSubfolder = parentFolder && isDiscFolderName(utf8Of(folderPath.filename()));
         const auto folder = discSubfolder ? parentFolder : discFolder;
         if (fileFolders && !albumFolders.contains(folder)) continue;
         if (discSubfolder) {
             parent.reset();
-            if (parent.bind(1, parentFolder).step()) folderPath = Path(toWide(parent.text(0)));
+            if (parent.bind(1, parentFolder).step()) folderPath = pathFromUtf8(parent.text(0));
         }
-        auto title = albumTitleWithoutDiscSuffix(toWide(rows.text(1)));
+        auto title = toWide(albumTitleWithoutDiscSuffix(rows.text(1)));
         if (!rows.integer(10)) {
             const auto discNumber = [](std::wstring_view value) {
                 const auto folded = lower(std::wstring(value));
@@ -580,7 +581,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             const auto originalTitle = toWide(rows.text(1));
             const auto suffixNumber =
                 title != originalTitle ? discNumber(std::wstring_view(originalTitle).substr(title.size())) : 0;
-            const int inferred = suffixNumber ? suffixNumber : discNumber(Path(toWide(rows.text(7))).filename().wstring());
+            const int inferred = suffixNumber ? suffixNumber : discNumber(pathFromUtf8(rows.text(7)).filename().wstring());
             if (inferred) {
                 setDisc.reset();
                 setDisc.bind(1, int64_t(inferred)).bind(2, track).run();
@@ -726,7 +727,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         images.reset();
         images.bind(1, album.folder);
         while (images.step())
-            if (const auto rank = folderArtworkRank(Path(toWide(images.text(1)))); rank && (!best || rank->first < best->first)) {
+            if (const auto rank = folderArtworkRank(pathFromUtf8(images.text(1))); rank && (!best || rank->first < best->first)) {
                 best = rank;
                 bestSize = images.integer(2);
                 coverFile = images.integer(0);
@@ -874,7 +875,7 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
             out.error = key(path) + ": this user may not list it";
             return out;
         }
-        if (!directory) throw std::runtime_error("cannot access library path: " + toUtf8(path.wstring()));
+        if (!directory) throw std::runtime_error("cannot access library path: " + utf8Of(path));
         if (finalPath(directory.get()) != Path(lower(path.wstring())))
             throw std::runtime_error("directory now resolves through an alias: " + key(path));
     } catch (const std::exception& e) {
@@ -1034,7 +1035,7 @@ int64_t LibraryScanner::addRoot(const Path& path) {
         auto db = store_.openReader();
         auto roots = db.prepare("SELECT id,path FROM roots WHERE removed IS NULL");
         while (roots.step()) {
-            const Path existing(toWide(roots.text(1)));
+            const Path existing = pathFromUtf8(roots.text(1));
             if (contains(resolved, existing) && !contains(existing, resolved)) absorbed.push_back(roots.integer(0));
         }
     }
@@ -1057,7 +1058,7 @@ int64_t LibraryScanner::addRoot(const Path& path) {
             auto roots = db.prepare("SELECT id,path FROM roots WHERE removed IS NULL");
             std::vector<int64_t> children;
             while (roots.step()) {
-                const Path existing(toWide(roots.text(1)));
+                const Path existing = pathFromUtf8(roots.text(1));
                 if (contains(existing, resolved)) {
                     id = roots.integer(0);
                     return;
@@ -1112,7 +1113,7 @@ void LibraryScanner::setOneAtATime(int64_t root, bool oneAtATime) {
         .write([&](sqlite::Database& db) {
             auto row = db.prepare("SELECT path FROM roots WHERE id=? AND removed IS NULL");
             if (!row.bind(1, root).step()) throw std::invalid_argument("unknown library root");
-            path = Path(toWide(row.text(0)));
+            path = pathFromUtf8(row.text(0));
             db.prepare("INSERT OR REPLACE INTO app_state(key,value) VALUES(?,?)")
                 .bind(1, oneAtATimeKey(root))
                 .bind(2, int64_t(oneAtATime))
@@ -1262,7 +1263,7 @@ void LibraryScanner::applyOneAtATime() {
     auto db = store_.openReader();
     auto rows = db.prepare("SELECT r.id,r.path,s.value FROM roots r JOIN app_state s ON s.key='root_one_at_a_time:'||r.id "
                            "WHERE r.removed IS NULL");
-    while (rows.step()) library::diskTurns().choose(Path(toWide(rows.text(1))), rows.integer(2) != 0);
+    while (rows.step()) library::diskTurns().choose(pathFromUtf8(rows.text(1)), rows.integer(2) != 0);
 }
 
 std::future<void> LibraryScanner::removeRoot(int64_t root) {
@@ -1350,7 +1351,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     auto reader = store_.openReader();
     auto row = reader.prepare("SELECT path FROM roots WHERE id=? AND removed IS NULL");
     if (!row.bind(1, root).step()) throw std::invalid_argument("unknown or removed library root");
-    const Path path(toWide(row.text(0)));
+    const Path path = pathFromUtf8(row.text(0));
     row.reset();
     // More in-flight metadata requests hide SMB latency; playback still limits the storage to one worker.
     const bool network = isNetworkPath(path);
@@ -1377,7 +1378,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     // How the root reads on disk, for the folder pages and Settings; the scan is reading this storage anyway. Only once it
     // is reached: unreached, it would read as its lowercase key, and the name kept for while it is away would be lost.
     const auto display = partial ? std::string{} : libraryDisplayPath(key(path));
-    const auto rootName = toUtf8(Path(toWide(display)).filename().wstring());
+    const auto rootName = utf8Of(pathFromUtf8(display).filename());
     if (!partial)
         store_
             .write([&](sqlite::Database& db) {
@@ -1530,7 +1531,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                                   "path=? AND available=1");
             auto folders = db.prepare("SELECT id FROM folders WHERE path=?");
             auto localeRow = db.prepare("SELECT value FROM app_state WHERE key='sort_locale'");
-            const std::wstring locale = localeRow.step() ? toWide(localeRow.text(0)) : L"zh-TW";
+            const std::string locale = localeRow.step() ? localeRow.text(0) : "zh-TW";
             std::set<int64_t> trackFolders;
             auto ungrouped = db.prepare("SELECT f.folder_id FROM tracks t JOIN files f ON f.id=t.file_id "
                                         "WHERE t.file_id=? AND t.album_id IS NULL LIMIT 1");
@@ -1546,7 +1547,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                 if (file && old.integer(7) == root && library::storedVersion(old, 1) == entry.version && entry.error.empty() &&
                     !entry.digest && !entry.metadata) {
                     present.insert(file);
-                    named.bind(1, toUtf8(entry.path.filename().wstring())).bind(2, file).run();
+                    named.bind(1, utf8Of(entry.path.filename())).bind(2, file).run();
                     named.reset();
                     if (entry.lengthChecked)
                         db.prepare("UPDATE files SET last_seen=? WHERE id=?").bind(1, generationIn(db)).bind(2, file).run();
@@ -1580,7 +1581,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                         .bind(9, generationIn(db))
                         .bind(10, entry.version.created)
                         .bind(11, entry.version.volumeKey)
-                        .bind(12, toUtf8(entry.path.filename().wstring()))
+                        .bind(12, utf8Of(entry.path.filename()))
                         // Added when a scan first puts it into the library, as recently added lists it, not when it
                         // was made on the disk; a move or a rewrite keeps the record's.
                         .bind(13, now())
@@ -1609,7 +1610,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                         .bind(7, entry.version.index)
                         .bind(8, entry.version.created)
                         .bind(9, entry.version.volumeKey)
-                        .bind(10, toUtf8(entry.path.filename().wstring()))
+                        .bind(10, utf8Of(entry.path.filename()))
                         .bind(11, file)
                         .run();
                 }
@@ -1673,7 +1674,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                     keptOnline.insert(std::move(kept));
             submit([&token, root, folder = key(listing.path),
                     parent = listing.path == path ? std::string{} : key(listing.path.parent_path()),
-                    name = listing.path == path ? rootName : toUtf8(listing.path.filename().wstring())](sqlite::Database& db) {
+                    name = listing.path == path ? rootName : utf8Of(listing.path.filename())](sqlite::Database& db) {
                 if (token.cancelled()) return;
                 db.prepare("INSERT INTO folders(root_id,path,parent_id,name) VALUES(?,?,(SELECT id FROM folders WHERE path=?),?) "
                            "ON CONFLICT(path) DO UPDATE SET root_id=excluded.root_id,parent_id=excluded.parent_id,"
@@ -1884,9 +1885,9 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
     auto db = store_.openReader();
     auto rootRow = db.prepare("SELECT path FROM roots WHERE id=? AND removed IS NULL");
     if (!rootRow.bind(1, root).step()) return report;
-    const auto pace = this->pace(Path(toWide(rootRow.text(0))));
-    const bool network = isNetworkPath(Path(toWide(rootRow.text(0))));
-    const bool seeking = library::diskTurns().seeks(Path(toWide(rootRow.text(0))));
+    const auto pace = this->pace(pathFromUtf8(rootRow.text(0)));
+    const bool network = isNetworkPath(pathFromUtf8(rootRow.text(0)));
+    const bool seeking = library::diskTurns().seeks(pathFromUtf8(rootRow.text(0)));
     const auto backgroundBlocked = [this, pace] { return store_.activeScans_.load() != 0 || pace() == BackgroundPace::Wait; };
     rootRow.reset();
     if (token.cancelled() || backgroundBlocked()) return report;
@@ -1974,8 +1975,8 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
                 for (size_t at; (i == 0 || i < allowed()) && (at = next++) < count;) {
                     const auto& file = pending[first + at];
                     try {
-                        const auto diskTurn = library::diskTurns().turn(Path(toWide(file.path)));
-                        results[at].digest = library::fileDigest(Path(toWide(file.path)), file.version, token, backgroundBlocked);
+                        const auto diskTurn = library::diskTurns().turn(pathFromUtf8(file.path));
+                        results[at].digest = library::fileDigest(pathFromUtf8(file.path), file.version, token, backgroundBlocked);
                     } catch (const std::exception& e) {
                         results[at].error = e.what();
                     }
@@ -2184,7 +2185,7 @@ private:
                         const int64_t id = roots.integer(0);
                         live.insert(id);
                         if (probes.contains(id)) continue;
-                        Path path(toWide(roots.text(1)));
+                        Path path = pathFromUtf8(roots.text(1));
                         auto online = std::async(std::launch::async, [this, path] {
                             return options_.reachable ? options_.reachable(path) : bool(openPath(path, FILE_LIST_DIRECTORY));
                         });

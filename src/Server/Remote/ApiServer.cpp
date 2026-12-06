@@ -17,7 +17,7 @@
 
 #include "Common/util/Log.h"
 #include "Common/util/ReadWholeFile.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Api/ApiCalls.h"
 #include "Server/Api/ApiTypesJson.h"
 #include "Server/Network/SocketWait.h"
@@ -439,7 +439,7 @@ struct ApiServer::Impl {
             } else if (request.first == "POST" && path == "/artist-picture") {
                 respond(s, 200, "OK", "application/json", json(server.setArtistPicture(textOf(query, "name"), bytes())).dump());
             } else if (request.first == "POST" && path == "/playlist") {
-                const auto file = uploadPath(std::filesystem::path(toWide(textOf(query, "name"))).filename());
+                const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
                 std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
                 const auto removeUpload = wil::scope_exit([&] {
                     std::error_code ignored;
@@ -453,16 +453,16 @@ struct ApiServer::Impl {
                 std::filesystem::remove(file);
                 respond(s, 200, "OK", "audio/x-mpegurl", text);
             } else if (request.first == "POST" && path == "/upload") {
-                const auto file = uploadPath(std::filesystem::path(toWide(textOf(query, "name"))).filename());
+                const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
                 std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
-                respond(s, 200, "OK", "application/json", json{{"path", toUtf8(file.wstring())}}.dump());
+                respond(s, 200, "OK", "application/json", json{{"path", utf8Of(file)}}.dump());
             } else if (request.first == "GET" && path == "/upload") {
                 const auto wanted = textOf(query, "path");
                 if (!kept(wanted)) {
                     respond(s, 403, "Forbidden", "text/plain", "not a file the Server keeps for its Control points");
                     return;
                 }
-                respond(s, 200, "OK", "application/octet-stream", readFile(toWide(wanted)));
+                respond(s, 200, "OK", "application/octet-stream", readFile(pathFromUtf8(wanted)));
             } else if (request.first == "GET" && path == "/diagnostic") {
                 const auto file = uploadPath(L"diagnostic.zip");
                 server.writeDiagnosticBundle(file, textOf(query, "paths") == "1", textOf(query, "version"));
@@ -488,7 +488,7 @@ struct ApiServer::Impl {
     // Only what a Control point sent, and the impulse response the settings name, is read back.
     bool kept(const std::string& pathUtf8) const {
         std::error_code error;
-        const auto file = std::filesystem::weakly_canonical(toWide(pathUtf8), error);
+        const auto file = std::filesystem::weakly_canonical(pathFromUtf8(pathUtf8), error);
         const auto folder = std::filesystem::weakly_canonical(uploadsFolder(), error);
         if (error || !std::filesystem::is_regular_file(file, error)) return false;
         const auto inside = std::mismatch(folder.begin(), folder.end(), file.begin(), file.end()).first == folder.end();
@@ -501,8 +501,8 @@ struct ApiServer::Impl {
         std::filesystem::create_directories(folder);
         static std::atomic<uint64_t> next{0};
         const auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
-        return folder / (std::to_wstring(stamp) + L"-" + std::to_wstring(++next) + L"-" +
-                         (name.empty() ? std::wstring(L"upload") : name.wstring()));
+        return folder / pathFromUtf8(std::to_string(stamp) + "-" + std::to_string(++next) + "-" +
+                                     (name.empty() ? std::string("upload") : utf8Of(name)));
     }
 };
 

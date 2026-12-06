@@ -10,7 +10,7 @@
 #include <atomic>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
 #include "TestUtil.h"
@@ -57,7 +57,7 @@ private:
 Command open(const char* name) {
     Command c;
     c.kind = CommandKind::OpenAndPlay;
-    c.source.emplace(toUtf8(testutil::testFile(name).wstring()), FrameRange{}, std::nullopt);
+    c.source.emplace(utf8Of(testutil::testFile(name)), FrameRange{}, std::nullopt);
     return c;
 }
 

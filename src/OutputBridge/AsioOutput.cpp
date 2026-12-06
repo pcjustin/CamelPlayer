@@ -19,8 +19,8 @@
 #include <thread>
 #include <utility>
 
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 #include "OutputBridge/AsioAbi.h"
 #include "OutputBridge/AsioCallbacks.h"
 #include "OutputBridge/AsioLayout.h"

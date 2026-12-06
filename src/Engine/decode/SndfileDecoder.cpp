@@ -12,7 +12,8 @@
 #include <cstring>
 #include <vector>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Engine/decode/Id3Tags.h"
 
 namespace camel::audio {
@@ -32,7 +33,7 @@ public:
         LARGE_INTEGER size{};
         if (h_ == INVALID_HANDLE_VALUE || !GetFileSizeEx(h_, &size)) {
             if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
-            throw Error(ErrorCode::FileOpen, "cannot open " + toUtf8(path.wstring()));
+            throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
         }
         fileSize_ = size.QuadPart;
         dropPictures();

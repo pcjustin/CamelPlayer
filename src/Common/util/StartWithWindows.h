@@ -7,6 +7,7 @@
 // reads that and never turns it back on.
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -28,13 +29,13 @@ struct State {
     bool on() const { return registered && !disabledInWindows; }
 };
 
-std::wstring commandFor(const std::wstring& program); // the program quoted, with the background argument
+std::wstring commandFor(const std::filesystem::path& program); // the program quoted, with the background argument
 State state(const Keys& keys = {});
 // False, and logged, when the Run key cannot be written, as one locked by a policy or a protection program.
-bool enable(const std::wstring& program, const Keys& keys = {});
+bool enable(const std::filesystem::path& program, const Keys& keys = {});
 bool disable(const Keys& keys = {});
 // An entry that starts another program, as after the folder moved, is pointed at this one; none is left alone.
-void follow(const std::wstring& program, const Keys& keys = {});
+void follow(const std::filesystem::path& program, const Keys& keys = {});
 
 bool isBackgroundStart(std::wstring_view commandLine);
 

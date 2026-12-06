@@ -27,7 +27,7 @@
 #include <vector>
 
 #include "Commands.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Remote/RemoteServer.h"
 
 using namespace camel;
@@ -181,19 +181,19 @@ json readJson(const fs::path& file) {
 // load --host <address> [--port 9440] [--code <code>] [--clients 9] [--seconds 300] [--out <dir>]
 //      [--toggle <zone> [--every 10]]
 int cmdLoad(const Args& args) {
-    const auto host = option(args, L"--host");
+    const auto host = option(args, "--host");
     if (!host) {
         std::puts("usage: load --host <address> [--port 9440] [--code <code>] [--clients 9] [--seconds 300] [--out <dir>]\n"
                   "            [--toggle <zone> [--every 10]]");
         return 2;
     }
-    const auto port = uint16_t(std::stoi(option(args, L"--port").value_or(L"9440")));
-    const auto code = toUtf8(option(args, L"--code").value_or(L""));
-    const int count = std::stoi(option(args, L"--clients").value_or(L"9"));
-    const auto seconds = std::stoi(option(args, L"--seconds").value_or(L"300"));
-    const fs::path out = option(args, L"--out").value_or(L"load");
-    const auto zone = toUtf8(option(args, L"--toggle").value_or(L""));
-    const auto every = std::chrono::seconds(std::stoi(option(args, L"--every").value_or(L"10")));
+    const auto port = uint16_t(std::stoi(option(args, "--port").value_or("9440")));
+    const auto code = option(args, "--code").value_or("");
+    const int count = std::stoi(option(args, "--clients").value_or("9"));
+    const auto seconds = std::stoi(option(args, "--seconds").value_or("300"));
+    const fs::path out = pathFromUtf8(option(args, "--out").value_or("load"));
+    const auto zone = option(args, "--toggle").value_or("");
+    const auto every = std::chrono::seconds(std::stoi(option(args, "--every").value_or("10")));
     fs::create_directories(out);
     auto tokens = readJson(out / L"tokens.json");
     if (!tokens.is_object()) tokens = json::object();
@@ -202,9 +202,9 @@ int cmdLoad(const Args& args) {
     for (int i = 1; i <= count; ++i) {
         const auto name = "Load " + std::to_string(i);
         RemoteServer::Options options;
-        options.host = toUtf8(*host);
+        options.host = *host;
         options.port = port;
-        options.cache = out / L"cache" / toWide(name);
+        options.cache = out / L"cache" / pathFromUtf8(name);
         std::error_code ignored;
         fs::remove_all(options.cache, ignored); // each run fetches its covers afresh before it fetches them again
         for (int attempt = 0;; ++attempt) {
@@ -294,7 +294,7 @@ int cmdLoad(const Args& args) {
         else
             ++failures[r.kind];
     }
-    json summary = {{"host", toUtf8(*host)}, {"clients", count}, {"seconds", seconds}, {"kinds", json::object()}};
+    json summary = {{"host", *host}, {"clients", count}, {"seconds", seconds}, {"kinds", json::object()}};
     std::printf("%-12s %7s %6s %8s %8s %8s %8s\n", "kind", "calls", "failed", "p50 ms", "p95 ms", "p99 ms", "max ms");
     for (const auto& [kind, values] : times) {
         const double max = values.empty() ? 0 : *std::ranges::max_element(values);

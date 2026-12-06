@@ -91,7 +91,7 @@ private:
     void resync(Session& s, const EngineSnapshot& leader);
     template <class F> void forEach(F&& f);
     PlaybackEngine& leader() const { return *sessions_[leader_].engine; }
-    double gainOf(const std::wstring& file) const;
+    double gainOf(const std::filesystem::path& file) const;
     void remember(const std::filesystem::path& file, double gainDb);
 
     OutputFactory factory_;
@@ -101,7 +101,7 @@ private:
     std::vector<Session> sessions_;   // the zone's own first
     size_t leader_ = 0;
     std::function<void()> listener_;
-    std::deque<std::pair<std::wstring, double>> gains_; // recent files' ReplayGain, for a follower starting afresh
+    std::deque<std::pair<std::filesystem::path, double>> gains_; // recent files' ReplayGain, for a follower starting afresh
 };
 
 } // namespace camel::audio

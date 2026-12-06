@@ -46,6 +46,8 @@
 
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Text.h"
 #include "OutputBridge/DeviceWatcher.h"
 #include "Server/Integration/DiscordPresence.h"
@@ -181,7 +183,7 @@ PlaybackSnapshot playback(const audio::EngineSnapshot& s) {
         p.state = PlaybackState::Paused;
         break;
     }
-    p.pathUtf8 = toUtf8(s.file);
+    p.pathUtf8 = utf8Of(s.file);
     p.position = s.position;
     p.total = s.total;
     p.source = s.source;
@@ -219,7 +221,7 @@ std::vector<DeviceInfo> devices(const std::vector<audio::DeviceEntry>& entries) 
 
 TrackSource::TrackSource(std::string pathUtf8, FrameRange range, std::optional<audio::DecoderKind> decoder)
     : pathUtf8_(std::move(pathUtf8)), range_(range), decoder_(decoder) {
-    if (pathUtf8_.empty() || pathUtf8_.find('\0') != std::string::npos || toUtf8(toWide(pathUtf8_)) != pathUtf8_)
+    if (pathUtf8_.empty() || pathUtf8_.find('\0') != std::string::npos || validUtf8(pathUtf8_) != pathUtf8_)
         throw std::invalid_argument("TrackSource requires a nonempty UTF-8 path");
     if (range_.endExclusive && *range_.endExclusive <= range_.first)
         throw std::invalid_argument("TrackSource range must be nonempty");
@@ -400,7 +402,7 @@ public:
             sessionsRestored_ = true;
             Command restore;
             restore.kind = CommandKind::Load;
-            restore.source.emplace(toUtf8(settings_.lastFile));
+            restore.source.emplace(utf8Of(settings_.lastFile));
             enqueue(std::move(restore), true);
         } else {
             settings_.adoptQueueChoices = false;
@@ -412,7 +414,7 @@ public:
         discord_ = std::make_unique<DiscordPresence>(
             settingsFile_.empty() ? std::filesystem::path() : settingsFile_.parent_path() / L"tools" / L"cloudflared.exe",
             [](const std::string& path, const CancellationToken& token) -> std::vector<uint8_t> {
-                const std::filesystem::path file(toWide(path));
+                const std::filesystem::path file = pathFromUtf8(path);
                 ArtworkQuery query;
                 query.albumFolder = file.parent_path();
                 query.firstTrack = file;
@@ -528,7 +530,7 @@ public:
             std::scoped_lock lock(lyricsMutex_);
             if (lyricsPath_ == pathUtf8) return lyrics_;
         }
-        Lyrics read = readLyrics(std::filesystem::path(toWide(pathUtf8)));
+        Lyrics read = readLyrics(pathFromUtf8(pathUtf8));
         std::scoped_lock lock(lyricsMutex_);
         lyricsPath_ = pathUtf8;
         lyrics_ = read;
@@ -541,10 +543,10 @@ public:
             std::lock_guard lock(loudnessMutex_);
             if (!waveformSettings_.enabled) return std::nullopt;
         }
-        const std::filesystem::path given(toWide(pathUtf8));
+        const std::filesystem::path given = pathFromUtf8(pathUtf8);
         auto db = library_->openReader();
         auto file = db.prepare("SELECT id FROM files WHERE path=? AND available=1");
-        if (file.bind(1, toUtf8(spelledLibraryPath(given).wstring())).step()) return storedWaveform(db, file.integer(0));
+        if (file.bind(1, utf8Of(spelledLibraryPath(given))).step()) return storedWaveform(db, file.integer(0));
         return loudness_->playingWaveform(given);
     }
 
@@ -646,7 +648,7 @@ public:
                               "WHERE f.id=? AND r.removed IS NULL");
         if (!row.bind(1, *folder).step()) throw std::invalid_argument("unknown library folder");
         if (row.integer(2) == 0) return LibraryScanStart::Offline;
-        libraryMonitor_->scanFolder(row.integer(1), std::filesystem::path(toWide(row.text(0))));
+        libraryMonitor_->scanFolder(row.integer(1), pathFromUtf8(row.text(0)));
         return LibraryScanStart::Started;
     }
 
@@ -758,7 +760,7 @@ public:
                 continue;
             }
             try {
-                const auto key = toUtf8(canonicalLibraryPath(std::filesystem::path(toWide(entry.source.pathUtf8()))).wstring());
+                const auto key = utf8Of(canonicalLibraryPath(pathFromUtf8(entry.source.pathUtf8())));
                 file.reset();
                 if (file.bind(1, key).step()) item.track = LibraryTrackKey{file.integer(0)};
             } catch (const std::exception&) {
@@ -867,7 +869,7 @@ private:
         const bool playing = playback.state == audio::PlayState::Playing || playback.bufferingSeconds;
         std::optional<SavedTrack> at = from.q.restored;
         if (!at && playback.state != audio::PlayState::Stopped && from.q.track &&
-            playback.file == toWide(from.q.track->pathUtf8()))
+            playback.file == pathFromUtf8(from.q.track->pathUtf8()))
             at = SavedTrack{playback.position, playback.total, playback.source, playback.format};
         log::info("zone %s goes to zone %s%s", from.id.c_str(), to.id.c_str(), playing ? ", playing on" : "");
         // Its play session ends here; the target's starts as it plays.
@@ -1405,9 +1407,9 @@ private:
             if (at >= entries.size() || saved->entries[at].file != files.integer(1)) continue;
             auto& entry = entries[at];
             const auto& item = saved->entries[at];
-            const auto key = toWide(files.text(2));
+            const auto key = files.text(2);
             // The saved on-disk spelling is kept while it still names this file; a moved file plays from its new key.
-            std::wstring keyText = key;
+            std::wstring keyText = toWide(key);
             if (_wcsnicmp(keyText.c_str(), LR"(\\?\UNC\)", 8) == 0)
                 keyText = LR"(\\)" + keyText.substr(8);
             else if (keyText.starts_with(LR"(\\?\)"))
@@ -1499,9 +1501,7 @@ private:
         if (parts.entries) {
             for (const auto& entry : z.q.entries) {
                 const auto binding = z.q.libraryEntries.find(entry.id);
-                const auto title = entry.title.empty()
-                                       ? toUtf8(std::filesystem::path(toWide(entry.source.pathUtf8())).stem().wstring())
-                                       : entry.title;
+                const auto title = entry.title.empty() ? utf8Of(pathFromUtf8(entry.source.pathUtf8()).stem()) : entry.title;
                 session.entries.push_back({entry.source, binding == z.q.libraryEntries.end() ? 0 : binding->second.file,
                                            entry.artist.empty() ? title : title + " · " + entry.artist, entry.automatic});
             }
@@ -1557,7 +1557,7 @@ private:
         if (c.source) {
             if (pending.restore) {
                 std::error_code ec;
-                if (!std::filesystem::exists(std::filesystem::path(toWide(c.source->pathUtf8())), ec)) return;
+                if (!std::filesystem::exists(pathFromUtf8(c.source->pathUtf8()), ec)) return;
             }
             const auto ids = replaceQueue(z, {*c.source});
             startEntry(z, z.q.policy.select(ids.front()), c.kind == CommandKind::OpenAndPlay);
@@ -1619,9 +1619,8 @@ private:
                 break;
             case CommandKind::AddLibraryRoot:
                 if (!library_) throw std::logic_error("Server library is not configured");
-                defer([this, path = c.path] {
-                    libraryMonitor_->scanAdded(LibraryScanner(*library_).addRoot(std::filesystem::path(toWide(path))));
-                });
+                defer(
+                    [this, path = c.path] { libraryMonitor_->scanAdded(LibraryScanner(*library_).addRoot(pathFromUtf8(path))); });
                 break;
             case CommandKind::RemoveLibraryRoot:
                 if (!library_) throw std::logic_error("Server library is not configured");
@@ -1868,17 +1867,17 @@ private:
             if (lookup) {
                 try {
                     auto& binding = z.q.libraryEntries[id];
-                    const std::filesystem::path given(toWide(source.pathUtf8()));
+                    const std::filesystem::path given = pathFromUtf8(source.pathUtf8());
                     auto& file = *lookup;
                     file.reset();
                     // A path the library gave out is found as spelled; resolving every entry on a share took seconds
                     // for an album and held back the play command. Other spellings, such as a mapped drive, resolve.
-                    auto key = spelledLibraryPath(given).wstring();
-                    bool found = file.bind(1, toUtf8(key)).step();
+                    auto key = utf8Of(spelledLibraryPath(given));
+                    bool found = file.bind(1, key).step();
                     if (!found) {
-                        key = canonicalLibraryPath(given).wstring();
+                        key = utf8Of(canonicalLibraryPath(given));
                         file.reset();
-                        found = file.bind(1, toUtf8(key)).step();
+                        found = file.bind(1, key).step();
                     }
                     binding.path = key;
                     if (found) {
@@ -2011,11 +2010,11 @@ private:
                 z.queueChanged = true;
             }
         }
-        std::vector<std::wstring> removed;
+        std::vector<std::string> removed;
         auto roots = reader.prepare("SELECT path FROM roots WHERE removed IS NOT NULL");
         while (roots.step()) {
-            auto path = toWide(roots.text(0));
-            if (!path.ends_with(L'\\')) path.push_back(L'\\');
+            auto path = roots.text(0);
+            if (!path.ends_with('\\')) path.push_back('\\');
             removed.push_back(std::move(path));
         }
         // A large queue reads the unavailable files once instead of asking about each entry, which kept the worker busy
@@ -2089,12 +2088,12 @@ private:
         z.seenTransitions = before.transitions;
         z.chain.clear();
         const auto& source = playable(z, position.entryId);
-        const std::filesystem::path path(toWide(source.pathUtf8()));
+        const std::filesystem::path path = pathFromUtf8(source.pathUtf8());
         shareLibraryLength(z, position.entryId);
         const bool manualChange = !afterEnd && z.q.entryId && z.q.entryId != position.entryId;
         z.q.track = source;
         z.q.entryId = position.entryId;
-        if (&z == &selected()) settings_.lastFile = path.wstring();
+        if (&z == &selected()) settings_.lastFile = path;
         if (play && manualChange && z.settings.crossfade.enabled)
             z.engine->crossfadeTo(path, source.decoder(), gainFor(z, position.entryId));
         else if (play)
@@ -2119,7 +2118,7 @@ private:
             const auto& source = entry(z, position->entryId).source;
             z.q.track = source;
             z.q.entryId = position->entryId;
-            if (&z == &selected()) settings_.lastFile = toWide(source.pathUtf8());
+            if (&z == &selected()) settings_.lastFile = pathFromUtf8(source.pathUtf8());
             z.queueChanged = true;
         }
         persistSoon();
@@ -2132,7 +2131,7 @@ private:
         if (binding == z.q.libraryEntries.end() || !binding->second.file || binding->second.lengthRecorded) return;
         const auto playback = z.engine->snapshot();
         if (!playback.source || !playback.source->totalFrames || playback.decoder != audio::DecoderKind::Mpg123 ||
-            playback.file != toWide(entry(z, z.q.entryId).source.pathUtf8()))
+            playback.file != pathFromUtf8(entry(z, z.q.entryId).source.pathUtf8()))
             return;
         binding->second.lengthRecorded = true;
         LibraryScanner(*library_).recordExactLength(binding->second.file, playback.source->sampleRate,
@@ -2173,7 +2172,7 @@ private:
             playback.source->sampleRate) {
             const auto binding = z.q.libraryEntries.find(z.q.entryId);
             if (binding != z.q.libraryEntries.end() && binding->second.file &&
-                playback.file == toWide(entry(z, z.q.entryId).source.pathUtf8())) {
+                playback.file == pathFromUtf8(entry(z, z.q.entryId).source.pathUtf8())) {
                 z.q.session.emplace(LibraryTrackKey{binding->second.file}, playback.source->sampleRate, playback.total);
                 z.q.session->setZone(z.state.name);
                 z.q.sessionEntry = z.q.entryId;
@@ -2238,7 +2237,7 @@ private:
         if (source.decoder() != z.q.track->decoder()) return;
         const auto from = z.chain.empty() ? z.q.entryId : z.chain.back();
         shareLibraryLength(z, upcoming->entryId);
-        const std::filesystem::path file(toWide(source.pathUtf8()));
+        const std::filesystem::path file = pathFromUtf8(source.pathUtf8());
         if (z.engine->queueNext(file, source.decoder(), gainFor(z, upcoming->entryId), crossfadeMs(z, from, upcoming->entryId))) {
             z.chain.push_back(upcoming->entryId);
             std::lock_guard lock(readsMutex_);
@@ -2306,7 +2305,7 @@ private:
             auto row = libraryReader_->prepare(
                 "SELECT total_frames,length_estimated FROM tracks WHERE file_id=? AND format='mp3' AND total_frames>0");
             if (row.bind(1, at->file).step())
-                audio::rememberLibraryLength(toWide(at->source.pathUtf8()), uint64_t(row.integer(0)), row.integer(1) != 0);
+                audio::rememberLibraryLength(pathFromUtf8(at->source.pathUtf8()), uint64_t(row.integer(0)), row.integer(1) != 0);
         } catch (const std::exception& e) {
             log::warn("Library length: %s", e.what());
         }
@@ -2349,7 +2348,7 @@ private:
             size_t taken = 0, shown = 0;
             for (; at != entries.end() && taken < 20; ++at, ++taken) {
                 if (at->file) files.push_back(at->file);
-                if (shown++ < 2) playing.push_back({at->file, std::filesystem::path(toWide(at->source.pathUtf8()))});
+                if (shown++ < 2) playing.push_back({at->file, pathFromUtf8(at->source.pathUtf8())});
             }
         }
         if (library_) library_->setScanSpeed(settings_.scanSpeed);
@@ -2389,7 +2388,7 @@ private:
     std::string skippedTitle(const Zone& z, uint64_t id) const {
         const auto& skipped = entry(z, id);
         if (!skipped.title.empty()) return skipped.title;
-        return toUtf8(std::filesystem::path(toWide(skipped.source.pathUtf8())).filename().wstring());
+        return utf8Of(pathFromUtf8(skipped.source.pathUtf8()).filename());
     }
 
     // Autoplay (docs/Plan.md §8.1): once the last entry plays, a random library track follows it, so it preloads
@@ -2870,7 +2869,7 @@ private:
         }
         AirPlayOutputOptions options;
         options.pairings = airplayPairings_;
-        options.details = [this](const std::wstring& file) { return trackDetails(file); };
+        options.details = [this](const std::filesystem::path& file) { return trackDetails(file); };
         options.lookAgain = [this] {
             std::scoped_lock lock(finderMutex_);
             if (airplayFinder_) airplayFinder_->search();
@@ -3129,7 +3128,7 @@ private:
         NetworkOutputOptions options;
         options.gapless = settings.network.gapless;
         return createNetworkOutput(
-            *player, [this](const std::wstring& file) { return trackDetails(file); },
+            *player, [this](const std::filesystem::path& file) { return trackDetails(file); },
             [this, zone = zoneId(Backend::Network, settings.network.udn)](const PlayerEvent& event) {
                 followPlayer(zone, event);
             },
@@ -3139,7 +3138,7 @@ private:
     std::unique_ptr<audio::IOutput> hqplayerOutput(const Settings& settings) {
         if (settings.hqplayer.address.empty()) throw audio::Error(audio::ErrorCode::DeviceNotFound, "no HQPlayer chosen");
         return createHQPlayerOutput(
-            settings.hqplayer.address, [this](const std::wstring& file) { return trackDetails(file); },
+            settings.hqplayer.address, [this](const std::filesystem::path& file) { return trackDetails(file); },
             [this, zone = zoneId(Backend::HQPlayer, settings.hqplayer.address)](const PlayerEvent& event) {
                 followPlayer(zone, event);
             });
@@ -3234,9 +3233,9 @@ private:
         }
     }
 
-    TrackDetails trackDetails(const std::wstring& file) {
+    TrackDetails trackDetails(const std::filesystem::path& file) {
         TrackDetails details;
-        const std::string path = toUtf8(file);
+        const std::string path = utf8Of(file);
         const auto now = snapshot();
         for (const auto& zone : now.zones) {
             const auto& entries = zone.queue.entries;
@@ -3247,7 +3246,7 @@ private:
             details.album = entry->album;
             break;
         }
-        if (details.title.empty()) details.title = toUtf8(std::filesystem::path(file).stem().wstring());
+        if (details.title.empty()) details.title = utf8Of(file.stem());
         try {
             if (library_) {
                 ArtworkRequest request;
@@ -3483,7 +3482,7 @@ private:
     }
 
     struct LibraryEntry {
-        std::wstring path;
+        std::string path;
         int64_t file = 0;
         bool detached = false;
         bool lengthRecorded = false;
@@ -3513,7 +3512,7 @@ private:
         int failuresInARow = 0;             // tracks that failed one after another since one played or the user chose one
         std::optional<PlaySession> session;
         uint64_t sessionEntry = 0, sessionTransitions = 0, sessionTrackEnds = 0;
-        std::wstring sessionFile;
+        std::filesystem::path sessionFile;
         uint32_t sessionRate = 0;
         std::chrono::steady_clock::time_point sessionSeen = std::chrono::steady_clock::now(), sessionPersisted;
         bool sessionCountPersisted = false;
@@ -3952,10 +3951,10 @@ std::vector<ServerFolder> LocalServer::serverFolders(const std::string& pathUtf8
     return foldersIn(pathUtf8);
 }
 std::string LocalServer::keepFile(const std::filesystem::path& file) {
-    return toUtf8(file.wstring());
+    return utf8Of(file);
 }
 std::filesystem::path LocalServer::readableFile(const std::string& pathUtf8) const {
-    return toWide(pathUtf8);
+    return pathFromUtf8(pathUtf8);
 }
 bool LocalServer::playerFirewallRule() const {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);

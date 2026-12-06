@@ -17,8 +17,8 @@
 #include <memory>
 #include <vector>
 
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 
 #pragma comment(lib, "dbghelp.lib")
 

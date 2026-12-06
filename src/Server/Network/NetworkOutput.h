@@ -40,12 +40,12 @@ struct NetworkOutputOptions {
 
 // `details` and `follow` run on the output's own threads. `follow` gets what the player did by itself.
 std::unique_ptr<audio::IOutput> createNetworkOutput(upnp::PlayerDescription player,
-                                                    std::function<TrackDetails(const std::wstring& file)> details,
+                                                    std::function<TrackDetails(const std::filesystem::path& file)> details,
                                                     std::function<void(const PlayerEvent&)> follow,
                                                     NetworkOutputOptions options = {});
 // The stream on any player that fetches it over HTTP.
 std::unique_ptr<audio::IOutput> createStreamOutput(std::unique_ptr<StreamPlayer> player,
-                                                   std::function<TrackDetails(const std::wstring& file)> details,
+                                                   std::function<TrackDetails(const std::filesystem::path& file)> details,
                                                    std::function<void(const PlayerEvent&)> follow,
                                                    NetworkOutputOptions options = {});
 

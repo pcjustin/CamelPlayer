@@ -9,8 +9,8 @@
 
 #include <string>
 
+#include "Common/platform/win/WideText.h"
 #include "Common/settings/Settings.h"
-#include "Common/util/Text.h"
 #include "OutputBridge/OutputChoices.h"
 
 #pragma comment(lib, "avrt.lib")

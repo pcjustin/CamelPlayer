@@ -19,7 +19,8 @@
 #include <thread>
 
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "OutputBridge/IOutput.h"
 #include "DsdFixture.h"
 #include "Server/Playback/LocalServer.h"
@@ -58,7 +59,7 @@ Command playIn(const std::string& zone, const std::filesystem::path& file) {
     Command c;
     c.kind = CommandKind::QueueReplace;
     c.zone = zone;
-    c.sources.emplace_back(toUtf8(file.wstring()));
+    c.sources.emplace_back(utf8Of(file));
     return c;
 }
 
@@ -263,7 +264,7 @@ Command zoneCommand(CommandKind kind, const std::string& zone) {
 
 Command queueIn(const std::string& zone, const std::vector<std::filesystem::path>& files) {
     Command c = zoneCommand(CommandKind::QueueReplace, zone);
-    for (const auto& file : files) c.sources.emplace_back(toUtf8(file.wstring()));
+    for (const auto& file : files) c.sources.emplace_back(utf8Of(file));
     return c;
 }
 

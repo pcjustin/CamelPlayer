@@ -41,7 +41,7 @@ struct HQPlayerProcessing {
 std::string describeProcessing(const HQPlayerProcessing& p);
 
 std::unique_ptr<audio::IOutput> createHQPlayerOutput(std::string address,
-                                                     std::function<TrackDetails(const std::wstring& file)> details,
+                                                     std::function<TrackDetails(const std::filesystem::path& file)> details,
                                                      std::function<void(const PlayerEvent&)> follow,
                                                      HQPlayerOutputOptions options = {});
 

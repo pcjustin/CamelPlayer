@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 
 namespace camel::server::airplay {
 

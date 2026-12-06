@@ -10,7 +10,7 @@
 #include <map>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "FakeHttp.h"
 #include "Server/Support/Updates.h"
 #include "Server/Support/ZipWriter.h"
@@ -399,9 +399,9 @@ TEST(Update, AJournalNamingPathsOutsideTheProgramFolderLeavesThemAlone) {
     writeText(f.dir / L"beside.txt", "kept");
     writeText(f.dir / L"precious" / L"file.txt", "kept");
     writeText(f.app / camel::updatefiles::kBackup / L"CamelPlayer.exe", "older");
-    writeText(f.app / camel::updatefiles::kJournal,
-              "data\t" + camel::toUtf8((f.dir / L"precious").wstring()) + "\nnew\t..\\beside.txt\nmoved\t" +
-                  camel::toUtf8((f.dir / L"beside.txt").wstring()) + "\nmoved\tCamelPlayer.exe\ncomplete\nstarting\n");
+    writeText(f.app / camel::updatefiles::kJournal, "data\t" + camel::utf8Of(f.dir / L"precious") +
+                                                        "\nnew\t..\\beside.txt\nmoved\t" + camel::utf8Of(f.dir / L"beside.txt") +
+                                                        "\nmoved\tCamelPlayer.exe\ncomplete\nstarting\n");
     EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::Installed);
     EXPECT_EQ(readText(f.dir / L"beside.txt"), "kept");
     EXPECT_EQ(readText(f.dir / L"precious" / L"file.txt"), "kept");
@@ -625,9 +625,8 @@ TEST(Update, ChecksAnInstallationAgainstItsManifest) {
     writeText(app / L"gone.dll", "gone");
     EXPECT_FALSE(update::checkInstallation(app, true)) << "a development build has no manifest";
     std::string manifest;
-    for (const auto* name : {L"CamelPlayer.exe", L"en-us/a.mui", L"gone.dll"})
-        manifest +=
-            update::sha256File(app / name) + "  " + std::to_string(fs::file_size(app / name)) + "  " + camel::toUtf8(name) + "\n";
+    for (const auto* name : {"CamelPlayer.exe", "en-us/a.mui", "gone.dll"})
+        manifest += update::sha256File(app / name) + "  " + std::to_string(fs::file_size(app / name)) + "  " + name + "\n";
     writeText(app / camel::updatefiles::kManifest, manifest);
     writeText(app / L"extra.txt", "not listed");
 

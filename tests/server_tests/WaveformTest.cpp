@@ -18,12 +18,12 @@
 #include <wil/resource.h>
 
 #include "Common/DecoderRegistry.h"
+#include "Common/platform/Paths.h"
 #include "DsdFixture.h"
 #include "Engine/decode/IDecoder.h"
 #include "Server/Library/LibraryStore.h"
 #include "Server/Library/Loudness.h"
 #include "Server/Library/Waveform.h"
-#include "Common/util/Text.h"
 #include "TestUtil.h"
 #include "Tools/testaudio/TestAudio.h"
 
@@ -76,7 +76,7 @@ void addTracks(LibraryStore& store, const std::vector<fs::path>& files) {
             for (size_t i = 0; i < files.size(); ++i) {
                 db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(?,1,1,?,'audio',1,1,1)")
                     .bind(1, int64_t(i + 1))
-                    .bind(2, toUtf8(files[i].wstring()))
+                    .bind(2, utf8Of(files[i]))
                     .run();
                 db.prepare("INSERT INTO tracks(id,file_id,title,format) VALUES(?,?,'t','FLAC')")
                     .bind(1, int64_t(i + 1))

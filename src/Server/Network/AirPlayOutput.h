@@ -37,7 +37,7 @@ struct AirPlayMember {
 };
 
 struct AirPlayOutputOptions {
-    std::function<TrackDetails(const std::wstring& file)> details;
+    std::function<TrackDetails(const std::filesystem::path& file)> details;
     std::function<std::optional<double>()> volumeDb;     // the one receiver's, when the output is made for one
     std::function<std::vector<AirPlayMember>()> members; // a group's, asked again as it plays
     // A receiver that left the group while the others play on: taken by another source, gone or refusing.

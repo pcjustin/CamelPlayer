@@ -20,7 +20,7 @@ struct FileVersion {
 };
 
 struct DirectoryEntry {
-    std::wstring name;
+    std::filesystem::path name;
     uint32_t attributes = 0;
     uint32_t reparseTag = 0; // of a reparse point
     FileVersion version;     // files only
@@ -36,7 +36,7 @@ bool onlineOnly(uint32_t attributes);
 FileVersion fileVersion(const std::filesystem::path& path);
 // Enumerates an open directory handle with its file IDs; a null result requests FindFirstFileExW and per-file queries.
 std::optional<std::vector<DirectoryEntry>> directoryEntries(void* directory, const CancellationToken& token);
-std::wstring storageKey(const std::filesystem::path& path);
+std::string storageKey(const std::filesystem::path& path);
 // Columns: size, mtime, volume_serial, file_index, created, volume_key.
 FileVersion storedVersion(const sqlite::Statement& row, int column);
 // Move matching compares fingerprints of one kind. Sampled: a kind byte, then SHA-256 over the size and the first and last

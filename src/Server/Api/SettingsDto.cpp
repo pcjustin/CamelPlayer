@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Api/ServerApi.h"
 
 namespace camel::server {
@@ -51,7 +51,7 @@ SettingsDto settingsDto(const Settings& s) {
             .outputs = s.outputs,
             .airplayGroup = s.airplayGroup,
             .followedDefault = s.followedDefault,
-            .lastFileUtf8 = toUtf8(s.lastFile),
+            .lastFileUtf8 = utf8Of(s.lastFile),
             .role = s.role,
             .controlled = s.controlled,
             .followedZone = s.followedZone,
@@ -105,7 +105,7 @@ Settings nativeSettings(const SettingsDto& s) {
             .outputs = s.outputs,
             .airplayGroup = s.airplayGroup,
             .followedDefault = s.followedDefault,
-            .lastFile = toWide(s.lastFileUtf8),
+            .lastFile = pathFromUtf8(s.lastFileUtf8),
             .role = s.role,
             .controlled = s.controlled,
             .followedZone = s.followedZone,

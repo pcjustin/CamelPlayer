@@ -13,6 +13,8 @@
 #include <regex>
 #include <stdexcept>
 
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
 #include "Server/Support/Http.h"
 #include "Server/Support/Updates.h"
@@ -64,7 +66,7 @@ std::optional<std::string> quickTunnelUrl(std::string_view line) {
 CoverTunnel::CoverTunnel(Options options) : options_(std::move(options)) {
     if (!options_.command)
         options_.command = [](const std::filesystem::path& executable, uint16_t port) {
-            return L"\"" + executable.wstring() + L"\" tunnel --no-autoupdate --url http://127.0.0.1:" + std::to_wstring(port);
+            return "\"" + utf8Of(executable) + "\" tunnel --no-autoupdate --url http://127.0.0.1:" + std::to_string(port);
         };
     WSADATA wsa{};
     WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -199,7 +201,7 @@ bool CoverTunnel::prepare(const std::stop_token& stop) {
         status_ = {State::Downloading, {}};
     }
     log::info("Cover tunnel: downloading cloudflared");
-    const auto partial = std::filesystem::path(executable.wstring() + L".download");
+    const auto partial = std::filesystem::path(executable).concat(L".download");
     try {
         std::filesystem::create_directories(executable.parent_path());
         CancellationToken cancel;
@@ -248,7 +250,7 @@ bool CoverTunnel::start() {
         initialized && UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                                                  static_cast<void*>(&write), sizeof(write), nullptr, nullptr) != FALSE;
     PROCESS_INFORMATION process{};
-    std::wstring command = options_.command(options_.executable, port_);
+    std::wstring command = toWide(options_.command(options_.executable, port_));
     const BOOL created = listed && CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE,
                                                   CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr,
                                                   nullptr, &startup.StartupInfo, &process);

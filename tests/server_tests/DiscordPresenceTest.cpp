@@ -22,7 +22,8 @@
 
 #include <nlohmann/json.hpp>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Integration/CoverTunnel.h"
 #include "Server/Integration/DiscordPresence.h"
@@ -49,15 +50,14 @@ bool waitFor(const std::function<bool()>& condition, std::chrono::milliseconds t
     return true;
 }
 
-std::wstring pipePrefix(const char* test) {
-    return L"\\\\.\\pipe\\camel-test-discord-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-           std::wstring(test, test + std::strlen(test)) + L"-";
+std::string pipePrefix(const char* test) {
+    return R"(\\.\pipe\camel-test-discord-)" + std::to_string(GetCurrentProcessId()) + "-" + test + "-";
 }
 
 // One Discord session on <prefix>0: READY after the handshake, and an answer to every command with its nonce.
 class FakeDiscord {
 public:
-    explicit FakeDiscord(std::wstring prefix) : name_(std::move(prefix) + L"0") {
+    explicit FakeDiscord(const std::string& prefix) : name_(toWide(prefix + "0")) {
         pipe_ = CreateNamedPipeW(name_.c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 65536,
                                  65536, 0, nullptr);
         EXPECT_NE(pipe_, INVALID_HANDLE_VALUE);
@@ -313,8 +313,8 @@ TEST(DiscordPresence, TheCoverComesBackWhenCoversAreTurnedOffAndOn) {
     CoverTunnel::Options tunnel;
     tunnel.sha256 = update::sha256File(cmd);
     tunnel.command = [](const std::filesystem::path& executable, uint16_t) {
-        return L"\"" + executable.wstring() +
-               L"\" /c \"echo Your quick Tunnel: https://test-tunnel.trycloudflare.com && ping -n 60 127.0.0.1 > nul\"";
+        return "\"" + utf8Of(executable) +
+               R"(" /c "echo Your quick Tunnel: https://test-tunnel.trycloudflare.com && ping -n 60 127.0.0.1 > nul")";
     };
     std::atomic<int> loads = 0;
     DiscordPresence presence(
@@ -360,7 +360,7 @@ TEST(DiscordPresence, TheCoverComesBackWhenCoversAreTurnedOffAndOn) {
 
 // A Discord that takes the handshake and never answers it does not hold up closing for the handshake's wait.
 TEST(DiscordPresence, ClosingDoesNotWaitForADiscordThatNeverAnswers) {
-    const auto name = pipePrefix("silent") + L"0";
+    const auto name = toWide(pipePrefix("silent") + "0");
     const HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1,
                                          65536, 65536, 0, nullptr);
     ASSERT_NE(pipe, INVALID_HANDLE_VALUE);
@@ -389,7 +389,7 @@ TEST(DiscordPresence, ClosingDoesNotWaitForADiscordThatNeverAnswers) {
 // A Discord that answers and then stops reading its pipe, frozen, leaves a write waiting once the pipe is full: closing
 // does not wait for it, or CamelPlayer would not end.
 TEST(DiscordPresence, ClosingDoesNotWaitForADiscordThatStoppedReading) {
-    const auto name = pipePrefix("frozen") + L"0";
+    const auto name = toWide(pipePrefix("frozen") + "0");
     const HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 64,
                                          64, 0, nullptr);
     ASSERT_NE(pipe, INVALID_HANDLE_VALUE);
@@ -472,8 +472,8 @@ TEST(CoverTunnel, ServesTheCoverWhilePlayingAndStopsWhenIdle) {
     options.idle = std::chrono::milliseconds(500);
     options.command = [&](const std::filesystem::path& executable, uint16_t local) {
         port = local;
-        return L"\"" + executable.wstring() +
-               L"\" /c \"echo Your quick Tunnel: https://test-tunnel.trycloudflare.com && ping -n 60 127.0.0.1 > nul\"";
+        return "\"" + utf8Of(executable) +
+               R"(" /c "echo Your quick Tunnel: https://test-tunnel.trycloudflare.com && ping -n 60 127.0.0.1 > nul")";
     };
     CoverTunnel tunnel(options);
     const std::vector<uint8_t> cover = {0xFF, 0xD8, 0xFF, 0xE0, 'J', 'F', 'I', 'F', 0xFF, 0xD9};
@@ -513,8 +513,8 @@ TEST(CoverTunnel, CloudflaredHoldsNoneOfTheProgramsSockets) {
     options.executable = cmd;
     options.sha256 = update::sha256File(cmd);
     options.command = [&](const std::filesystem::path& executable, uint16_t) {
-        return L"\"" + executable.wstring() +
-               L"\" /c \"echo Your quick Tunnel: https://test-tunnel.trycloudflare.com && ping -n 60 127.0.0.1 > nul\"";
+        return "\"" + utf8Of(executable) +
+               R"(" /c "echo Your quick Tunnel: https://test-tunnel.trycloudflare.com && ping -n 60 127.0.0.1 > nul")";
     };
     CoverTunnel tunnel(options);
     tunnel.serve({0xFF, 0xD8, 0xFF, 0xD9});
@@ -620,7 +620,7 @@ TEST(DiscordPresence, AControlPointShowsTheZoneItFollowsOnItsOwnDiscord) {
 
     Command play;
     play.kind = CommandKind::QueueReplace;
-    play.sources.emplace_back(toUtf8(testutil::testFile("16-44.1k").wstring()));
+    play.sources.emplace_back(utf8Of(testutil::testFile("16-44.1k")));
     point.submit(play);
     ASSERT_TRUE(waitFor([&] {
         const auto activities = discord.activities();

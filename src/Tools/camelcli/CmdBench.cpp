@@ -20,7 +20,8 @@
 #include "Engine/decode/IDecoder.h"
 #include "Tools/testaudio/TestAudio.h"
 #include "Engine/verify/FlacMd5.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 
 #pragma comment(lib, "psapi.lib")
 
@@ -72,11 +73,11 @@ int cmdBenchOne(const Args& args) {
     auto pos = positional(args);
     if (pos.size() < 2) return 2;
     DecoderKind kind;
-    if (!decoderFromId(toUtf8(pos[0]), kind)) return 2;
-    const std::filesystem::path file = pos[1];
+    if (!decoderFromId(pos[0], kind)) return 2;
+    const std::filesystem::path file = pathFromUtf8(pos[1]);
     json r;
     r["decoder"] = decoderName(kind);
-    r["file"] = toUtf8(file.filename().wstring());
+    r["file"] = utf8Of(file.filename());
     const double baseMB = workingMB();
     std::unique_ptr<IDecoder> dec;
     double t0 = nowMs();
@@ -204,7 +205,8 @@ int cmdBenchOne(const Args& args) {
 // bench-decoders <dir|files...> [--runs N] [--out results.json]
 int cmdBenchDecoders(const Args& args) {
     std::vector<std::filesystem::path> files;
-    for (auto& p : positional(args)) {
+    for (const auto& name : positional(args)) {
+        const auto p = pathFromUtf8(name);
         if (std::filesystem::is_directory(p)) {
             for (auto& e : std::filesystem::directory_iterator(p))
                 if (recognized(e.path())) files.push_back(e.path());
@@ -217,7 +219,7 @@ int cmdBenchDecoders(const Args& args) {
         std::puts("usage: bench-decoders <dir|files...> [--runs N] [--out results.json]");
         return 2;
     }
-    const int runs = option(args, L"--runs") ? std::stoi(*option(args, L"--runs")) : 3;
+    const int runs = option(args, "--runs") ? std::stoi(*option(args, "--runs")) : 3;
     if (runs < 1) {
         std::puts("bench-decoders: --runs must be 1 or more");
         return 2;
@@ -257,10 +259,7 @@ int cmdBenchDecoders(const Args& args) {
                 try {
                     j = json::parse(out);
                 } catch (...) {
-                    j = {{"decoder", decoderName(k)},
-                         {"file", toUtf8(f.filename().wstring())},
-                         {"crash", true},
-                         {"exitCode", code}};
+                    j = {{"decoder", decoderName(k)}, {"file", utf8Of(f.filename())}, {"crash", true}, {"exitCode", code}};
                 }
                 results.push_back(j);
             }
@@ -273,7 +272,7 @@ int cmdBenchDecoders(const Args& args) {
             json best = crashed != results.end() ? *crashed : results[results.size() / 2];
             best["runs"] = runs;
             best["crashes"] = crashes;
-            std::printf("%-26s %-10s ", toUtf8(f.filename().wstring()).c_str(), decoderName(k));
+            std::printf("%-26s %-10s ", utf8Of(f.filename()).c_str(), decoderName(k));
             if (best.contains("crash"))
                 std::printf("CRASH (exit 0x%08lX) in %lld of %d runs\n", (unsigned long)best.value("exitCode", 0u),
                             static_cast<long long>(crashes), runs);
@@ -296,8 +295,8 @@ int cmdBenchDecoders(const Args& args) {
             all.push_back(best);
         }
     }
-    if (auto out = option(args, L"--out")) {
-        std::ofstream o(std::filesystem::path(*out), std::ios::binary);
+    if (auto out = option(args, "--out")) {
+        std::ofstream o(pathFromUtf8(*out), std::ios::binary);
         o << all.dump(2);
     }
     return 0;

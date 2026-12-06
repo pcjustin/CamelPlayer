@@ -19,7 +19,7 @@
 #include <optional>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "FakeRenderer.h"
 #include "Server/Network/NetworkOutput.h"
 #include "Server/Playback/LocalServer.h"
@@ -102,7 +102,7 @@ private:
     std::atomic<bool> queued_ = false;
 };
 
-TrackDetails sampleDetails(const std::wstring& file) {
+TrackDetails sampleDetails(const std::filesystem::path& file) {
     return {"Title & <more>", "Artist", "Album", file == L"first.flac" ? "jpeg bytes" : ""};
 }
 
@@ -524,7 +524,7 @@ TEST(NetworkOutputTest, TheNextTracksCoverIsReadWithoutHoldingUpTheStream) {
     std::mutex gate;
     std::condition_variable changed;
     bool asked = false, answer = false;
-    const auto details = [&](const std::wstring& file) {
+    const auto details = [&](const std::filesystem::path& file) {
         if (file == L"second.flac") {
             std::unique_lock lock(gate);
             asked = true;
@@ -1264,7 +1264,7 @@ protected:
     static Command queue(const std::vector<std::filesystem::path>& files) {
         Command replace;
         replace.kind = CommandKind::QueueReplace;
-        for (const auto& file : files) replace.sources.emplace_back(toUtf8(file.wstring()));
+        for (const auto& file : files) replace.sources.emplace_back(utf8Of(file));
         return replace;
     }
 

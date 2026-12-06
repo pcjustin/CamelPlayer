@@ -12,7 +12,7 @@
 #include <filesystem>
 #include <vector>
 
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "ItemsVector.h"
 #include "QueueItem.h"
 #include "Server/Api/ServerApi.h"

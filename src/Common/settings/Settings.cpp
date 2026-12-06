@@ -16,9 +16,9 @@
 #include <sstream>
 #include <thread>
 
+#include "Common/platform/Paths.h"
 #include "Common/util/ChosenDataFolder.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 
 #pragma comment(lib, "shell32.lib")
 
@@ -840,7 +840,7 @@ std::string toJson(const Settings& s) {
     j["shuffle"] = s.shuffle;
     j["repeat"] = kRepeatIds[int(s.repeat)];
     j["dspOrder"] = dspOrderJson(s.dspOrder);
-    j["lastFile"] = toUtf8(s.lastFile);
+    j["lastFile"] = utf8Of(s.lastFile);
     j["wasapi"] = wasapiJson(s.wasapi);
     j["asio"] = asioJson(s.asio);
     j["ks"] = ksJson(s.ks);
@@ -995,7 +995,7 @@ Settings fromJson(const std::string& text) {
     s.shuffle = boolean(j, "shuffle", false);
     s.repeat = repeatFromId(str(j, "repeat", "off"));
     if (j.contains("dspOrder")) readDspOrder(j["dspOrder"], s.dspOrder);
-    s.lastFile = toWide(str(j, "lastFile", ""));
+    s.lastFile = pathFromUtf8(str(j, "lastFile", ""));
     if (j.contains("wasapi") && j["wasapi"].is_object()) readWasapi(j["wasapi"], s.wasapi, s.resampleQuality);
     if (j.contains("asio") && j["asio"].is_object()) readAsio(j["asio"], s.asio, s.resampleQuality);
     if (j.contains("ks") && j["ks"].is_object()) readKs(j["ks"], s.ks, s.resampleQuality);
@@ -1190,7 +1190,7 @@ std::optional<std::string> readWhole(const std::filesystem::path& path) {
             return std::nullopt;
         }
         if (attempt == kOpenAttempts)
-            throw SettingsUnavailableError(toUtf8(path.filename().wstring()) + " cannot be read, and was left as it is");
+            throw SettingsUnavailableError(utf8Of(path.filename()) + " cannot be read, and was left as it is");
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
 }
@@ -1217,7 +1217,7 @@ std::optional<Settings> readSettings(const std::filesystem::path& path, bool mig
     const int schema = parsed.value("schema", 0);
     if (migrate && schema < Settings::kSchemaVersion) {
         // The version that wrote it may refuse the migrated file; going back to it would use this copy.
-        const auto older = std::filesystem::path(path).concat(L".v" + std::to_wstring(schema) + L".bak");
+        const auto older = std::filesystem::path(path).concat(".v" + std::to_string(schema) + ".bak");
         if (std::error_code error;
             !std::filesystem::copy_file(path, older, std::filesystem::copy_options::overwrite_existing, error))
             log::warn("settings: could not keep a copy of schema %d (%s)", schema, error.message().c_str());
@@ -1256,7 +1256,7 @@ Settings readSettingsForTool(const std::filesystem::path& path) {
     } catch (const SettingsUnavailableError&) {
         throw;
     } catch (const std::exception& e) {
-        log::warn("settings: %s cannot be read, defaults used (%s)", toUtf8(path.filename().wstring()).c_str(), e.what());
+        log::warn("settings: %s cannot be read, defaults used (%s)", utf8Of(path.filename()).c_str(), e.what());
         return {};
     }
 }

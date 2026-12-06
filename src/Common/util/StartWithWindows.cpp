@@ -40,8 +40,8 @@ bool disabled(const Keys& keys) {
 
 } // namespace
 
-std::wstring commandFor(const std::wstring& program) {
-    return L"\"" + program + L"\" " + kBackgroundArgument;
+std::wstring commandFor(const std::filesystem::path& program) {
+    return L"\"" + program.native() + L"\" " + kBackgroundArgument;
 }
 
 State state(const Keys& keys) {
@@ -52,7 +52,7 @@ State state(const Keys& keys) {
     return s;
 }
 
-bool enable(const std::wstring& program, const Keys& keys) {
+bool enable(const std::filesystem::path& program, const Keys& keys) {
     const std::wstring command = commandFor(program);
     const LSTATUS status = RegSetKeyValueW(HKEY_CURRENT_USER, keys.run.c_str(), keys.name.c_str(), REG_SZ, command.c_str(),
                                            DWORD((command.size() + 1) * sizeof(wchar_t)));
@@ -68,7 +68,7 @@ bool disable(const Keys& keys) {
     return false;
 }
 
-void follow(const std::wstring& program, const Keys& keys) {
+void follow(const std::filesystem::path& program, const Keys& keys) {
     const State s = state(keys);
     if (s.registered && s.command != commandFor(program)) enable(program, keys);
 }

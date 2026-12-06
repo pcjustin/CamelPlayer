@@ -8,8 +8,8 @@
 #include <string>
 
 #include "Engine/decode/DecoderHost.h"
+#include "Common/platform/Paths.h"
 #include "Engine/Dsp.h"
-#include "Common/util/Text.h"
 
 namespace camel::audio {
 namespace {
@@ -124,7 +124,7 @@ RustSession::RustSession(const std::filesystem::path& path, DecoderKind decoder,
                                      conversion.allowDsd ? 1u : 0u, predecodeSeconds * 1000,    conversion.modulation};
     if (const auto status = camel_engine_create_v1(&config, &engine_); status != CAMEL_ENGINE_OK)
         throw engineError("create", status);
-    const auto utf8 = toUtf8(path.wstring());
+    const auto utf8 = utf8Of(path);
     const auto source = trackSource(utf8, gainDb);
     auto command = nextCommand();
     auto status = camel_engine_load_flac_v1(engine_, &command, &source, abiDecoder(decoderId(decoder)), &host_);
@@ -217,14 +217,14 @@ void RustSession::reportAudible(uint64_t frame) {
 }
 
 bool RustSession::queueNext(const std::filesystem::path& path, DecoderKind decoder, double gainDb, TrackFade fade) {
-    const auto utf8 = toUtf8(path.wstring());
+    const auto utf8 = utf8Of(path);
     const auto source = trackSource(utf8, gainDb, fade);
     const auto command = nextCommand();
     return camel_engine_queue_next_flac_v1(engine_, &command, &source, abiDecoder(decoderId(decoder)), &host_) == CAMEL_ENGINE_OK;
 }
 
 bool RustSession::crossfadeTo(const std::filesystem::path& path, DecoderKind decoder, double gainDb, TrackFade fade) {
-    const auto utf8 = toUtf8(path.wstring());
+    const auto utf8 = utf8Of(path);
     const auto source = trackSource(utf8, gainDb, fade);
     const auto command = nextCommand();
     const auto crossfading = [this](bool on) {

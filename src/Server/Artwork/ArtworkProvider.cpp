@@ -25,6 +25,8 @@
 #include <taglib/tfilestream.h>
 #include <taglib/tvariant.h>
 
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
 
 namespace camel::server {
@@ -175,7 +177,7 @@ public:
     std::vector<ArtworkCandidate> find(const ArtworkQuery& query, const CancellationToken& token) override {
         auto folder = query.albumFolder;
         if (parent_) {
-            if (!isDiscFolderName(folder.filename().wstring())) return {};
+            if (!isDiscFolderName(utf8Of(folder.filename()))) return {};
             folder = folder.parent_path();
         }
         if (auto image = folderImageFile(folder, id(), token)) {
@@ -271,8 +273,8 @@ ArtworkChain localArtworkChain() {
     return chain;
 }
 
-bool isDiscFolderName(std::wstring_view name) {
-    const std::wstring folded = lower(std::wstring(name));
+bool isDiscFolderName(std::string_view name) {
+    const std::wstring folded = lower(toWide(name));
     for (size_t i = 0; i < folded.size(); i++) {
         if (folded[i] == L'碟' && numberFollows(std::wstring_view(folded).substr(i + 1))) return true;
         if (i > 0 && isAsciiLetter(folded[i - 1])) continue;
@@ -284,8 +286,8 @@ bool isDiscFolderName(std::wstring_view name) {
     return false;
 }
 
-std::wstring albumTitleWithoutDiscSuffix(std::wstring_view title) {
-    std::wstring result(title);
+std::string albumTitleWithoutDiscSuffix(std::string_view title) {
+    std::wstring result = toWide(title);
     while (!result.empty() && std::iswspace(result.back())) result.pop_back();
     size_t end = result.size();
     if (end && (result[end - 1] == L')' || result[end - 1] == L']')) --end;
@@ -307,12 +309,12 @@ std::wstring albumTitleWithoutDiscSuffix(std::wstring_view title) {
             break;
         }
     }
-    if (suffix == std::wstring::npos) return result;
+    if (suffix == std::wstring::npos) return toUtf8(result);
     while (suffix && std::iswspace(result[suffix - 1])) --suffix;
     if (suffix && (result[suffix - 1] == L'(' || result[suffix - 1] == L'[')) --suffix;
     result.resize(suffix);
     while (!result.empty() && std::iswspace(result.back())) result.pop_back();
-    return result;
+    return toUtf8(result);
 }
 
 } // namespace camel::server

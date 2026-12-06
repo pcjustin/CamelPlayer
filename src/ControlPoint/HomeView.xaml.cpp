@@ -25,7 +25,7 @@
 #include "TrimmedText.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;

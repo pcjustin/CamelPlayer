@@ -8,7 +8,7 @@
 
 #include <algorithm>
 
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "Engine/decode/Id3Tags.h"
 
 namespace camel::audio {

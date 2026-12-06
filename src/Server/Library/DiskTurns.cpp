@@ -22,8 +22,8 @@ DiskTurns::Drive& DiskTurns::drive(const std::filesystem::path& file) {
 
 namespace {
 
-std::wstring folded(const std::filesystem::path& path) {
-    auto text = path.wstring();
+std::filesystem::path folded(const std::filesystem::path& path) {
+    auto text = path.native();
     std::ranges::transform(text, text.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
     while (text.size() > 1 && text.back() == L'\\') text.pop_back();
     return text;
@@ -41,10 +41,12 @@ void DiskTurns::choose(const std::filesystem::path& root, std::optional<bool> on
 
 bool DiskTurns::seeks(const std::filesystem::path& file) {
     {
-        const auto text = folded(file);
+        const auto text = folded(file).native();
         std::lock_guard lock(mutex_);
-        for (const auto& [root, oneAtATime] : chosen_)
-            if (text.starts_with(root) && (text.size() == root.size() || text[root.size()] == L'\\')) return oneAtATime;
+        for (const auto& [root, oneAtATime] : chosen_) {
+            const auto& prefix = root.native();
+            if (text.starts_with(prefix) && (text.size() == prefix.size() || text[prefix.size()] == L'\\')) return oneAtATime;
+        }
     }
     return drive(file).seeks;
 }

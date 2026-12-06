@@ -14,7 +14,7 @@
 
 #include "ArtworkLoader.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "CreditText.h"
 #include "NowPlaying.h"
 #include "PictureCredit.h"

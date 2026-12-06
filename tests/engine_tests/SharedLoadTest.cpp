@@ -15,7 +15,7 @@ using namespace camel::audio;
 // The rate an engine measured stays while it starts reading, whatever another engine reading elsewhere does meanwhile.
 TEST(SharedLoad, AMeasuredRateOutlastsAnotherReadersTickBeforeItsOwnReadsBegin) {
     const int first = 0, other = 0;
-    const std::wstring share = L"\\\\nas\\measured", elsewhere = L"\\\\nas\\elsewhere";
+    const std::filesystem::path share = L"\\\\nas\\measured", elsewhere = L"\\\\nas\\elsewhere";
     load::setShareRate(share, 5e6);
     load::setShareRead(&other, elsewhere, 1e6);
     ASSERT_TRUE(load::shareRate(share));

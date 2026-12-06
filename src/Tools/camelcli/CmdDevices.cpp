@@ -18,7 +18,7 @@
 #include "OutputBridge/CaptureOutput.h"
 #include "Tools/testaudio/TestAudio.h"
 #include "Server/Playback/LocalServer.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 
 using namespace camel;
 using namespace camel::audio;
@@ -43,23 +43,23 @@ const char* decoderLabel(const Settings& s, const std::filesystem::path& file) {
 // Applies --backend/--decoder/--device/--ks-mode/--format/--buffer options on top of the saved settings.
 Settings settingsFromArgs(const Args& args) {
     Settings s = readSettingsForTool(settingsPath());
-    if (auto v = option(args, L"--backend")) {
-        if (!backendFromId(toUtf8(*v), s.backend)) throw std::runtime_error("unknown backend");
+    if (auto v = option(args, "--backend")) {
+        if (!backendFromId(*v, s.backend)) throw std::runtime_error("unknown backend");
     }
-    if (auto v = option(args, L"--decoder")) {
+    if (auto v = option(args, "--decoder")) {
         DecoderKind decoder = DecoderKind::Sndfile;
-        if (!decoderFromId(toUtf8(*v), decoder)) throw std::runtime_error("unknown decoder");
+        if (!decoderFromId(*v, decoder)) throw std::runtime_error("unknown decoder");
         for (const auto format : kAllFormats) // every format this decoder reads
             if (supports(format, decoder)) s.decoderByFormat[format] = decoder;
     }
-    if (auto v = option(args, L"--device")) {
+    if (auto v = option(args, "--device")) {
         if (s.backend != Backend::Wasapi && s.backend != Backend::Asio && s.backend != Backend::Ks)
             throw std::runtime_error("--device works with --backend wasapi, asio or ks");
         // index into the backend's device list, or a raw id
         std::vector<DeviceEntry> list = s.backend == Backend::Wasapi ? listWasapiDevices()
                                         : s.backend == Backend::Asio ? listAsioDrivers()
                                                                      : listKsPins();
-        std::string id = *v == L"default" ? "" : toUtf8(*v); // "default": follow the Windows default (WASAPI)
+        std::string id = *v == "default" ? "" : *v; // "default": follow the Windows default (WASAPI)
         const auto digit = [](unsigned char c) { return std::isdigit(c) != 0; };
         if (!id.empty() && std::all_of(id.begin(), id.end(), digit) && std::stoul(id) < list.size()) id = list[std::stoul(id)].id;
         if (s.backend == Backend::Wasapi)
@@ -69,46 +69,44 @@ Settings settingsFromArgs(const Args& args) {
         else
             s.ks.deviceId = id;
     }
-    if (auto v = option(args, L"--ks-mode")) {
-        std::string m = toUtf8(*v);
+    if (auto v = option(args, "--ks-mode")) {
+        const std::string& m = *v;
         s.ks.mode = m == "rtevent"    ? KsMode::WaveRtEvent
                     : m == "rtpoll"   ? KsMode::WaveRtPoll
                     : m == "standard" ? KsMode::Standard
                                       : KsMode::Auto;
     }
-    if (auto v = option(args, L"--wasapi-poll")) s.wasapi.eventDriven = *v != L"1";
-    if (auto v = option(args, L"--shared")) s.wasapi.shared = *v == L"1";
-    if (auto v = option(args, L"--convert")) s.convertWhenUnsupported = *v == L"1";
-    if (auto v = option(args, L"--dsd")) {
-        const DsdOutput d = *v == L"dop" ? DsdOutput::Dop : *v == L"pcm" ? DsdOutput::Pcm : DsdOutput::Native;
+    if (auto v = option(args, "--wasapi-poll")) s.wasapi.eventDriven = *v != "1";
+    if (auto v = option(args, "--shared")) s.wasapi.shared = *v == "1";
+    if (auto v = option(args, "--convert")) s.convertWhenUnsupported = *v == "1";
+    if (auto v = option(args, "--dsd")) {
+        const DsdOutput d = *v == "dop" ? DsdOutput::Dop : *v == "pcm" ? DsdOutput::Pcm : DsdOutput::Native;
         s.asio.dsdOutput = d;
         s.ks.dsdOutput = s.wasapi.dsdOutput = d == DsdOutput::Pcm ? d : DsdOutput::Dop;
     }
-    if (auto v = option(args, L"--dsd-rate")) s.wasapi.dsdPcmRate = s.asio.dsdPcmRate = s.ks.dsdPcmRate = std::stoul(*v);
-    if (auto v = option(args, L"--convert-dsd")) s.convertDsdWhenUnsupported = *v == L"1";
-    if (auto v = option(args, L"--format")) {
-        auto t = sampleTypeFromId(toUtf8(*v));
+    if (auto v = option(args, "--dsd-rate")) s.wasapi.dsdPcmRate = s.asio.dsdPcmRate = s.ks.dsdPcmRate = std::stoul(*v);
+    if (auto v = option(args, "--convert-dsd")) s.convertDsdWhenUnsupported = *v == "1";
+    if (auto v = option(args, "--format")) {
+        auto t = sampleTypeFromId(*v);
         s.wasapi.sampleType = t;
         s.ks.sampleType = t;
     }
-    if (auto v = option(args, L"--rate")) s.wasapi.fixedRate = s.asio.fixedRate = s.ks.fixedRate = std::stoul(*v);
-    if (auto v = option(args, L"--poll-buffer")) s.wasapi.pollBufferMs = std::stod(*v);
-    if (auto v = option(args, L"--mmcss")) {
-        const MmcssTask t = *v == L"playback"   ? MmcssTask::Playback
-                            : *v == L"disabled" ? MmcssTask::Disabled
-                                                : MmcssTask::ProAudio;
+    if (auto v = option(args, "--rate")) s.wasapi.fixedRate = s.asio.fixedRate = s.ks.fixedRate = std::stoul(*v);
+    if (auto v = option(args, "--poll-buffer")) s.wasapi.pollBufferMs = std::stod(*v);
+    if (auto v = option(args, "--mmcss")) {
+        const MmcssTask t = *v == "playback" ? MmcssTask::Playback : *v == "disabled" ? MmcssTask::Disabled : MmcssTask::ProAudio;
         s.wasapi.mmcssTask = s.ks.mmcssTask = t;
     }
-    if (auto v = option(args, L"--mmcss-priority")) {
-        const MmcssPriority p = *v == L"normal"     ? MmcssPriority::Normal
-                                : *v == L"critical" ? MmcssPriority::Critical
-                                                    : MmcssPriority::High;
+    if (auto v = option(args, "--mmcss-priority")) {
+        const MmcssPriority p = *v == "normal"     ? MmcssPriority::Normal
+                                : *v == "critical" ? MmcssPriority::Critical
+                                                   : MmcssPriority::High;
         s.wasapi.mmcssPriority = s.ks.mmcssPriority = p;
     }
     for (PlaybackTiming* t : {&s.wasapi.timing, &s.asio.timing, &s.ks.timing}) {
-        if (auto v = option(args, L"--predecode")) t->predecodeSeconds = std::stoul(*v);
-        if (auto v = option(args, L"--silence")) t->formatChangeSilenceMs = std::stoul(*v);
-        if (auto v = option(args, L"--release")) t->releaseAfterPauseSeconds = std::stoul(*v);
+        if (auto v = option(args, "--predecode")) t->predecodeSeconds = std::stoul(*v);
+        if (auto v = option(args, "--silence")) t->formatChangeSilenceMs = std::stoul(*v);
+        if (auto v = option(args, "--release")) t->releaseAfterPauseSeconds = std::stoul(*v);
     }
     return s;
 }
@@ -150,15 +148,16 @@ int cmdPlay(const Args& args) {
         return 2;
     }
     Settings s = settingsFromArgs(args);
-    std::printf("backend %s, decoder %s\n", backendName(s.backend), decoderLabel(s, files[0]));
+    const auto file = pathFromUtf8(files[0]);
+    std::printf("backend %s, decoder %s\n", backendName(s.backend), decoderLabel(s, file));
     PlaybackEngine engine(s);
-    engine.openAndPlay(files[0]);
+    engine.openAndPlay(file);
     engine.waitIdle();
-    if (auto v = option(args, L"--seek")) {
+    if (auto v = option(args, "--seek")) {
         auto snap = engine.snapshot();
         if (snap.source) engine.seek(secondsToFrames(std::stod(*v), snap.source->sampleRate));
     }
-    double limit = option(args, L"--seconds") ? std::stod(*option(args, L"--seconds")) : 1e9;
+    double limit = option(args, "--seconds") ? std::stod(*option(args, "--seconds")) : 1e9;
     auto t0 = GetTickCount64();
     EngineSnapshot snap;
     for (;;) {
@@ -216,13 +215,13 @@ int cmdPlayQueue(const Args& args) {
         return 2;
     }
     const Settings s = settingsFromArgs(args);
-    std::printf("backend %s, decoder %s\n", backendName(s.backend), decoderLabel(s, files[0]));
+    std::printf("backend %s, decoder %s\n", backendName(s.backend), decoderLabel(s, pathFromUtf8(files[0])));
     std::atomic<int> opens = 0;
     server::LocalServer server(
         s, {}, [&](const Settings& settings) { return std::make_unique<CountingOutput>(createOutput(settings), opens); });
     server::Command queue;
     queue.kind = server::CommandKind::QueueReplace;
-    for (const auto& file : files) queue.sources.emplace_back(toUtf8(std::filesystem::absolute(file).wstring()));
+    for (const auto& file : files) queue.sources.emplace_back(utf8Of(std::filesystem::absolute(pathFromUtf8(file))));
     server.submit(std::move(queue));
     server.waitIdle();
     const auto entries = server.snapshot().queue.entries;
@@ -259,8 +258,8 @@ int cmdCapture(const Args& args) {
     }
     Settings s = settingsFromArgs(args);
     std::vector<SampleType> accept;
-    if (auto v = option(args, L"--accept")) {
-        std::string list = toUtf8(*v);
+    if (auto v = option(args, "--accept")) {
+        const std::string& list = *v;
         size_t at = 0;
         while (at <= list.size()) {
             size_t comma = list.find(',', at);
@@ -270,11 +269,12 @@ int cmdCapture(const Args& args) {
         }
     }
     CaptureOptions co;
-    co.file = pos[1];
+    const auto file = pathFromUtf8(pos[0]);
+    co.file = pathFromUtf8(pos[1]);
     if (!accept.empty())
         co.accepts = [accept](const DeviceFormat& f) { return std::find(accept.begin(), accept.end(), f.type) != accept.end(); };
     PlaybackEngine engine(s, [&](const Settings&) { return createCaptureOutput(co); });
-    engine.openAndPlay(pos[0]);
+    engine.openAndPlay(file);
     engine.waitIdle();
     engine.waitForState(PlayState::Stopped, std::chrono::minutes(10));
     auto snap = engine.snapshot();
@@ -283,7 +283,7 @@ int cmdCapture(const Args& args) {
         return 1;
     }
     // The format the engine picked is not in the snapshot after the stream closed; recompute it.
-    auto ref = testaudio::referenceDecode(pos[0]);
+    auto ref = testaudio::referenceDecode(file);
     if (!ref.error.empty()) {
         std::printf("reference decode: %s\n", ref.error.c_str());
         return 1;
@@ -292,7 +292,7 @@ int cmdCapture(const Args& args) {
         std::puts("reference decode: STREAMINFO MD5 mismatch");
         return 1;
     }
-    std::ifstream in(pos[1], std::ios::binary);
+    std::ifstream in(co.file, std::ios::binary);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
     SampleType type = SampleType::Int32;
     for (SampleType t : {SampleType::Int16, SampleType::Int24, SampleType::Int24In32, SampleType::Int32}) {
@@ -305,32 +305,31 @@ int cmdCapture(const Args& args) {
     std::vector<int32_t> got(count);
     unpackSamples(bytes.data(), count, ref.info.bitsPerSample, type, got.data());
     bool same = got == ref.samples;
-    std::printf("%s: %s via %s as %s, %zu samples captured, reference %zu -> %s\n", toUtf8(pos[0]).c_str(),
-                decoderLabel(s, pos[0]), "capture", sampleTypeName(type), count, ref.samples.size(),
-                same ? "BIT-IDENTICAL" : "DIFFERENT");
+    std::printf("%s: %s via %s as %s, %zu samples captured, reference %zu -> %s\n", pos[0].c_str(), decoderLabel(s, file),
+                "capture", sampleTypeName(type), count, ref.samples.size(), same ? "BIT-IDENTICAL" : "DIFFERENT");
     return same ? 0 : 1;
 }
 
 int cmdGenTestAudio(const Args& args) {
-    if (auto db = option(args, L"--tone")) { // gen-test-audio <dir> --tone -40 --rate 96000 --bits 24
+    if (auto db = option(args, "--tone")) { // gen-test-audio <dir> --tone -40 --rate 96000 --bits 24
         auto pos = positional(args);
-        std::filesystem::path dir = pos.empty() ? std::filesystem::path(L"build\\testaudio") : std::filesystem::path(pos[0]);
+        std::filesystem::path dir = pos.empty() ? std::filesystem::path(L"build\\testaudio") : pathFromUtf8(pos[0]);
         testaudio::GenSpec s{"", 96000, 24, 2, 10.0};
         s.toneDb = std::stod(*db);
-        if (auto v = option(args, L"--rate")) s.sampleRate = uint32_t(std::stoul(*v));
-        if (auto v = option(args, L"--bits")) s.bits = uint32_t(std::stoul(*v));
-        if (auto v = option(args, L"--seconds")) s.seconds = std::stod(*v);
+        if (auto v = option(args, "--rate")) s.sampleRate = uint32_t(std::stoul(*v));
+        if (auto v = option(args, "--bits")) s.bits = uint32_t(std::stoul(*v));
+        if (auto v = option(args, "--seconds")) s.seconds = std::stod(*v);
         s.name = "tone" + std::to_string(int(s.toneDb)) + "dB-" + std::to_string(s.bits) + "-" + std::to_string(s.sampleRate);
         auto p = dir / (s.name + ".flac");
         testaudio::writeFlac(p, s);
-        std::printf("%s\n", toUtf8(p.wstring()).c_str());
+        std::printf("%s\n", utf8Of(p).c_str());
         return 0;
     }
     auto pos = positional(args);
-    std::filesystem::path dir = pos.empty() ? std::filesystem::path(L"build\\testaudio") : std::filesystem::path(pos[0]);
-    double seconds = option(args, L"--seconds") ? std::stod(*option(args, L"--seconds")) : 10.0;
+    std::filesystem::path dir = pos.empty() ? std::filesystem::path(L"build\\testaudio") : pathFromUtf8(pos[0]);
+    double seconds = option(args, "--seconds") ? std::stod(*option(args, "--seconds")) : 10.0;
     for (auto& p : testaudio::generateAll(dir, seconds))
-        std::printf("%s  %llu bytes\n", toUtf8(p.wstring()).c_str(), (unsigned long long)std::filesystem::file_size(p));
+        std::printf("%s  %llu bytes\n", utf8Of(p).c_str(), (unsigned long long)std::filesystem::file_size(p));
     return 0;
 }
 
@@ -341,21 +340,21 @@ int cmdSplitFlac(const Args& args) {
         std::puts("usage: split-flac <file.flac> <parts> <dir>");
         return 2;
     }
-    const auto reference = testaudio::referenceDecode(pos[0]);
+    const auto reference = testaudio::referenceDecode(pathFromUtf8(pos[0]));
     if (!reference.error.empty()) throw std::runtime_error("cannot decode: " + reference.error);
     const size_t parts = std::stoul(pos[1]);
     const size_t channels = reference.info.channels;
     const size_t frames = reference.samples.size() / channels;
     if (!parts || parts > frames) throw std::runtime_error("invalid part count");
-    const std::filesystem::path dir(pos[2]);
-    const auto stem = std::filesystem::path(pos[0]).stem().wstring();
+    const std::filesystem::path dir = pathFromUtf8(pos[2]);
+    const auto stem = utf8Of(pathFromUtf8(pos[0]).stem());
     for (size_t i = 0; i < parts; ++i) {
         const size_t first = frames * i / parts, last = frames * (i + 1) / parts;
         const std::vector<int32_t> part(reference.samples.begin() + std::ptrdiff_t(first * channels),
                                         reference.samples.begin() + std::ptrdiff_t(last * channels));
-        const auto path = dir / (stem + L"-part" + std::to_wstring(i + 1) + L".flac");
+        const auto path = dir / pathFromUtf8(stem + "-part" + std::to_string(i + 1) + ".flac");
         testaudio::writeFlacSamples(path, part, reference.info.sampleRate, reference.info.bitsPerSample, uint32_t(channels));
-        std::printf("%s  %.2f s\n", toUtf8(path.wstring()).c_str(), double(last - first) / reference.info.sampleRate);
+        std::printf("%s  %.2f s\n", utf8Of(path).c_str(), double(last - first) / reference.info.sampleRate);
     }
     return 0;
 }

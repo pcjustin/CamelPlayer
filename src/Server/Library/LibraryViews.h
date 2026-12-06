@@ -226,7 +226,7 @@ int64_t albumsMergedInto(const LibraryStore& store, int64_t album);
 // Whether tracks were split from `album`, or `album` holds tracks split from another (OP-R138).
 bool albumHasSplit(const LibraryStore& store, int64_t album);
 // A title as merge suggestions compare it: lowercased, a disc number and bracketed notes left out.
-std::wstring mergeTitle(std::wstring_view title);
+std::string mergeTitle(std::string_view title);
 // The paths of the albums' tracks, album after album, each in albumDetail's order.
 std::vector<std::string> albumTrackPaths(const LibraryStore& store, const std::vector<int64_t>& albums,
                                          const CancellationToken& token = {});

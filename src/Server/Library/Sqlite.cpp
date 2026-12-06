@@ -8,7 +8,7 @@
 
 #include <utility>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 
 namespace camel::server::sqlite {
 namespace {
@@ -101,12 +101,12 @@ std::vector<uint8_t> Statement::blob(int column) const {
 
 Database::Database(const std::filesystem::path& path, Mode mode) {
     const int flags = mode == Mode::ReadOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
-    const int code = sqlite3_open_v2(toUtf8(path.wstring()).c_str(), &db_, flags | SQLITE_OPEN_NOMUTEX, nullptr);
+    const int code = sqlite3_open_v2(utf8Of(path).c_str(), &db_, flags | SQLITE_OPEN_NOMUTEX, nullptr);
     if (code != SQLITE_OK) {
         const std::string message = db_ ? sqlite3_errmsg(db_) : sqlite3_errstr(code);
         sqlite3_close(db_);
         db_ = nullptr;
-        throw Error(code, "open " + toUtf8(path.wstring()) + ": " + message);
+        throw Error(code, "open " + utf8Of(path) + ": " + message);
     }
     sqlite3_extended_result_codes(db_, 1);
     sqlite3_busy_timeout(db_, 5000);

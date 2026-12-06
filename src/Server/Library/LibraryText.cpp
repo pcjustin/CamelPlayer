@@ -13,7 +13,8 @@
 #include <stdexcept>
 #include <utility>
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Server/Library/Sqlite.h"
 #include "Server/Library/LibraryStore.h"
 
@@ -37,7 +38,7 @@ std::string converterConfig() {
     const DWORD count = GetModuleFileNameW(nullptr, executable.data(), DWORD(executable.size()));
     if (!count || count >= executable.size()) throw std::runtime_error("cannot locate OpenCC dictionaries");
     executable.resize(count);
-    return toUtf8((std::filesystem::path(executable).parent_path() / L"opencc" / L"t2s.json").wstring());
+    return utf8Of(std::filesystem::path(executable).parent_path() / L"opencc" / L"t2s.json");
 }
 
 std::wstring withoutNoncharacters(std::wstring_view text) {
@@ -150,10 +151,10 @@ std::string librarySortSource(const std::string& tag, const std::string& name) {
     return blank || garbled ? name : tag;
 }
 
-std::vector<uint8_t> librarySortKey(std::string_view text, std::wstring_view locale) {
-    const std::wstring name(locale);
-    if (name != L"zh-TW" && name != L"zh-TW_pronun") throw std::invalid_argument("unsupported library sort locale");
-    const auto wide = toWide(std::string(text));
+std::vector<uint8_t> librarySortKey(std::string_view text, std::string_view locale) {
+    if (locale != "zh-TW" && locale != "zh-TW_pronun") throw std::invalid_argument("unsupported library sort locale");
+    const auto wide = toWide(text);
+    const auto name = toWide(locale);
     const int count = LCMapStringEx(name.c_str(), LCMAP_SORTKEY, wide.c_str(), -1, nullptr, 0, nullptr, nullptr, 0);
     if (!count) throw std::invalid_argument("unsupported library sort locale");
     std::vector<uint8_t> key(size_t(count), 0);
@@ -163,21 +164,21 @@ std::vector<uint8_t> librarySortKey(std::string_view text, std::wstring_view loc
     return key;
 }
 
-std::vector<uint8_t> libraryNlsVersion(std::wstring_view locale) {
+std::vector<uint8_t> libraryNlsVersion(std::string_view locale) {
     NLSVERSIONINFOEX version{};
     version.dwNLSVersionInfoSize = sizeof(version);
-    const std::wstring name(locale);
-    if (name != L"zh-TW" && name != L"zh-TW_pronun") throw std::invalid_argument("unsupported library sort locale");
-    if (!GetNLSVersionEx(COMPARE_STRING, name.c_str(), &version)) throw std::invalid_argument("unsupported library sort locale");
+    if (locale != "zh-TW" && locale != "zh-TW_pronun") throw std::invalid_argument("unsupported library sort locale");
+    if (!GetNLSVersionEx(COMPARE_STRING, toWide(locale).c_str(), &version))
+        throw std::invalid_argument("unsupported library sort locale");
     const auto* bytes = reinterpret_cast<const uint8_t*>(&version);
     return {bytes, bytes + sizeof(version)};
 }
 
-void updateLibraryTrackText(sqlite::Database& db, int64_t track, std::wstring_view locale) {
-    std::wstring selected(locale);
+void updateLibraryTrackText(sqlite::Database& db, int64_t track, std::string_view locale) {
+    std::string selected(locale);
     if (selected.empty()) {
         auto state = db.prepare("SELECT value FROM app_state WHERE key='sort_locale'");
-        selected = state.step() ? toWide(state.text(0)) : L"zh-TW";
+        selected = state.step() ? state.text(0) : "zh-TW";
     }
     auto row = db.prepare("SELECT coalesce(title,''),coalesce(album,''),coalesce(artist,''),"
                           "coalesce(title_sort_tag,''),coalesce(album_sort_tag,''),coalesce(artist_sort_tag,'') FROM tracks "
@@ -206,11 +207,11 @@ void updateLibraryTrackText(sqlite::Database& db, int64_t track, std::wstring_vi
     }
 }
 
-void updateLibraryAlbumText(sqlite::Database& db, int64_t id, std::wstring_view locale) {
-    std::wstring selected(locale);
+void updateLibraryAlbumText(sqlite::Database& db, int64_t id, std::string_view locale) {
+    std::string selected(locale);
     if (selected.empty()) {
         auto state = db.prepare("SELECT value FROM app_state WHERE key='sort_locale'");
-        selected = state.step() ? toWide(state.text(0)) : L"zh-TW";
+        selected = state.step() ? state.text(0) : "zh-TW";
     }
     auto album =
         db.prepare("SELECT title,coalesce(album_artist,''),coalesce(album_sort_tag,''),coalesce(album_artist_sort_tag,'') "
@@ -230,11 +231,11 @@ void updateLibraryAlbumText(sqlite::Database& db, int64_t id, std::wstring_view 
     }
 }
 
-LibraryTextIndex::LibraryTextIndex(LibraryStore& store, std::function<std::vector<uint8_t>(std::wstring_view)> version)
+LibraryTextIndex::LibraryTextIndex(LibraryStore& store, std::function<std::vector<uint8_t>(std::string_view)> version)
     : store_(store), version_(std::move(version)) {
     auto db = store_.openReader();
     auto state = db.prepare("SELECT value FROM app_state WHERE key='sort_locale'");
-    requested_ = state.step() ? toWide(state.text(0)) : L"zh-TW";
+    requested_ = state.step() ? state.text(0) : "zh-TW";
     libraryNlsVersion(requested_);
     worker_ = std::jthread([this](std::stop_token stop) { run(std::move(stop)); });
 }
@@ -244,7 +245,7 @@ LibraryTextIndex::~LibraryTextIndex() {
     worker_.join();
 }
 
-void LibraryTextIndex::setLocale(std::wstring locale) {
+void LibraryTextIndex::setLocale(std::string locale) {
     libraryNlsVersion(locale);
     {
         std::lock_guard lock(mutex_);
@@ -264,7 +265,7 @@ void LibraryTextIndex::waitIdle() {
 void LibraryTextIndex::run(std::stop_token stop) {
     SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
     for (;;) {
-        std::wstring locale;
+        std::string locale;
         uint64_t generation;
         {
             std::unique_lock lock(mutex_);
@@ -285,7 +286,7 @@ void LibraryTextIndex::run(std::stop_token stop) {
             const auto version = version_(locale);
             // The "tags" part rebuilds the keys once when they gain a source: sort tags garbled into question marks (3),
             // the album artists' keys (4).
-            std::string signature = toUtf8(locale) + ":tags4:";
+            std::string signature = locale + ":tags4:";
             constexpr char hex[] = "0123456789abcdef";
             for (auto byte : version) {
                 signature += hex[byte >> 4];
@@ -300,7 +301,7 @@ void LibraryTextIndex::run(std::stop_token stop) {
                     if (rebuild) db.exec("DELETE FROM app_state WHERE key='sort_version'");
                     db.prepare("INSERT INTO app_state(key,value) VALUES('sort_locale',?) ON CONFLICT(key) DO UPDATE SET "
                                "value=excluded.value")
-                        .bind(1, toUtf8(locale))
+                        .bind(1, locale)
                         .run();
                 })
                 .get();

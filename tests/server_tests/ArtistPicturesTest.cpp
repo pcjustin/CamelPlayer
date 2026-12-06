@@ -20,7 +20,7 @@
 #include <regex>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Artwork/ArtworkCache.h"
 #include "Server/Library/ArtistPictures.h"
 #include "Server/Library/LibraryScanner.h"
@@ -567,11 +567,9 @@ TEST_F(ArtistPicturesTest, PrefersTheUsersOwnPictureAndAFolderPictureOverTheInte
     store
         ->write([&](sqlite::Database& db) {
             db.exec("INSERT INTO roots(id,path,added,online) VALUES(1,'c:\\m',0,1);");
-            db.prepare("INSERT INTO folders(id,root_id,path,name) VALUES(1,1,?,'Amy')")
-                .bind(1, camel::toUtf8(folder.wstring()))
-                .run();
+            db.prepare("INSERT INTO folders(id,root_id,path,name) VALUES(1,1,?,'Amy')").bind(1, camel::utf8Of(folder)).run();
             db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(1,1,1,?,'image',1,1,1)")
-                .bind(1, camel::toUtf8((folder / "artist.jpg").wstring()))
+                .bind(1, camel::utf8Of(folder / "artist.jpg"))
                 .run();
         })
         .get();

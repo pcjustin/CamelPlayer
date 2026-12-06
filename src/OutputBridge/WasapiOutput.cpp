@@ -23,7 +23,7 @@
 #include "OutputBridge/WaveFormat.h"
 #include "OutputBridge/GuidText.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "OutputBridge/Mmcss.h"
 #include "OutputBridge/OutputChoices.h"
 #include "OutputBridge/PaceCheck.h"

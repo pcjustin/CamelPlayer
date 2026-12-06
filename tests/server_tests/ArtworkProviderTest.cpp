@@ -11,7 +11,6 @@
 #include <string>
 #include <vector>
 
-#include "Common/util/Text.h"
 #include "Server/Artwork/ArtworkProvider.h"
 #include "TestUtil.h"
 
@@ -142,10 +141,10 @@ TEST(ArtworkProvider, NetworkProvidersRunOnlyWhenAllowedAndFailuresAreSkipped) {
 }
 
 TEST(ArtworkProvider, DiscFolderNames) {
-    for (const wchar_t* name : {L"CD1", L"cd 2", L"Disc 03", L"disk2", L"Album (CD 1)", L"碟1", L"碟 02", L"[Disc1]"})
-        EXPECT_TRUE(isDiscFolderName(name)) << camel::toUtf8(name);
-    for (const wchar_t* name : {L"ABCD1", L"Discography", L"Bonus", L"CD", L"碟", L"Disco 2", L"Bucd 3"})
-        EXPECT_FALSE(isDiscFolderName(name)) << camel::toUtf8(name);
+    for (const char* name : {"CD1", "cd 2", "Disc 03", "disk2", "Album (CD 1)", "碟1", "碟 02", "[Disc1]"})
+        EXPECT_TRUE(isDiscFolderName(name)) << name;
+    for (const char* name : {"ABCD1", "Discography", "Bonus", "CD", "碟", "Disco 2", "Bucd 3"})
+        EXPECT_FALSE(isDiscFolderName(name)) << name;
 }
 
 TEST(ArtworkProvider, ChildCancellationDoesNotCancelItsParentOrSiblings) {
@@ -161,9 +160,9 @@ TEST(ArtworkProvider, ChildCancellationDoesNotCancelItsParentOrSiblings) {
 }
 
 TEST(ArtworkProvider, AlbumDiscSuffixIsRemovedOnlyAtEnd) {
-    EXPECT_EQ(albumTitleWithoutDiscSuffix(L"Album CD1"), L"Album");
-    EXPECT_EQ(albumTitleWithoutDiscSuffix(L"Album [Disc 2]"), L"Album");
-    EXPECT_EQ(albumTitleWithoutDiscSuffix(L"Album (碟3)"), L"Album");
-    EXPECT_EQ(albumTitleWithoutDiscSuffix(L"Album Discography"), L"Album Discography");
-    EXPECT_EQ(albumTitleWithoutDiscSuffix(L"CD1 Album"), L"CD1 Album");
+    EXPECT_EQ(albumTitleWithoutDiscSuffix("Album CD1"), "Album");
+    EXPECT_EQ(albumTitleWithoutDiscSuffix("Album [Disc 2]"), "Album");
+    EXPECT_EQ(albumTitleWithoutDiscSuffix("Album (碟3)"), "Album");
+    EXPECT_EQ(albumTitleWithoutDiscSuffix("Album Discography"), "Album Discography");
+    EXPECT_EQ(albumTitleWithoutDiscSuffix("CD1 Album"), "CD1 Album");
 }

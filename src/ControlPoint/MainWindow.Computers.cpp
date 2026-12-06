@@ -20,7 +20,7 @@
 #include "UiText.h"
 #include "Common/util/Log.h"
 #include "Common/util/StartWithWindows.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "Server/Network/Firewall.h"
 #include "Server/Remote/Discovery.h"
 #include "Server/Remote/RemoteAccess.h"

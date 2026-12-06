@@ -16,8 +16,8 @@
 #include <thread>
 #include <vector>
 
+#include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 #include "Server/Network/SocketWait.h"
 #include "Server/Support/Http.h"
 
@@ -218,7 +218,7 @@ struct Body {
 
 class NetworkOutput final : public audio::IOutput {
 public:
-    NetworkOutput(std::unique_ptr<StreamPlayer> player, std::function<TrackDetails(const std::wstring&)> details,
+    NetworkOutput(std::unique_ptr<StreamPlayer> player, std::function<TrackDetails(const std::filesystem::path&)> details,
                   std::function<void(const PlayerEvent&)> follow, NetworkOutputOptions options)
         : player_(std::move(player)), details_(std::move(details)), follow_(std::move(follow)), options_(options) {
         readCapabilities();
@@ -559,7 +559,7 @@ private:
     }
 
     // The cover's read and scaling take up to seconds from a NAS, so this is called without the lock.
-    TrackDetails detailsOf(const std::wstring& file) const { return details_ ? details_(file) : TrackDetails{}; }
+    TrackDetails detailsOf(const std::filesystem::path& file) const { return details_ ? details_(file) : TrackDetails{}; }
 
     _Requires_lock_held_(mutex_) Body makeBody(const StreamTrack& track, const TrackDetails& details) {
         Body body;
@@ -1016,7 +1016,7 @@ private:
     _Requires_lock_held_(mutex_) void finish(Body& body) {
         if (body.complete) return;
         if (body.lengthKnown && format_.type == SampleType::Dsd8 && body.framesWritten < body.totalFrames) {
-            log::info("network player: %s ended %llu frames short of its length", toUtf8(body.track.file).c_str(),
+            log::info("network player: %s ended %llu frames short of its length", utf8Of(body.track.file).c_str(),
                       static_cast<unsigned long long>(body.totalFrames - body.framesWritten));
             for (uint64_t frame = body.framesWritten; frame < body.totalFrames; ++frame) {
                 body.dsfLeft.push_back(kDsfSilence);
@@ -1030,7 +1030,7 @@ private:
             body.retained.insert(body.retained.end(), metadata.begin(), metadata.end());
         }
         if (body.lengthKnown && body.produced() < body.totalBytes) {
-            log::info("network player: %s ended %llu bytes short of its length", toUtf8(body.track.file).c_str(),
+            log::info("network player: %s ended %llu bytes short of its length", utf8Of(body.track.file).c_str(),
                       static_cast<unsigned long long>(body.totalBytes - body.produced()));
             body.retained.resize(body.retained.size() + size_t(body.totalBytes - body.produced()));
         }
@@ -1048,7 +1048,7 @@ private:
 
     WinsockScope winsock_;
     std::unique_ptr<StreamPlayer> player_;
-    std::function<TrackDetails(const std::wstring&)> details_;
+    std::function<TrackDetails(const std::filesystem::path&)> details_;
     std::function<void(const PlayerEvent&)> follow_;
     NetworkOutputOptions options_;
     upnp::PlayerFormats formats_;
@@ -1105,7 +1105,7 @@ private:
 } // namespace
 
 std::unique_ptr<audio::IOutput> createNetworkOutput(upnp::PlayerDescription player,
-                                                    std::function<TrackDetails(const std::wstring&)> details,
+                                                    std::function<TrackDetails(const std::filesystem::path&)> details,
                                                     std::function<void(const PlayerEvent&)> follow,
                                                     NetworkOutputOptions options) {
     return createStreamOutput(std::make_unique<UpnpStreamPlayer>(std::move(player), options.link), std::move(details),
@@ -1113,7 +1113,7 @@ std::unique_ptr<audio::IOutput> createNetworkOutput(upnp::PlayerDescription play
 }
 
 std::unique_ptr<audio::IOutput> createStreamOutput(std::unique_ptr<StreamPlayer> player,
-                                                   std::function<TrackDetails(const std::wstring&)> details,
+                                                   std::function<TrackDetails(const std::filesystem::path&)> details,
                                                    std::function<void(const PlayerEvent&)> follow, NetworkOutputOptions options) {
     return std::make_unique<NetworkOutput>(std::move(player), std::move(details), std::move(follow), options);
 }

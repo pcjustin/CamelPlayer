@@ -14,7 +14,7 @@
 #include <functional>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
 #include "Server/Network/SocketWait.h"
@@ -182,8 +182,8 @@ protected:
         c.kind = CommandKind::QueueReplace;
         c.zone = zone(number);
         const auto track = testutil::generatedFile({"switching-roles-20s", 44100, 16, 2, 20.0});
-        c.sources.emplace_back(toUtf8(track.wstring()));
-        c.sources.emplace_back(toUtf8(track.wstring()));
+        c.sources.emplace_back(utf8Of(track));
+        c.sources.emplace_back(utf8Of(track));
         server.submit(c);
         server.waitIdle();
     }

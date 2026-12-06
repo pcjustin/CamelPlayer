@@ -18,7 +18,7 @@
 #include <utility>
 
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "TrackMarks.h"
 #include "Background.h"
 #include "DialogPlacement.h"

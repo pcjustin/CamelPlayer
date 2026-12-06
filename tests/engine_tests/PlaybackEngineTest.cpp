@@ -140,7 +140,7 @@ TEST_F(EngineStateTest, LoadPublishesMetadataWithoutPlaying) {
     engine->waitIdle();
     const auto snapshot = engine->snapshot();
     EXPECT_EQ(snapshot.state, PlayState::Stopped);
-    EXPECT_EQ(snapshot.file, file.wstring());
+    EXPECT_EQ(snapshot.file, file);
     ASSERT_TRUE(snapshot.source);
     EXPECT_EQ(snapshot.total, 192000u);
     EXPECT_EQ(snapshot.source->bitsPerSample, 24u);
@@ -203,7 +203,7 @@ TEST_F(EngineStateTest, QueuedFileFollowsWithoutReopeningTheDevice) {
         frames += pull(4096);
         engine->waitIdle();
         const auto s = engine->snapshot();
-        if (s.transitions == 1 && s.file == next.wstring()) {
+        if (s.transitions == 1 && s.file == next) {
             EXPECT_EQ(s.queuedFiles, 0u);
             EXPECT_EQ(s.total, 48000u);
             EXPECT_LE(s.position, 48000u);
@@ -255,7 +255,7 @@ TEST(EngineNetworkPlayer, TheTrackBeingLeftShowsItsOwnPositionOnAResampledStream
         std::this_thread::sleep_for(10ms);
     }
     EXPECT_NEAR(double(position), 144000.0, 4.0);
-    EXPECT_EQ(engine.snapshot().file, testutil::testFile("24-96k").wstring()) << "the track being left is still shown";
+    EXPECT_EQ(engine.snapshot().file, testutil::testFile("24-96k")) << "the track being left is still shown";
     engine.stop();
     engine.waitIdle();
 }
@@ -328,7 +328,7 @@ TEST_F(EngineStateTest, QueuedFileOfAnotherContainerFollowsWithoutReopeningTheDe
         frames += pull(4096);
         engine->waitIdle();
         const auto s = engine->snapshot();
-        if (s.transitions == 1 && s.file == next.wstring()) {
+        if (s.transitions == 1 && s.file == next) {
             sawWav = true;
             EXPECT_EQ(s.format, AudioFormat::Wav);
             EXPECT_EQ(s.decoder, DecoderKind::Sndfile);
@@ -385,7 +385,7 @@ TEST_F(EngineStateTest, AManualCrossfadeMakesTheFileCurrentAtOnceAndCountsItFrom
     engine->crossfadeTo(next);
     engine->waitIdle();
     auto s = engine->snapshot();
-    EXPECT_EQ(s.file, next.wstring());
+    EXPECT_EQ(s.file, next);
     EXPECT_EQ(s.position, 0u);
     EXPECT_EQ(s.total, 48000u);
     // The Server picked the file itself: no queued file became audible.
@@ -424,7 +424,7 @@ TEST_F(EngineStateTest, AManualCrossfadeAfterAQueuedTrackStartedWaitsForItsOwnSe
     std::this_thread::sleep_for(300ms);
     engine->crossfadeTo(chosen);
     engine->waitIdle();
-    ASSERT_EQ(engine->snapshot().file, chosen.wstring());
+    ASSERT_EQ(engine->snapshot().file, chosen);
     // 10 ms at a time until the chosen file's position moves.
     size_t pulled = 0;
     while (pulled < 96000 && engine->snapshot().position == 0) {
@@ -455,7 +455,7 @@ TEST_F(EngineStateTest, AChangeDuringALongCrossfadeKeepsTheDeviceFed) {
     engine->crossfadeTo(chosen);
     engine->waitIdle();
     const auto took = std::chrono::steady_clock::now() - started;
-    EXPECT_EQ(engine->snapshot().file, chosen.wstring());
+    EXPECT_EQ(engine->snapshot().file, chosen);
     EXPECT_LT(took, 200ms) << std::chrono::duration<double, std::milli>(took).count() << " ms";
 }
 
@@ -474,18 +474,18 @@ TEST_F(EngineStateTest, AManualCrossfadeTellsAStreamOutputTheTrackThatPlays) {
     const auto next = [&] {
         std::lock_guard lock(probe.renderMutex);
         const auto track = probe.source ? probe.source->nextStreamTrack() : std::nullopt;
-        return track ? track->file : std::wstring();
+        return track ? track->file : std::filesystem::path();
     };
-    ASSERT_EQ(next(), queued.wstring());
+    ASSERT_EQ(next(), queued);
     engine->crossfadeTo(chosen);
     engine->waitIdle();
-    EXPECT_EQ(next(), chosen.wstring()) << "at the crossfade's seam";
+    EXPECT_EQ(next(), chosen) << "at the crossfade's seam";
     ASSERT_GT(pull(96000), 0u); // through the fade
     engine->waitIdle();
-    ASSERT_EQ(engine->snapshot().file, chosen.wstring());
+    ASSERT_EQ(engine->snapshot().file, chosen);
     ASSERT_TRUE(engine->queueNext(later));
     engine->waitIdle();
-    EXPECT_EQ(next(), later.wstring()) << "at the seam after it";
+    EXPECT_EQ(next(), later) << "at the seam after it";
 }
 
 TEST_F(EngineStateTest, AManualChangeDuringACrossfadeFadesOutWhatPlaysWithoutReopening) {
@@ -507,7 +507,7 @@ TEST_F(EngineStateTest, AManualChangeDuringACrossfadeFadesOutWhatPlaysWithoutReo
     engine->crossfadeTo(third);
     engine->waitIdle();
     auto s = engine->snapshot();
-    EXPECT_EQ(s.file, third.wstring());
+    EXPECT_EQ(s.file, third);
     EXPECT_EQ(s.position, 0u);
     size_t frames = 0;
     const auto deadline = std::chrono::steady_clock::now() + 10s;
@@ -532,7 +532,7 @@ TEST_F(EngineStateTest, AManualChangeWithoutCrossfadeOpensTheFileOnTheOpenDevice
     engine->crossfadeTo(next);
     engine->waitIdle();
     const auto s = engine->snapshot();
-    EXPECT_EQ(s.file, next.wstring());
+    EXPECT_EQ(s.file, next);
     EXPECT_EQ(s.state, PlayState::Playing);
     EXPECT_EQ(s.position, 0u);
     EXPECT_EQ(s.transitions, 0u);
@@ -817,7 +817,7 @@ TEST_F(EngineStateTest, MissingNewFileDoesNotPublishPreviousTrackMetadata) {
     const auto snapshot = engine->snapshot();
     EXPECT_EQ(snapshot.state, PlayState::Stopped);
     EXPECT_EQ(snapshot.error, ErrorCode::FileOpen);
-    EXPECT_EQ(snapshot.file, missing.wstring());
+    EXPECT_EQ(snapshot.file, missing);
     EXPECT_FALSE(snapshot.source);
     EXPECT_EQ(snapshot.total, 0u);
     EXPECT_FALSE(snapshot.output);
@@ -1155,7 +1155,7 @@ TEST_F(EngineStateTest, DiscardPreloadsPreservesTheTrackThatJustBecameAudible) {
     ASSERT_EQ(pull(64), 64u);
     engine->discardPreloads();
     const auto current = engine->snapshot();
-    EXPECT_EQ(current.file, next.wstring());
+    EXPECT_EQ(current.file, next);
     EXPECT_EQ(current.position, 64u);
     EXPECT_EQ(current.queuedFiles, 0u);
     EXPECT_EQ(current.state, PlayState::Playing);

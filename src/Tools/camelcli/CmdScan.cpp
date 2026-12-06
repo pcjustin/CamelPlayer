@@ -16,7 +16,7 @@
 #include "Commands.h"
 #include "ScanBenchData.h"
 #include "Common/util/ChosenDataFolder.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Artwork/ArtworkCache.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryStore.h"
@@ -52,10 +52,11 @@ int cmdScanBench(const Args& args) {
         return 2;
     }
     namespace fs = std::filesystem;
-    const fs::path folder = rest[0];
-    const fs::path data = option(args, L"--data").value_or((fs::temp_directory_path() / L"camelcli-scan-bench").wstring());
+    const fs::path folder = camel::pathFromUtf8(rest[0]);
+    const auto dataOption = option(args, "--data");
+    const fs::path data = dataOption ? camel::pathFromUtf8(*dataOption) : fs::temp_directory_path() / L"camelcli-scan-bench";
     if (const auto refused = clearBenchData(data, playerData())) {
-        std::fprintf(stderr, "scan-bench: %s is left as it is: %s\n", camel::toUtf8(data.wstring()).c_str(), refused->c_str());
+        std::fprintf(stderr, "scan-bench: %s is left as it is: %s\n", camel::utf8Of(data).c_str(), refused->c_str());
         return 2;
     }
     const auto started = std::chrono::steady_clock::now();
@@ -74,10 +75,10 @@ int cmdScanBench(const Args& args) {
         std::fflush(stdout);
     };
     // A folder just added is scanned at the scan speed, as is the work following it.
-    const auto speed = option(args, L"--speed").value_or(L"low");
-    store.setScanSpeed(speed == L"high"     ? camel::ScanSpeed::High
-                       : speed == L"medium" ? camel::ScanSpeed::Medium
-                                            : camel::ScanSpeed::Low);
+    const auto speed = option(args, "--speed").value_or("low");
+    store.setScanSpeed(speed == "high"     ? camel::ScanSpeed::High
+                       : speed == "medium" ? camel::ScanSpeed::Medium
+                                           : camel::ScanSpeed::Low);
     step("scan", [&] {
         const auto report = scanner.scan(root);
         auto db = store.openReader();

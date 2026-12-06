@@ -14,8 +14,8 @@
 #include <vector>
 
 #include "Common/DecoderRegistry.h"
+#include "Common/platform/Paths.h"
 #include "Engine/decode/IDecoder.h"
-#include "Common/util/Text.h"
 
 namespace camel::audio {
 namespace {
@@ -61,7 +61,7 @@ int32_t openDecoderHost(void* context, uint32_t kind, const uint8_t* path, uint6
     *outDecoder = nullptr;
     try {
         const std::string_view utf8(reinterpret_cast<const char*>(path), static_cast<size_t>(pathLength));
-        const std::filesystem::path file(toWide(utf8));
+        const std::filesystem::path file = pathFromUtf8(utf8);
         auto* opened = static_cast<OpenedDecoder*>(context);
         auto decoder = opened && opened->decoder && opened->kind == kind && opened->path == file
                            ? std::move(opened->decoder)

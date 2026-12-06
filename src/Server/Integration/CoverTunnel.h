@@ -31,7 +31,7 @@ public:
             "https://github.com/cloudflare/cloudflared/releases/download/2026.10.7/cloudflared-windows-amd64.exe";
         std::string sha256 = "2493dbc168923bb3e59e5e7716f71deced92992eea9acd6e9d74f84ac7751343";
         // The command line running the tunnel to http://127.0.0.1:<port>; tests run a stand-in.
-        std::function<std::wstring(const std::filesystem::path& executable, uint16_t port)> command;
+        std::function<std::string(const std::filesystem::path& executable, uint16_t port)> command;
         std::chrono::milliseconds idle = std::chrono::minutes(10), restart{3000};
     };
     enum class State : uint8_t { Off, Downloading, Starting, Ready, Failed };
@@ -67,7 +67,7 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable_any changed_;
     bool enabled_ = false, playing_ = false, verified_ = false;
-    std::chrono::steady_clock::time_point idleSince_{}, startAt_{};
+    std::chrono::steady_clock::time_point idleSince_, startAt_;
     uint64_t version_ = 0;
     Status status_;
     std::string tunnel_; // https://<name>.trycloudflare.com once cloudflared reports it

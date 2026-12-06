@@ -9,12 +9,12 @@
 
 namespace camelcli {
 
-using Args = std::vector<std::wstring>;
+using Args = std::vector<std::string>;
 
 // Returns the value after `--name`, if present.
-std::optional<std::wstring> option(const Args& args, const wchar_t* name);
-bool flag(const Args& args, const wchar_t* name);
-std::vector<std::wstring> positional(const Args& args);
+std::optional<std::string> option(const Args& args, const char* name);
+bool flag(const Args& args, const char* name);
+std::vector<std::string> positional(const Args& args);
 
 int cmdDecode(const Args& args);
 int cmdListDevices(const Args& args);

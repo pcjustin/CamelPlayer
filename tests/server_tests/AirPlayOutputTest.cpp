@@ -16,7 +16,7 @@
 #include <numbers>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "FakeAirPlayReceiver.h"
 #include "Server/Network/AirPlayFinder.h"
 #include "Server/Network/AirPlayOutput.h"
@@ -81,7 +81,7 @@ private:
     size_t boundary_ = kNoBoundary;
 };
 
-TrackDetails sampleDetails(const std::wstring& file) {
+TrackDetails sampleDetails(const std::filesystem::path& file) {
     return {"Title", "Artist", "Album", file == L"first.flac" ? "jpeg bytes" : ""};
 }
 
@@ -962,7 +962,7 @@ protected:
     static Command queue(const std::vector<std::filesystem::path>& files) {
         Command replace;
         replace.kind = CommandKind::QueueReplace;
-        for (const auto& file : files) replace.sources.emplace_back(toUtf8(file.wstring()));
+        for (const auto& file : files) replace.sources.emplace_back(utf8Of(file));
         return replace;
     }
 
@@ -1781,7 +1781,7 @@ TEST(AirPlayHardware, DISABLED_PlaysToTheDmpA6) {
     // One Play at once: the finder's check of the receiver just chosen no longer makes it fail (OP-R31).
     Command play;
     play.kind = CommandKind::OpenAndPlay;
-    play.source.emplace(toUtf8(file.wstring()));
+    play.source.emplace(utf8Of(file));
     server->submit(std::move(play));
     const bool played =
         waitFor([&] { return server->snapshot().playback.position > 44100 || server->snapshot().playback.error.has_value(); },

@@ -70,7 +70,7 @@ private:
     size_t boundary_ = kNoBoundary;
 };
 
-TrackDetails details(const std::wstring& file) {
+TrackDetails details(const std::filesystem::path& file) {
     return {"Title & <more>", "Artist", "Album", file == L"first.flac" ? "jpeg bytes" : ""};
 }
 

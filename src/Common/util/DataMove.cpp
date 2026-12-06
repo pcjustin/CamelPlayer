@@ -10,9 +10,9 @@
 #include <fstream>
 #include <vector>
 
+#include "Common/platform/Paths.h"
 #include "Common/util/ChosenDataFolder.h"
 #include "Common/util/FolderWalk.h"
-#include "Common/util/Text.h"
 
 #pragma comment(lib, "shlwapi.lib")
 
@@ -45,7 +45,7 @@ bool empty(const fs::path& folder) {
 }
 
 std::string systemError(const char* what, const fs::path& path, DWORD code) {
-    return std::string(what) + " " + toUtf8(path.wstring()) + ": " + std::system_category().message(int(code));
+    return std::string(what) + " " + utf8Of(path) + ": " + std::system_category().message(int(code));
 }
 
 bool sameContent(const fs::path& a, const fs::path& b, uint64_t& done, uint64_t total,
@@ -106,7 +106,7 @@ DataMoveRefusal refusalToMoveData(const fs::path& from, const fs::path& to) {
 
 bool leaveMovePending(const fs::path& data, const fs::path& to) {
     std::ofstream out(data / kMovePending, std::ios::binary | std::ios::trunc);
-    out << toUtf8(to.wstring());
+    out << utf8Of(to);
     out.close();
     return bool(out);
 }
@@ -114,7 +114,7 @@ bool leaveMovePending(const fs::path& data, const fs::path& to) {
 std::optional<std::string> copyData(const fs::path& from, const fs::path& to,
                                     const std::function<void(uint64_t, uint64_t)>& progress) {
     std::error_code error;
-    if (fs::exists(to, error) && !empty(to)) return toUtf8(to.wstring()) + " is not empty";
+    if (fs::exists(to, error) && !empty(to)) return utf8Of(to) + " is not empty";
     const bool made = !fs::exists(to, error);
     fs::create_directories(to, error);
     if (error) return systemError("cannot make", to, DWORD(error.value()));
@@ -147,7 +147,7 @@ std::optional<std::string> copyData(const fs::path& from, const fs::path& to,
     for (const auto& file : files) {
         if (failure) break;
         if (!sameContent(from / file, to / file, done, total, progress))
-            failure = "the copy of " + toUtf8((from / file).wstring()) + " differs from it";
+            failure = "the copy of " + utf8Of(from / file) + " differs from it";
     }
     if (failure) {
         removeEntries(to);

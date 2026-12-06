@@ -11,7 +11,7 @@
 #include <dr_flac.h>
 #pragma warning(pop)
 
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 
 namespace camel::audio {
 namespace {

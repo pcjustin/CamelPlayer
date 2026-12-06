@@ -6,6 +6,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -22,7 +23,7 @@ namespace camel::audio {
 
 // A track as a stream carries it, for outputs that announce each track to a network player (docs/Plan.md §5.10).
 struct StreamTrack {
-    std::wstring file;
+    std::filesystem::path file;
     uint64_t frames = 0;     // output frames the stream has of it; 0 while the length is unknown
     uint64_t startFrame = 0; // output frames of the file before the stream's start
     uint64_t sequence = 0;   // tells the same file queued twice apart

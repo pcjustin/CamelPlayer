@@ -7,7 +7,7 @@
 #include <cstdio>
 
 #include "Common/AudioFormat.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 
 namespace camel::server {
 
@@ -78,7 +78,7 @@ std::optional<DiscordActivity> discordActivity(const Snapshot& snapshot, const D
             activity.album = entry.album;
             break;
         }
-    if (activity.title.empty()) activity.title = toUtf8(std::filesystem::path(toWide(playback.pathUtf8)).stem().wstring());
+    if (activity.title.empty()) activity.title = utf8Of(pathFromUtf8(playback.pathUtf8).stem());
     const uint32_t rate = playback.source ? playback.source->sampleRate : 0;
     const auto position = int64_t(audio::framesToSeconds(playback.position, rate) * 1000.0);
     activity.startMs = nowMs - position;

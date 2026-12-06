@@ -537,7 +537,7 @@ struct Settings {
     std::vector<std::string> airplayGroup;
     std::map<std::string, AirPlayLevel> airplayLevels; // by receiver, only the Server's
     std::string followedDefault; // the endpoint whose parameters are in `wasapi` while it follows the Windows default
-    std::wstring lastFile;
+    std::filesystem::path lastFile;
     Role role = Role::Play;
     ControlledServer controlled;
     std::string followedZone;           // the zone this computer follows while it controls another

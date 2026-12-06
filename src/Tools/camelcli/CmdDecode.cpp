@@ -7,33 +7,33 @@
 #include <vector>
 
 #include "Commands.h"
+#include "Common/platform/Paths.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
 #include "Engine/verify/FlacMd5.h"
-#include "Common/util/Text.h"
 
 using namespace camel;
 using namespace camel::audio;
 
 namespace camelcli {
 
-std::optional<std::wstring> option(const Args& args, const wchar_t* name) {
+std::optional<std::string> option(const Args& args, const char* name) {
     for (size_t i = 0; i + 1 < args.size(); i++)
         if (args[i] == name) return args[i + 1];
     return std::nullopt;
 }
 
-bool flag(const Args& args, const wchar_t* name) {
+bool flag(const Args& args, const char* name) {
     for (auto& a : args)
         if (a == name) return true;
     return false;
 }
 
-std::vector<std::wstring> positional(const Args& args) {
-    std::vector<std::wstring> out;
+std::vector<std::string> positional(const Args& args) {
+    std::vector<std::string> out;
     for (size_t i = 0; i < args.size(); i++) {
-        if (args[i].starts_with(L"--")) {
-            if (i + 1 < args.size() && !args[i + 1].starts_with(L"--")) i++;
+        if (args[i].starts_with("--")) {
+            if (i + 1 < args.size() && !args[i + 1].starts_with("--")) i++;
             continue;
         }
         out.push_back(args[i]);
@@ -47,16 +47,17 @@ int cmdDecode(const Args& args) {
         std::puts("usage: decode <file> [--decoder id|all]");
         return 2;
     }
-    std::wstring which = option(args, L"--decoder").value_or(L"all");
+    std::string which = option(args, "--decoder").value_or("all");
     std::vector<DecoderKind> kinds; // empty: every decoder registered for the file's format
-    if (which != L"all") {
+    if (which != "all") {
         DecoderKind k;
-        if (!decoderFromId(toUtf8(which), k)) throw std::runtime_error("unknown decoder " + toUtf8(which));
+        if (!decoderFromId(which, k)) throw std::runtime_error("unknown decoder " + which);
         kinds.push_back(k);
     }
     int failures = 0;
-    for (auto& file : files) {
-        std::printf("%s\n", toUtf8(file).c_str());
+    for (const auto& name : files) {
+        const auto file = pathFromUtf8(name);
+        std::printf("%s\n", name.c_str());
         std::vector<DecoderKind> fileKinds = kinds;
         if (fileKinds.empty()) {
             const auto registered = decodersFor(probeFormat(file));

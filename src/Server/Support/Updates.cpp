@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <fstream>
@@ -16,7 +17,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Zip.h"
 #include "Server/Support/Http.h"
 #include "Updater/UpdateFiles.h"
@@ -169,7 +171,7 @@ std::optional<std::string> checksumFor(std::string_view sums, std::string_view f
 
 std::string sha256File(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot read " + toUtf8(file.filename().wstring()));
+    if (!in) throw std::runtime_error("cannot read " + utf8Of(file.filename()));
     BCRYPT_HASH_HANDLE hash = nullptr;
     if (!BCRYPT_SUCCESS(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0)))
         throw std::runtime_error("SHA-256 unavailable");
@@ -241,7 +243,7 @@ std::string httpGet(const std::string& url, const CancellationToken& token) {
 void download(const std::string& url, const std::filesystem::path& file, const Progress& progress,
               const CancellationToken& token) {
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    if (!out) throw std::runtime_error("cannot create " + toUtf8(file.filename().wstring()));
+    if (!out) throw std::runtime_error("cannot create " + utf8Of(file.filename()));
     uint64_t total = 0, done = 0;
     get(
         url, "application/octet-stream", token, [&total](uint64_t length) { total = length; },
@@ -251,7 +253,7 @@ void download(const std::string& url, const std::filesystem::path& file, const P
             if (progress) progress(done, total);
         });
     out.close();
-    if (!out) throw std::runtime_error("cannot write " + toUtf8(file.filename().wstring()));
+    if (!out) throw std::runtime_error("cannot write " + utf8Of(file.filename()));
 }
 
 std::optional<Release> check(std::string_view current) {
@@ -281,9 +283,9 @@ std::filesystem::path tempDirectory() {
 }
 
 Prepared prepare(const Release& release, const Progress& progress, const CancellationToken& token) {
-    const auto folder = tempDirectory() / toWide(release.version);
+    const auto folder = tempDirectory() / pathFromUtf8(release.version);
     std::filesystem::create_directories(folder);
-    const auto zip = folder / toWide(release.zipName);
+    const auto zip = folder / pathFromUtf8(release.zipName);
     const auto sums = folder / L"SHA256SUMS.txt";
     download(release.sumsUrl, sums, {}, token);
     download(release.zipUrl, zip, progress, token);
@@ -403,7 +405,7 @@ std::optional<InstallCheck> checkInstallation(const std::filesystem::path& progr
     const auto manifest = programDirectory / files::kManifest;
     if (!std::filesystem::exists(manifest, error)) return std::nullopt;
     std::ifstream in(manifest, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot read " + toUtf8(manifest.filename().wstring()));
+    if (!in) throw std::runtime_error("cannot read " + utf8Of(manifest.filename()));
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     InstallCheck check;
     for (const auto& entry : parseManifest(text)) {
@@ -447,8 +449,13 @@ std::string describeInstallation(const std::filesystem::path& programDirectory) 
     if (!check) return "No install-manifest.txt: a development build, or the list was removed.\n";
     std::string text = std::to_string(check->files) + " files listed, " + std::to_string(check->missing.size()) + " missing, " +
                        std::to_string(check->damaged.size()) + " damaged.\n";
-    for (const auto& path : check->missing) text += "missing: " + toUtf8(path.generic_wstring()) + "\n";
-    for (const auto& path : check->damaged) text += "damaged: " + toUtf8(path.generic_wstring()) + "\n";
+    const auto generic = [](const std::filesystem::path& path) {
+        auto spelled = utf8Of(path);
+        std::ranges::replace(spelled, '\\', '/');
+        return spelled;
+    };
+    for (const auto& path : check->missing) text += "missing: " + generic(path) + "\n";
+    for (const auto& path : check->damaged) text += "damaged: " + generic(path) + "\n";
     return text;
 }
 

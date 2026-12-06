@@ -14,8 +14,8 @@
 #include <stdexcept>
 #include <thread>
 
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 #include "Server/Api/Caller.h"
 #include "Server/Remote/Discovery.h"
 #include "Server/Remote/Pairings.h"

@@ -15,9 +15,9 @@
 #include <mutex>
 #include <optional>
 
+#include "Common/platform/Paths.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 #include "Common/util/Zip.h"
 
 namespace camel::audio {
@@ -89,13 +89,13 @@ std::optional<Wav> readWav(const std::string& data, bool withSamples) {
 // Read in one piece: grown as it is read, a long response was copied again at every doubling.
 std::string readFile(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary | std::ios::ate);
-    if (!in) throw ImpulseError(ImpulseProblem::Unreadable, "cannot open " + toUtf8(file.wstring()));
+    if (!in) throw ImpulseError(ImpulseProblem::Unreadable, "cannot open " + utf8Of(file));
     const auto size = uint64_t(in.tellg());
     if (size > kMaxImpulseSourceBytes) throw ImpulseError(ImpulseProblem::TooLong, std::to_string(size) + " bytes");
     std::string data(size_t(size), '\0');
     in.seekg(0);
     if (!in.read(data.data(), std::streamsize(data.size())))
-        throw ImpulseError(ImpulseProblem::Unreadable, "cannot read " + toUtf8(file.wstring()));
+        throw ImpulseError(ImpulseProblem::Unreadable, "cannot read " + utf8Of(file));
     return data;
 }
 
@@ -145,7 +145,7 @@ void writeCache(const std::filesystem::path& file, const Wav& wav, uint32_t sour
         out.write(reinterpret_cast<const char*>(&wav.frames), sizeof wav.frames);
         out.write(reinterpret_cast<const char*>(wav.samples.data()), std::streamsize(wav.samples.size() * sizeof(double)));
         if (!out) {
-            log::warn("impulse response: cannot cache %s", toUtf8(file.wstring()).c_str());
+            log::warn("impulse response: cannot cache %s", utf8Of(file).c_str());
             return;
         }
     }
@@ -197,9 +197,9 @@ LoadedImpulse load(const std::filesystem::path& file, uint32_t rateHz) {
     // The .wav files the source holds, by rate.
     std::vector<std::pair<uint32_t, const std::string*>> sources;
     std::vector<ZipEntry> entries;
-    auto extension = file.extension().wstring();
-    std::ranges::transform(extension, extension.begin(), ::towlower);
-    if (extension == L".zip") {
+    auto extension = utf8Of(file.extension());
+    std::ranges::transform(extension, extension.begin(), [](char c) { return char(std::tolower(uint8_t(c))); });
+    if (extension == ".zip") {
         try {
             entries = readZip(data);
         } catch (const std::exception& e) {
@@ -268,7 +268,7 @@ LoadedImpulse loadImpulse(const std::filesystem::path& file, uint32_t rateHz) {
     std::error_code error;
     const auto written = std::filesystem::last_write_time(file, error);
     const auto size = std::filesystem::file_size(file, error);
-    if (error) throw ImpulseError(ImpulseProblem::Unreadable, "cannot open " + toUtf8(file.wstring()));
+    if (error) throw ImpulseError(ImpulseProblem::Unreadable, "cannot open " + utf8Of(file));
     {
         std::lock_guard lock(mutex);
         const auto hit = std::ranges::find_if(recent, [&](const MemoryEntry& e) {

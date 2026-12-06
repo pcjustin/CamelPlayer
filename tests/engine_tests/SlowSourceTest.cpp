@@ -62,9 +62,9 @@ TEST(SlowSource, TheReadRateComesFromTheFile) {
         const std::vector<char> block(1 << 20, 'x');
         for (int i = 0; i < 3; ++i) out.write(block.data(), std::streamsize(block.size()));
     }
-    const auto rate = measureReadRate(file.wstring(), 1 << 20, 2 << 20);
+    const auto rate = measureReadRate(file, 1 << 20, 2 << 20);
     ASSERT_TRUE(rate);
     EXPECT_GT(*rate, 0.0);
-    EXPECT_FALSE(measureReadRate(file.wstring() + L".missing", 0, 1 << 20));
+    EXPECT_FALSE(measureReadRate(std::filesystem::path(file).concat(L".missing"), 0, 1 << 20));
     std::filesystem::remove(file);
 }

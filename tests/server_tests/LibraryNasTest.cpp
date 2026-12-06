@@ -23,7 +23,7 @@
 #include <taglib/tfilestream.h>
 #include <taglib/tpropertymap.h>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryIdentity.h"
 #include "Server/Playback/LocalServer.h"
@@ -243,7 +243,7 @@ TEST(LibraryNas, DISABLED_UniqueFingerprintsPreserveMoveHistory) {
     fs::copy_file(testutil::testFile("16-44.1k"), old);
     ASSERT_TRUE(library::fileVersion(old).volumeKey.empty());
     const auto local = localRun("identity");
-    std::cout << "Local identity results: " << camel::toUtf8(local.wstring()) << '\n' << std::flush;
+    std::cout << "Local identity results: " << camel::utf8Of(local) << '\n' << std::flush;
     LibraryStore store(local);
     LibraryScanner scanner(store);
     const auto id = scanner.addRoot(fixture);
@@ -287,13 +287,12 @@ TEST(LibraryNas, DISABLED_UniqueFingerprintsPreserveMoveHistory) {
 TEST(LibraryNas, DISABLED_ReadOnlyFullAndIncrementalScan) {
     const auto root = nasRoot();
     const auto local = localRun("read-only");
-    std::cout << "Local results: " << camel::toUtf8(local.wstring()) << '\n' << std::flush;
+    std::cout << "Local results: " << camel::utf8Of(local) << '\n' << std::flush;
     LibraryStore store(local);
     LibraryScanner scanner(store);
     const auto id = scanner.addRoot(root);
     ASSERT_EQ(scanner.addRoot(root / L"."), id);
-    Json report{
-        {"environment", machine()}, {"root", camel::toUtf8(root.wstring())}, {"local_index", camel::toUtf8(local.wstring())}};
+    Json report{{"environment", machine()}, {"root", camel::utf8Of(root)}, {"local_index", camel::utf8Of(local)}};
     report["full"] = scan(store, scanner, id, "full");
     std::ofstream(local / "report.json") << report.dump(2);
     report["files"] = count(store);
@@ -333,7 +332,7 @@ TEST(LibraryNas, DISABLED_IncrementalScanOfExistingLocalIndex) {
     LibraryStore store(local);
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(nasRoot());
-    Json report{{"root", camel::toUtf8(nasRoot().wstring())}, {"local_index", camel::toUtf8(local.wstring())}};
+    Json report{{"root", camel::utf8Of(nasRoot())}, {"local_index", camel::utf8Of(local)}};
     report["incremental"] = scan(store, scanner, root, "incremental");
     std::ofstream(local / "incremental-report.json") << report.dump(2);
     EXPECT_TRUE(report["incremental"]["complete"].get<bool>());
@@ -345,7 +344,7 @@ TEST(LibraryNas, DISABLED_ProfileDirectoryStages) {
     auto db = store.openReader();
     auto rows = db.prepare("SELECT path FROM folders ORDER BY path");
     std::vector<fs::path> folders;
-    while (rows.step()) folders.emplace_back(camel::toWide(rows.text(0)));
+    while (rows.step()) folders.push_back(camel::pathFromUtf8(rows.text(0)));
     ASSERT_FALSE(folders.empty());
     const auto threadCpu = [] {
         FILETIME creation{}, exit{}, kernel{}, user{};
@@ -392,7 +391,7 @@ TEST(LibraryNas, DISABLED_FingerprintExistingLocalIndex) {
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(nasRoot());
     auto report = fingerprint(store, scanner, root);
-    report["root"] = camel::toUtf8(nasRoot().wstring());
+    report["root"] = camel::utf8Of(nasRoot());
     std::ofstream(local / "fingerprint-report.json") << report.dump(2);
     EXPECT_TRUE(report["complete"].get<bool>());
 }
@@ -405,7 +404,7 @@ TEST(LibraryNas, DISABLED_ProfileFlacMetadataStages) {
     Json timings = Json::object();
     size_t files = 0;
     while (rows.step()) {
-        const fs::path path(camel::toWide(rows.text(0)));
+        const fs::path path = camel::pathFromUtf8(rows.text(0));
         auto measure = [&](const char* stage, const auto& operation) {
             const auto start = Clock::now();
             operation();
@@ -442,17 +441,17 @@ TEST(LibraryNas, DISABLED_DirectoryVersionsMatchDirectFileQueries) {
     auto folder = db.prepare("SELECT d.path FROM files f JOIN folders d ON d.id=f.folder_id "
                              "WHERE f.root_id=? AND f.available=1 GROUP BY f.folder_id ORDER BY COUNT(*) DESC LIMIT 1");
     ASSERT_TRUE(folder.bind(1, root).step());
-    const fs::path path(camel::toWide(folder.text(0)));
+    const fs::path path = camel::pathFromUtf8(folder.text(0));
     const auto entries = library::directoryEntries(openDirectory(path).get(), {});
     if (!entries) GTEST_SKIP() << "Server uses the per-file identity fallback";
     size_t files = 0;
     for (const auto& entry : *entries) {
         if (entry.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-        EXPECT_EQ(library::fileVersion(path / entry.name), entry.version) << camel::toUtf8(entry.name);
+        EXPECT_EQ(library::fileVersion(path / entry.name), entry.version) << camel::utf8Of(entry.name);
         ++files;
     }
     ASSERT_GT(files, 0u);
-    std::cout << "Matched " << files << " directory identities in " << camel::toUtf8(path.wstring()) << '\n' << std::flush;
+    std::cout << "Matched " << files << " directory identities in " << camel::utf8Of(path) << '\n' << std::flush;
 }
 
 TEST(LibraryNas, DISABLED_ProfileMp3MetadataLengthPaths) {
@@ -463,7 +462,7 @@ TEST(LibraryNas, DISABLED_ProfileMp3MetadataLengthPaths) {
     size_t declaredCount = 0, scannedCount = 0;
     Json samples = Json::array();
     while (rows.step() && (declaredCount < 2 || scannedCount < 2)) {
-        const fs::path path(camel::toWide(rows.text(0)));
+        const fs::path path = camel::pathFromUtf8(rows.text(0));
         const bool declared = camel::audio::lossyLengthDeclared(path);
         auto& selected = declared ? declaredCount : scannedCount;
         if (selected >= 2) continue;
@@ -528,7 +527,7 @@ TEST(LibraryNas, DISABLED_LocalSsdFirstFullScanOfOneHundredThousandTracks) {
                 {"distinct_payload_files", sourceCount},
                 {"cache_condition", "fresh local index; 100,000 paths hard-link to 98 copied FLAC payloads"},
                 {"fixture_setup_seconds", setupSeconds},
-                {"music_root", camel::toUtf8(music.wstring())}};
+                {"music_root", camel::utf8Of(music)}};
     {
         LibraryStore store(local / "index");
         LibraryScanner scanner(store);
@@ -541,7 +540,7 @@ TEST(LibraryNas, DISABLED_LocalSsdFirstFullScanOfOneHundredThousandTracks) {
         EXPECT_EQ(report["tracks"], trackCount);
         EXPECT_LE(report["full"]["seconds"].get<double>(), 900.0);
     }
-    std::cout << "Local 100k scan report: " << camel::toUtf8(local.wstring()) << '\n' << std::flush;
+    std::cout << "Local 100k scan report: " << camel::utf8Of(local) << '\n' << std::flush;
 }
 
 TEST(LibraryNas, DISABLED_MappedDriveAndExtendedPathsUseTheSameShareKey) {
@@ -590,7 +589,7 @@ TEST(LibraryNas, DISABLED_ServerPlaybackOnNasLetsFingerprintsGoOnWhileAhead) {
         fs::remove(fixture, error);
     });
     const auto local = localRun("playback-gate");
-    std::cout << "NAS playback results: " << camel::toUtf8(local.wstring()) << '\n' << std::flush;
+    std::cout << "NAS playback results: " << camel::utf8Of(local) << '\n' << std::flush;
     fs::copy_file(testutil::testFile("16-44.1k"), fixture / "track.flac");
     LibraryStore store(local / "db");
     LibraryScanner scanner(store);
@@ -612,7 +611,7 @@ TEST(LibraryNas, DISABLED_ServerPlaybackOnNasLetsFingerprintsGoOnWhileAhead) {
         for (const auto release : {CommandKind::Pause, CommandKind::Stop}) {
             Command play;
             play.kind = CommandKind::OpenAndPlay;
-            play.source.emplace(camel::toUtf8((fixture / "track.flac").wstring()));
+            play.source.emplace(camel::utf8Of(fixture / "track.flac"));
             server.submit(play);
             server.waitIdle();
             ASSERT_EQ(server.snapshot().playback.state, PlaybackState::Playing);
@@ -659,7 +658,7 @@ TEST(LibraryNas, DISABLED_AFingerprintPutOffScansOnlyItsFolderAgain) {
     }
     std::ofstream(fixture / "album 0" / "moved.lrc") << "words that only this file holds";
     const auto local = localRun("put-off");
-    std::cout << "NAS put-off results: " << camel::toUtf8(local.wstring()) << '\n' << std::flush;
+    std::cout << "NAS put-off results: " << camel::utf8Of(local) << '\n' << std::flush;
     LibraryStore store(local / "db");
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(fixture);
@@ -702,7 +701,7 @@ TEST(LibraryNas, DISABLED_PhysicalCrossVolumeMovesPreserveOnlyVerifiedHistory) {
     ASSERT_EQ(remote.parent_path(), share);
     ASSERT_TRUE(fs::create_directory(remote));
     const auto local = localRun("cross-volume");
-    std::cout << "Cross-volume results: " << camel::toUtf8(local.wstring()) << '\n' << std::flush;
+    std::cout << "Cross-volume results: " << camel::utf8Of(local) << '\n' << std::flush;
     Json results = Json::array();
     for (const bool toNas : {true, false}) {
         for (const std::string scenario : {"verified", "no-fingerprint", "duplicate", "live-copy", "offline-source"}) {
@@ -747,7 +746,7 @@ TEST(LibraryNas, DISABLED_PhysicalCrossVolumeMovesPreserveOnlyVerifiedHistory) {
                     db.prepare("INSERT INTO queue(zone,position,entry_id,file_id,path,source_description) "
                                "VALUES('wasapi:',0,77,?,?,'Kept')")
                         .bind(1, original)
-                        .bind(2, camel::toUtf8(source.wstring()))
+                        .bind(2, camel::utf8Of(source))
                         .run();
                 })
                 .get();
@@ -791,8 +790,8 @@ TEST(LibraryNas, DISABLED_PhysicalCrossVolumeMovesPreserveOnlyVerifiedHistory) {
                                {"moved", report.moved},
                                {"original_file_id", original},
                                {"arrival_file_id", arrival.integer(0)},
-                               {"source_storage", camel::toUtf8(library::storageKey(sourceFolder))},
-                               {"target_storage", camel::toUtf8(library::storageKey(targetFolder))}});
+                               {"source_storage", library::storageKey(sourceFolder)},
+                               {"target_storage", library::storageKey(targetFolder)}});
         }
     }
     ASSERT_TRUE(fs::remove(remote));
@@ -868,11 +867,11 @@ TEST(LibraryNas, DISABLED_IsolatedChangesOverflowAndReconnection) {
         if (fs::exists(offline, error) && !fs::exists(root, error)) fs::rename(offline, root, error);
         for (auto& path : std::views::reverse(created)) fs::remove(path, error);
         if (fs::exists(root, error) || fs::exists(offline, error))
-            std::cerr << "NAS fixture cleanup incomplete: " << camel::toUtf8(root.wstring()) << '\n' << std::flush;
+            std::cerr << "NAS fixture cleanup incomplete: " << camel::utf8Of(root) << '\n' << std::flush;
     });
     fs::create_directory(root / L"監控");
     const auto local = localRun("changes");
-    std::cout << "Local results: " << camel::toUtf8(local.wstring()) << '\n' << std::flush;
+    std::cout << "Local results: " << camel::utf8Of(local) << '\n' << std::flush;
     LibraryStore store(local);
     LibraryScanner scanner(store);
     scanner.addRoot(root);
@@ -965,7 +964,7 @@ TEST(LibraryNas, DISABLED_PlaybackDuringARebuildAnswersAsWhenIdle) {
     const DWORD length = GetEnvironmentVariableW(L"CAMEL_PLAYBACK_DATA", data, DWORD(std::size(data)));
     ASSERT_TRUE(length && length < std::size(data)) << "set CAMEL_PLAYBACK_DATA to a data folder with a NAS library";
     const auto local = localRun("playback-rebuild");
-    std::cout << "playback results: " << camel::toUtf8(local.wstring()) << '\n' << std::flush;
+    std::cout << "playback results: " << camel::utf8Of(local) << '\n' << std::flush;
     sqlite::Database(fs::path(data) / "library.db", sqlite::Database::Mode::ReadOnly).backupTo(local / "library.db");
     fs::copy_file(fs::path(data) / "settings.json", local / "settings.json");
     std::vector<TrackSource> album;
@@ -1103,11 +1102,11 @@ TEST(LibraryNas, DISABLED_CoversDuringAFirstScan) {
     using namespace std::chrono_literals;
     const auto root = nasRoot();
     const auto local = localRun("covers-first-scan");
-    std::cout << "covers results: " << camel::toUtf8(local.wstring()) << '\n' << std::flush;
+    std::cout << "covers results: " << camel::utf8Of(local) << '\n' << std::flush;
     LocalServer server(camel::Settings{}, local / "settings.json");
     Command add;
     add.kind = CommandKind::AddLibraryRoot;
-    add.path = camel::toUtf8(root.wstring());
+    add.path = camel::utf8Of(root);
     server.submit(add);
     struct Cover {
         Clock::time_point listed;

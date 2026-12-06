@@ -9,8 +9,8 @@
 #include <set>
 #include <utility>
 
+#include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
 #include "Server/Library/DiskTurns.h"
@@ -208,7 +208,7 @@ bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool m
                                " AND NOT EXISTS(SELECT 1 FROM file_checks c WHERE c.file_id=f.id AND c.run=?) "
                                "ORDER BY f.root_id,f.folder_id,f.path LIMIT 50");
         rows.bind(1, started);
-        while (rows.step()) files.push_back({rows.integer(0), std::filesystem::path(toWide(rows.text(1)))});
+        while (rows.step()) files.push_back({rows.integer(0), pathFromUtf8(rows.text(1))});
     }
     if (files.empty()) {
         store_
@@ -245,7 +245,7 @@ bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool m
         if (verdict.cancelled) return false;
         std::error_code error;
         if (verdict.kind == FileProblemKind::Unreadable && !std::filesystem::exists(file.path, error)) verdict.kind.reset();
-        if (verdict.kind) log::warn("file check: %s: %s", toUtf8(file.path.wstring()).c_str(), verdict.detail.c_str());
+        if (verdict.kind) log::warn("file check: %s: %s", utf8Of(file.path).c_str(), verdict.detail.c_str());
         store_
             .write([&](sqlite::Database& db) {
                 if (stateOf(db, kRunKey) != started) return;

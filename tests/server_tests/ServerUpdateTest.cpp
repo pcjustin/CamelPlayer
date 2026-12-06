@@ -15,7 +15,7 @@
 #include <optional>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "FakeHttp.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
@@ -222,7 +222,7 @@ TEST_F(ServerUpdateTest, AControlPointHasTheServerFindAndInstallTheRelease) {
     publish("0.6.1");
     Command play;
     play.kind = CommandKind::QueueReplace;
-    play.sources.emplace_back(toUtf8(testutil::testFile("16-44.1k").wstring()));
+    play.sources.emplace_back(utf8Of(testutil::testFile("16-44.1k")));
     local->submit(play);
     local->waitIdle();
     const auto deadline = std::chrono::steady_clock::now() + 5s;

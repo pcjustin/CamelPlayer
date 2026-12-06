@@ -10,7 +10,7 @@
 #include <map>
 #include <unordered_map>
 
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "Server/Library/LibraryText.h"
 #include "Server/Library/Sqlite.h"
 
@@ -323,7 +323,7 @@ size_t deriveLibraryNames(sqlite::Database& db, const LibraryNameSplitter& split
     while (values.step()) stored[{values.integer(0), values.text(1)}].push_back({values.text(2), values.text(3)});
 
     auto state = db.prepare("SELECT value FROM app_state WHERE key='sort_locale'");
-    const std::wstring locale = state.step() ? toWide(state.text(0)) : L"zh-TW";
+    const std::string locale = state.step() ? state.text(0) : "zh-TW";
     auto remove = db.prepare("DELETE FROM track_values WHERE track_id=? AND field=?");
     auto insert = db.prepare("INSERT INTO track_values(track_id,field,position,value,sort_source,value_norm,sort_key) "
                              "VALUES(?,?,?,?,?,?,?)");

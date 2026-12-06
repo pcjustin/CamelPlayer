@@ -19,7 +19,8 @@
 
 #include "Common/AudioTypes.h"
 #include "Common/DecoderRegistry.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Engine/decode/Id3Tags.h"
 
 namespace camel::audio {
@@ -35,7 +36,7 @@ public:
             CloseHandle(h_); // the destructor does not run for a constructor that throws
             h_ = INVALID_HANDLE_VALUE;
         }
-        if (h_ == INVALID_HANDLE_VALUE) throw Error(ErrorCode::FileOpen, "cannot open " + toUtf8(path.wstring()));
+        if (h_ == INVALID_HANDLE_VALUE) throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
         size_ = uint64_t(size.QuadPart);
     }
     ~File() { CloseHandle(h_); }

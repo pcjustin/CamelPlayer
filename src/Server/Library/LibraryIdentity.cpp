@@ -24,7 +24,8 @@
 #include <array>
 #include <cstddef>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Server/Library/LibraryStore.h"
 
 #pragma comment(lib, "mpr.lib")
@@ -93,7 +94,7 @@ FileVersion version(HANDLE handle, const std::filesystem::path& path) {
 }
 
 bool sourceGone(const std::string& source, const std::string& destination, const std::string& root, const FileVersion& prior) {
-    const auto rootPath = std::filesystem::path(toWide(root));
+    const auto rootPath = pathFromUtf8(root);
     auto rootHandle = open(rootPath, FILE_LIST_DIRECTORY);
     if (!rootHandle) return false;
     wchar_t resolved[32768]{};
@@ -105,7 +106,7 @@ bool sourceGone(const std::string& source, const std::string& destination, const
         ((rootInfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && linkOpened(rootHandle.get())))
         return false;
     if (source == destination) return true;
-    const auto sourcePath = std::filesystem::path(toWide(source));
+    const auto sourcePath = pathFromUtf8(source);
     auto handle = open(sourcePath);
     if (handle) {
         if (prior.volumeKey.empty()) return false;
@@ -200,7 +201,7 @@ bool onlineOnly(uint32_t attributes) {
 
 FileVersion fileVersion(const std::filesystem::path& path) {
     auto handle = open(path);
-    if (!handle) throw std::runtime_error("cannot read file identity: " + toUtf8(path.wstring()));
+    if (!handle) throw std::runtime_error("cannot read file identity: " + utf8Of(path));
     return version(handle.get(), path);
 }
 
@@ -282,25 +283,24 @@ std::wstring findStorageKey(const std::filesystem::path& path) {
 
 // Kept a minute for each path: background work asks for the storage of the file it reads and of each playing file
 // between its chunks, every 20 ms while it waits, and a local file's takes two system calls, 1.5 ms a check.
-std::wstring storageKey(const std::filesystem::path& path) {
+std::string storageKey(const std::filesystem::path& path) {
     if (path.empty()) return {};
     struct Known {
-        std::wstring key;
+        std::string key;
         std::chrono::steady_clock::time_point at;
     };
     static std::mutex mutex;
-    static std::unordered_map<std::wstring, Known> known;
+    static std::unordered_map<std::filesystem::path, Known> known;
     const auto now = std::chrono::steady_clock::now();
     {
         std::lock_guard lock(mutex);
-        if (const auto found = known.find(path.native());
-            found != known.end() && now - found->second.at < std::chrono::minutes(1))
+        if (const auto found = known.find(path); found != known.end() && now - found->second.at < std::chrono::minutes(1))
             return found->second.key;
     }
-    auto key = findStorageKey(path);
+    auto key = toUtf8(findStorageKey(path));
     std::lock_guard lock(mutex);
     if (known.size() >= 4096) known.clear(); // a scan asks for each of its files once
-    known[path.native()] = {key, now};
+    known[path] = {key, now};
     return key;
 }
 
@@ -406,7 +406,7 @@ size_t reconcileMoves(sqlite::Database& db, const std::vector<int64_t>& added) {
                               "FROM files JOIN roots ON roots.id=files.root_id WHERE files.id=? AND roots.removed IS NULL");
         if (!old.bind(1, prior).step()) continue;
         try {
-            if (fileVersion(std::filesystem::path(toWide(destination))) != currentVersion ||
+            if (fileVersion(pathFromUtf8(destination)) != currentVersion ||
                 !sourceGone(old.text(0), destination, old.text(1), storedVersion(old, 2)))
                 continue;
         } catch (const std::exception&) {
@@ -452,7 +452,7 @@ size_t reconcileMoves(sqlite::Database& db, const std::vector<int64_t>& added) {
                 continue;
         }
         try {
-            if (fileVersion(std::filesystem::path(toWide(destination))) != storedVersion(next, 2) ||
+            if (fileVersion(pathFromUtf8(destination)) != storedVersion(next, 2) ||
                 !sourceGone(destination, destination, root, priorVersion))
                 continue;
         } catch (const std::exception&) {

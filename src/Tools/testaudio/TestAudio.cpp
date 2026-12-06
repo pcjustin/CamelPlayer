@@ -21,7 +21,8 @@
 #include <numbers>
 #include <stdexcept>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 
 namespace camel::audio::testaudio {
 
@@ -80,7 +81,7 @@ void writeFlacSamples(const std::filesystem::path& path, const std::vector<int32
     FILE* f = nullptr;
     if (_wfopen_s(&f, path.c_str(), L"w+b") != 0 || !f) {
         FLAC__stream_encoder_delete(enc);
-        throw std::runtime_error("cannot create " + toUtf8(path.wstring()));
+        throw std::runtime_error("cannot create " + utf8Of(path));
     }
     // init_FILE takes ownership of `f`
     if (FLAC__stream_encoder_init_FILE(enc, f, nullptr, nullptr) != FLAC__STREAM_ENCODER_INIT_STATUS_OK) {

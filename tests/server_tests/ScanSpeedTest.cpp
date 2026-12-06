@@ -20,7 +20,7 @@
 #include "Common/DecoderRegistry.h"
 #include "Engine/decode/IDecoder.h"
 #include "Common/settings/Settings.h"
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryStore.h"
 #include "Server/Playback/LocalServer.h"
@@ -185,7 +185,7 @@ int64_t availableLike(LibraryStore& store, const char* name) {
 fs::path storedRoot(LibraryStore& store) {
     auto row = store.openReader().prepare("SELECT path FROM roots");
     row.step();
-    return fs::path(toWide(row.text(0)));
+    return pathFromUtf8(row.text(0));
 }
 
 } // namespace

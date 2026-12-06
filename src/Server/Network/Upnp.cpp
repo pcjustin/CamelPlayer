@@ -15,6 +15,7 @@
 #include <charconv>
 #include <cstdio>
 
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Text.h"
 #include "Server/Support/Http.h"
 

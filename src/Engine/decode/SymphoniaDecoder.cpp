@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "symphonia_ffi.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include "Engine/decode/Quantize.h"
 
 namespace camel::audio {

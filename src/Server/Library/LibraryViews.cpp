@@ -21,7 +21,8 @@
 #include <utility>
 #include <sqlite3.h>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/win/WideText.h"
 #include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryText.h"
 
@@ -124,7 +125,7 @@ std::shared_ptr<const std::vector<T>> ordered(const LibraryStore& store, uint64_
     };
     static std::mutex mutex;
     static std::list<Entry> entries;
-    const auto key = toUtf8(store.path().wstring()) + "|" + std::to_string(revision) + "|" + listing;
+    const auto key = utf8Of(store.path()) + "|" + std::to_string(revision) + "|" + listing;
     {
         std::lock_guard lock(mutex);
         for (auto it = entries.begin(); it != entries.end(); ++it)
@@ -177,7 +178,7 @@ std::shared_ptr<const LibraryNameSplitter> namesAt(const LibraryStore& store, Qu
     static std::mutex mutex;
     static std::string key;
     static std::shared_ptr<const LibraryNameSplitter> names;
-    const auto wanted = toUtf8(store.path().wstring()) + "|" + std::to_string(q.revision);
+    const auto wanted = utf8Of(store.path()) + "|" + std::to_string(q.revision);
     std::lock_guard lock(mutex);
     if (!names || key != wanted) {
         names = std::make_shared<const LibraryNameSplitter>(loadLibraryNames(q.db));
@@ -291,7 +292,7 @@ std::string keyText(const std::string& key) {
     return key.starts_with(R"(\\?\)") ? key.substr(4) : key;
 }
 std::string lastPart(const std::string& text) {
-    return toUtf8(std::filesystem::path(toWide(text)).filename().wstring());
+    return utf8Of(pathFromUtf8(text).filename());
 }
 // A root's display path and location as its scan recorded them; before that, a local root asks its own disk and a
 // share shows its key, so listing roots never waits for the network.
@@ -377,7 +378,7 @@ template <typename Key> std::vector<LibraryInitial> initialsOf(const std::vector
 // pronunciation orders.
 std::vector<std::vector<uint8_t>> sortKeyStarts(sqlite::Database& db) {
     auto state = db.prepare("SELECT value FROM app_state WHERE key='sort_locale'");
-    const std::wstring locale = state.step() ? toWide(state.text(0)) : L"zh-TW";
+    const std::string locale = state.step() ? state.text(0) : "zh-TW";
     const auto smallest = [&](std::initializer_list<const char*> texts) {
         std::vector<uint8_t> least;
         for (const auto* text : texts) {
@@ -558,7 +559,7 @@ std::vector<ArtistPictureName> artistPictureNames(const LibraryStore& store) {
                            "EXISTS(SELECT 1 FROM favorite_names n WHERE n.name=p.name) DESC,coalesce(sum(s.play_count),0) "
                            "DESC,p.name");
     std::vector<ArtistPictureName> names;
-    while (rows.step()) names.push_back({rows.text(0), toWide(rows.text(1))});
+    while (rows.step()) names.push_back({rows.text(0), pathFromUtf8(rows.text(1))});
     return names;
 }
 
@@ -793,8 +794,8 @@ static LibraryAlbumInFolder inFolder(sqlite::Statement& folderNames, LibraryAlbu
     return {std::move(album), std::move(where)};
 }
 
-std::wstring mergeTitle(std::wstring_view title) {
-    std::wstring text = albumTitleWithoutDiscSuffix(title);
+std::string mergeTitle(std::string_view title) {
+    std::wstring text = toWide(albumTitleWithoutDiscSuffix(title));
     std::wstring out;
     int depth = 0;
     for (const wchar_t c : text) {
@@ -809,7 +810,7 @@ std::wstring mergeTitle(std::wstring_view title) {
     const auto edge = [](wchar_t c) { return std::iswspace(c) || c == L'-' || c == L'_' || c == L'.' || c == L','; };
     while (!out.empty() && edge(out.back())) out.pop_back();
     while (!out.empty() && edge(out.front())) out.erase(out.begin());
-    return out.empty() ? std::wstring(title) : out;
+    return out.empty() ? std::string(title) : toUtf8(out);
 }
 
 std::vector<LibraryAlbumInFolder> mergeCandidates(const LibraryStore& store, int64_t id, int64_t limit,
@@ -818,7 +819,7 @@ std::vector<LibraryAlbumInFolder> mergeCandidates(const LibraryStore& store, int
     auto self = q.db.prepare("SELECT coalesce(a.title,''),coalesce(a.artist_norm,''),coalesce(d.parent_id,0) FROM albums a "
                              "LEFT JOIN folders d ON d.id=a.folder_id WHERE a.id=?");
     if (!self.bind(1, id).step()) throw std::invalid_argument("unknown album");
-    const auto title = mergeTitle(toWide(self.text(0)));
+    const auto title = mergeTitle(self.text(0));
     const auto artist = self.text(1);
     const auto parent = self.integer(2);
     struct Likely {
@@ -830,7 +831,7 @@ std::vector<LibraryAlbumInFolder> mergeCandidates(const LibraryStore& store, int
                              "LEFT JOIN folders d ON d.id=a.folder_id WHERE a.id<>?");
     rows.bind(1, id);
     while (rows.step()) {
-        const bool sameTitle = mergeTitle(toWide(rows.text(1))) == title;
+        const bool sameTitle = mergeTitle(rows.text(1)) == title;
         const bool sameArtist = !artist.empty() && rows.text(2) == artist;
         const bool beside = parent != 0 && rows.integer(3) == parent;
         if (sameTitle || (sameArtist && beside)) likely.push_back({4 * sameTitle + 2 * sameArtist + beside, rows.integer(0)});
@@ -1055,7 +1056,7 @@ std::vector<LibraryRootInfo> libraryRoots(const LibraryStore& store) {
     while (rows.step()) {
         const auto [shown, location] = rootText(rows.text(1), rows.text(4), rows.text(5));
         out.push_back({rows.integer(0), rows.text(1), lastPart(shown), location, rows.integer(2) != 0, rows.integer(3),
-                       library::diskTurns().seeks(std::filesystem::path(toWide(rows.text(1))))});
+                       library::diskTurns().seeks(pathFromUtf8(rows.text(1)))});
     }
     return out;
 }

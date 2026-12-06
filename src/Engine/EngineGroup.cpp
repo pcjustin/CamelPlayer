@@ -7,7 +7,6 @@
 #include <algorithm>
 
 #include "Common/util/Log.h"
-#include "Common/util/Text.h"
 
 namespace camel::audio {
 
@@ -196,15 +195,15 @@ template <class F> void EngineGroup::forEach(F&& f) {
         if (i != leader_ && !sessions_[i].lost) f(*sessions_[i].engine);
 }
 
-double EngineGroup::gainOf(const std::wstring& file) const {
-    const auto found = std::ranges::find(gains_, file, &std::pair<std::wstring, double>::first);
+double EngineGroup::gainOf(const std::filesystem::path& file) const {
+    const auto found = std::ranges::find(gains_, file, &std::pair<std::filesystem::path, double>::first);
     return found == gains_.end() ? 0.0 : found->second;
 }
 
 void EngineGroup::remember(const std::filesystem::path& file, double gainDb) {
     std::unique_lock lock(mutex_);
-    std::erase_if(gains_, [&](const auto& g) { return g.first == file.wstring(); });
-    gains_.emplace_back(file.wstring(), gainDb);
+    std::erase_if(gains_, [&](const auto& g) { return g.first == file; });
+    gains_.emplace_back(file, gainDb);
     if (gains_.size() > kGains) gains_.pop_front();
 }
 

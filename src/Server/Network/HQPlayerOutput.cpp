@@ -438,7 +438,7 @@ std::string describeProcessing(const HQPlayerProcessing& p) {
 }
 
 std::unique_ptr<audio::IOutput> createHQPlayerOutput(std::string address,
-                                                     std::function<TrackDetails(const std::wstring&)> details,
+                                                     std::function<TrackDetails(const std::filesystem::path&)> details,
                                                      std::function<void(const PlayerEvent&)> follow,
                                                      HQPlayerOutputOptions options) {
     auto stream = options.stream;

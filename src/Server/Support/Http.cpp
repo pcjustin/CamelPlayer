@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "Common/Version.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 
 namespace camel::server::http {
 

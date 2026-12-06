@@ -12,7 +12,7 @@
 #include <functional>
 #include <thread>
 
-#include "Common/util/Text.h"
+#include "Common/platform/Paths.h"
 #include "ControlPoint/DitherDepth.h"
 #include "ControlPoint/GroupRows.h"
 #include "ControlPoint/QueueUndo.h"
@@ -111,8 +111,8 @@ protected:
         Command c;
         c.kind = CommandKind::QueueReplace;
         c.zone = zone(number);
-        c.sources.emplace_back(toUtf8(testutil::testFile("16-44.1k").wstring()));
-        c.sources.emplace_back(toUtf8(testutil::testFile("16-44.1k").wstring()));
+        c.sources.emplace_back(utf8Of(testutil::testFile("16-44.1k")));
+        c.sources.emplace_back(utf8Of(testutil::testFile("16-44.1k")));
         server.submit(c);
         server.waitIdle();
     }
@@ -226,7 +226,7 @@ TEST_F(ControlPointsTest, TwoControlPointsEditingOneQueueEachKeepTheirChange) {
     Command fill;
     fill.kind = CommandKind::QueueAdd;
     fill.zone = zone(1);
-    for (int i = 0; i < 4; ++i) fill.sources.emplace_back(toUtf8(testutil::testFile("16-44.1k").wstring()));
+    for (int i = 0; i < 4; ++i) fill.sources.emplace_back(utf8Of(testutil::testFile("16-44.1k")));
     local->submit(fill);
     local->waitIdle();
     const auto entries = local->snapshot().queue.entries;
@@ -328,7 +328,7 @@ TEST_F(ControlPointsTest, ClosingAControlPointsWindowLeavesTheServersZonesPlayin
     Command c;
     c.kind = CommandKind::QueueReplace;
     c.zone = zone(1);
-    c.sources.emplace_back(toUtf8(testutil::generatedFile({"close-window-20s", 44100, 16, 2, 20.0}).wstring()));
+    c.sources.emplace_back(utf8Of(testutil::generatedFile({"close-window-20s", 44100, 16, 2, 20.0})));
     point.submit(c);
     point.waitIdle();
     ASSERT_TRUE(within([&] { return state(*local, 1) == PlaybackState::Playing; }));
@@ -351,8 +351,7 @@ TEST_F(ControlPointsTest, UndoingAClearBringsTheQueueBackAsItWas) {
     c.kind = CommandKind::QueueReplace;
     c.zone = zone(1);
     for (int i = 1; i <= 3; ++i)
-        c.sources.emplace_back(
-            toUtf8(testutil::generatedFile({"queue-undo-" + std::to_string(i), 44100, 16, 2, 20.0}).wstring()));
+        c.sources.emplace_back(utf8Of(testutil::generatedFile({"queue-undo-" + std::to_string(i), 44100, 16, 2, 20.0})));
     c.index = 1;
     point.submit(c);
     point.waitIdle();

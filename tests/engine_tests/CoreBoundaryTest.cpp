@@ -23,7 +23,7 @@
 #include "Common/settings/EqText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Md5.h"
-#include "Common/util/Text.h"
+#include "Common/platform/win/WideText.h"
 #include <nlohmann/json.hpp>
 #include "TestUtil.h"
 

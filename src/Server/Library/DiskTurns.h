@@ -20,7 +20,7 @@ namespace camel::server::library {
 // set either way, as a share whose disks the system cannot see (a NAS of hard disks read one at a time to keep it quiet).
 class DiskTurns {
 public:
-    using StorageOf = std::function<std::wstring(const std::filesystem::path&)>;
+    using StorageOf = std::function<std::string(const std::filesystem::path&)>;
     using Seeks = std::function<bool(const std::filesystem::path&)>;
     DiskTurns(StorageOf storage, Seeks seeks) : storage_(std::move(storage)), seeks_(std::move(seeks)) {}
 
@@ -41,8 +41,8 @@ private:
     StorageOf storage_;
     Seeks seeks_;
     std::mutex mutex_;
-    std::map<std::wstring, Drive> drives_;
-    std::map<std::wstring, bool> chosen_; // by the library folder's path, lowercased
+    std::map<std::string, Drive> drives_;
+    std::map<std::filesystem::path, bool> chosen_; // by the library folder's path, lowercased
 };
 
 // The process's turns, every library reader sharing them.
