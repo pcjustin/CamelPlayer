@@ -17,8 +17,14 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 | Home: recently played and recently added albums, the playing track's waveform in the player bar | The album wall with its jump bar |
 | ![Album details](assets/screenshots/album.png) | ![Queue and signal path](assets/screenshots/playback.png) |
 | Album details with format badges and favorites | The queue and the signal path of bit-perfect ASIO playback |
-| ![Lyrics](assets/screenshots/lyrics.png) | ![File details](assets/screenshots/file-details.png) |
-| Lyrics over the window, a translation lit with its line | File details: every tag and the technical data |
+| ![Now Playing with lyrics](assets/screenshots/now-playing.png) | ![Now Playing on the artist's picture](assets/screenshots/now-playing-artist.png) |
+| Now Playing: the cover beside the lyrics, a translation lit with its line | Now Playing without lyrics, over the artist's picture |
+| ![Sleep timer](assets/screenshots/sleep-timer.png) | ![File details](assets/screenshots/file-details.png) |
+| The sleep timer, its time left beside the player bar | File details: every tag and the technical data |
+| ![Library health](assets/screenshots/health.png) | ![Duplicate tracks](assets/screenshots/duplicates.png) |
+| Library health: albums without a cover, tracks lacking tags | Duplicate tracks, with the one to keep |
+| ![Finding damaged files](assets/screenshots/file-check.png) | |
+| Settings: a check that reads every file to find damaged ones | |
 | ![Output menu](assets/screenshots/output-menu.png) | ![Audio outputs](assets/screenshots/outputs.png) |
 | The output menu: a DAC, the computer's speakers, network players, AirPlay and HQPlayer | Settings: audio outputs with names of your choice |
 | ![Output settings](assets/screenshots/output-settings.png) | ![Upsampling in the signal path](assets/screenshots/upsampling.png) |
