@@ -67,6 +67,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 - **Local folders and NAS shares**, several added at once, scanned in the background at a scan speed you choose (low by default, so the NAS and the network stay free) and followed as files change, with Scan now and Scan this folder for a change a share did not report. A hard disk is read one file at a time so it does not seek back and forth, and a switch per folder does the same for a NAS of hard disks. Offline folders keep their tracks, and moved files keep their history, favorites and playlist entries.
 - **Browsing:** Home, an album wall sorted by title, artist, year or date added, either way, artists, composers, genres, years, a sortable track list, album details by disc with format badges, and folder pages that play the whole folder and show each track's number and file name, all with covers. A folder page's trail starts with Folders, the list of every library folder. Album covers are sized so that every row fills the window. The Folders, Artists and Composers pages show a list or a grid, each page keeping its own choice: artists and composers in round pictures, folders with their covers or the folder icon.
 - **Albums put right by hand:** an album shown as two or more is merged from its menu, with the likely albums suggested first, and tracks are split into an album of their own or given a disc number, each undone as easily; kept in the library, never written to your files.
+- **Library health** lists albums without a cover, tracks lacking a title, artist or album, albums whose track numbers skip or repeat, files that cannot be read, and duplicate tracks, identical files or rips of one recording, of which **Keep only this** hides the other copies without deleting them.
 - **A jump bar** beside the album, artist, composer and genre lists goes straight to #, A–Z, kana or Han.
 - **A folder tree** in foobar2000's style, if you turn it on in Settings: folders open in place with their track counts, tracks show their file names, and the tree opens as you left it.
 - **Artist and composer pages:** their ten most played tracks, then their own albums and the albums they appear on, each with View all, so a singer's songs on someone else's album are one click away.
@@ -85,6 +86,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 - **Now Playing** from a click on the player bar, over the whole window as in Roon: the cover as large as the window allows, the format with its bit depth and sample rate or bitrate, the signal path's state and the track up next, on the artist's picture where there is one, and **Full screen** (F11) for a television or a second screen. Its **lyrics**, shown or hidden as you last chose, come embedded or from a `.lrc` beside the file, synced lines following what you hear with a translation under the same stamp lit together, a click on a line playing from there.
 - **A waveform in the playback bar** as in Roon, from an audio analysis made at once for the playing track and in the background for the library, in a nightly window by default.
+- **A sleep timer** pauses after this track, after this album or after a time, fading out where CamelPlayer sets the volume, with the time left beside the position.
 - **File details** of any track in a window of its own: every text tag under each tag format the file carries, with its own key, a mark where the library shows a field otherwise, and the technical data, all selectable, with Open folder.
 - **Home** shows this month's listening time, plays and most played album, and opens the **Listening** page: totals for today, this week, this month, this year and all time, a listening-time chart, the most played albums, artists and tracks, and the play history.
 
@@ -99,6 +101,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 - **Automatic updates** from GitHub Releases, checked and confirmed before installing, and undone if they fail.
 - **An installation check** on the first start of each version repairs damaged or missing program files.
+- **A file check** reads every file of the library to its end and each FLAC against its MD5, to find files a failing disk or a NAS damaged or cut short, giving way to playback, and if you like again each month while nothing plays.
 - **Damaged data recovery:** settings come back from the previous start's copy and the library from its daily backup.
 - **A diagnostic bundle** in Settings › About collects what a problem report needs.
 

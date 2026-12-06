@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.3
+
+Upgrading from 0.6.2: the library gains what the file check and hidden duplicates need (library schema 32); a copy of it as it was is kept beside it as `library.db.v30.bak`, and 0.6.2 cannot open the new one. The settings are kept as they are. A 0.6.3 Control point and a 0.6.2 Server work together, the Control point leaving out what the older Server cannot do (Library health, the file check and the sleep timer).
+
+Added in 0.6.3:
+
+- **Now Playing:** a click on the playback bar opens the playing track over the window, as in Roon: its cover as large as the window allows, its title, artists and album, the format with its bit depth and sample rate or bitrate, the signal path's lamp and the track up next, on the artist's picture where there is one. **Lyrics** shows or hides the lyrics beside it, remembered, and **Full screen** (F11) fills a television or a second screen; Esc leaves full screen, then Now Playing.
+- **Sleep timer:** in the play button's right-click menu or the notification area icon's menu, it pauses the zone after this track, after this album, in 15, 30, 45 or 60 minutes or after a time you type, fading out where CamelPlayer sets the volume and pausing without a fade at fixed volume or on AirPlay. The time left shows beside the position, the queue stays where it was and the volume comes back for the next play.
+- **Library health:** the last of the Smart Playlists lists what in the library needs putting right: albums without a cover, tracks lacking a title, artist or album, albums whose track numbers skip or repeat, and files the scan could not read or the file check found damaged, each opening its album or folder.
+- **Duplicate tracks:** Library health lists identical files and tracks of one title and artist whose lengths differ by under a second, each copy with its format, size, folder and plays. **Keep only this** hides the other copies from the library without deleting them, **Show again** brings one back, and a hidden copy shows again by itself once the copy kept is gone.
+- **Finding damaged files:** **Check files now** in Settings › Library reads every file to its end and each FLAC against its MD5, listing those that cannot be opened, stop before their end or do not match, with Open folder. It gives way to playback, waits for scans, goes on after a restart, and, if you like, checks again each month while nothing plays.
+
+Fixed in 0.6.3:
+
+- **The navigation pane:** on an album's page opened from the album wall, Albums in the navigation did nothing, as did Artists on an artist's page and Folders on a folder's; each now goes back to its page where it was left. A search started from Tracks no longer leaves Tracks marked beside the results.
+- **Merged albums:** an album without disc numbers merged with another listed its own tracks as disc 0 and the others from disc 2; its own are now disc 1.
+- **Network players:** each track tells the player its stream's sample rate, bit depth and channels, after any conversion, for a player that reads the format there rather than from the stream.
+- **Switches in Settings › Library:** **Read one file at a time** and **Check again every month while nothing plays** said On or Off in Windows' language rather than CamelPlayer's.
+
 ## 0.6.2
 
 Upgrading from 0.6.1: the library gains what albums merged, split or given a disc by hand need (library schema 30); a copy of it as it was is kept beside it as `library.db.v28.bak`, and 0.6.1 cannot open the new one. Each library folder's albums are grouped again once by its next complete scan, which joins an album some of whose tracks had no album artist. The settings are kept as they are. A 0.6.2 Control point and a 0.6.1 Server work together, the Control point leaving out what the older Server cannot do (the reversed album wall, merging, splitting and the per-folder reading switch).
