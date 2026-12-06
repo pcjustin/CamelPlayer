@@ -8,6 +8,7 @@
 #include "App.xaml.h"
 
 #include <CommCtrl.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 
 #include <chrono>
@@ -25,13 +26,13 @@
 #include "Server/Remote/RemoteServer.h"
 #include "Server/Remote/ServerTokens.h"
 #include "Server/Support/Updates.h"
-#include "Common/util/ChosenDataFolder.h"
+#include "Common/platform/Folders.h"
 #include "Common/util/CrashDump.h"
 #include "Common/util/DataMove.h"
 #include "Common/util/FolderWalk.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
-#include "Common/util/StartWithWindows.h"
+#include "Common/platform/win/StartWithWindows.h"
 #include "Common/platform/win/WideText.h"
 #include "Common/Version.h"
 
@@ -349,7 +350,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         if (!askToRetry(L"Error_DataFolderMissingTitle", L"Error_DataFolderMissing", chosen.wstring())) return 1;
     }
     // Started by Windows at sign-in (Settings › Interface): the window stays in the notification area.
-    const bool background = camel::startup::isBackgroundStart(commandLine);
+    const bool background = camel::startup::isBackgroundStart(camel::toUtf8(commandLine));
     // One instance per Windows user (docs/Plan.md §8.4), decided before the Server opens the library: a second launch
     // shows the running instance's window, even from the notification area, and exits; a background start just exits.
     const auto instanceMutex = instanceName();

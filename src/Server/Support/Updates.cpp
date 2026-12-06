@@ -17,7 +17,10 @@
 #include <stdexcept>
 #include <vector>
 
+#include "Common/platform/Environment.h"
+#include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Process.h"
 #include "Common/platform/win/WideText.h"
 #include "Common/util/Zip.h"
 #include "Server/Support/Http.h"
@@ -220,10 +223,8 @@ void extractZip(const std::filesystem::path& zip, const std::filesystem::path& d
 }
 
 std::string apiBase() {
-    wchar_t value[256] = {};
-    const DWORD length = GetEnvironmentVariableW(L"CAMELPLAYER_UPDATE_URL", value, DWORD(std::size(value)));
-    if (length > 0 && length < std::size(value)) {
-        std::string base = toUtf8(value);
+    if (auto named = platform::environmentText("CAMELPLAYER_UPDATE_URL")) {
+        std::string base = std::move(*named);
         while (base.ends_with('/')) base.pop_back();
         if (base.starts_with("http://127.0.0.1:") || base.starts_with("http://localhost:")) return base;
     }
@@ -277,9 +278,9 @@ std::optional<Release> releaseOf(std::string_view version) {
 }
 
 std::filesystem::path tempDirectory() {
-    wchar_t temp[MAX_PATH + 1] = {};
-    if (!GetTempPathW(DWORD(std::size(temp)), temp)) throw std::runtime_error("no temp folder");
-    return std::filesystem::path(temp) / L"CamelPlayer-update";
+    const auto temp = platform::temporaryFolder();
+    if (temp.empty()) throw std::runtime_error("no temp folder");
+    return temp / L"CamelPlayer-update";
 }
 
 Prepared prepare(const Release& release, const Progress& progress, const CancellationToken& token) {
@@ -317,7 +318,7 @@ void startUpdater(const std::filesystem::path& programDirectory, const Prepared&
         while (text.size() > 3 && (text.back() == L'\\' || text.back() == L'/')) text.pop_back();
         return L"\"" + text + L"\"";
     };
-    std::wstring command = quoted(updater) + L" --pid " + std::to_wstring(GetCurrentProcessId()) + L" --app " +
+    std::wstring command = quoted(updater) + L" --pid " + std::to_wstring(platform::processId()) + L" --app " +
                            quoted(programDirectory) + L" --files " + quoted(prepared.files) + L" --data " +
                            quoted(dataDirectory) + L" --version " + toWide(std::string(version)) + L" --from " +
                            toWide(std::string(current)) + L" --manifest " + toWide(prepared.manifestSha256);

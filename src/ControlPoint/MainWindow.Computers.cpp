@@ -19,7 +19,7 @@
 #include "ThemeBrush.h"
 #include "UiText.h"
 #include "Common/util/Log.h"
-#include "Common/util/StartWithWindows.h"
+#include "Common/platform/win/StartWithWindows.h"
 #include "Common/platform/win/WideText.h"
 #include "Server/Network/Firewall.h"
 #include "Server/Remote/Discovery.h"

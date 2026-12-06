@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <thread>
 
+#include "Common/platform/Folders.h"
 #include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
 #include "Server/Api/Caller.h"
@@ -139,13 +140,7 @@ struct RemoteAccess::Impl {
 
     // Whether only an administrator may change the program folder, as under Program Files.
     bool needsAdministrator() const {
-        if (options.programDirectory.empty()) return false;
-        const auto probe = options.programDirectory / L"camelplayer-update-check";
-        const HANDLE file = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                                        FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-        if (file == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_ACCESS_DENIED;
-        CloseHandle(file);
-        return false;
+        return !options.programDirectory.empty() && platform::onlyAdministratorMayWriteIn(options.programDirectory);
     }
 
     // Update Server from a Control point (docs/Plan.md §17.8): the Server looks for the release on GitHub itself,

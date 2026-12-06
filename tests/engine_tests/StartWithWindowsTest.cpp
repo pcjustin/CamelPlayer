@@ -12,8 +12,9 @@
 #include <iterator>
 #include <string>
 
+#include "Common/platform/win/StartWithWindows.h"
+#include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
-#include "Common/util/StartWithWindows.h"
 #include "TestUtil.h"
 
 using namespace camel::startup;
@@ -23,9 +24,9 @@ namespace {
 class StartWithWindowsTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        const std::wstring root = L"Software\\CamelPlayerTests\\StartWithWindows" + std::to_wstring(GetCurrentProcessId());
-        keys_.run = root + L"\\Run";
-        keys_.approved = root + L"\\StartupApproved";
+        const std::string root = "Software\\CamelPlayerTests\\StartWithWindows" + std::to_string(GetCurrentProcessId());
+        keys_.run = root + "\\Run";
+        keys_.approved = root + "\\StartupApproved";
     }
     void TearDown() override {
         RegDeleteTreeW(HKEY_CURRENT_USER,
@@ -35,7 +36,8 @@ protected:
 
     void approve(BYTE first) const {
         const BYTE data[12] = {first};
-        RegSetKeyValueW(HKEY_CURRENT_USER, keys_.approved.c_str(), keys_.name.c_str(), REG_BINARY, data, sizeof(data));
+        RegSetKeyValueW(HKEY_CURRENT_USER, camel::toWide(keys_.approved).c_str(), camel::toWide(keys_.name).c_str(), REG_BINARY,
+                        data, sizeof(data));
     }
 
     Keys keys_;
@@ -48,7 +50,7 @@ TEST_F(StartWithWindowsTest, TheEntryIsWrittenWithTheBackgroundArgumentAndRemove
     enable(L"C:\\Apps\\CamelPlayer\\CamelPlayer.exe", keys_);
     const State on = state(keys_);
     EXPECT_TRUE(on.on());
-    EXPECT_EQ(on.command, L"\"C:\\Apps\\CamelPlayer\\CamelPlayer.exe\" --background");
+    EXPECT_EQ(on.command, "\"C:\\Apps\\CamelPlayer\\CamelPlayer.exe\" --background");
     disable(keys_);
     EXPECT_FALSE(state(keys_).registered);
 }
@@ -82,7 +84,7 @@ TEST_F(StartWithWindowsTest, AnEntryThatCannotBeWrittenIsLogged) {
     std::filesystem::remove_all(directory);
     camel::log::init(directory, L"startup");
     Keys locked = keys_;
-    locked.run += L"\\" + std::wstring(300, L'x'); // a key name past the registry's 255 characters cannot be made
+    locked.run += "\\" + std::string(300, 'x'); // a key name past the registry's 255 characters cannot be made
     enable(L"C:\\Apps\\CamelPlayer.exe", locked);
     disable(locked);
     camel::log::init(testutil::tempDir() / "log-after-tests", L"test");
@@ -97,21 +99,21 @@ TEST_F(StartWithWindowsTest, AnEntryThatCannotBeWrittenIsLogged) {
 }
 
 TEST(StartWithWindowsLaunchTest, TheBackgroundArgumentStartsHidden) {
-    EXPECT_TRUE(isBackgroundStart(L"--background"));
-    EXPECT_TRUE(isBackgroundStart(L"\"C:\\Apps\\CamelPlayer.exe\" --background"));
-    EXPECT_FALSE(isBackgroundStart(L""));
-    EXPECT_FALSE(isBackgroundStart(L"--after-reset"));
-    EXPECT_FALSE(isBackgroundStart(L"--backgrounds"));
+    EXPECT_TRUE(isBackgroundStart("--background"));
+    EXPECT_TRUE(isBackgroundStart("\"C:\\Apps\\CamelPlayer.exe\" --background"));
+    EXPECT_FALSE(isBackgroundStart(""));
+    EXPECT_FALSE(isBackgroundStart("--after-reset"));
+    EXPECT_FALSE(isBackgroundStart("--backgrounds"));
     EXPECT_EQ(launchFor(true, false), Launch::StartHidden);
     EXPECT_EQ(launchFor(false, false), Launch::Start);
 }
 
 // The argument is a whole argument: a file or folder whose path holds the word is opened, not a background start.
 TEST(StartWithWindowsLaunchTest, APathHoldingTheArgumentIsNoBackgroundStart) {
-    EXPECT_FALSE(isBackgroundStart(LR"("C:\Apps\CamelPlayer.exe" "C:\Music\live --background mix.flac")"));
-    EXPECT_FALSE(isBackgroundStart(LR"("C:\Apps --background\CamelPlayer.exe" "C:\Music\a.flac")"));
-    EXPECT_TRUE(isBackgroundStart(LR"("C:\Apps\CamelPlayer.exe" "--background")"));
-    EXPECT_TRUE(isBackgroundStart(L"CamelPlayer.exe\t--background"));
+    EXPECT_FALSE(isBackgroundStart(R"("C:\Apps\CamelPlayer.exe" "C:\Music\live --background mix.flac")"));
+    EXPECT_FALSE(isBackgroundStart(R"("C:\Apps --background\CamelPlayer.exe" "C:\Music\a.flac")"));
+    EXPECT_TRUE(isBackgroundStart(R"("C:\Apps\CamelPlayer.exe" "--background")"));
+    EXPECT_TRUE(isBackgroundStart("CamelPlayer.exe\t--background"));
 }
 
 TEST(StartWithWindowsLaunchTest, ABackgroundStartLeavesARunningInstanceAlone) {

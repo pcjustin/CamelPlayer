@@ -46,7 +46,9 @@
 
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
+#include "Common/platform/Environment.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Process.h"
 #include "Common/platform/win/WideText.h"
 #include "Common/util/Text.h"
 #include "OutputBridge/DeviceWatcher.h"
@@ -496,9 +498,7 @@ public:
     void writeDiagnosticBundle(const std::filesystem::path& file, bool includePaths, const std::string& appVersion) const {
         DiagnosticInput input;
         input.dataDirectory = std::filesystem::absolute(settingsFile_).parent_path();
-        std::wstring executable(32768, wchar_t{});
-        executable.resize(GetModuleFileNameW(nullptr, executable.data(), DWORD(executable.size())));
-        input.programDirectory = std::filesystem::path(executable).parent_path();
+        input.programDirectory = platform::programPath().parent_path();
         input.includePaths = includePaths;
         input.appVersion = appVersion;
         input.snapshot = snapshot();
@@ -3988,12 +3988,10 @@ std::shared_ptr<IServer> createLocalServer() {
     auto server = std::make_shared<LocalServer>(settings, path);
     server->setSettingsRecovery(recovery);
     // UI Automation runs only: AirPlay receivers are looked for on a loopback mDNS responder at this port alone.
-    wchar_t port[16] = {};
-    if (const DWORD length = GetEnvironmentVariableW(L"CAMELPLAYER_AIRPLAY_QUERY", port, DWORD(std::size(port)));
-        length > 0 && length < std::size(port)) {
+    if (const auto port = platform::environmentText("CAMELPLAYER_AIRPLAY_QUERY"); port && !port->empty()) {
         AirPlayFinderOptions options;
         options.queryHost = "127.0.0.1";
-        options.queryPort = uint16_t(std::wcstoul(port, nullptr, 10));
+        options.queryPort = uint16_t(std::strtoul(port->c_str(), nullptr, 10));
         options.groupPort = 0;
         options.searchInterval = std::chrono::seconds(2);
         server->setAirPlayFinderOptions(options);

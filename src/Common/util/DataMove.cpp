@@ -10,8 +10,8 @@
 #include <fstream>
 #include <vector>
 
+#include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
-#include "Common/util/ChosenDataFolder.h"
 #include "Common/util/FolderWalk.h"
 
 #pragma comment(lib, "shlwapi.lib")

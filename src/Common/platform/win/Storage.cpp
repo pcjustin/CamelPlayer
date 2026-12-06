@@ -15,7 +15,8 @@ namespace camel::platform {
 bool hasSeekPenalty(const std::filesystem::path& path) {
     std::wstring text = path.wstring();
     if (text.starts_with(L"\\\\?\\") && text.size() > 5 && text[5] == L':') text.erase(0, 4);
-    if (text.starts_with(L"\\\\") && !text.starts_with(L"\\\\?\\")) return false; // a share
+    const bool isShare = text.starts_with(L"\\\\") && !text.starts_with(L"\\\\?\\");
+    if (isShare) return false;
     wchar_t mount[MAX_PATH]{}, volume[64]{};
     if (!GetVolumePathNameW(text.c_str(), mount, DWORD(std::size(mount))) || GetDriveTypeW(mount) != DRIVE_FIXED ||
         !GetVolumeNameForVolumeMountPointW(mount, volume, DWORD(std::size(volume))))

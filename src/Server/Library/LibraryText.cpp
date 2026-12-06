@@ -14,6 +14,7 @@
 #include <utility>
 #include "Common/util/Log.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Process.h"
 #include "Common/platform/win/WideText.h"
 #include "Server/Library/Sqlite.h"
 #include "Server/Library/LibraryStore.h"
@@ -34,11 +35,9 @@ std::wstring map(std::wstring_view text, DWORD flags) {
 }
 
 std::string converterConfig() {
-    std::wstring executable(32768, L'\0');
-    const DWORD count = GetModuleFileNameW(nullptr, executable.data(), DWORD(executable.size()));
-    if (!count || count >= executable.size()) throw std::runtime_error("cannot locate OpenCC dictionaries");
-    executable.resize(count);
-    return utf8Of(std::filesystem::path(executable).parent_path() / L"opencc" / L"t2s.json");
+    const auto program = platform::programPath();
+    if (program.empty()) throw std::runtime_error("cannot locate OpenCC dictionaries");
+    return utf8Of(program.parent_path() / L"opencc" / L"t2s.json");
 }
 
 std::wstring withoutNoncharacters(std::wstring_view text) {

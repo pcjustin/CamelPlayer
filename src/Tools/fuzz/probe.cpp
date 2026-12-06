@@ -10,15 +10,14 @@
 #include <fstream>
 #include <string>
 
-#include <process.h>
-
+#include "Common/platform/Process.h"
 #include "Engine/decode/FormatProbe.h"
 #include "OutputBridge/IOutput.h"
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     // One file a process: -jobs, -workers and -fork run several, which would write over each other's input.
-    static const auto path =
-        std::filesystem::temp_directory_path() / ("camelplayer-probe-fuzz-" + std::to_string(_getpid()) + ".bin");
+    static const auto path = std::filesystem::temp_directory_path() /
+                             ("camelplayer-probe-fuzz-" + std::to_string(camel::platform::processId()) + ".bin");
     {
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
         file.write(reinterpret_cast<const char*>(data), std::streamsize(size));

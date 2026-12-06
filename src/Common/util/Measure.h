@@ -9,7 +9,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <windows.h>
+
+#include "Common/platform/Environment.h"
+#include "Common/platform/Process.h"
 
 namespace camel::measure {
 
@@ -27,17 +29,13 @@ inline double milliseconds(int64_t from, int64_t to) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::duration(to - from)).count();
 }
 
-// For the warm-start target: time since Windows created this process.
+// For the warm-start target: time since the system created this process.
 inline double sinceProcessStart() {
-    FILETIME created{}, exited{}, kernel{}, user{}, current{};
-    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
-    GetSystemTimePreciseAsFileTime(&current);
-    const auto ticks = [](const FILETIME& t) { return (uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
-    return double(ticks(current) - ticks(created)) / 10'000.0;
+    return platform::millisecondsSinceProcessStart();
 }
 
 inline bool measuring() {
-    static const bool enabled = GetEnvironmentVariableW(L"CAMELPLAYER_MEASURE", nullptr, 0) > 1;
+    static const bool enabled = !platform::environmentPath("CAMELPLAYER_MEASURE").empty();
     return enabled;
 }
 

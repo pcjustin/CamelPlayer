@@ -9,7 +9,7 @@
 #include <iterator>
 
 #include "Common/settings/Settings.h"
-#include "Common/util/ChosenDataFolder.h"
+#include "Common/platform/Folders.h"
 #include "Common/util/DataMove.h"
 #include "TestUtil.h"
 

@@ -21,6 +21,7 @@
 #include "Tools/testaudio/TestAudio.h"
 #include "Engine/verify/FlacMd5.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Process.h"
 #include "Common/platform/win/WideText.h"
 
 #pragma comment(lib, "psapi.lib")
@@ -224,14 +225,13 @@ int cmdBenchDecoders(const Args& args) {
         std::puts("bench-decoders: --runs must be 1 or more");
         return 2;
     }
-    wchar_t self[MAX_PATH];
-    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    const auto self = platform::programPath();
     json all = json::array();
     for (auto& f : files) {
         for (DecoderKind k : decodersFor(probeFormat(f))) {
             std::vector<json> results;
             for (int run = 0; run < runs; run++) {
-                std::wstring cmd = L"\"" + std::wstring(self) + L"\" bench-one " + toWide(decoderId(k)) + L" \"" +
+                std::wstring cmd = L"\"" + self.wstring() + L"\" bench-one " + toWide(decoderId(k)) + L" \"" +
                                    std::filesystem::absolute(f).wstring() + L"\"";
                 SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
                 HANDLE rd, wr;

@@ -5,7 +5,6 @@
 #include "Common/settings/Settings.h"
 
 #include <windows.h>
-#include <shlobj.h>
 
 #include <algorithm>
 #include <fstream>
@@ -16,8 +15,9 @@
 #include <sstream>
 #include <thread>
 
+#include "Common/platform/Environment.h"
+#include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
-#include "Common/util/ChosenDataFolder.h"
 #include "Common/util/Log.h"
 
 #pragma comment(lib, "shell32.lib")
@@ -1031,22 +1031,19 @@ Settings fromJson(const std::string& text) {
 
 std::filesystem::path dataDirectory() {
     // Measurements (docs/Plan.md §12.1) run against a separate data folder so the user's library stays untouched.
-    // Asked for its size first, so a name of any length is read whole.
-    std::wstring measured(GetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr, 0), L'\0');
-    if (!measured.empty()) measured.resize(GetEnvironmentVariableW(L"CAMELPLAYER_DATA", measured.data(), DWORD(measured.size())));
-    auto chosen = measured.empty() ? chosenDataFolder().wstring() : std::wstring();
+    const auto measured = platform::environmentPath("CAMELPLAYER_DATA");
+    auto chosen = measured.empty() ? chosenDataFolder() : std::filesystem::path();
     // The answer is kept, for as long as the variable and the choice are the same and the folder is there: finding and
     // creating it again took most of a millisecond a call.
-    const std::wstring askedFor = measured + L'|' + chosen;
+    const std::pair askedFor(measured.native(), chosen.native());
     static std::mutex mutex;
-    static std::wstring keptFor;
+    static std::pair<std::filesystem::path::string_type, std::filesystem::path::string_type> keptFor;
     static std::filesystem::path kept;
     std::error_code ec;
     {
         std::scoped_lock lock(mutex);
         if (!kept.empty() && keptFor == askedFor && std::filesystem::is_directory(kept, ec)) return kept;
     }
-    PWSTR base = nullptr;
     std::filesystem::path dir;
     if (!measured.empty()) {
         dir = measured;
@@ -1059,10 +1056,9 @@ std::filesystem::path dataDirectory() {
             return keptFor == askedFor ? kept : std::filesystem::path{};
         }
         dir = std::move(chosen);
-    } else if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &base))) {
-        dir = std::filesystem::path(base) / L"CamelPlayer";
+    } else {
+        dir = defaultDataFolderWithItsParentMade();
     }
-    CoTaskMemFree(base);
     if (dir.empty()) return {}; // never fall back to the working directory, which may be the program folder
     std::filesystem::create_directories(dir, ec);
     if (!std::filesystem::is_directory(dir, ec)) return {};

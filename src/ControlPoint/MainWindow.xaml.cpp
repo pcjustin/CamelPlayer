@@ -47,7 +47,7 @@
 #include "Common/util/FolderWalk.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
-#include "Common/util/StartWithWindows.h"
+#include "Common/platform/win/StartWithWindows.h"
 #include "Common/platform/win/WideText.h"
 #include "Common/Version.h"
 #include "Server/Support/DiagnosticBundle.h"

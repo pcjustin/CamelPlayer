@@ -5,6 +5,7 @@
 #include "Server/Network/Firewall.h"
 
 #include "Common/platform/Paths.h"
+#include "Common/platform/Process.h"
 #include "Common/platform/win/WideText.h"
 
 #include <windows.h>
@@ -15,8 +16,6 @@
 #include <wil/com.h>
 #include <wil/resource.h>
 
-#include <vector>
-
 #pragma comment(lib, "shell32.lib")
 
 namespace camel::server {
@@ -25,16 +24,10 @@ namespace {
 
 constexpr wchar_t kRuleName[] = L"CamelPlayer network players";
 
-std::filesystem::path programPath() {
-    std::vector<wchar_t> path(32768);
-    const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
-    return {path.data(), path.data() + length};
-}
-
 } // namespace
 
 bool firewallRuleExists() {
-    return firewallRuleFor(programPath()).has_value();
+    return firewallRuleFor(platform::programPath()).has_value();
 }
 
 // Each copy of CamelPlayer has its own rule under one name, so every rule of that name is looked at.
@@ -95,7 +88,7 @@ std::filesystem::path firewallTool() {
 bool addFirewallRule() {
     const std::filesystem::path tool = firewallTool();
     if (tool.empty()) return false;
-    const std::wstring arguments = toWide(firewallRuleArguments(programPath()));
+    const std::wstring arguments = toWide(firewallRuleArguments(platform::programPath()));
     SHELLEXECUTEINFOW execute{};
     execute.cbSize = sizeof(execute);
     execute.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;

@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-#include "Common/util/ChosenDataFolder.h"
+#include "Common/platform/Folders.h"
 #include "Updater/Install.h"
 #include "Updater/UpdateFiles.h"
 
