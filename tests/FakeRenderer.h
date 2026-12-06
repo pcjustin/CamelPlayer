@@ -163,6 +163,10 @@ public:
         stopFetch();
     }
 
+    bool subscribed(const std::string& service) {
+        std::scoped_lock lock(mutex_);
+        return subscribers_.contains(service);
+    }
     // Sends the event to the service's subscriber.
     void emitLastChange(const std::string& variables) {
         emit("AVTransport", "<e:property><LastChange>" + escaped(lastChange(variables)) + "</LastChange></e:property>");

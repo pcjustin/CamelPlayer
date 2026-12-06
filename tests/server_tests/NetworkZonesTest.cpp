@@ -127,6 +127,7 @@ TEST(NetworkZonesTest, ThreePlayersPlayTheirOwnTracksAndFollowTheirOwnRemotesAnd
     }));
 
     // Its own remote pauses only its zone.
+    ASSERT_TRUE(waitFor([&] { return two.subscribed("AVTransport"); }));
     two.emitLastChange(R"(<TransportState val="PAUSED_PLAYBACK"/>)");
     ASSERT_TRUE(waitFor([&] { return in(server.snapshot(), zone(2)).playback.state == PlaybackState::Paused; }));
     EXPECT_EQ(in(server.snapshot(), zone(1)).playback.state, PlaybackState::Playing);
