@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// OP-R127 on the owner's network players: each still plays when the DIDL-Lite names the format sent, as sent and as
-// converted. Quiet tones only, a few seconds each; run by hand with CAMEL_DIDL_PLAYER set to part of a player's name.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -76,7 +74,6 @@ TEST(NetworkPlayerDidl, DISABLED_APlayerPlaysWithTheFormatInItsDidl) {
     settings.convertWhenUnsupported = settings.convertDsdWhenUnsupported = true;
     const std::string zone = zoneId(Backend::Network, udn);
     LocalServer server(fromJson(toJson(settings)));
-    // The Server that plays finds the player itself before it can play to it.
     const auto found = std::chrono::steady_clock::now() + 60s;
     const auto listed = [&] {
         const auto devices = server.snapshot().devices.network;

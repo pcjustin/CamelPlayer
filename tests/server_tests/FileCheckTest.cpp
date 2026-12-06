@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The library's files checked whole (OP-R147): damaged and cut files are found, sound ones pass, nothing is changed,
-// and the monthly check reads only while nothing plays.
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -47,7 +45,6 @@ protected:
         fs::remove_all(dir, ec);
     }
 
-    // Waits for the check to end, or for `limit`.
     static bool ended(const FileChecker& checker, std::chrono::seconds limit = std::chrono::seconds(60)) {
         const auto until = std::chrono::steady_clock::now() + limit;
         while (std::chrono::steady_clock::now() < until) {

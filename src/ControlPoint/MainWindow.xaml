@@ -231,7 +231,6 @@
                                     <Button x:Uid="Settings_RemoveFolder" Click="OnRemoveFolderClick" />
                                     <Button x:Name="ScanNowButton" x:Uid="Settings_ScanNow" Click="OnScanNowClick" />
                                 </StackPanel>
-                                <!-- Every file read whole on the Server, to find those damaged or cut short; nothing is changed. -->
                                 <StackPanel x:Name="FileCheckPanel" Spacing="8" Visibility="Collapsed">
                                     <TextBlock x:Uid="FileCheck_Header" Style="{StaticResource GroupHeaderStyle}" />
                                     <TextBlock x:Uid="FileCheck_Note" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -1121,7 +1120,6 @@
                             VerticalAlignment="Center" ValueChanged="OnSliderValueChanged" PointerMoved="OnPositionPointerMoved" />
                 </Grid>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                    <!-- The sleep timer of the zone in view, while one is set: the time left, or the track or album it waits for. -->
                     <StackPanel x:Name="SleepPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Visibility="Collapsed">
                         <FontIcon Glyph="&#xE708;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBlock x:Name="SleepText" Style="{StaticResource CaptionTextBlockStyle}"

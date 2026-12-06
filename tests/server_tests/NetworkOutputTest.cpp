@@ -379,7 +379,6 @@ TEST(NetworkOutputTest, DescribesTheTrackToThePlayer) {
     EXPECT_EQ(item->childText("album"), "Album");
     EXPECT_EQ(item->child("res")->attributes.at("duration"), "0:00:02.000");
     EXPECT_EQ(item->child("res")->text, renderer.currentUri());
-    // The format sent, for a player that reads it here (OP-R127).
     EXPECT_EQ(item->child("res")->attributes.at("sampleFrequency"), "44100");
     EXPECT_EQ(item->child("res")->attributes.at("bitsPerSample"), "16");
     EXPECT_EQ(item->child("res")->attributes.at("nrAudioChannels"), "2");
@@ -390,7 +389,6 @@ TEST(NetworkOutputTest, DescribesTheTrackToThePlayer) {
     EXPECT_EQ(reply.body, "jpeg bytes");
 }
 
-// A DSD stream's format is its bit rate at 1 bit; one not known is left out rather than given as 0.
 TEST(NetworkOutputTest, TheDidlLiteGivesTheFormatSent) {
     upnp::DidlTrack track{"t", "", "", "", "http-get:*:audio/dsf:*", "http://x/1.dsf", 0, 0, 2822400, 1, 2};
     auto parsed = upnp::parseXml(upnp::didlLite(track));

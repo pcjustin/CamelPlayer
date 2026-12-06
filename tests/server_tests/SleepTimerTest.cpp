@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The sleep timer (OP-R151) with a fake clock: each choice fades over its last seconds and then pauses.
 #include <gtest/gtest.h>
 
 #include <vector>

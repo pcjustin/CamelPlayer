@@ -569,14 +569,11 @@ INSERT INTO track_tags(track_id,field,position,value,sort_source)
             db.exec("CREATE TABLE track_corrections(path TEXT PRIMARY KEY, split_title TEXT, split_from TEXT, disc INTEGER);"
                     "ALTER TABLE tracks ADD COLUMN disc_set INTEGER;");
         },
-        // Each file's latest whole reading (OP-R147): the check it belongs to, told by when that started, and what was
-        // wrong with it, or nothing.
         [](sqlite::Database& db) {
             db.exec("CREATE TABLE file_checks(file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE, "
                     "checked_at INTEGER NOT NULL, run INTEGER NOT NULL, problem INTEGER, detail TEXT);"
                     "CREATE INDEX file_checks_run ON file_checks(run);");
         },
-        // Copies hidden among duplicates by the user (OP-R148), kept by the file's path with the copy kept in their place.
         [](sqlite::Database& db) { db.exec("CREATE TABLE hidden_duplicates(path TEXT PRIMARY KEY, kept TEXT NOT NULL);"); },
     };
     return migrations;

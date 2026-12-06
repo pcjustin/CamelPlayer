@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Duplicate tracks (OP-R148): copies and other encodings of one recording are listed together, other recordings of the
-// song are not, and a copy hidden by the user leaves every listing until shown again; no file is deleted.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -33,7 +31,7 @@ protected:
         fs::create_directories(dir / "music" / "copy");
         fs::copy_file(dir / "music" / "album" / "song.flac", dir / "music" / "copy" / "song.flac");
         add("music/hires/song.flac", "24-96k", "Song", "Album (Hi-Res)");
-        add("music/live/song.flac", "no-md5", "Song", "Live"); // one second long: another recording
+        add("music/live/song.flac", "no-md5", "Song", "Live");
         add("music/other/tune.flac", "16-44.1k", "Tune", "Other");
     }
     void TearDown() override {
@@ -103,7 +101,6 @@ TEST_F(DuplicateTracksTest, AHiddenCopyLeavesTheListingsUntilShownAgain) {
     EXPECT_EQ(std::ranges::count_if(after.duplicates[0].copies, [](const LibraryDuplicate& c) { return c.hidden; }), 2);
     EXPECT_TRUE(fs::exists(dir / "music" / "copy" / "song.flac")) << "no file is deleted";
 
-    // A rescan keeps the choice, kept by the files' paths.
     store.write([](sqlite::Database& db) { db.exec("DELETE FROM app_state WHERE key LIKE 'library_album_grouping:%'"); }).get();
     ASSERT_TRUE(scanner.scan(1).complete);
     EXPECT_EQ(trackCount(store), 3);

@@ -2,9 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The sleep timer (OP-R151): from the play button's menu and the tray, for the zone in view, its time left shown beside
-// the position.
-
 #include "pch.h"
 
 #include "MainWindow.xaml.h"
@@ -31,7 +28,6 @@ void MainWindow::setSleep(std::optional<SleepRequest> sleep) {
     submitCommand(std::move(command));
 }
 
-// Minutes asked for, 1 to 600.
 winrt::fire_and_forget MainWindow::askSleepMinutes() {
     auto strong = get_strong();
     ContentDialog dialog;
@@ -65,7 +61,6 @@ void MainWindow::OnSleepClick(Windows::Foundation::IInspectable const& sender, R
         setSleep(SleepRequest{SleepKind::AtTime, uint32_t(std::stoul(std::wstring(tag)))});
 }
 
-// The menu's minutes, and the time left of the zone in view, every refresh.
 void MainWindow::showSleep(const Snapshot& snapshot) {
     const bool served = server_ && server_->serves("sleepTimer");
     SleepMenu().Visibility(served ? Visibility::Visible : Visibility::Collapsed);

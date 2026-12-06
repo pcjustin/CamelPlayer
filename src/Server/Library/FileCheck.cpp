@@ -20,12 +20,11 @@ namespace camel::server {
 namespace {
 
 constexpr int64_t kMonth = int64_t{30} * 24 * 60 * 60;
-constexpr const char* kRunKey = "file_check_run";         // when the check under way started; absent for none
-constexpr const char* kAutoKey = "file_check_auto";       // the check under way is the monthly one
-constexpr const char* kMonthlyKey = "file_check_monthly"; // checked again once a month
+constexpr const char* kRunKey = "file_check_run";
+constexpr const char* kAutoKey = "file_check_auto";
+constexpr const char* kMonthlyKey = "file_check_monthly";
 constexpr const char* kCompletedKey = "file_check_completed";
 constexpr const char* kStoppedKey = "file_check_stopped";
-// The library's audio files whose storage can be read now.
 constexpr const char* kAudioFiles = " FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.available=1 AND "
                                     "EXISTS(SELECT 1 FROM roots r WHERE r.id=f.root_id AND r.online=1 AND r.removed IS NULL)";
 
@@ -60,7 +59,6 @@ FileVerdict checkFile(const std::filesystem::path& file, const DecoderByFormat& 
         const auto format = audio::probeFormat(file);
         decoder = audio::openDecoder(decoderFor(decoders, format), file, format);
     } catch (const audio::Error& e) {
-        // A format CamelPlayer does not play, as a 32-bit file, is no damage.
         if (e.code() != audio::ErrorCode::UnsupportedStream) verdict.kind = FileProblemKind::Unreadable;
         verdict.detail = e.what();
         return verdict;
@@ -133,7 +131,6 @@ void FileChecker::check(bool start) {
                 setState(db, kAutoKey, std::nullopt);
                 return;
             }
-            // A run is told apart by when it started, so one started within the second of the last starts afresh too.
             setState(db, kRunKey, std::max(options_.now(), stateOf(db, kRunKey) + 1));
             setState(db, kAutoKey, std::nullopt);
         })
@@ -191,7 +188,6 @@ void FileChecker::run(const std::stop_token& stop) {
                 }
             }
             if (!started) continue;
-            // The monthly check reads only while nothing plays; one asked for gives way as other background work does.
             if (monthly && !options_.playback().files.empty()) continue;
             rest = !checkSome(stop, started, monthly);
         } catch (const std::exception& e) {
@@ -200,8 +196,6 @@ void FileChecker::run(const std::stop_token& stop) {
     }
 }
 
-// The next files of the check that started at `started`; false when it waited, or when every file is checked and the
-// check has ended.
 bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool monthly) {
     struct File {
         int64_t id = 0;
@@ -250,7 +244,6 @@ bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool m
         }
         if (verdict.cancelled) return false;
         std::error_code error;
-        // A file gone with its storage is left for the next check rather than reported.
         if (verdict.kind == FileProblemKind::Unreadable && !std::filesystem::exists(file.path, error)) verdict.kind.reset();
         if (verdict.kind) log::warn("file check: %s: %s", toUtf8(file.path.wstring()).c_str(), verdict.detail.c_str());
         store_

@@ -46,8 +46,6 @@ public:
     virtual void followsOn(const std::filesystem::path& /*previous*/) {}
 };
 
-// What a FLAC's check against its STREAMINFO reports at its end: fewer frames than it declares, or audio that differs
-// from its MD5.
 inline constexpr std::string_view kFlacCutShort = "FLAC frame count does not match STREAMINFO";
 inline constexpr std::string_view kFlacMd5Mismatch = "FLAC MD5 mismatch";
 

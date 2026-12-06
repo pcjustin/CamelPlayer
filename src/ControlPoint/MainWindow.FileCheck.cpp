@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Settings › Library › Check files (OP-R147): the library's files read whole on the Server, and those found damaged.
-
 #include "pch.h"
 
 #include "MainWindow.xaml.h"
@@ -27,7 +25,6 @@ namespace winrt::CamelPlayer::implementation {
 
 namespace {
 
-// A day in this computer's time zone, as the album wall's dates read.
 std::wstring dayOf(int64_t seconds) {
     const auto local = std::chrono::current_zone()->to_local(std::chrono::sys_seconds(std::chrono::seconds(seconds)));
     const std::chrono::year_month_day day(std::chrono::floor<std::chrono::days>(local));
@@ -53,8 +50,6 @@ const wchar_t* problemKey(FileProblemKind kind) {
 
 } // namespace
 
-// Read off the interface's thread every few seconds while Settings shows it; the files found are listed again only when
-// their number or the check's end changed.
 winrt::fire_and_forget MainWindow::refreshFileCheck() {
     auto weak = get_weak();
     auto server = server_;

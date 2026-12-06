@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The library health report (OP-R149): albums without a cover, tracks lacking a tag, albums whose track numbers have
-// gaps or repeats, and files that could not be read or that the file check found damaged.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -123,7 +121,6 @@ TEST_F(LibraryHealthTest, FilesTheCheckFoundDamagedAreListedAndAListIsCappedButC
     EXPECT_EQ(health.untagged.size(), 1U);
 }
 
-// A Control point reads the report through the Server API as the Server gives it.
 TEST_F(LibraryHealthTest, TheReportCrossesTheServerApiWhole) {
     LibraryStore store(dir / "data");
     LibraryScanner scanner(store);
