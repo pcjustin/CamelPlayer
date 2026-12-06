@@ -369,6 +369,9 @@ TEST_P(ServerTest, SuppressesBlockedOldGenerationAfterNewSelection) {
         ServerUnderTest& server;
         ~DrainServer() { server.reset(); }
     } drain{server};
+    const auto started = std::chrono::steady_clock::now();
+    while (api().snapshot().revision == 0 && std::chrono::steady_clock::now() - started < 10s) std::this_thread::sleep_for(10ms);
+    ASSERT_NE(api().snapshot().revision, 0u);
     api().setListener([&](const Event& e) {
         std::lock_guard lock(mutex);
         events.push_back(e.snapshot);
