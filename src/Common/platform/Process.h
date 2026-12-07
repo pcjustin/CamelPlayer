@@ -13,4 +13,11 @@ std::filesystem::path programPath();
 uint32_t processId();
 double millisecondsSinceProcessStart();
 
+struct ProcessMemory {
+    uint64_t privateBytes = 0;
+    uint64_t workingSet = 0;
+    uint64_t peakWorkingSet = 0;
+};
+ProcessMemory processMemory();
+
 } // namespace camel::platform

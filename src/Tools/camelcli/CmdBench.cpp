@@ -5,7 +5,6 @@
 // bench-decoders / bench-one: measurements for docs/Decoder-comparison.md (docs/Plan.md §16.5).
 // Every decoder x file pair runs in its own child process so peak memory is not shared.
 #include <windows.h>
-#include <psapi.h>
 
 #include <algorithm>
 #include <chrono>
@@ -23,8 +22,6 @@
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
 #include "Common/platform/win/WideText.h"
-
-#pragma comment(lib, "psapi.lib")
 
 using namespace camel;
 using namespace camel::audio;
@@ -46,15 +43,11 @@ double cpuMs() {
 }
 
 double peakMB() {
-    PROCESS_MEMORY_COUNTERS pmc{sizeof pmc};
-    GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc);
-    return double(pmc.PeakWorkingSetSize) / 1048576.0;
+    return double(platform::processMemory().peakWorkingSet) / 1048576.0;
 }
 
 double workingMB() {
-    PROCESS_MEMORY_COUNTERS pmc{sizeof pmc};
-    GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc);
-    return double(pmc.WorkingSetSize) / 1048576.0;
+    return double(platform::processMemory().workingSet) / 1048576.0;
 }
 
 // Every format the probe recognizes is benchmarked; other files are skipped.

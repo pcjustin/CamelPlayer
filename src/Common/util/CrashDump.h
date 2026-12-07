@@ -21,7 +21,7 @@ void installCrashDumps(const std::filesystem::path& dir, std::chrono::millisecon
 
 // Writes crash-…`suffix`.dmp to the installCrashDumps directory now, for an error the process is about to end on by a fail
 // fast, which passes by the crash handler, as WinUI ends the program on an unhandled exception. Once per process.
-void writeCrashDump(const wchar_t* suffix);
+void writeCrashDump(const char* suffix);
 
 // Deletes all but the newest `keep` crash-*.dmp files in `dir`; failures are ignored.
 void pruneCrashDumps(const std::filesystem::path& dir, size_t keep);

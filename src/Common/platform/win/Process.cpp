@@ -5,8 +5,11 @@
 #include "Common/platform/Process.h"
 
 #include <windows.h>
+#include <psapi.h>
 
 #include <string>
+
+#pragma comment(lib, "psapi.lib")
 
 namespace camel::platform {
 
@@ -28,6 +31,14 @@ double millisecondsSinceProcessStart() {
     GetSystemTimePreciseAsFileTime(&current);
     const auto ticks = [](const FILETIME& t) { return (uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
     return double(ticks(current) - ticks(created)) / 10'000.0;
+}
+
+ProcessMemory processMemory() {
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof counters;
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters))
+        return {};
+    return {counters.PrivateUsage, counters.WorkingSetSize, counters.PeakWorkingSetSize};
 }
 
 } // namespace camel::platform

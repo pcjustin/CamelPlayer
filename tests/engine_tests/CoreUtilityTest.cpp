@@ -183,7 +183,7 @@ TEST(CrashDump, ADumpWrittenBeforeAFailFastIsKept) {
     if (length && length < std::size(childDirectory)) {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
         installCrashDumps(childDirectory);
-        writeCrashDump(L"-xaml");
+        writeCrashDump("-xaml");
         RaiseFailFastException(nullptr, nullptr, 0);
         return;
     }
@@ -221,7 +221,7 @@ TEST(CrashDump, AFolderLongerThanMaxPathGetsItsDumps) {
     const DWORD length = GetEnvironmentVariableW(marker, childDirectory, DWORD(std::size(childDirectory)));
     if (length && length < std::size(childDirectory)) {
         installCrashDumps(childDirectory);
-        writeCrashDump(L"-long");
+        writeCrashDump("-long");
         return;
     }
     const auto root =
