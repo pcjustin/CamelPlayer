@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "Common/platform/ChildProcess.h"
 #include "Common/platform/Environment.h"
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
@@ -45,8 +46,8 @@ std::string versionText(const Version& v) {
     return std::to_string(v.major) + "." + std::to_string(v.minor) + "." + std::to_string(v.patch);
 }
 
-void fail(const char* what) {
-    throw std::runtime_error(std::string(what) + " failed (" + std::to_string(GetLastError()) + ")");
+void fail(const char* what, uint32_t error) {
+    throw std::runtime_error(std::string(what) + " failed (" + std::to_string(error) + ")");
 }
 
 // Streams the body of a successful GET to `sink`; `onLength` receives Content-Length (0 when the server sends none).
@@ -314,22 +315,15 @@ void startUpdater(const std::filesystem::path& programDirectory, const Prepared&
     const auto updater = tempDirectory() / files::kUpdater;
     std::filesystem::copy_file(programDirectory / files::kUpdater, updater, std::filesystem::copy_options::overwrite_existing);
     const auto quoted = [](const std::filesystem::path& path) {
-        std::wstring text = path.wstring();
-        while (text.size() > 3 && (text.back() == L'\\' || text.back() == L'/')) text.pop_back();
-        return L"\"" + text + L"\"";
+        std::string text = utf8Of(path);
+        while (text.size() > 3 && (text.back() == '\\' || text.back() == '/')) text.pop_back();
+        return "\"" + text + "\"";
     };
-    std::wstring command = quoted(updater) + L" --pid " + std::to_wstring(platform::processId()) + L" --app " +
-                           quoted(programDirectory) + L" --files " + quoted(prepared.files) + L" --data " +
-                           quoted(dataDirectory) + L" --version " + toWide(std::string(version)) + L" --from " +
-                           toWide(std::string(current)) + L" --manifest " + toWide(prepared.manifestSha256);
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(updater.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, updater.parent_path().c_str(),
-                        &startup, &process))
-        fail("starting the updater");
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
+    const std::string command = quoted(updater) + " --pid " + std::to_string(platform::processId()) + " --app " +
+                                quoted(programDirectory) + " --files " + quoted(prepared.files) + " --data " +
+                                quoted(dataDirectory) + " --version " + std::string(version) + " --from " + std::string(current) +
+                                " --manifest " + prepared.manifestSha256;
+    if (const auto error = platform::startProgram(updater, command, updater.parent_path())) fail("starting the updater", *error);
 }
 
 void cleanTemp(const std::filesystem::path& dataDirectory) {

@@ -14,7 +14,6 @@
 #include <stdexcept>
 
 #include "Common/platform/Paths.h"
-#include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
 #include "Server/Support/Http.h"
 #include "Server/Support/Updates.h"
@@ -173,7 +172,7 @@ void CoverTunnel::run(const std::stop_token& stop) {
             if (!started) startAt_ = Clock::now() + options_.restart;
             continue;
         }
-        if (WaitForSingleObject(process_, 0) == WAIT_OBJECT_0) {
+        if (process_->ended()) {
             lock.unlock();
             halt();
             lock.lock();
@@ -228,63 +227,27 @@ bool CoverTunnel::prepare(const std::stop_token& stop) {
 }
 
 bool CoverTunnel::start() {
-    SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
-    HANDLE read = nullptr, write = nullptr;
-    if (!CreatePipe(&read, &write, &inherit, 0)) {
+    auto started = platform::HelperProcess::start(options_.command(options_.executable, port_));
+    if (!started.hasOutputPipe) {
         fail("cloudflared: no output pipe");
         return false;
     }
-    SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0);
-    STARTUPINFOEXW startup{};
-    startup.StartupInfo.cb = sizeof(startup);
-    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdOutput = write;
-    startup.StartupInfo.hStdError = write;
-    // Only the output pipe is passed on: a socket cloudflared inherited would stay open there after CamelPlayer closed it.
-    SIZE_T listSize = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &listSize);
-    std::vector<char> list(listSize);
-    startup.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(list.data());
-    const bool initialized = InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &listSize) != FALSE;
-    const bool listed =
-        initialized && UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                                 static_cast<void*>(&write), sizeof(write), nullptr, nullptr) != FALSE;
-    PROCESS_INFORMATION process{};
-    std::wstring command = toWide(options_.command(options_.executable, port_));
-    const BOOL created = listed && CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE,
-                                                  CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr,
-                                                  nullptr, &startup.StartupInfo, &process);
-    const DWORD error = GetLastError();
-    if (initialized) DeleteProcThreadAttributeList(startup.lpAttributeList);
-    CloseHandle(write);
-    if (!created) {
-        CloseHandle(read);
-        fail("cloudflared did not start (error " + std::to_string(error) + ")");
+    if (!started.process) {
+        fail("cloudflared did not start (error " + std::to_string(started.error) + ")");
         return false;
     }
-    // The job ends cloudflared with CamelPlayer, even when CamelPlayer itself is ended.
-    HANDLE job = CreateJobObjectW(nullptr, nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (job) {
-        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
-        AssignProcessToJobObject(job, process.hProcess);
-    }
-    ResumeThread(process.hThread);
-    CloseHandle(process.hThread);
+    auto& process = *started.process;
     {
         std::lock_guard lock(mutex_);
-        process_ = process.hProcess;
-        job_ = job;
+        process_ = std::move(started.process);
         tunnel_.clear();
         status_ = {State::Starting, {}};
     }
     log::info("Cover tunnel: cloudflared started");
-    reader_ = std::jthread([this, read] {
+    reader_ = std::jthread([this, &process] {
         std::string pending;
         char buffer[4096];
-        DWORD size = 0;
-        while (ReadFile(read, buffer, sizeof(buffer), &size, nullptr) && size > 0) {
+        while (const size_t size = process.waitForOutput(buffer, sizeof(buffer))) {
             pending.append(buffer, size);
             for (size_t end = pending.find('\n'); end != std::string::npos; end = pending.find('\n')) {
                 if (const auto url = quickTunnelUrl(std::string_view(pending).substr(0, end))) {
@@ -298,27 +261,18 @@ bool CoverTunnel::start() {
                 pending.erase(0, end + 1);
             }
         }
-        CloseHandle(read);
     });
     return true;
 }
 
 void CoverTunnel::halt() {
-    HANDLE process = nullptr, job = nullptr;
+    std::unique_ptr<platform::HelperProcess> process;
     {
         std::lock_guard lock(mutex_);
-        process = process_;
-        job = job_;
-        process_ = nullptr;
-        job_ = nullptr;
+        process = std::move(process_);
         tunnel_.clear();
     }
-    if (process) {
-        TerminateProcess(process, 0);
-        WaitForSingleObject(process, 5000);
-        CloseHandle(process);
-    }
-    if (job) CloseHandle(job);
+    if (process) process->end();
     // Its output pipe closed with the process, which ends the reader.
     reader_ = {};
 }

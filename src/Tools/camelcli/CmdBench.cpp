@@ -4,8 +4,6 @@
 
 // bench-decoders / bench-one: measurements for docs/Decoder-comparison.md (docs/Plan.md §16.5).
 // Every decoder x file pair runs in its own child process so peak memory is not shared.
-#include <windows.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -19,10 +17,10 @@
 #include "Engine/decode/IDecoder.h"
 #include "Tools/testaudio/TestAudio.h"
 #include "Engine/verify/FlacMd5.h"
+#include "Common/platform/ChildProcess.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
 #include "Common/platform/Threads.h"
-#include "Common/platform/win/WideText.h"
 
 using namespace camel;
 using namespace camel::audio;
@@ -218,35 +216,18 @@ int cmdBenchDecoders(const Args& args) {
         for (DecoderKind k : decodersFor(probeFormat(f))) {
             std::vector<json> results;
             for (int run = 0; run < runs; run++) {
-                std::wstring cmd = L"\"" + self.wstring() + L"\" bench-one " + toWide(decoderId(k)) + L" \"" +
-                                   std::filesystem::absolute(f).wstring() + L"\"";
-                SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
-                HANDLE rd, wr;
-                CreatePipe(&rd, &wr, &sa, 0);
-                SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
-                STARTUPINFOW si{sizeof si};
-                si.dwFlags = STARTF_USESTDHANDLES;
-                si.hStdOutput = wr;
-                si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-                PROCESS_INFORMATION pi{};
-                if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi))
-                    throw std::runtime_error("CreateProcess failed");
-                CloseHandle(wr);
-                std::string out;
-                char chunk[4096];
-                DWORD got;
-                while (ReadFile(rd, chunk, sizeof chunk, &got, nullptr) && got) out.append(chunk, got);
-                WaitForSingleObject(pi.hProcess, INFINITE);
-                DWORD code = 0;
-                GetExitCodeProcess(pi.hProcess, &code);
-                CloseHandle(pi.hProcess);
-                CloseHandle(pi.hThread);
-                CloseHandle(rd);
+                const auto finished =
+                    platform::runForItsOutput("\"" + utf8Of(self) + "\" bench-one " + std::string(decoderId(k)) + " \"" +
+                                              utf8Of(std::filesystem::absolute(f)) + "\"");
+                if (!finished) throw std::runtime_error("cannot run bench-one");
                 json j;
                 try {
-                    j = json::parse(out);
+                    j = json::parse(finished->output);
                 } catch (...) {
-                    j = {{"decoder", decoderName(k)}, {"file", utf8Of(f.filename())}, {"crash", true}, {"exitCode", code}};
+                    j = {{"decoder", decoderName(k)},
+                         {"file", utf8Of(f.filename())},
+                         {"crash", true},
+                         {"exitCode", finished->exitCode}};
                 }
                 results.push_back(j);
             }

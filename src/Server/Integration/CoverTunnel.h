@@ -10,12 +10,15 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include "Common/platform/ChildProcess.h"
 
 namespace camel::server {
 
@@ -75,8 +78,7 @@ private:
     std::vector<uint8_t> cover_;
     uint64_t listener_ = ~0ull; // the 127.0.0.1 socket
     uint16_t port_ = 0;
-    void* process_ = nullptr; // cloudflared, in a job that ends it with CamelPlayer
-    void* job_ = nullptr;
+    std::unique_ptr<platform::HelperProcess> process_; // cloudflared, which ends with CamelPlayer
     std::jthread reader_, server_, worker_;
 };
 

@@ -1,0 +1,93 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+
+#include "Common/platform/ChildProcess.h"
+#include "Common/platform/Environment.h"
+#include "Common/platform/Paths.h"
+#include "TestUtil.h"
+
+namespace fs = std::filesystem;
+namespace platform = camel::platform;
+using Clock = std::chrono::steady_clock;
+
+namespace {
+
+fs::path shell() {
+    return platform::environmentPath("ComSpec");
+}
+
+std::string shellCommand(const std::string& script) {
+    return "\"" + camel::utf8Of(shell()) + "\" /d /c " + script;
+}
+
+std::string allOutput(platform::HelperProcess& process) {
+    std::string output;
+    char buffer[256];
+    while (const size_t size = process.waitForOutput(buffer, sizeof(buffer))) output.append(buffer, size);
+    return output;
+}
+
+bool within(std::chrono::seconds limit, const auto& condition) {
+    for (const auto end = Clock::now() + limit; Clock::now() < end; std::this_thread::sleep_for(std::chrono::milliseconds(20)))
+        if (condition()) return true;
+    return condition();
+}
+
+} // namespace
+
+TEST(PlatformChildProcess, AFinishedProgramGivesItsOutputAndExitCode) {
+    const auto finished = platform::runForItsOutput(shellCommand("\"echo one&echo two&exit 7\""));
+    ASSERT_TRUE(finished);
+    EXPECT_EQ(finished->output, "one\r\ntwo\r\n");
+    EXPECT_EQ(finished->exitCode, 7u);
+}
+
+TEST(PlatformChildProcess, AMissingProgramIsNotRun) {
+    EXPECT_FALSE(platform::runForItsOutput("\"C:\\camelplayer-no-such-program.exe\""));
+    EXPECT_TRUE(platform::startProgram("C:\\camelplayer-no-such-program.exe", "x", testutil::tempDir()));
+    const auto started = platform::HelperProcess::start("\"C:\\camelplayer-no-such-program.exe\"");
+    EXPECT_FALSE(started.process);
+    EXPECT_TRUE(started.hasOutputPipe);
+    EXPECT_NE(started.error, 0u);
+}
+
+TEST(PlatformChildProcess, AStartedProgramRunsInItsWorkingFolder) {
+    const auto folder = testutil::tempDir() / fs::path(L"platform child \u97F3");
+    fs::remove_all(folder);
+    fs::create_directories(folder);
+    ASSERT_FALSE(platform::startProgram(shell(), shellCommand("\"echo here>started.tmp&ren started.tmp started.txt\""), folder));
+    EXPECT_TRUE(within(std::chrono::seconds(20), [&] { return fs::exists(folder / "started.txt"); }));
+}
+
+TEST(PlatformChildProcess, AHelpersOutputAndErrorsAreReadToTheirEnd) {
+    const auto started = platform::HelperProcess::start(shellCommand("\"echo out&echo err>&2\""));
+    ASSERT_TRUE(started.process);
+    EXPECT_EQ(allOutput(*started.process), "out\r\nerr\r\n");
+    EXPECT_TRUE(within(std::chrono::seconds(20), [&] { return started.process->ended(); }));
+}
+
+TEST(PlatformChildProcess, EndingAHelperEndsItsChildrenAndItsOutput) {
+    const auto started = platform::HelperProcess::start(shellCommand("\"echo ready&ping -n 60 127.0.0.1\""));
+    ASSERT_TRUE(started.process);
+    char buffer[256];
+    ASSERT_GT(started.process->waitForOutput(buffer, sizeof(buffer)), 0u);
+    EXPECT_FALSE(started.process->ended());
+    const auto before = Clock::now();
+    started.process->end();
+    EXPECT_TRUE(started.process->ended());
+    allOutput(*started.process);
+    EXPECT_LT(Clock::now() - before, std::chrono::seconds(20));
+    started.process->end();
+}
