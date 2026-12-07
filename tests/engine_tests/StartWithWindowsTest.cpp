@@ -82,12 +82,12 @@ TEST_F(StartWithWindowsTest, WindowsTurningTheEntryOffIsReadAndKept) {
 TEST_F(StartWithWindowsTest, AnEntryThatCannotBeWrittenIsLogged) {
     const auto directory = testutil::tempDir() / "startup-log";
     std::filesystem::remove_all(directory);
-    camel::log::init(directory, L"startup");
+    camel::log::init(directory, "startup");
     Keys locked = keys_;
     locked.run += "\\" + std::string(300, 'x'); // a key name past the registry's 255 characters cannot be made
     enable(L"C:\\Apps\\CamelPlayer.exe", locked);
     disable(locked);
-    camel::log::init(testutil::tempDir() / "log-after-tests", L"test");
+    camel::log::init(testutil::tempDir() / "log-after-tests", "test");
     std::string text;
     for (const auto& entry : std::filesystem::directory_iterator(directory)) {
         std::ifstream input(entry.path());

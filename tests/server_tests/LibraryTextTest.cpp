@@ -258,14 +258,14 @@ TEST(LibraryText, ARebuildThatFailsIsLogged) {
     const auto directory = testutil::tempDir() / "library-text-failure";
     std::filesystem::remove_all(directory);
     LibraryStore store(directory / "db");
-    camel::log::init(directory / "logs", L"text");
+    camel::log::init(directory / "logs", "text");
     {
         LibraryTextIndex index(store, [](std::string_view) -> std::vector<uint8_t> {
             throw std::runtime_error("no sorting version for the locale");
         });
         EXPECT_THROW(index.waitIdle(), std::runtime_error);
     }
-    camel::log::init(testutil::tempDir() / "log-after-tests", L"test");
+    camel::log::init(testutil::tempDir() / "log-after-tests", "test");
     std::string text;
     for (const auto& entry : std::filesystem::directory_iterator(directory / "logs")) {
         std::ifstream input(entry.path());

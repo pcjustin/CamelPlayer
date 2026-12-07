@@ -4,11 +4,12 @@
 
 #include "Server/Support/ZipWriter.h"
 
-#include <windows.h>
 #include <zlib.h>
 
 #include <limits>
 #include <stdexcept>
+
+#include "Common/platform/LocalTime.h"
 
 namespace camel::server {
 
@@ -44,10 +45,9 @@ std::string deflateRaw(std::string_view data) {
 
 ZipWriter::ZipWriter(const std::filesystem::path& file) : out_(file, std::ios::binary | std::ios::trunc) {
     if (!out_) throw std::runtime_error("zip: cannot create the file");
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    time_ = uint16_t((t.wHour << 11) | (t.wMinute << 5) | (t.wSecond / 2));
-    date_ = uint16_t(((t.wYear - 1980) << 9) | (t.wMonth << 5) | t.wDay);
+    const auto t = platform::localTime();
+    time_ = uint16_t((t.hour << 11) | (t.minute << 5) | (t.second / 2));
+    date_ = uint16_t(((t.year - 1980) << 9) | (t.month << 5) | t.day);
 }
 
 void ZipWriter::add(std::string_view name, std::string_view data) {

@@ -17,6 +17,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Common/platform/LocalTime.h"
 #include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
 #include "Server/Library/LibraryIdentity.h"
@@ -325,10 +326,9 @@ bool LibraryStore::backupIfDue() {
         const auto made = std::filesystem::last_write_time(daily.front(), ec);
         if (!ec && std::filesystem::file_time_type::clock::now() - made < std::chrono::hours(24)) return false;
     }
-    SYSTEMTIME now;
-    GetLocalTime(&now);
+    const auto now = platform::localTime();
     wchar_t suffix[32];
-    swprintf(suffix, std::size(suffix), L".daily-%04u%02u%02u.bak", now.wYear, now.wMonth, now.wDay);
+    swprintf(suffix, std::size(suffix), L".daily-%04u%02u%02u.bak", now.year, now.month, now.day);
     const auto target = withSuffix(path_, suffix);
     const auto temp = withSuffix(target, L".tmp");
     removeDatabase(temp);

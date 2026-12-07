@@ -169,7 +169,7 @@ TEST(Log, ConcurrentWritesAndRetention) {
     const auto old = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * 8);
     std::filesystem::last_write_time(expired, old);
     std::filesystem::last_write_time(unrelated, old);
-    log::init(directory, L"unit");
+    log::init(directory, "unit");
     std::vector<std::thread> writers;
     writers.reserve(4);
     for (int thread = 0; thread < 4; ++thread)
@@ -193,7 +193,7 @@ TEST(Log, ConcurrentWritesAndRetention) {
     EXPECT_NE(text.find("[warn]"), std::string::npos);
     EXPECT_NE(text.find("warning-marker"), std::string::npos);
     EXPECT_NE(text.find("error-marker"), std::string::npos);
-    log::init(testutil::tempDir() / "log-after-tests", L"test");
+    log::init(testutil::tempDir() / "log-after-tests", "test");
     input.close();
     for (const auto& entry : std::filesystem::directory_iterator(directory)) std::filesystem::remove(entry.path());
     std::filesystem::remove(directory);
@@ -214,7 +214,7 @@ TEST(LoggerTest, AFailedWriteLosesOnlyItsLine) {
     std::filesystem::remove_all(directory);
     g_testTime = {2026, 11, 20, 12, 0, 0, 0};
     log::setClockForTest(testClock);
-    log::init(directory, L"failed");
+    log::init(directory, "failed");
     log::info("before-the-lock");
     const auto file = directory / L"failed-20261120.log";
     const HANDLE locked = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -226,7 +226,7 @@ TEST(LoggerTest, AFailedWriteLosesOnlyItsLine) {
     CloseHandle(locked);
     log::info("after-the-lock");
     log::setClockForTest(nullptr);
-    log::init(testutil::tempDir() / "log-after-tests", L"test");
+    log::init(testutil::tempDir() / "log-after-tests", "test");
     std::ifstream input(file);
     const std::string text(std::istreambuf_iterator<char>(input), {});
     EXPECT_NE(text.find("before-the-lock"), std::string::npos);
@@ -239,12 +239,12 @@ TEST(LoggerTest, EachDayGoesIntoItsOwnFile) {
     std::filesystem::remove_all(directory);
     g_testTime = {2026, 11, 12, 23, 59, 59, 900};
     log::setClockForTest(testClock);
-    log::init(directory, L"days");
+    log::init(directory, "days");
     log::info("before-midnight");
     g_testTime = {2026, 11, 13, 0, 0, 0, 100};
     log::info("after-midnight");
     log::setClockForTest(nullptr);
-    log::init(testutil::tempDir() / "log-after-tests", L"test");
+    log::init(testutil::tempDir() / "log-after-tests", "test");
     const auto read = [&](const wchar_t* name) {
         std::ifstream input(directory / name);
         return std::string(std::istreambuf_iterator<char>(input), {});

@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include "Common/DecoderKind.h"
+#include "Common/platform/LocalTime.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/win/WideText.h"
 #include "Server/Library/LibraryStore.h"
@@ -59,10 +60,9 @@ std::string systemText(const DiagnosticInput& input, const std::filesystem::path
     SYSTEM_INFO info;
     GetNativeSystemInfo(&info);
     out << "Processors: " << info.dwNumberOfProcessors << "\n";
-    SYSTEMTIME t;
-    GetLocalTime(&t);
+    const auto t = platform::localTime();
     std::array<char, 32> time{};
-    snprintf(time.data(), time.size(), "%04u-%02u-%02u %02u:%02u:%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    snprintf(time.data(), time.size(), "%04u-%02u-%02u %02u:%02u:%02u", t.year, t.month, t.day, t.hour, t.minute, t.second);
     out << "Created: " << time.data() << "\n";
     if (input.includePaths) out << "Data folder: " << utf8Of(input.dataDirectory) << "\n";
     if (!leftOut.empty())

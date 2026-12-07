@@ -3,13 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include "Server/Library/PlayStatistics.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <sqlite3.h>
 
+#include "Common/platform/LocalTime.h"
 #include "Server/Library/LibraryViews.h"
 
 namespace camel::server {
@@ -19,14 +18,6 @@ constexpr uint64_t kCountSeconds = 240;
 
 int64_t nowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
-int32_t utcOffsetMinutes() {
-    FILETIME utc{}, local{};
-    GetSystemTimeAsFileTime(&utc);
-    if (!FileTimeToLocalFileTime(&utc, &local)) return 0;
-    const auto ticks = [](FILETIME t) { return int64_t((uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime); };
-    return int32_t((ticks(local) - ticks(utc)) / (10'000'000LL * 60));
 }
 
 std::string periodFilter(const PlayPeriod& period, const char* column) {
@@ -50,7 +41,7 @@ void PlaySession::credit(uint64_t from, uint64_t to) {
     if (to <= from) return;
     if (!startedMs_) {
         startedMs_ = nowMs();
-        utcOffsetMinutes_ = utcOffsetMinutes();
+        utcOffsetMinutes_ = platform::utcOffsetMinutes();
     }
     heard_ += to - from;
     const uint64_t threshold = std::min(length_ ? length_ / 2 : UINT64_MAX, kCountSeconds * sampleRate_);

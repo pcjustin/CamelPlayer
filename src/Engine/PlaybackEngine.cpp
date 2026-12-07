@@ -32,6 +32,7 @@
 #include "OutputBridge/OutputChoices.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
+#include "Common/platform/LogOutput.h"
 #include "Common/platform/Paths.h"
 
 namespace camel::audio {
@@ -240,7 +241,7 @@ public:
                 output_.reset();
             });
         } catch (...) {
-            OutputDebugStringW(L"PlaybackEngine: failed to post teardown during destruction.\n");
+            platform::writeToDebugger("PlaybackEngine: failed to post teardown during destruction.\n");
         }
         {
             std::lock_guard lock(qMutex_);

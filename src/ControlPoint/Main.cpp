@@ -384,7 +384,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     const auto notRemoved = applyPendingReset(camel::dataDirectory());
     const auto logs = camel::dataDirectory() / L"logs";
     camel::installCrashDumps(camel::dataDirectory() / L"crashdumps");
-    camel::log::init(logs, L"CamelPlayer");
+    camel::log::init(logs, "CamelPlayer");
     camel::log::info("CamelPlayer starting");
     if (!moved.empty()) camel::log::info("%s", moved.c_str());
     for (const auto& name : notRemoved) camel::log::warn("reset: could not remove %s", camel::toUtf8(name.native()).c_str());

@@ -176,7 +176,7 @@ std::string idNamed(const std::vector<DeviceInfo>& devices, const std::string& p
 }
 
 std::optional<Mz12Devices> findMz12Devices(LocalServer& server) {
-    camel::log::init(testutil::tempDir() / "mz-r12" / "logs", L"mz-r12"); // what the players did, for a run that fails
+    camel::log::init(testutil::tempDir() / "mz-r12" / "logs", "mz-r12"); // what the players did, for a run that fails
     const auto deadline = std::chrono::steady_clock::now() + 60s;
     Mz12Devices d;
     while (std::chrono::steady_clock::now() < deadline) {

@@ -1044,8 +1044,8 @@ TEST_F(EngineStateTest, AShareFilePlayedAgainIsMeasuredAgain) {
     if (!std::filesystem::exists(shared, error)) GTEST_SKIP() << "no administrative share";
     const auto directory = testutil::tempDir() / "measure-log";
     std::filesystem::remove_all(directory);
-    log::init(directory, L"measure");
-    auto restoreLog = wil::scope_exit([] { log::init(testutil::tempDir() / "log-after-tests", L"test"); });
+    log::init(directory, "measure");
+    auto restoreLog = wil::scope_exit([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
     for (int play = 0; play < 2; ++play) {
         engine->openAndPlay(shared);
         engine->waitIdle();
@@ -1067,8 +1067,8 @@ TEST_F(EngineStateTest, AShareFilePlayedAgainIsMeasuredAgain) {
 TEST_F(EngineStateTest, AStalledSourceLogsItsUnderrunsAtMostOnceASecond) {
     const auto directory = testutil::tempDir() / "underrun-log";
     std::filesystem::remove_all(directory);
-    log::init(directory, L"underruns");
-    auto restoreLog = wil::scope_exit([] { log::init(testutil::tempDir() / "log-after-tests", L"test"); });
+    log::init(directory, "underruns");
+    auto restoreLog = wil::scope_exit([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
     const auto file = testutil::testFile("16-44.1k");
     const auto info = openDecoder(DecoderKind::Sndfile, file)->info();
     const auto original = decoderRegistry().find("sndfile")->open;

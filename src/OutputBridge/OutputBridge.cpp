@@ -4,12 +4,11 @@
 
 #include "OutputBridge/OutputBridge.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <thread>
 #include <utility>
 
+#include "Common/platform/LogOutput.h"
 #include "OutputBridge/AsioOutput.h"
 
 namespace camel::audio {
@@ -22,7 +21,7 @@ OutputBridge::~OutputBridge() {
     try {
         close();
     } catch (...) {
-        OutputDebugStringW(L"OutputBridge: failed to close output during destruction.\n");
+        platform::writeToDebugger("OutputBridge: failed to close output during destruction.\n");
     }
 }
 
@@ -46,7 +45,7 @@ void OutputBridge::open(const DeviceFormat& format, IRenderSource* source) {
         try {
             output_->close();
         } catch (...) {
-            OutputDebugStringW(L"OutputBridge: failed to close output after open failure.\n");
+            platform::writeToDebugger("OutputBridge: failed to close output after open failure.\n");
         }
         waitForRenderQuiescence();
         source_.store(nullptr, std::memory_order_release);

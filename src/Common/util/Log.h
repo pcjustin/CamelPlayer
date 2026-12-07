@@ -7,19 +7,19 @@
 #pragma once
 #include <filesystem>
 
+#include "Common/platform/LocalTime.h"
+
 namespace camel::log {
 
 // Opens logs\<prefix>-YYYYMMDD.log and deletes logs older than 7 days. Without init, messages go to the debugger only.
-void init(const std::filesystem::path& logDir, const wchar_t* prefix);
+void init(const std::filesystem::path& logDir, const char* prefix);
 
 void info(const char* fmt, ...);
 void warn(const char* fmt, ...);
 void error(const char* fmt, ...);
 
 // The local time the log reads, which a test sets to cross midnight; nullptr restores the clock.
-struct LocalTime {
-    unsigned year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, millisecond = 0;
-};
+using LocalTime = platform::LocalTime;
 void setClockForTest(LocalTime (*clock)());
 
 } // namespace camel::log
