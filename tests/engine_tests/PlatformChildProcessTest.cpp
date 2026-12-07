@@ -57,7 +57,7 @@ TEST(PlatformChildProcess, AFinishedProgramGivesItsOutputAndExitCode) {
 TEST(PlatformChildProcess, AMissingProgramIsNotRun) {
     EXPECT_FALSE(platform::runForItsOutput("\"C:\\camelplayer-no-such-program.exe\""));
     EXPECT_TRUE(platform::startProgram("C:\\camelplayer-no-such-program.exe", "x", testutil::tempDir()));
-    const auto started = platform::HelperProcess::start("\"C:\\camelplayer-no-such-program.exe\"");
+    const auto started = platform::HelperProcess::start(R"("C:\camelplayer-no-such-program.exe")");
     EXPECT_FALSE(started.process);
     EXPECT_TRUE(started.hasOutputPipe);
     EXPECT_NE(started.error, 0u);

@@ -13,8 +13,8 @@ namespace camel::startup {
 inline constexpr char kBackgroundArgument[] = "--background";
 
 struct Keys {
-    std::string run = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-    std::string approved = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+    std::string run = R"(Software\Microsoft\Windows\CurrentVersion\Run)";
+    std::string approved = R"(Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run)";
     std::string name = "CamelPlayer";
 };
 
