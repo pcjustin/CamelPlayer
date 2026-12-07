@@ -17,6 +17,7 @@
 
 #include "Commands.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Threads.h"
 #include "Tools/testaudio/TestAudio.h"
 
 #pragma comment(lib, "windowscodecs.lib")
@@ -124,7 +125,7 @@ int cmdGenLibrary(const Args& args) {
     const auto perAlbum = uint32_t(perAlbumAsked);
     const std::filesystem::path music = camel::pathFromUtf8(pos[0]) / L"music";
     std::filesystem::create_directories(music);
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const camel::platform::SystemComponents components;
     ComPtr<IWICImagingFactory> factory;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))))
         throw std::runtime_error("WIC unavailable");

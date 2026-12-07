@@ -4,20 +4,19 @@
 
 #include "Server/Support/DiagnosticBundle.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
 #include "Common/DecoderKind.h"
 #include "Common/platform/LocalTime.h"
 #include "Common/platform/Paths.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/SystemInfo.h"
 #include "Server/Library/LibraryStore.h"
 #include "Server/Support/Updates.h"
 #include "Server/Support/ZipWriter.h"
@@ -31,35 +30,12 @@ std::string readFile(const std::filesystem::path& file) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-std::wstring registryText(const wchar_t* name) {
-    std::array<wchar_t, 256> value{};
-    DWORD size = sizeof(value);
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", name, RRF_RT_REG_SZ, nullptr,
-                     value.data(), &size) != ERROR_SUCCESS)
-        return {};
-    return value.data();
-}
-
-DWORD registryNumber(const wchar_t* name) {
-    DWORD value = 0;
-    DWORD size = sizeof(value);
-    RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", name, RRF_RT_REG_DWORD, nullptr, &value,
-                 &size);
-    return value;
-}
-
 // `leftOut`, when not empty, is the newest crash dump, which a bundle without paths leaves out.
 std::string systemText(const DiagnosticInput& input, const std::filesystem::path& leftOut) {
-    const auto build = registryText(L"CurrentBuildNumber");
     std::ostringstream out;
     out << "CamelPlayer " << input.appVersion << "\n";
-    // Windows 11 still reports "Windows 10" as ProductName; build 22000 and later is Windows 11.
-    out << "Windows " << (!build.empty() && std::stoul(build) >= 22000 ? "11" : "10") << " "
-        << toUtf8(registryText(L"DisplayVersion")) << ", build " << toUtf8(build) << "." << registryNumber(L"UBR") << " ("
-        << toUtf8(registryText(L"EditionID")) << ")\n";
-    SYSTEM_INFO info;
-    GetNativeSystemInfo(&info);
-    out << "Processors: " << info.dwNumberOfProcessors << "\n";
+    out << platform::systemDescription() << "\n";
+    out << "Processors: " << std::thread::hardware_concurrency() << "\n";
     const auto t = platform::localTime();
     std::array<char, 32> time{};
     snprintf(time.data(), time.size(), "%04u-%02u-%02u %02u:%02u:%02u", t.year, t.month, t.day, t.hour, t.minute, t.second);

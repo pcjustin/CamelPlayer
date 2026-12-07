@@ -6,8 +6,6 @@
 // point does: pages the track list and the album wall, searches, fetches album covers and follows the zones' events,
 // every call's time recorded. The first pairs with a code a paired device shows, the others with codes it asks for as
 // a paired device; their tokens are kept in <out>\tokens.json for later runs.
-#include <windows.h>
-
 #include <algorithm>
 #include <array>
 #include <atomic>

@@ -3,16 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // camelcli: command-line companion of CamelPlayer (docs/Plan.md §4, §16).
-#include <windows.h>
-
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "Commands.h"
 #include "Common/Version.h"
-
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/Console.h"
 
 namespace {
 
@@ -56,10 +53,9 @@ void usage() {
 
 } // namespace
 
-int wmain(int argc, wchar_t** argv) {
-    SetConsoleOutputCP(CP_UTF8);
-    std::vector<std::string> args;
-    for (int i = 1; i < argc; ++i) args.push_back(camel::toUtf8(argv[i]));
+int main() {
+    camel::platform::writeUtf8ToConsole();
+    auto args = camel::platform::programArguments();
     if (args.empty()) {
         usage();
         return 2;

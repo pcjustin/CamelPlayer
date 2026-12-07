@@ -22,7 +22,7 @@
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/TextEncoding.h"
 #include "Common/util/Zip.h"
 #include "Server/Support/Http.h"
 #include "Updater/UpdateFiles.h"
@@ -65,20 +65,17 @@ void get(const std::string& url, const char* accept, const CancellationToken& to
 
 // The entry name as a relative path below the target folder; refuses absolute paths, drives and "..".
 std::filesystem::path entryPath(const std::string& name, bool utf8) {
-    std::wstring wide(name.size(), L'\0');
-    wide.resize(
-        size_t(MultiByteToWideChar(utf8 ? CP_UTF8 : 437, 0, name.data(), int(name.size()), wide.data(), int(wide.size()))));
-    for (auto& c : wide)
-        if (c == L'\\') c = L'/';
-    if (wide.empty() || wide.front() == L'/' || wide.find(L':') != std::wstring::npos)
+    std::string text = utf8 ? name : platform::utf8FromDosEncoding(name);
+    std::ranges::replace(text, '\\', '/');
+    if (text.empty() || text.front() == '/' || text.find(':') != std::string::npos)
         throw std::runtime_error("zip: unsafe entry name " + name);
     std::filesystem::path path;
     size_t start = 0;
-    while (start <= wide.size()) {
-        const size_t end = std::min(wide.find(L'/', start), wide.size());
-        const std::wstring part = wide.substr(start, end - start);
-        if (part == L"..") throw std::runtime_error("zip: unsafe entry name " + name);
-        if (!part.empty() && part != L".") path /= part;
+    while (start <= text.size()) {
+        const size_t end = std::min(text.find('/', start), text.size());
+        const std::string part = text.substr(start, end - start);
+        if (part == "..") throw std::runtime_error("zip: unsafe entry name " + name);
+        if (!part.empty() && part != ".") path /= pathFromUtf8(part);
         start = end + 1;
     }
     return path;

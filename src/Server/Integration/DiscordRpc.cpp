@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Common/platform/Process.h"
 #include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
 
@@ -250,7 +251,7 @@ bool DiscordClient::connect() {
 
 // False when Discord refused the update (to be retried) or the pipe closed (pipe_ is then null).
 bool DiscordClient::send(const std::optional<DiscordActivity>& activity) {
-    json args = {{"pid", GetCurrentProcessId()}};
+    json args = {{"pid", platform::processId()}};
     if (activity) args["activity"] = json::parse(discordActivityJson(*activity, statusDisplay_));
     const std::string nonce = std::to_string(++nonce_);
     const json command = {{"cmd", "SET_ACTIVITY"}, {"args", args}, {"nonce", nonce}};

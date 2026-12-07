@@ -3,13 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // list-devices, play, play-queue, capture, gen-test-audio
-#include <windows.h>
-#include <conio.h>
-
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 #include "Commands.h"
 #include "Engine/decode/FormatProbe.h"
@@ -18,6 +17,7 @@
 #include "OutputBridge/CaptureOutput.h"
 #include "Tools/testaudio/TestAudio.h"
 #include "Server/Playback/LocalServer.h"
+#include "Common/platform/Console.h"
 #include "Common/platform/Paths.h"
 
 using namespace camel;
@@ -158,21 +158,20 @@ int cmdPlay(const Args& args) {
         if (snap.source) engine.seek(secondsToFrames(std::stod(*v), snap.source->sampleRate));
     }
     double limit = option(args, "--seconds") ? std::stod(*option(args, "--seconds")) : 1e9;
-    auto t0 = GetTickCount64();
+    const auto started = std::chrono::steady_clock::now();
     EngineSnapshot snap;
     for (;;) {
         engine.waitIdle();
         snap = engine.snapshot();
         printSnapshot(snap);
         if (snap.state == PlayState::Stopped || (snap.state == PlayState::Paused && snap.error)) break;
-        if (double(GetTickCount64() - t0) / 1000.0 >= limit) break;
-        if (_kbhit()) {
-            int c = _getch();
-            if (c == 'q') break;
-            if (c == ' ') engine.togglePause();
-            if (c == 's' && snap.source) engine.seek(snap.position + 10ull * snap.source->sampleRate);
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() >= limit) break;
+        if (const auto key = platform::pressedKey()) {
+            if (key == 'q') break;
+            if (key == ' ') engine.togglePause();
+            if (key == 's' && snap.source) engine.seek(snap.position + 10ull * snap.source->sampleRate);
         }
-        Sleep(200);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
     engine.stop();
     engine.waitIdle();
@@ -240,7 +239,7 @@ int cmdPlayQueue(const Args& args) {
         std::fflush(stdout);
         if (p.state == server::PlaybackState::Stopped && (p.error || index + 1 == entries.size())) break;
         if (p.state == server::PlaybackState::Paused && p.error) break;
-        Sleep(200);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
     std::puts("");
     if (snap.playback.error) std::printf("error: %s\n", snap.playback.errorDetail.c_str());

@@ -22,6 +22,7 @@
 #include <sqlite3.h>
 
 #include "Common/platform/Paths.h"
+#include "Common/platform/SystemInfo.h"
 #include "Common/platform/win/WideText.h"
 #include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryText.h"
@@ -274,9 +275,7 @@ std::string libraryLocation(const std::string& key) {
     if (text.size() < 2 || text[1] != L':') return display;
     const std::wstring drive{wchar_t(towupper(text[0])), L':'};
     std::wstring out;
-    wchar_t computer[MAX_COMPUTERNAME_LENGTH + 1]{};
-    DWORD size = ARRAYSIZE(computer);
-    if (GetComputerNameW(computer, &size)) out = std::wstring(computer) + L" › ";
+    if (const auto computer = platform::computerName(); !computer.empty()) out = toWide(computer) + L" › ";
     out += L"[" + drive + L"]";
     wchar_t label[MAX_PATH + 1]{};
     if (GetVolumeInformationW((drive + L"\\").c_str(), label, ARRAYSIZE(label), nullptr, nullptr, nullptr, nullptr, 0) && *label)

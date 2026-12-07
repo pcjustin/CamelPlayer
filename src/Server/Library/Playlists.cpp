@@ -16,6 +16,7 @@
 #include <sqlite3.h>
 
 #include "Common/platform/Paths.h"
+#include "Common/platform/TextEncoding.h"
 #include "Common/platform/win/WideText.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
@@ -262,19 +263,9 @@ std::wstring folded(std::wstring text) {
     return text;
 }
 
-std::optional<std::wstring> decoded(const std::string& bytes, UINT codePage, DWORD flags) {
-    if (bytes.empty()) return std::wstring{};
-    const int n = MultiByteToWideChar(codePage, flags, bytes.data(), int(bytes.size()), nullptr, 0);
-    if (n <= 0) return std::nullopt;
-    std::wstring text(size_t(n), L'\0');
-    MultiByteToWideChar(codePage, flags, bytes.data(), int(bytes.size()), text.data(), n);
-    return text;
-}
-
 std::wstring playlistText(std::string bytes, bool utf8) {
     if (bytes.starts_with("\xEF\xBB\xBF")) bytes.erase(0, 3);
-    if (auto text = decoded(bytes, CP_UTF8, MB_ERR_INVALID_CHARS)) return *text;
-    return (utf8 ? decoded(bytes, CP_UTF8, 0) : decoded(bytes, CP_ACP, 0)).value_or(std::wstring{});
+    return toWide(utf8 || platform::isUtf8(bytes) ? bytes : platform::utf8FromSystemEncoding(bytes));
 }
 
 // Library paths are stored in their extended form (\\?\c:\…, \\?\unc\server\share\…); playlist files use the usual one.

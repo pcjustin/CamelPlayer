@@ -15,18 +15,13 @@
 #include <utility>
 #include <vector>
 
+#include "Common/platform/Xml.h"
+
 namespace camel::server::upnp {
 
 inline constexpr size_t kMaxMessageBytes = size_t{1} << 20;
 
-struct XmlNode {
-    std::string name; // without its namespace prefix
-    std::string text;
-    std::map<std::string, std::string> attributes;
-    std::vector<XmlNode> children;
-    const XmlNode* child(std::string_view childName) const;
-    std::string childText(std::string_view childName) const;
-};
+using XmlNode = platform::XmlNode;
 std::optional<XmlNode> parseXml(std::string_view xml);
 
 enum class PlayerProtocol : uint8_t { UpnpAv, OpenHome };

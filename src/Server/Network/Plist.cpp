@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/TextEncoding.h"
 
 namespace camel::server::airplay {
 
@@ -145,9 +145,9 @@ private:
             putMarker(body, kAscii, utf8.size());
             return body + utf8;
         }
-        const std::wstring wide = toWide(utf8);
-        putMarker(body, kUtf16, wide.size());
-        for (const wchar_t unit : wide) putBig(body, uint16_t(unit), 2);
+        const std::u16string units = platform::utf16FromUtf8(utf8);
+        putMarker(body, kUtf16, units.size());
+        for (const char16_t unit : units) putBig(body, uint16_t(unit), 2);
         return body;
     }
 
@@ -228,9 +228,9 @@ private:
         case kUtf16: {
             const uint64_t units = countAt(at, low);
             const std::string_view raw = slice(at, units * 2);
-            std::wstring wide;
-            for (size_t i = 0; i + 1 < raw.size(); i += 2) wide.push_back(wchar_t(uint8_t(raw[i]) << 8 | uint8_t(raw[i + 1])));
-            return Plist::of(std::string_view(toUtf8(wide)));
+            std::u16string text;
+            for (size_t i = 0; i + 1 < raw.size(); i += 2) text.push_back(char16_t(uint8_t(raw[i]) << 8 | uint8_t(raw[i + 1])));
+            return Plist::of(std::string_view(platform::utf8FromUtf16(text)));
         }
         case kArray: {
             const uint64_t size = countAt(at, low);

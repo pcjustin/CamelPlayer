@@ -4,8 +4,6 @@
 
 #include "Server/Remote/RemoteAccess.h"
 
-#include <windows.h>
-
 #include <condition_variable>
 #include <format>
 #include <fstream>
@@ -15,7 +13,7 @@
 #include <thread>
 
 #include "Common/platform/Folders.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/SystemInfo.h"
 #include "Common/util/Log.h"
 #include "Server/Api/Caller.h"
 #include "Server/Remote/Discovery.h"
@@ -253,10 +251,8 @@ std::string serverIdIn(const std::filesystem::path& data) {
 }
 
 std::string computerName() {
-    wchar_t name[MAX_COMPUTERNAME_LENGTH + 1] = {};
-    auto size = DWORD(std::size(name));
-    if (!GetComputerNameW(name, &size)) return "CamelPlayer";
-    return toUtf8(std::wstring(name, size));
+    auto name = platform::computerName();
+    return name.empty() ? "CamelPlayer" : name;
 }
 
 } // namespace camel::server

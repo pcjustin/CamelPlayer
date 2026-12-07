@@ -4,8 +4,6 @@
 
 #include "Server/Library/Lyrics.h"
 
-#include <windows.h>
-
 #include <taglib/aifffile.h>
 #include <taglib/dsdifffile.h>
 #include <taglib/dsffile.h>
@@ -18,11 +16,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <vector>
 
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/TextEncoding.h"
 
 namespace camel::server {
 
@@ -80,18 +79,13 @@ std::string readText(const std::filesystem::path& file) {
     if (bytes.starts_with("\xEF\xBB\xBF")) return bytes.substr(3);
     const bool little = bytes.starts_with("\xFF\xFE"), big = bytes.starts_with("\xFE\xFF");
     if (little || big) {
-        std::wstring wide((bytes.size() - 2) / 2, L'\0');
-        memcpy(wide.data(), bytes.data() + 2, wide.size() * 2);
+        std::u16string units((bytes.size() - 2) / 2, u'\0');
+        std::memcpy(units.data(), bytes.data() + 2, units.size() * 2);
         if (big)
-            for (auto& c : wide) c = wchar_t(((c & 0xFF) << 8) | (c >> 8));
-        return toUtf8(wide);
+            for (auto& c : units) c = char16_t(((c & 0xFF) << 8) | (c >> 8));
+        return platform::utf8FromUtf16(units);
     }
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), int(bytes.size()), nullptr, 0) > 0 || bytes.empty())
-        return bytes;
-    const int length = MultiByteToWideChar(CP_ACP, 0, bytes.data(), int(bytes.size()), nullptr, 0);
-    std::wstring wide(size_t(std::max(length, 0)), L'\0');
-    MultiByteToWideChar(CP_ACP, 0, bytes.data(), int(bytes.size()), wide.data(), length);
-    return toUtf8(wide);
+    return platform::isUtf8(bytes) ? bytes : platform::utf8FromSystemEncoding(bytes);
 }
 
 TagLib::ID3v2::Tag* id3Of(TagLib::File* file) {

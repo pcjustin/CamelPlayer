@@ -4,23 +4,16 @@
 
 #include "Server/Network/Upnp.h"
 
-#include <objbase.h>
-#include <shlwapi.h>
-#include <wil/com.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <xmllite.h>
 
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
 
-#include "Common/platform/win/WideText.h"
 #include "Common/util/Text.h"
 #include "Server/Support/Http.h"
 
-#pragma comment(lib, "xmllite.lib")
-#pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "ws2_32.lib")
 
 namespace camel::server::upnp {
@@ -110,53 +103,9 @@ std::string escape(std::string_view text) {
     return out;
 }
 
-const XmlNode* XmlNode::child(std::string_view childName) const {
-    const auto found = std::ranges::find_if(children, [&](const XmlNode& node) { return node.name == childName; });
-    return found == children.end() ? nullptr : &*found;
-}
-
-std::string XmlNode::childText(std::string_view childName) const {
-    const XmlNode* node = child(childName);
-    return node ? node->text : std::string();
-}
-
 std::optional<XmlNode> parseXml(std::string_view xml) {
     if (xml.empty() || xml.size() > kMaxMessageBytes) return std::nullopt;
-    wil::com_ptr<IStream> stream;
-    stream.attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(xml.data()), UINT(xml.size())));
-    wil::com_ptr<IXmlReader> reader;
-    if (!stream || FAILED(CreateXmlReader(IID_PPV_ARGS(&reader), nullptr)) || FAILED(reader->SetInput(stream.get())))
-        return std::nullopt;
-    XmlNode root;
-    std::vector<XmlNode*> open{&root};
-    XmlNodeType type{};
-    HRESULT result = S_OK;
-    while ((result = reader->Read(&type)) == S_OK) {
-        const wchar_t* value = nullptr;
-        if (type == XmlNodeType_Element) {
-            if (open.size() > 64) return std::nullopt;
-            XmlNode node;
-            if (FAILED(reader->GetLocalName(&value, nullptr))) return std::nullopt;
-            node.name = toUtf8(value);
-            const bool empty = reader->IsEmptyElement() != FALSE;
-            for (HRESULT more = reader->MoveToFirstAttribute(); more == S_OK; more = reader->MoveToNextAttribute()) {
-                const wchar_t* name = nullptr;
-                if (FAILED(reader->GetLocalName(&name, nullptr)) || FAILED(reader->GetValue(&value, nullptr)))
-                    return std::nullopt;
-                node.attributes[toUtf8(name)] = toUtf8(value);
-            }
-            open.back()->children.push_back(std::move(node));
-            if (!empty) open.push_back(&open.back()->children.back());
-        } else if (type == XmlNodeType_EndElement) {
-            if (open.size() <= 1) return std::nullopt;
-            open.pop_back();
-        } else if (type == XmlNodeType_Text || type == XmlNodeType_CDATA) {
-            if (FAILED(reader->GetValue(&value, nullptr))) return std::nullopt;
-            open.back()->text += toUtf8(value);
-        }
-    }
-    if (FAILED(result) || root.children.empty()) return std::nullopt;
-    return std::move(root.children.front());
+    return platform::parseXml(xml);
 }
 
 const PlayerService* PlayerDescription::service(std::string_view kind) const {
