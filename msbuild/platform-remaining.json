@@ -1,8 +1,5 @@
 {
-  "src/Common/settings/Settings.cpp": "files: the settings file is flushed, renamed in place and retried while another program holds it",
-  "src/Common/util/DataMove.cpp": "files: copying the data folder, free space and network drives",
   "src/Common/util/Md5.cpp": "hashes: MD5",
-  "src/Common/util/ReadWholeFile.h": "files: reading a file that another program holds for a moment",
   "src/Engine/SlowSource.cpp": "files: unbuffered reads and network drives",
   "src/Engine/decode/DrFlac.cpp": "decoder file opening: the library takes a wide path",
   "src/Engine/decode/DrWav.cpp": "decoder file opening: the library takes a wide path",

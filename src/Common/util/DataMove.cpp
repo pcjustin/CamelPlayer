@@ -4,17 +4,14 @@
 
 #include "Common/util/DataMove.h"
 
-#include <windows.h>
-#include <shlwapi.h>
-
 #include <fstream>
 #include <vector>
 
+#include "Common/platform/Files.h"
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Storage.h"
 #include "Common/util/FolderWalk.h"
-
-#pragma comment(lib, "shlwapi.lib")
 
 namespace camel {
 
@@ -32,19 +29,12 @@ bool within(const fs::path& outer, const fs::path& inner) {
     return false;
 }
 
-bool onNetwork(const fs::path& folder) {
-    const std::wstring text = fs::absolute(folder).wstring();
-    if (_wcsnicmp(text.c_str(), L"\\\\?\\UNC\\", 8) == 0 || PathIsNetworkPathW(text.c_str())) return true;
-    const std::wstring root = fs::absolute(folder).root_path().wstring();
-    return !root.empty() && GetDriveTypeW(root.c_str()) == DRIVE_REMOTE;
-}
-
 bool empty(const fs::path& folder) {
     std::error_code error;
     return fs::directory_iterator(folder, error) == fs::directory_iterator() && !error;
 }
 
-std::string systemError(const char* what, const fs::path& path, DWORD code) {
+std::string systemError(const char* what, const fs::path& path, platform::SystemError code) {
     return std::string(what) + " " + utf8Of(path) + ": " + std::system_category().message(int(code));
 }
 
@@ -63,18 +53,6 @@ bool sameContent(const fs::path& a, const fs::path& b, uint64_t& done, uint64_t 
     return x.eof() && y.eof();
 }
 
-struct Copying {
-    uint64_t before = 0, total = 0;
-    const std::function<void(uint64_t, uint64_t)>* progress = nullptr;
-};
-
-DWORD CALLBACK copied(LARGE_INTEGER, LARGE_INTEGER done, LARGE_INTEGER, LARGE_INTEGER, DWORD, DWORD, HANDLE, HANDLE,
-                      LPVOID data) {
-    const auto& c = *static_cast<Copying*>(data);
-    if (*c.progress) (*c.progress)(c.before + uint64_t(done.QuadPart), c.total);
-    return PROGRESS_CONTINUE;
-}
-
 } // namespace
 
 bool holdsData(const fs::path& folder) {
@@ -85,7 +63,7 @@ bool holdsData(const fs::path& folder) {
 DataMoveRefusal refusalToMoveData(const fs::path& from, const fs::path& to) {
     if (sameFolder(from, to)) return DataMoveRefusal::Same;
     if (within(from, to) || within(to, from)) return DataMoveRefusal::Inside;
-    if (onNetwork(to)) return DataMoveRefusal::Network;
+    if (platform::isOnNetwork(to)) return DataMoveRefusal::Network;
     if (holdsData(to)) return DataMoveRefusal::None;
     std::error_code error;
     if (fs::exists(to, error) && !empty(to)) return DataMoveRefusal::NotEmpty;
@@ -93,12 +71,9 @@ DataMoveRefusal refusalToMoveData(const fs::path& from, const fs::path& to) {
     fs::path made;
     for (auto at = to; at.has_relative_path() && !fs::exists(at, error); at = at.parent_path()) made = at;
     fs::create_directories(to, error);
-    const HANDLE probe = CreateFileW((to / L"camelplayer-write-check").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                                     FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    const bool writable = probe != INVALID_HANDLE_VALUE;
-    if (writable) CloseHandle(probe);
-    ULARGE_INTEGER free{};
-    const bool room = writable && GetDiskFreeSpaceExW(to.c_str(), &free, nullptr, nullptr) && free.QuadPart > sizeOnDisk(from);
+    const bool writable = platform::mayWriteIn(to);
+    const auto space = writable ? fs::space(to, error) : fs::space_info{};
+    const bool room = writable && !error && space.available > sizeOnDisk(from);
     if (!made.empty()) fs::remove_all(made, error);
     if (!writable) return DataMoveRefusal::NotWritable;
     return room ? DataMoveRefusal::None : DataMoveRefusal::NoRoom;
@@ -117,7 +92,7 @@ std::optional<std::string> copyData(const fs::path& from, const fs::path& to,
     if (fs::exists(to, error) && !empty(to)) return utf8Of(to) + " is not empty";
     const bool made = !fs::exists(to, error);
     fs::create_directories(to, error);
-    if (error) return systemError("cannot make", to, DWORD(error.value()));
+    if (error) return systemError("cannot make", to, platform::SystemError(error.value()));
     std::vector<fs::path> files;
     uint64_t size = 0;
     std::optional<std::string> failure;
@@ -132,14 +107,16 @@ std::optional<std::string> copyData(const fs::path& from, const fs::path& to,
         }
         if (error) break;
     }
-    if (error) failure = systemError("cannot read", from, DWORD(error.value()));
+    if (error) failure = systemError("cannot read", from, platform::SystemError(error.value()));
     const uint64_t total = size * 2; // copied, then read back
     uint64_t done = 0;
     for (const auto& file : files) {
         if (failure) break;
-        Copying c{done, total, &progress};
-        if (!CopyFileExW((from / file).c_str(), (to / file).c_str(), copied, &c, nullptr, COPY_FILE_FAIL_IF_EXISTS)) {
-            failure = systemError("cannot copy", from / file, GetLastError());
+        const auto tell = [&](uint64_t copied) {
+            if (progress) progress(done + copied, total);
+        };
+        if (const auto problem = platform::copyToNewFile(from / file, to / file, tell)) {
+            failure = systemError("cannot copy", from / file, *problem);
             break;
         }
         done += fs::file_size(from / file, error);

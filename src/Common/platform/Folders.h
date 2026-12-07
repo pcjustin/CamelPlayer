@@ -17,6 +17,7 @@ bool sameFolder(const std::filesystem::path& a, const std::filesystem::path& b);
 namespace platform {
 
 std::filesystem::path temporaryFolder();
+bool mayWriteIn(const std::filesystem::path& folder);
 bool onlyAdministratorMayWriteIn(const std::filesystem::path& folder);
 
 } // namespace platform

@@ -3,11 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #pragma once
 
-#include <windows.h>
-
+#include <chrono>
 #include <filesystem>
 #include <optional>
 #include <string>
+
+#include "Common/platform/FileHandle.h"
+#include "Common/platform/Threads.h"
 
 namespace camel {
 
@@ -15,23 +17,19 @@ namespace camel {
 // the one renaming it there or a virus scanner looking at it: the read waits up to two seconds for it rather than
 // finding nothing.
 inline std::optional<std::string> readWholeFile(const std::filesystem::path& file) {
-    HANDLE handle = INVALID_HANDLE_VALUE;
-    for (int attempt = 0; attempt < 100 && handle == INVALID_HANDLE_VALUE; ++attempt) {
-        handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (handle != INVALID_HANDLE_VALUE) break;
-        if (const DWORD error = GetLastError(); error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED)
-            return std::nullopt;
-        Sleep(20);
+    std::optional<platform::FileHandle> opened;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        opened.emplace(file, platform::OpenFor::Reading);
+        if (*opened) break;
+        if (!platform::meansHeldByAnother(opened->error())) return std::nullopt;
+        platform::sleepForOneTimerWait(std::chrono::milliseconds(20));
     }
-    if (handle == INVALID_HANDLE_VALUE) return std::nullopt;
+    if (!*opened) return std::nullopt;
     std::string bytes;
     char buffer[65536];
-    DWORD got = 0;
-    bool read = true;
-    while ((read = ReadFile(handle, buffer, sizeof(buffer), &got, nullptr) != FALSE) && got > 0) bytes.append(buffer, got);
-    CloseHandle(handle);
-    if (!read) return std::nullopt;
+    auto got = opened->read(buffer, sizeof(buffer));
+    for (; got && *got > 0; got = opened->read(buffer, sizeof(buffer))) bytes.append(buffer, *got);
+    if (!got) return std::nullopt;
     return bytes;
 }
 

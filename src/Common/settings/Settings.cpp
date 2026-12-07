@@ -4,23 +4,23 @@
 
 #include "Common/settings/Settings.h"
 
-#include <windows.h>
-
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <limits>
 #include <cmath>
 #include <mutex>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <sstream>
 #include <thread>
 
 #include "Common/platform/Environment.h"
+#include "Common/platform/Files.h"
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Threads.h"
 #include "Common/util/Log.h"
-
-#pragma comment(lib, "shell32.lib")
 
 namespace camel {
 
@@ -1294,36 +1294,23 @@ void saveSettings(const Settings& s, const std::filesystem::path& path) {
     // A virus scanner or the search indexer may hold either file for a moment without letting it be written or replaced.
     const auto patiently = [&tmp](const auto& step, const char* failure) {
         for (int attempt = 0;; ++attempt) {
-            if (step()) return;
-            const DWORD error = GetLastError();
-            if ((error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED) || attempt == 100) {
+            const std::optional<platform::SystemError> error = step();
+            if (!error) return;
+            if (!platform::meansHeldByAnother(*error) || attempt == 100) {
                 std::error_code ignored;
                 std::filesystem::remove(tmp, ignored);
                 throw std::runtime_error(failure);
             }
-            Sleep(20);
+            platform::sleepForOneTimerWait(std::chrono::milliseconds(20));
         }
     };
-    // The bytes reach the disk before the rename can: MOVEFILE_WRITE_THROUGH waits for the rename alone, and a power cut
-    // after it could otherwise leave an empty or cut settings.json.
-    patiently(
-        [&tmp] {
-            const HANDLE written =
-                CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (written == INVALID_HANDLE_VALUE) return false;
-            const bool flushed = FlushFileBuffers(written) != FALSE;
-            CloseHandle(written);
-            if (!flushed) SetLastError(ERROR_WRITE_FAULT);
-            return flushed;
-        },
-        "cannot flush settings");
+    patiently([&tmp] { return platform::flushToDisk(tmp); }, "cannot flush settings");
     // A folder in its place denies the rename as a held file does, but for good.
     if (std::error_code error; std::filesystem::is_directory(path, error)) {
         std::filesystem::remove(tmp, error);
         throw std::runtime_error("cannot replace settings file");
     }
-    patiently([&] { return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE; },
-              "cannot replace settings file");
+    patiently([&] { return platform::replaceFileOnDisk(tmp, path); }, "cannot replace settings file");
 }
 
 } // namespace camel

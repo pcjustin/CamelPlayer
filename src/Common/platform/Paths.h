@@ -12,4 +12,12 @@ namespace camel {
 std::filesystem::path pathFromUtf8(std::string_view text);
 std::string utf8Of(const std::filesystem::path& path);
 
+namespace platform {
+
+std::filesystem::path pathOfAnyLength(const std::filesystem::path& path);
+std::filesystem::path extendedSpelling(const std::filesystem::path& path);
+std::filesystem::path usualSpelling(const std::filesystem::path& path);
+
+} // namespace platform
+
 } // namespace camel

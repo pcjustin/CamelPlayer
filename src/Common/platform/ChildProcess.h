@@ -11,9 +11,9 @@
 #include <optional>
 #include <string>
 
-namespace camel::platform {
+#include "Common/platform/SystemError.h"
 
-using SystemError = uint32_t;
+namespace camel::platform {
 
 std::optional<SystemError> startProgram(const std::filesystem::path& program, const std::string& commandLine,
                                         const std::filesystem::path& workingFolder);

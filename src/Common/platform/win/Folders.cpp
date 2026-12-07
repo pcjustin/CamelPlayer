@@ -10,6 +10,8 @@
 #include <iterator>
 #include <string>
 
+#pragma comment(lib, "shell32.lib")
+
 namespace camel {
 
 namespace {
@@ -83,6 +85,15 @@ std::filesystem::path temporaryFolder() {
     wchar_t folder[MAX_PATH + 1] = {};
     if (!GetTempPathW(DWORD(std::size(folder)), folder)) return {};
     return folder;
+}
+
+bool mayWriteIn(const std::filesystem::path& folder) {
+    const auto probe = folder / L"camelplayer-write-check";
+    const HANDLE file = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                    FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(file);
+    return true;
 }
 
 bool onlyAdministratorMayWriteIn(const std::filesystem::path& folder) {
