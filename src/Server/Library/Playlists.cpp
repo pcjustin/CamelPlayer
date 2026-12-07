@@ -3,21 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include "Server/Library/Playlists.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <optional>
 #include <unordered_map>
 #include <sqlite3.h>
 
+#include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/TextEncoding.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/TextFolding.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
 
@@ -51,12 +49,9 @@ struct Expansion {
     std::string firstName;
 };
 
-std::wstring folded(std::wstring text);
-
 // A path source (a queue entry) uses the usual path form and case; the library stores the extended, case-folded form.
 void bindPathKeys(sqlite::Statement& statement, const std::string& path) {
-    const auto wide = toWide(path);
-    statement.bind(1, utf8Of(spelledLibraryPath(wide))).bind(2, toUtf8(folded(wide)));
+    statement.bind(1, utf8Of(spelledLibraryPath(pathFromUtf8(path)))).bind(2, platform::lowercased(path));
 }
 
 // A track without a title tag is named after its file.
@@ -255,31 +250,19 @@ std::string defaultName(const Expansion& expansion, size_t sources) {
     return expansion.firstName + " +" + std::to_string(sources - 1);
 }
 
-// Cases folded as the scanner folds the library's keys.
-std::wstring folded(std::wstring text) {
-    if (!text.empty())
-        LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, text.data(), int(text.size()), text.data(), int(text.size()),
-                      nullptr, nullptr, 0);
-    return text;
-}
-
-std::wstring playlistText(std::string bytes, bool utf8) {
+std::u16string playlistText(std::string bytes, bool utf8) {
     if (bytes.starts_with("\xEF\xBB\xBF")) bytes.erase(0, 3);
-    return toWide(utf8 || platform::isUtf8(bytes) ? bytes : platform::utf8FromSystemEncoding(bytes));
-}
-
-// Library paths are stored in their extended form (\\?\c:\…, \\?\unc\server\share\…); playlist files use the usual one.
-std::filesystem::path usualPath(std::wstring path) {
-    if (folded(path.substr(0, 8)) == L"\\\\?\\unc\\") return L"\\\\" + path.substr(8);
-    if (path.starts_with(L"\\\\?\\")) return path.substr(4);
-    return path;
+    return platform::utf16FromUtf8(utf8 || platform::isUtf8(bytes) ? bytes : platform::utf8FromSystemEncoding(bytes));
 }
 
 // `path` relative to `folder` when both are on one drive or share; Windows compares the parts without case.
 std::filesystem::path relativeTo(const std::filesystem::path& path, const std::filesystem::path& folder) {
-    if (folded(path.root_name().wstring()) != folded(folder.root_name().wstring())) return path;
+    const auto same = [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        return platform::lowercasedPath(a).native() == platform::lowercasedPath(b).native();
+    };
+    if (!same(path.root_name(), folder.root_name())) return path;
     auto p = path.begin(), f = folder.begin();
-    while (p != path.end() && f != folder.end() && folded(p->wstring()) == folded(f->wstring())) ++p, ++f;
+    while (p != path.end() && f != folder.end() && same(*p, *f)) ++p, ++f;
     std::filesystem::path relative;
     for (; f != folder.end(); ++f)
         if (!f->empty()) relative /= L"..";
@@ -469,45 +452,46 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
     std::ifstream in(file, std::ios::binary);
     if (!in) throw std::runtime_error("cannot open playlist file: " + utf8Of(file));
     const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    const auto text = playlistText(bytes, folded(file.extension().wstring()) == L".m3u8");
+    const auto text = playlistText(bytes, platform::lowercasedPath(file.extension()) == ".m3u8");
 
     // A line is looked up through the files.path index: the whole library's paths, read and folded for every import,
     // took 0.4 s for a library of 86,541 files. Unavailable files keep their identity, so their entries return with
     // their root; those are read only when a line is not found among the available ones.
     auto db = store.openReader();
     auto available = db.prepare("SELECT id FROM files WHERE path=? AND kind='audio' AND available=1");
-    std::optional<std::unordered_map<std::wstring, int64_t>> away;
-    const auto find = [&](const std::wstring& path) -> std::optional<int64_t> {
+    std::optional<std::unordered_map<std::string, int64_t>> away;
+    const auto find = [&](const std::string& path) -> std::optional<int64_t> {
         available.reset();
-        if (available.bind(1, toUtf8(path)).step()) return available.integer(0);
+        if (available.bind(1, path).step()) return available.integer(0);
         if (!away) {
             away.emplace();
             auto rows = db.prepare("SELECT id,path FROM files WHERE kind='audio' AND available=0");
-            while (rows.step()) (*away)[folded(toWide(rows.text(1)))] = rows.integer(0);
+            while (rows.step()) (*away)[platform::lowercased(rows.text(1))] = rows.integer(0);
         }
-        const auto found = away->find(folded(path));
+        const auto found = away->find(platform::lowercased(path));
         return found == away->end() ? std::nullopt : std::optional(found->second);
     };
     const auto folder = std::filesystem::absolute(file).parent_path();
     std::vector<PlaylistEntry> entries;
     int64_t urls = 0;
-    std::wistringstream lines(text);
-    for (std::wstring line; std::getline(lines, line);) {
-        const auto first = line.find_first_not_of(L" \t\r\uFEFF");
-        if (first == std::wstring::npos || line[first] == L'#') continue;
-        line = line.substr(first, line.find_last_not_of(L" \t\r") + 1 - first);
-        if (line.find(L"://") != std::wstring::npos) {
+    for (size_t start = 0, end = 0; start < text.size(); start = end + 1) {
+        end = std::min(text.find(u'\n', start), text.size());
+        auto line = std::u16string_view(text).substr(start, end - start);
+        const auto first = line.find_first_not_of(u" \t\r\uFEFF");
+        if (first == std::u16string_view::npos || line[first] == u'#') continue;
+        line = line.substr(first, line.find_last_not_of(u" \t\r") + 1 - first);
+        if (line.find(u"://") != std::u16string_view::npos) {
             ++urls;
             continue;
         }
         std::filesystem::path path(line);
         if (path.is_relative()) path = folder / path;
         path = path.make_preferred().lexically_normal();
-        auto found = find(spelledLibraryPath(path).wstring());
-        if (!found) found = find(folded(path.wstring()));
+        auto found = find(utf8Of(spelledLibraryPath(path)));
+        if (!found) found = find(utf8Of(platform::lowercasedPath(path)));
         if (std::error_code error; !found && std::filesystem::exists(path, error)) {
             try {
-                found = find(folded(canonicalLibraryPath(path).wstring())); // a mapped drive for a share, a link
+                found = find(utf8Of(platform::lowercasedPath(canonicalLibraryPath(path)))); // a mapped drive for a share, a link
             } catch (const std::exception&) {
             }
         }
@@ -528,7 +512,7 @@ void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::
         for (const auto& item : page.items) {
             // The stored path is case-folded; a library file is spelled as it is on disk, its folders included.
             const auto onDisk = item.track ? libraryStoredPath(db, item.track->file) : std::nullopt;
-            auto path = usualPath(toWide(onDisk.value_or(item.path)));
+            auto path = platform::usualSpelling(pathFromUtf8(onDisk.value_or(item.path)));
             if (!onDisk && !item.name.empty()) path.replace_filename(pathFromUtf8(item.name));
             auto title = item.title.empty() ? utf8Of(path.stem()) : item.title;
             if (!item.artist.empty()) title.insert(0, item.artist + " - ");
@@ -547,7 +531,7 @@ void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::
         stream.close();
         if (!stream) throw std::runtime_error("cannot write playlist file: " + utf8Of(target));
     }
-    if (!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    if (platform::replaceFile(temporary, target)) {
         std::filesystem::remove(temporary);
         throw std::runtime_error("cannot write playlist file: " + utf8Of(target));
     }

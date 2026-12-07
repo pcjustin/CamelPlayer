@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <thread>
 
+#include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
 #include "Server/Api/ApiCalls.h"
@@ -903,7 +904,7 @@ std::optional<ArtworkReference> RemoteServer::artwork(const ArtworkRequest& requ
         // find nothing.
         const auto partial = folder / pathFromUtf8(key + "-" + std::to_string(++impl_->coversWritten) + ".part");
         std::ofstream(partial, std::ios::binary).write(reply.body.data(), std::streamsize(reply.body.size()));
-        if (!MoveFileExW(partial.c_str(), file.c_str(), 0)) std::filesystem::remove(partial, ec);
+        if (platform::moveToFreeName(partial, file)) std::filesystem::remove(partial, ec);
     }
     return ArtworkReference{key, file};
 }

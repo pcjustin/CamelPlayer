@@ -3,10 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include "Server/Library/LibraryViews.h"
 
-#include <windows.h>
-#include <wil/resource.h>
-
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cwctype>
 #include <functional>
@@ -21,9 +19,11 @@
 #include <utility>
 #include <sqlite3.h>
 
+#include "Common/platform/FileHandle.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Storage.h"
 #include "Common/platform/SystemInfo.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/TextEncoding.h"
 #include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryText.h"
 
@@ -233,21 +233,9 @@ std::string albumCondition(const LibraryStore& store, Query& q, const LibraryGro
 } // namespace
 
 std::string libraryDisplayPath(const std::string& key) {
-    std::wstring text = toWide(key);
-    wil::unique_handle handle(CreateFileW(text.c_str(), FILE_READ_ATTRIBUTES,
-                                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                          FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-    if (handle) {
-        std::wstring resolved(32768, L'\0');
-        const DWORD size = GetFinalPathNameByHandleW(handle.get(), resolved.data(), DWORD(resolved.size()),
-                                                     FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-        if (size && size < resolved.size()) text.assign(resolved.data(), size);
-    }
-    if (_wcsnicmp(text.c_str(), LR"(\\?\UNC\)", 8) == 0)
-        text = LR"(\\)" + text.substr(8);
-    else if (text.starts_with(LR"(\\?\)"))
-        text = text.substr(4);
-    return toUtf8(text);
+    const auto path = pathFromUtf8(key);
+    const platform::FileHandle file(path, platform::OpenFor::Attributes);
+    return utf8Of(platform::usualSpelling(file ? file.finalPath().value_or(path) : path));
 }
 
 std::optional<std::string> libraryStoredPath(sqlite::Database& db, int64_t file) {
@@ -271,24 +259,20 @@ std::optional<std::string> libraryStoredPath(sqlite::Database& db, int64_t file)
 
 std::string libraryLocation(const std::string& key) {
     auto display = libraryDisplayPath(key);
-    const std::wstring text = toWide(display);
-    if (text.size() < 2 || text[1] != L':') return display;
-    const std::wstring drive{wchar_t(towupper(text[0])), L':'};
-    std::wstring out;
-    if (const auto computer = platform::computerName(); !computer.empty()) out = toWide(computer) + L" › ";
-    out += L"[" + drive + L"]";
-    wchar_t label[MAX_PATH + 1]{};
-    if (GetVolumeInformationW((drive + L"\\").c_str(), label, ARRAYSIZE(label), nullptr, nullptr, nullptr, nullptr, 0) && *label)
-        out += L" " + std::wstring(label);
-    for (const auto& part : std::filesystem::path(text).relative_path()) out += L" › " + part.wstring();
-    return toUtf8(out);
+    if (display.size() < 2 || display[1] != ':') return display;
+    const std::string drive{char(std::toupper(static_cast<unsigned char>(display[0]))), ':'};
+    std::string out;
+    if (const auto computer = platform::computerName(); !computer.empty()) out = computer + " › ";
+    out += "[" + drive + "]";
+    if (const auto label = platform::volumeLabel(pathFromUtf8(drive + "\\")); !label.empty()) out += " " + label;
+    for (const auto& part : pathFromUtf8(display).relative_path()) out += " › " + utf8Of(part);
+    return out;
 }
 
 namespace {
 // A stored key as text, for rows a scan has not named yet: no access to the music storage.
 std::string keyText(const std::string& key) {
-    if (_strnicmp(key.c_str(), R"(\\?\UNC\)", 8) == 0) return R"(\\)" + key.substr(8);
-    return key.starts_with(R"(\\?\)") ? key.substr(4) : key;
+    return utf8Of(platform::usualSpelling(pathFromUtf8(key)));
 }
 std::string lastPart(const std::string& text) {
     return utf8Of(pathFromUtf8(text).filename());
@@ -794,22 +778,22 @@ static LibraryAlbumInFolder inFolder(sqlite::Statement& folderNames, LibraryAlbu
 }
 
 std::string mergeTitle(std::string_view title) {
-    std::wstring text = toWide(albumTitleWithoutDiscSuffix(title));
-    std::wstring out;
+    std::u16string text = platform::utf16FromUtf8(albumTitleWithoutDiscSuffix(title));
+    std::u16string out;
     int depth = 0;
-    for (const wchar_t c : text) {
-        if (std::wstring_view(L"([{\x3010\x300C\x300E\xFF08\xFF3B").find(c) != std::wstring_view::npos) {
+    for (const char16_t c : text) {
+        if (std::u16string_view(u"([{\x3010\x300C\x300E\xFF08\xFF3B").find(c) != std::u16string_view::npos) {
             ++depth;
-        } else if (std::wstring_view(L")]}\x3011\x300D\x300F\xFF09\xFF3D").find(c) != std::wstring_view::npos) {
+        } else if (std::u16string_view(u")]}\x3011\x300D\x300F\xFF09\xFF3D").find(c) != std::u16string_view::npos) {
             depth = std::max(0, depth - 1);
         } else if (depth == 0) {
-            out += wchar_t(std::towlower(c));
+            out += char16_t(std::towlower(c));
         }
     }
-    const auto edge = [](wchar_t c) { return std::iswspace(c) || c == L'-' || c == L'_' || c == L'.' || c == L','; };
+    const auto edge = [](char16_t c) { return std::iswspace(c) || c == u'-' || c == u'_' || c == u'.' || c == u','; };
     while (!out.empty() && edge(out.back())) out.pop_back();
     while (!out.empty() && edge(out.front())) out.erase(out.begin());
-    return out.empty() ? std::string(title) : toUtf8(out);
+    return out.empty() ? std::string(title) : platform::utf8FromUtf16(out);
 }
 
 std::vector<LibraryAlbumInFolder> mergeCandidates(const LibraryStore& store, int64_t id, int64_t limit,

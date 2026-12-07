@@ -4,8 +4,6 @@
 
 #include "Server/Library/LibraryStore.h"
 
-#include <windows.h>
-#include <shlwapi.h>
 #include <sqlite3.h>
 
 #include <algorithm>
@@ -19,11 +17,10 @@
 
 #include "Common/platform/LocalTime.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Storage.h"
 #include "Common/util/Log.h"
 #include "Server/Library/LibraryIdentity.h"
 #include "Server/Library/LibraryText.h"
-
-#pragma comment(lib, "shlwapi.lib")
 
 namespace camel::server {
 namespace {
@@ -176,11 +173,7 @@ void LibraryStore::caughtUp(BackgroundWork kind) {
 }
 
 bool isNetworkPath(const std::filesystem::path& path) {
-    const std::wstring text = std::filesystem::absolute(path).wstring();
-    if (_wcsnicmp(text.c_str(), L"\\\\?\\UNC\\", 8) == 0) return true;
-    if (PathIsNetworkPathW(text.c_str())) return true;
-    const std::wstring root = std::filesystem::absolute(path).root_path().wstring();
-    return !root.empty() && GetDriveTypeW(root.c_str()) == DRIVE_REMOTE;
+    return platform::isOnNetwork(path);
 }
 
 LibraryStore::LibraryStore(const std::filesystem::path& directory, const std::vector<Migration>& migrations)

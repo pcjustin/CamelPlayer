@@ -6,9 +6,6 @@
 #include "Server/Library/LibraryNames.h"
 #include "Server/Library/LibraryViews.h"
 
-#include <windows.h>
-#include <wil/resource.h>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -48,9 +45,15 @@
 #include "Server/Library/LibraryText.h"
 #include "Common/Version.h"
 #include "Common/util/Log.h"
+#include "Common/util/ScopeExit.h"
+#include "Common/platform/FileHandle.h"
+#include "Common/platform/Files.h"
+#include "Common/platform/FolderListing.h"
+#include "Common/platform/FolderWatch.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/TextEncoding.h"
+#include "Common/platform/TextFolding.h"
 #include "Common/platform/Threads.h"
-#include "Common/platform/win/WideText.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
 
@@ -105,36 +108,25 @@ int64_t deleteGoneFiles(sqlite::Database& db) {
 // The album grouping rules' version; a root grouped by an earlier one is grouped again by its next complete scan.
 constexpr int64_t kAlbumGrouping = 3;
 
-std::wstring lower(std::wstring s) {
-    if (!s.empty() && !LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, s.data(), int(s.size()), s.data(), int(s.size()),
-                                     nullptr, nullptr, 0))
-        throw std::runtime_error("cannot normalize library path");
-    return s;
+Path withoutTrailingSeparators(Path path) {
+    while (path != path.root_path() && path.filename().empty()) path = path.parent_path();
+    return path;
 }
 
-wil::unique_handle openPath(const Path& path, DWORD access = FILE_READ_ATTRIBUTES, DWORD flags = FILE_FLAG_BACKUP_SEMANTICS) {
-    return wil::unique_handle(CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                          OPEN_EXISTING, flags, nullptr));
-}
-
-Path finalPath(HANDLE handle) {
-    std::wstring text(32768, L'\0');
-    const DWORD size = GetFinalPathNameByHandleW(handle, text.data(), DWORD(text.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-    if (!size || size >= text.size()) throw std::runtime_error("cannot resolve library path");
-    text.resize(size);
-    Path result(lower(text));
-    while (result != result.root_path() && result.filename().empty()) result = result.parent_path();
-    return result;
+Path resolvedPath(const platform::FileHandle& file) {
+    const auto path = file.finalPath();
+    if (!path) throw std::runtime_error("cannot resolve library path");
+    return withoutTrailingSeparators(platform::lowercasedPath(*path));
 }
 
 Path canonicalRoot(const Path& path) {
-    auto handle = openPath(path);
-    if (!handle) throw std::runtime_error("cannot access library path: " + utf8Of(path));
-    return finalPath(handle.get());
+    const platform::FileHandle file(path, platform::OpenFor::Attributes);
+    if (!file) throw std::runtime_error("cannot access library path: " + utf8Of(path));
+    return resolvedPath(file);
 }
 
 std::string key(const Path& path) {
-    return toUtf8(lower(path.wstring()));
+    return utf8Of(platform::lowercasedPath(path));
 }
 
 bool contains(const Path& parent, const Path& child) {
@@ -190,12 +182,11 @@ private:
 
 std::string kind(const Path& path) {
     // macOS keeps a file's Finder data beside it as "._name" (AppleDouble) on file systems without forks, such as SMB.
-    if (path.filename().wstring().starts_with(L"._")) return {};
-    const auto ext = lower(path.extension().wstring());
-    if (ext == L".lrc") return "lrc";
-    if (ext == L".jpg" || ext == L".jpeg" || ext == L".png" || ext == L".webp") return "image";
-    for (const auto* e :
-         {L".flac", L".m4a", L".mp4", L".wav", L".wave", L".aif", L".aiff", L".aifc", L".aac", L".mp3", L".dsf", L".dff"})
+    if (utf8Of(path.filename()).starts_with("._")) return {};
+    const auto ext = utf8Of(platform::lowercasedPath(path.extension()));
+    if (ext == ".lrc") return "lrc";
+    if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp") return "image";
+    for (const auto* e : {".flac", ".m4a", ".mp4", ".wav", ".wave", ".aif", ".aiff", ".aifc", ".aac", ".mp3", ".dsf", ".dff"})
         if (ext == e) return "audio";
     return {};
 }
@@ -431,7 +422,7 @@ void writeMetadata(sqlite::Database& db, int64_t file, const Metadata& m, std::s
             // Artists and composers keep their tags; the names they credit are derived from all tags together.
             if (std::string_view(field) != "GENRE") {
                 credit.bind(1, track)
-                    .bind(2, toUtf8(lower(toWide(field))))
+                    .bind(2, platform::lowercased(field))
                     .bind(3, position++)
                     .bind(4, text)
                     .bind(5, source)
@@ -441,7 +432,7 @@ void writeMetadata(sqlite::Database& db, int64_t file, const Metadata& m, std::s
                 continue;
             }
             value.bind(1, track)
-                .bind(2, toUtf8(lower(toWide(field))))
+                .bind(2, platform::lowercased(field))
                 .bind(3, position++)
                 .bind(4, text)
                 .bind(5, source)
@@ -530,7 +521,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
     std::map<std::string, Album> albums;
     struct GroupedTrack {
         int64_t track = 0, folder = 0, year = 0, discs = 0, coverFile = 0, discSet = 0; // discSet: by hand, or 0
-        std::wstring title;
+        std::u16string title;
         std::string albumArtist, artist, place; // place: the album's folder, lowercased
     };
     std::vector<GroupedTrack> grouped;
@@ -556,40 +547,40 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             parent.reset();
             if (parent.bind(1, parentFolder).step()) folderPath = pathFromUtf8(parent.text(0));
         }
-        auto title = toWide(albumTitleWithoutDiscSuffix(rows.text(1)));
+        auto title = platform::utf16FromUtf8(albumTitleWithoutDiscSuffix(rows.text(1)));
         if (!rows.integer(10)) {
-            const auto discNumber = [](std::wstring_view value) {
-                const auto folded = lower(std::wstring(value));
+            const auto discNumber = [](std::u16string_view value) {
+                const auto folded = platform::lowercased(std::u16string(value));
                 for (size_t i = 0; i < folded.size(); ++i) {
                     if (i &&
-                        ((folded[i - 1] >= L'a' && folded[i - 1] <= L'z') || (folded[i - 1] >= L'0' && folded[i - 1] <= L'9')))
+                        ((folded[i - 1] >= u'a' && folded[i - 1] <= u'z') || (folded[i - 1] >= u'0' && folded[i - 1] <= u'9')))
                         continue;
                     size_t marker = 0;
-                    const std::wstring_view words[] = {L"cd", L"disc", L"disk"};
+                    const std::u16string_view words[] = {u"cd", u"disc", u"disk"};
                     for (const auto word : words)
-                        if (std::wstring_view(folded).substr(i, word.size()) == word) marker = word.size();
-                    if (!marker && folded[i] == L'碟') marker = 1;
+                        if (std::u16string_view(folded).substr(i, word.size()) == word) marker = word.size();
+                    if (!marker && folded[i] == u'碟') marker = 1;
                     if (!marker) continue;
                     size_t n = i + marker;
                     while (n < folded.size() && std::iswspace(folded[n])) ++n;
                     int number = 0;
-                    while (n < folded.size() && folded[n] >= L'0' && folded[n] <= L'9')
-                        number = number * 10 + (folded[n++] - L'0');
+                    while (n < folded.size() && folded[n] >= u'0' && folded[n] <= u'9')
+                        number = number * 10 + (folded[n++] - u'0');
                     if (number) return number;
                 }
                 return 0;
             };
-            const auto originalTitle = toWide(rows.text(1));
+            const auto originalTitle = platform::utf16FromUtf8(rows.text(1));
             const auto suffixNumber =
-                title != originalTitle ? discNumber(std::wstring_view(originalTitle).substr(title.size())) : 0;
-            const int inferred = suffixNumber ? suffixNumber : discNumber(pathFromUtf8(rows.text(7)).filename().wstring());
+                title != originalTitle ? discNumber(std::u16string_view(originalTitle).substr(title.size())) : 0;
+            const int inferred = suffixNumber ? suffixNumber : discNumber(pathFromUtf8(rows.text(7)).filename().u16string());
             if (inferred) {
                 setDisc.reset();
                 setDisc.bind(1, int64_t(inferred)).bind(2, track).run();
             }
         }
-        if (title.empty()) title = folderPath.filename().wstring();
-        if (!rows.isNull(12)) title = toWide(rows.text(12)); // split into an album of its own by hand
+        if (title.empty()) title = folderPath.filename().u16string();
+        if (!rows.isNull(12)) title = platform::utf16FromUtf8(rows.text(12)); // split into an album of its own by hand
         auto& read = grouped.emplace_back();
         read.discSet = rows.isNull(13) ? 0 : rows.integer(13);
         read.track = track;
@@ -600,16 +591,18 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         read.year = rows.integer(4);
         read.discs = std::max(rows.integer(10), rows.integer(11));
         read.coverFile = rows.integer(9) != 0 ? rows.integer(8) : 0;
-        read.place = toUtf8(lower(folderPath.wstring()));
+        read.place = key(folderPath);
     }
     // Tracks without an album artist join the album artist the other tracks of their album in the folder give, when they
     // give one: a tag left out does not disagree (OP-R137). Album artists that differ keep their albums apart.
     std::map<std::string, std::set<std::string>> givenArtists; // folder and title: the album artists given, lowercased
     std::map<std::string, std::string> givenSpelling;          // folder and title: an album artist as given
-    const auto albumOf = [](const GroupedTrack& t) { return std::to_string(t.folder) + "\n" + toUtf8(lower(t.title)); };
+    const auto albumOf = [](const GroupedTrack& t) {
+        return std::to_string(t.folder) + "\n" + platform::utf8FromUtf16(platform::lowercased(t.title));
+    };
     for (const auto& t : grouped)
         if (!t.albumArtist.empty()) {
-            givenArtists[albumOf(t)].insert(toUtf8(lower(toWide(t.albumArtist))));
+            givenArtists[albumOf(t)].insert(platform::lowercased(t.albumArtist));
             givenSpelling.try_emplace(albumOf(t), t.albumArtist);
         }
     for (const auto& t : grouped) {
@@ -617,11 +610,12 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         if (const auto given = givenArtists.find(albumOf(t));
             explicitArtist.empty() && given != givenArtists.end() && given->second.size() == 1)
             explicitArtist = givenSpelling.at(albumOf(t));
-        const auto keyText = albumOf(t) + "\n" + toUtf8(lower(toWide(explicitArtist)));
+        const auto keyText = albumOf(t) + "\n" + platform::lowercased(explicitArtist);
         auto& album = albums[keyText];
-        album.identity = t.place + "\n" + toUtf8(lower(t.title)) + "\n" + toUtf8(lower(toWide(explicitArtist)));
+        album.identity =
+            t.place + "\n" + platform::utf8FromUtf16(platform::lowercased(t.title)) + "\n" + platform::lowercased(explicitArtist);
         album.folder = t.folder;
-        album.title = toUtf8(t.title);
+        album.title = platform::utf8FromUtf16(t.title);
         if (t.year) ++album.years[t.year];
         album.discs = std::max({album.discs, t.discs, t.discSet});
         if (!album.coverTrackFile) album.coverTrackFile = t.coverFile;
@@ -702,8 +696,8 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             .bind(5, album.year())
             .bind(6, album.discs)
             .bind(7, now())
-            .bind(8, toUtf8(lower(toWide(album.title))))
-            .bind(9, toUtf8(lower(toWide(album.artist))))
+            .bind(8, platform::lowercased(album.title))
+            .bind(9, platform::lowercased(album.artist))
             .bind(10, album.identity)
             .run();
         row.reset();
@@ -781,7 +775,7 @@ Listing readEntries(Listing out, const std::map<std::string, Version>& known, Li
     const auto directoryValid = [&] {
         if (!std::exchange(aliasChecked, true)) {
             try {
-                if (canonicalRoot(out.path) != Path(lower(out.path.wstring())))
+                if (canonicalRoot(out.path) != platform::lowercasedPath(out.path))
                     throw std::runtime_error("directory now resolves through an alias: " + key(out.path));
             } catch (const std::exception& e) {
                 aliasError = e.what();
@@ -865,50 +859,51 @@ Listing readEntries(Listing out, const std::map<std::string, Version>& known, Li
 Listing list(const Path& path, const CancellationToken& token, bool network, std::atomic<ListedIds>& listedIds) {
     const platform::BackgroundMode background(platform::BackgroundMode::Ends::Always);
     Listing out{path};
-    wil::unique_handle directory;
+    std::optional<platform::FileHandle> directory;
     try {
-        directory = openPath(path, FILE_LIST_DIRECTORY);
-        if (!directory && GetLastError() == ERROR_ACCESS_DENIED) {
+        directory.emplace(path, platform::OpenFor::Listing);
+        if (!*directory && platform::meansAccessDenied(directory->error())) {
             out.refused = true;
             out.error = key(path) + ": this user may not list it";
             return out;
         }
-        if (!directory) throw std::runtime_error("cannot access library path: " + utf8Of(path));
-        if (finalPath(directory.get()) != Path(lower(path.wstring())))
+        if (!*directory) throw std::runtime_error("cannot access library path: " + utf8Of(path));
+        if (resolvedPath(*directory) != platform::lowercasedPath(path))
             throw std::runtime_error("directory now resolves through an alias: " + key(path));
     } catch (const std::exception& e) {
         out.complete = false;
         out.error = e.what();
         return out;
     }
+    const auto take = [&](platform::FolderEntry& item) {
+        if (item.link) {
+            ++out.links;
+            return;
+        }
+        const Path child = path / item.name;
+        if (item.onlineOnly) {
+            ++out.onlineOnly;
+            out.keptOnline.push_back(key(child) + (item.folder ? "\\" : ""));
+            return;
+        }
+        if (item.folder) {
+            out.children.push_back(child);
+            return;
+        }
+        const auto type = kind(child);
+        if (type.empty()) return;
+        auto& entry = out.files.emplace_back(Entry{child, type});
+        entry.listedVersion = item.version.has_value();
+        if (item.version) entry.version = *std::move(item.version);
+    };
     if (network && listedIds.load() != ListedIds::Rejected) {
-        if (auto entries = library::directoryEntries(directory.get(), token)) {
+        if (auto entries = platform::entriesWithVersions(*directory, [&] { return token.cancelled(); })) {
             for (auto& item : *entries) {
                 if (token.cancelled()) {
                     out.complete = false;
                     break;
                 }
-                if (item.name == L"." || item.name == L"..") continue;
-                if (library::isLink(item.attributes, item.reparseTag)) {
-                    ++out.links;
-                    continue;
-                }
-                if (library::onlineOnly(item.attributes)) {
-                    ++out.onlineOnly;
-                    out.keptOnline.push_back(key(path / item.name) + (item.attributes & FILE_ATTRIBUTE_DIRECTORY ? "\\" : ""));
-                    continue;
-                }
-                const Path child = path / item.name;
-                if (item.attributes & FILE_ATTRIBUTE_DIRECTORY) {
-                    out.children.push_back(child);
-                    continue;
-                }
-                const auto type = kind(child);
-                if (type.empty()) continue;
-                Entry entry{child, type};
-                entry.version = std::move(item.version);
-                entry.listedVersion = true;
-                out.files.push_back(std::move(entry));
+                take(item);
             }
             // One direct query per scan confirms the server reports the same IDs as a file handle.
             if (listedIds.load() == ListedIds::Unknown && !out.files.empty()) {
@@ -939,45 +934,19 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
         if (!token.cancelled()) listedIds = ListedIds::Rejected;
     }
     directory.reset();
-    WIN32_FIND_DATAW data{};
-    wil::unique_hfind find(FindFirstFileExW((path / L"*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
-                                            FIND_FIRST_EX_LARGE_FETCH));
-    if (!find) {
-        // An empty, still-readable directory is a complete listing.
-        const DWORD error = GetLastError();
-        out.complete = error == ERROR_FILE_NOT_FOUND && bool(openPath(path));
-        if (!out.complete) out.error = key(path) + ": directory listing failed (" + std::to_string(error) + ")";
-    } else {
-        do {
-            if (token.cancelled()) {
-                out.complete = false;
-                break;
-            }
-            if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0) continue;
-            // Never traverse links: this also prevents cycles and escapes from a registered root.
-            if (library::isLink(data.dwFileAttributes, data.dwReserved0)) {
-                ++out.links;
-                continue;
-            }
-            if (library::onlineOnly(data.dwFileAttributes)) {
-                ++out.onlineOnly;
-                out.keptOnline.push_back(key(path / data.cFileName) +
-                                         (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? "\\" : ""));
-                continue;
-            }
-            const Path child = path / data.cFileName;
-            if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                out.children.push_back(child);
-                continue;
-            }
-            const auto type = kind(child);
-            if (type.empty()) continue;
-            out.files.push_back(Entry{child, type});
-        } while (FindNextFileW(find.get(), &data));
-        if (!token.cancelled() && GetLastError() != ERROR_NO_MORE_FILES) {
-            out.complete = false;
-            out.error = key(path) + ": directory enumeration interrupted";
-        }
+    const auto listed = platform::listFolder(path, [&](platform::FolderEntry& item) {
+        if (token.cancelled()) return false;
+        take(item);
+        return true;
+    });
+    if (listed.end == platform::ListingEnd::Stopped) out.complete = false;
+    if (listed.end == platform::ListingEnd::Refused) {
+        out.complete = false;
+        out.error = key(path) + ": directory listing failed (" + std::to_string(listed.error) + ")";
+    }
+    if (listed.end == platform::ListingEnd::Interrupted && !token.cancelled()) {
+        out.complete = false;
+        out.error = key(path) + ": directory enumeration interrupted";
     }
     return out;
 }
@@ -1014,18 +983,13 @@ Path canonicalLibraryPath(const Path& path) {
 }
 
 Path spelledLibraryPath(const Path& path) {
-    std::wstring text = path.lexically_normal().make_preferred().wstring();
-    if (!text.starts_with(LR"(\\?\)")) text = text.starts_with(LR"(\\)") ? LR"(\\?\UNC\)" + text.substr(2) : LR"(\\?\)" + text;
-    Path result(lower(text));
-    while (result != result.root_path() && result.filename().empty()) result = result.parent_path();
-    return result;
+    return withoutTrailingSeparators(
+        platform::lowercasedPath(platform::extendedSpelling(path.lexically_normal().make_preferred())));
 }
 
 int64_t LibraryScanner::addRoot(const Path& path) {
     const Path resolved = canonicalRoot(path);
-    const DWORD attr = GetFileAttributesW(resolved.c_str());
-    if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY))
-        throw std::invalid_argument("root must be a directory");
+    if (!platform::stateOf(resolved).folder) throw std::invalid_argument("root must be a directory");
     // A root beside the others is registered at once, even while another root's scan runs (a first NAS scan takes
     // hours); one that absorbs existing roots first stops their scans, which would otherwise write their old root ids.
     std::vector<int64_t> absorbed;
@@ -1324,7 +1288,7 @@ std::future<void> LibraryScanner::deleteRemovedRoots() {
 
 ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, const std::vector<Path>& folders) {
     ++store_.activeScans_;
-    auto finishScan = wil::scope_exit([this] { --store_.activeScans_; });
+    const ScopeExit finishScan([this] { --store_.activeScans_; });
     std::lock_guard lock(rootLock(root));
     auto token = request.child();
     decltype(store_.jobs_)::iterator registration;
@@ -1332,14 +1296,14 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
         std::lock_guard jobsLock(store_.jobsMutex_);
         registration = store_.jobs_.emplace(root, token);
     }
-    auto unregister = wil::scope_exit([&] {
+    const ScopeExit unregister([&] {
         std::lock_guard jobsLock(store_.jobsMutex_);
         store_.jobs_.erase(registration);
     });
     int64_t found = 0, checked = 0;
     bool finishing = false;
     ++store_.scanning_;
-    auto idle = wil::scope_exit([&] {
+    const ScopeExit idle([&] {
         --store_.scanning_;
         store_.scanFound_ -= found;
         store_.scanChecked_ -= checked;
@@ -1365,8 +1329,8 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     const auto seconds = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
     if (!partial) log::info("library: scanning %s", key(path).c_str());
     if (token.cancelled()) return report;
-    if (!openPath(path, FILE_LIST_DIRECTORY)) {
-        report.rootError = GetLastError();
+    if (const platform::FileHandle folder(path, platform::OpenFor::Listing); !folder) {
+        report.rootError = folder.error();
         report.online = false;
         report.diagnostics.push_back("root unavailable (" + std::to_string(report.rootError) + "): " + key(path));
         store_.write([root](sqlite::Database& db) { db.prepare("UPDATE roots SET online=0 WHERE id=?").bind(1, root).run(); })
@@ -1468,18 +1432,17 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     std::unordered_set<std::string> keptOnline;
     std::unordered_set<std::string> listedFolders;
     for (const auto& folder : subtrees) {
-        const DWORD attributes = GetFileAttributesW(folder.c_str());
-        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        const auto state = platform::stateOf(folder);
+        if (state.folder) {
             pending.push_back(Listing{folder});
             continue;
         }
         // Only a folder that is not there loses its files. One that cannot be checked, as when a share blinks or the
         // folder is being renamed, keeps them, and is left for the monitor to scan again.
-        if (const DWORD error = GetLastError();
-            attributes == INVALID_FILE_ATTRIBUTES && error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {
+        if (!state.there && !platform::meansMissing(state.error)) {
             complete = false;
             report.deferred.push_back(folder);
-            report.diagnostics.push_back(key(folder) + ": " + std::to_string(error));
+            report.diagnostics.push_back(key(folder) + ": " + std::to_string(state.error));
             ++unlistedFolders;
         }
     }
@@ -1506,7 +1469,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     // Writes run in submission order on the store's writer; the dispatcher waits only when several are outstanding.
     std::deque<std::future<void>> writes;
     // A write whose get() threw has given up its state; waiting on it again would throw out of this destructor.
-    auto drainWrites = wil::scope_exit([&] {
+    const ScopeExit drainWrites([&] {
         for (auto& write : writes)
             if (write.valid()) write.wait();
     });
@@ -1712,9 +1675,10 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     for (auto& job : active) job.get();
     flush();
     for (; !writes.empty(); writes.pop_front()) writes.front().get();
-    report.online = bool(openPath(path, FILE_LIST_DIRECTORY));
-    if (!report.online) {
-        report.rootError = GetLastError();
+    report.online = true;
+    if (const platform::FileHandle folder(path, platform::OpenFor::Listing); !folder) {
+        report.online = false;
+        report.rootError = folder.error();
         // What failed meanwhile failed with it: one line, not one for each file and folder (2,399 in a cut of a NAS).
         report.diagnostics = {"root became unavailable (" + std::to_string(report.rootError) + "): " + key(path) + "; " +
                               std::to_string(unreadFiles) + " files and " + std::to_string(unlistedFolders) +
@@ -1875,7 +1839,7 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
         std::lock_guard jobsLock(store_.jobsMutex_);
         registration = store_.jobs_.emplace(root, token);
     }
-    auto unregister = wil::scope_exit([&] {
+    const ScopeExit unregister([&] {
         std::lock_guard jobsLock(store_.jobsMutex_);
         store_.jobs_.erase(registration);
     });
@@ -2056,14 +2020,13 @@ public:
 
 private:
     struct Watch {
-        wil::unique_handle directory, event;
-        OVERLAPPED io{};
-        std::array<uint8_t, 32768> buffer{};
+        explicit Watch(const Path& folder) : notifications(folder), root(folder) {}
+
+        platform::FolderWatch notifications;
         Clock::time_point due, lastPoll;
         Clock::time_point waitingSince; // the first change the next scan waits for
-        bool pending = false;
-        std::set<Path> deferred;  // folders to scan again once nothing plays from this storage
-        bool unwatchable = false; // its storage gives no change notifications, so it is only polled
+        std::set<Path> deferred;        // folders to scan again once nothing plays from this storage
+        bool unwatchable = false;       // its storage gives no change notifications, so it is only polled
         bool ignoreModified = false;
         bool watched = false;     // a whole scan has run since it was armed: what a later one finds changed was not named
         bool missesEdits = false; // a scan found an edit no notification named: polled at missedEditsPollInterval
@@ -2076,28 +2039,18 @@ private:
 
         // A folder that is there (new, moved in, or changed because its contents did) is listed itself; a file lists the
         // folder holding it. What went away may have been a folder, so its own path is reconciled too.
-        void collect(DWORD bytes) {
-            for (size_t offset = 0; offset < bytes;) {
-                const auto* info = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(buffer.data() + offset);
-                if (ignoreModified && info->Action == FILE_ACTION_MODIFIED) {
-                    if (!info->NextEntryOffset) break;
-                    offset += info->NextEntryOffset;
-                    continue;
-                }
-                const Path item = root / std::wstring(info->FileName, info->FileNameLength / sizeof(wchar_t));
-                const DWORD attributes = info->Action == FILE_ACTION_REMOVED || info->Action == FILE_ACTION_RENAMED_OLD_NAME
-                                             ? INVALID_FILE_ATTRIBUTES
-                                             : GetFileAttributesW(item.c_str());
-                const bool gone = attributes == INVALID_FILE_ATTRIBUTES;
-                const Path folder =
-                    attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) ? item : item.parent_path();
-                if (gone) changed.insert(item);
+        void collect(const std::vector<platform::FolderChange>& changes) {
+            for (const auto& change : changes) {
+                if (ignoreModified && change.kind == platform::FolderChangeKind::Modified) continue;
+                const Path item = root / change.pathInFolder;
+                const auto state =
+                    change.kind == platform::FolderChangeKind::Gone ? platform::PathState{} : platform::stateOf(item);
+                const Path folder = state.folder ? item : item.parent_path();
+                if (!state.there) changed.insert(item);
                 if (folder != root)
                     changed.insert(folder);
                 else if (!kind(item).empty()) // a file the library reads, there or gone; others start no scan
                     full = true;
-                if (!info->NextEntryOffset) break;
-                offset += info->NextEntryOffset;
             }
         }
 
@@ -2111,27 +2064,9 @@ private:
             full = false;
             return folders;
         }
-        ~Watch() {
-            if (pending) {
-                CancelIoEx(directory.get(), &io);
-                DWORD bytes = 0;
-                GetOverlappedResult(directory.get(), &io, &bytes, TRUE);
-            }
-        }
-        bool arm() {
-            ResetEvent(event.get());
-            io = {};
-            io.hEvent = event.get();
-            pending = bool(ReadDirectoryChangesW(directory.get(), buffer.data(), DWORD(buffer.size()), TRUE,
-                                                 FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
-                                                     FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SIZE |
-                                                     FILE_NOTIFY_CHANGE_LAST_WRITE,
-                                                 nullptr, &io, nullptr));
-            return pending;
-        }
     };
 
-    bool arm(Watch& watch) const { return !options_.refuseNotifications && watch.arm(); }
+    bool arm(Watch& watch) const { return !options_.refuseNotifications && watch.notifications.start(); }
 
     static std::string missedEditsKey(int64_t root) { return "library_missed_edits:" + std::to_string(root); }
 
@@ -2181,7 +2116,8 @@ private:
                         if (probes.contains(id)) continue;
                         Path path = pathFromUtf8(roots.text(1));
                         auto online = std::async(std::launch::async, [this, path] {
-                            return options_.reachable ? options_.reachable(path) : bool(openPath(path, FILE_LIST_DIRECTORY));
+                            return options_.reachable ? options_.reachable(path)
+                                                      : bool(platform::FileHandle(path, platform::OpenFor::Listing));
                         });
                         probes.emplace(id, Probe{std::move(path), roots.integer(2) != 0, std::move(online)});
                     }
@@ -2215,17 +2151,14 @@ private:
                             })
                             .get();
                     if (!watches.contains(id) ||
-                        (options_.watchChanges && !watches.at(id)->pending && !watches.at(id)->unwatchable)) {
+                        (options_.watchChanges && !watches.at(id)->notifications.started() && !watches.at(id)->unwatchable)) {
                         watches.erase(id);
-                        auto watch = std::make_unique<Watch>();
+                        auto watch = std::make_unique<Watch>(path);
                         watch->pace = scanner_.pace(path);
-                        watch->directory = openPath(path, FILE_LIST_DIRECTORY, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED);
-                        watch->event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
                         watch->ignoreModified = options_.ignoreModified;
                         watch->missesEdits =
                             store_.openReader().prepare("SELECT 1 FROM app_state WHERE key=?").bind(1, missedEditsKey(id)).step();
-                        if (options_.watchChanges) watch->unwatchable = !(watch->directory && watch->event && arm(*watch));
-                        watch->root = path;
+                        if (options_.watchChanges) watch->unwatchable = !arm(*watch);
                         watch->due = time;
                         watch->lastPoll = time;
                         watches.emplace(id, std::move(watch));
@@ -2277,27 +2210,24 @@ private:
                         watch.deferred.clear();
                         watch.due = Clock::now();
                     }
-                    if (watch.pending && WaitForSingleObject(watch.event.get(), 0) == WAIT_OBJECT_0) {
-                        DWORD bytes = 0;
-                        const bool ok = bool(GetOverlappedResult(watch.directory.get(), &watch.io, &bytes, FALSE));
-                        const DWORD error = ok ? ERROR_SUCCESS : GetLastError();
-                        watch.pending = false;
+                    if (const auto changes = watch.notifications.take()) {
+                        const bool named = !changes->named.empty();
                         const bool wasFull = watch.full;
                         // Empty/overflowed buffers and failed notifications both require a full incremental scan.
-                        if (ok && bytes)
-                            watch.collect(bytes);
+                        if (named)
+                            watch.collect(changes->named);
                         else
                             watch.full = true;
                         // A whole scan that notifications start finds what they named, not what they missed.
                         if (watch.full && !wasFull) watch.watched = false;
                         // A change to nothing the library reads leaves the watch with no folder to scan, and so no scan.
-                        if ((watch.full || !watch.changed.empty()) && (watch.due == Clock::time_point{} || (ok && bytes))) {
+                        if ((watch.full || !watch.changed.empty()) && (watch.due == Clock::time_point{} || named)) {
                             const auto now = Clock::now();
                             if (watch.waitingSince == Clock::time_point{}) watch.waitingSince = now;
                             watch.due = std::min(now + options_.coalesce, watch.waitingSince + options_.latestStart);
                         }
                         // One that fails other than for too many changes will fail again: the storage is polled from then on.
-                        const bool watching = (ok || error == ERROR_NOTIFY_ENUM_DIR) && arm(watch);
+                        const bool watching = changes->canBeWatchedOn && arm(watch);
                         watch.unwatchable = !watching;
                     }
                     if (watch.due != Clock::time_point{} && Clock::now() >= watch.due && !stop.stop_requested() &&
@@ -2313,7 +2243,7 @@ private:
                         if (user) store_.userScanStarted();
                         taken[id] = watch.take();
                         scans.emplace(id, std::async(std::launch::async, [this, id, user, folders = taken[id]] {
-                                          auto ended = wil::scope_exit([this, user] {
+                                          const ScopeExit ended([this, user] {
                                               if (user) store_.userScanEnded();
                                           });
                                           const platform::BackgroundMode background(platform::BackgroundMode::Ends::Always);

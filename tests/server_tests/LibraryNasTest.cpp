@@ -23,6 +23,7 @@
 #include <taglib/tfilestream.h>
 #include <taglib/tpropertymap.h>
 
+#include "Common/platform/FolderListing.h"
 #include "Common/platform/Paths.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryIdentity.h"
@@ -54,12 +55,6 @@ fs::path nasIndex() {
     const DWORD length = GetEnvironmentVariableW(L"CAMEL_NAS_INDEX", path, DWORD(std::size(path)));
     if (!length || length >= std::size(path)) throw std::runtime_error("set CAMEL_NAS_INDEX to an existing local library index");
     return fs::path(path);
-}
-
-wil::unique_handle openDirectory(const fs::path& path) {
-    return wil::unique_handle(CreateFileW(path.c_str(), FILE_LIST_DIRECTORY,
-                                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                          FILE_FLAG_BACKUP_SEMANTICS, nullptr));
 }
 
 fs::path localRun(const char* name) {
@@ -374,11 +369,9 @@ TEST(LibraryNas, DISABLED_ProfileDirectoryStages) {
         return entries;
     });
     measure("single_handle_listing", [](const fs::path& folder) {
-        const auto directory = openDirectory(folder);
-        std::wstring final(32768, L'\0');
-        if (!GetFinalPathNameByHandleW(directory.get(), final.data(), DWORD(final.size()), FILE_NAME_NORMALIZED))
-            return size_t(0);
-        const auto entries = library::directoryEntries(directory.get(), {});
+        const camel::platform::FileHandle directory(folder, camel::platform::OpenFor::Listing);
+        if (!directory.finalPath()) return size_t(0);
+        const auto entries = camel::platform::entriesWithVersions(directory, [] { return false; });
         return entries ? entries->size() : 0;
     });
     stages["folders"] = folders.size();
@@ -442,12 +435,13 @@ TEST(LibraryNas, DISABLED_DirectoryVersionsMatchDirectFileQueries) {
                              "WHERE f.root_id=? AND f.available=1 GROUP BY f.folder_id ORDER BY COUNT(*) DESC LIMIT 1");
     ASSERT_TRUE(folder.bind(1, root).step());
     const fs::path path = camel::pathFromUtf8(folder.text(0));
-    const auto entries = library::directoryEntries(openDirectory(path).get(), {});
+    const auto entries = camel::platform::entriesWithVersions(
+        camel::platform::FileHandle(path, camel::platform::OpenFor::Listing), [] { return false; });
     if (!entries) GTEST_SKIP() << "Server uses the per-file identity fallback";
     size_t files = 0;
     for (const auto& entry : *entries) {
-        if (entry.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-        EXPECT_EQ(library::fileVersion(path / entry.name), entry.version) << camel::utf8Of(entry.name);
+        if (entry.folder || entry.link) continue;
+        EXPECT_EQ(library::fileVersion(path / entry.name), *entry.version) << camel::utf8Of(entry.name);
         ++files;
     }
     ASSERT_GT(files, 0u);

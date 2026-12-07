@@ -4,38 +4,15 @@
 
 #pragma once
 #include <functional>
+#include "Common/platform/FileIdentity.h"
 #include "Server/Artwork/ArtworkProvider.h"
 #include "Server/Library/Sqlite.h"
 
 namespace camel::server::library {
 
-struct FileVersion {
-    int64_t size = 0, mtime = 0, volume = 0;
-    std::vector<uint8_t> index;
-    int64_t created = 0;
-    std::string volumeKey;
-    std::vector<uint8_t> legacyIndex;
-    bool operator==(const FileVersion& other) const;
-    bool sameFile(const FileVersion& other) const;
-};
-
-struct DirectoryEntry {
-    std::filesystem::path name;
-    uint32_t attributes = 0;
-    uint32_t reparseTag = 0; // of a reparse point
-    FileVersion version;     // files only
-};
-
-// A reparse point that stands for another path, as a symbolic link, junction or mount point does, which a scan does not
-// follow. Any other is the file or folder itself: a cloud sync client's placeholder, which a share shows as a reparse
-// point, or a deduplicated or compressed file.
-bool isLink(uint32_t attributes, uint32_t reparseTag);
-// A cloud sync client's file or folder whose data is not on this computer, which reading would make it download.
-bool onlineOnly(uint32_t attributes);
+using platform::FileVersion;
 
 FileVersion fileVersion(const std::filesystem::path& path);
-// Enumerates an open directory handle with its file IDs; a null result requests FindFirstFileExW and per-file queries.
-std::optional<std::vector<DirectoryEntry>> directoryEntries(void* directory, const CancellationToken& token);
 std::string storageKey(const std::filesystem::path& path);
 // Columns: size, mtime, volume_serial, file_index, created, volume_key.
 FileVersion storedVersion(const sqlite::Statement& row, int column);

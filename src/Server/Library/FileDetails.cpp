@@ -4,8 +4,6 @@
 
 #include "Server/Library/FileDetails.h"
 
-#include <windows.h>
-
 #include <taglib/aifffile.h>
 #include <taglib/apeitem.h>
 #include <taglib/apetag.h>
@@ -44,8 +42,8 @@
 #include <vector>
 
 #include "Common/AudioFormat.h"
+#include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
-#include "Common/platform/win/WideText.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
 
@@ -237,17 +235,6 @@ void readStream(FileDetails& details, const std::filesystem::path& path) {
     details.lengthMs = info.sampleRate ? info.totalFrames * 1000 / info.sampleRate : 0;
 }
 
-std::string systemMessage(DWORD code) {
-    wchar_t* buffer = nullptr;
-    const DWORD length =
-        FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, code,
-                       0, reinterpret_cast<wchar_t*>(&buffer), 0, nullptr);
-    std::wstring text(buffer ? std::wstring_view(buffer, length) : std::wstring_view{});
-    LocalFree(buffer);
-    while (!text.empty() && (text.back() == L'\r' || text.back() == L'\n' || text.back() == L' ')) text.pop_back();
-    return text.empty() ? "error " + std::to_string(code) : toUtf8(text);
-}
-
 // What the library shows for a field, compared as the library reads it.
 enum class Kind : uint8_t { Text, List, Number, Year, Gain, Peak };
 
@@ -415,17 +402,14 @@ FileDetails readFileDetails(const std::string& pathUtf8, sqlite::Database* db) {
     if (details.path.empty()) details.path = libraryDisplayPath(pathUtf8);
     std::error_code error;
     details.folderPresent = std::filesystem::is_directory(path.parent_path(), error);
-    WIN32_FILE_ATTRIBUTE_DATA attributes{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attributes)) {
-        const DWORD code = GetLastError();
-        const bool gone = code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND;
+    const auto file = platform::sizeAndTimeOf(path);
+    if (file.error) {
+        const bool gone = platform::meansMissing(file.error);
         details.problem = gone ? FileDetails::Problem::Missing : FileDetails::Problem::Unreadable;
-        details.reason = gone ? std::string{} : systemMessage(code);
+        details.reason = gone ? std::string{} : platform::systemMessage(file.error);
     } else {
-        details.size = (uint64_t(attributes.nFileSizeHigh) << 32) | attributes.nFileSizeLow;
-        const auto written =
-            (uint64_t(attributes.ftLastWriteTime.dwHighDateTime) << 32) | attributes.ftLastWriteTime.dwLowDateTime;
-        details.modified = int64_t(written / 10'000'000) - 11'644'473'600LL; // from 1601 in 100 ns steps
+        details.size = file.size;
+        details.modified = file.modifiedUnixSeconds;
         try {
             readStream(details, path);
             TagLib::FileRef ref(path.c_str(), true);

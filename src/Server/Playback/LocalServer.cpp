@@ -21,14 +21,12 @@
 #include "Engine/EngineGroup.h"
 #include "Server/Playback/Outputs.h"
 
-#include <windows.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cctype>
 #include <cmath>
 #include <condition_variable>
-#include <cwchar>
 #include <deque>
 #include <future>
 #include <iterator>
@@ -41,15 +39,15 @@
 #include <thread>
 
 #include <nlohmann/json.hpp>
-#include <wil/resource.h>
 
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
 #include "Common/platform/Environment.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
+#include "Common/platform/TextFolding.h"
 #include "Common/platform/Threads.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/util/ScopeExit.h"
 #include "Common/util/Text.h"
 #include "OutputBridge/DeviceWatcher.h"
 #include "Server/Integration/DiscordPresence.h"
@@ -708,12 +706,12 @@ public:
     // Held while an artist page's own picture lookup goes on, which the background's next name waits for.
     [[nodiscard]] auto pageLookup() {
         ++pageLookups_;
-        return wil::scope_exit([this] { --pageLookups_; });
+        return ScopeExit([this] { --pageLookups_; });
     }
 
     std::optional<ArtworkReference> artwork(const ArtworkRequest& request, const CancellationToken& token) const {
         coversInFlight_.fetch_add(1);
-        const auto done = wil::scope_exit([this] { coversInFlight_.fetch_sub(1); });
+        const ScopeExit done([this] { coversInFlight_.fetch_sub(1); });
         return artwork_ ? artwork_->get(library_.get(), request, token) : std::nullopt;
     }
 
@@ -1378,7 +1376,7 @@ private:
     void restoreQueueSession(Zone& z) {
         z.sessionRestored = true;
         const auto started = measure::now();
-        auto measured = wil::scope_exit([&] {
+        const ScopeExit measured([&] {
             if (measure::measuring())
                 log::info("measure: queue of %zu entries restored in %.0f ms", z.q.entries.size(),
                           measure::milliseconds(started, measure::now()));
@@ -1408,14 +1406,8 @@ private:
             const auto& item = saved->entries[at];
             const auto key = files.text(2);
             // The saved on-disk spelling is kept while it still names this file; a moved file plays from its new key.
-            std::wstring keyText = toWide(key);
-            if (_wcsnicmp(keyText.c_str(), LR"(\\?\UNC\)", 8) == 0)
-                keyText = LR"(\\)" + keyText.substr(8);
-            else if (keyText.starts_with(LR"(\\?\)"))
-                keyText = keyText.substr(4);
-            const auto savedPath = toWide(item.source.pathUtf8());
-            const bool spelled = CompareStringOrdinal(savedPath.c_str(), int(savedPath.size()), keyText.c_str(),
-                                                      int(keyText.size()), TRUE) == CSTR_EQUAL;
+            const bool spelled =
+                platform::sameIgnoringCase(pathFromUtf8(item.source.pathUtf8()), platform::usualSpelling(pathFromUtf8(key)));
             if (!spelled) entry.source = TrackSource(files.text(2), item.source.range(), item.source.decoder());
             if (files.integer(7)) entry.title = files.text(3); // an untitled track shows its file name, as before the restart
             entry.artist = files.text(4);

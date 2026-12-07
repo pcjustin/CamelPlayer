@@ -1,0 +1,107 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <thread>
+
+#include "Common/platform/FolderWatch.h"
+#include "PlatformTestFolder.h"
+
+namespace fs = std::filesystem;
+namespace platform = camel::platform;
+
+namespace {
+
+using PlatformFolderWatch = PlatformTestFolder;
+using Kind = platform::FolderChangeKind;
+
+std::optional<platform::FolderChanges> waitFor(platform::FolderWatch& watch) {
+    for (int i = 0; i < 500; i++) {
+        if (auto changes = watch.take()) return changes;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return std::nullopt;
+}
+
+bool sees(platform::FolderWatch& watch, const fs::path& path, Kind kind) {
+    while (const auto changes = waitFor(watch)) {
+        const bool named = std::ranges::any_of(
+            changes->named, [&](const auto& change) { return change.pathInFolder == path && change.kind == kind; });
+        if (!changes->canBeWatchedOn || !watch.start()) return false;
+        if (named) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+TEST_F(PlatformFolderWatch, NothingIsToldBeforeAChange) {
+    platform::FolderWatch watch(folder());
+    EXPECT_FALSE(watch.started());
+    EXPECT_FALSE(watch.take());
+    EXPECT_TRUE(watch.start());
+    EXPECT_TRUE(watch.started());
+    EXPECT_FALSE(watch.take());
+}
+
+TEST_F(PlatformFolderWatch, ChangesAnywhereBelowAreNamedWithTheirKind) {
+    const auto inner = fs::path(L"\u97F3\u6A02");
+    fs::create_directories(folder() / inner);
+    platform::FolderWatch watch(folder());
+    ASSERT_TRUE(watch.start());
+    write(folder() / inner / L"Caf\u00E9", "x");
+    EXPECT_TRUE(sees(watch, inner / L"Caf\u00E9", Kind::Appeared));
+    write(folder() / inner / L"Caf\u00E9", "longer");
+    EXPECT_TRUE(sees(watch, inner / L"Caf\u00E9", Kind::Modified));
+    fs::rename(folder() / inner / L"Caf\u00E9", folder() / "moved");
+    EXPECT_TRUE(sees(watch, inner / L"Caf\u00E9", Kind::Gone));
+    fs::rename(folder() / "moved", folder() / "renamed");
+    EXPECT_TRUE(sees(watch, "renamed", Kind::Appeared));
+    fs::remove(folder() / "renamed");
+    EXPECT_TRUE(sees(watch, "renamed", Kind::Gone));
+}
+
+TEST_F(PlatformFolderWatch, MoreChangesThanAreKeptNameNothingAndTheWatchGoesOn) {
+    platform::FolderWatch watch(folder());
+    ASSERT_TRUE(watch.start());
+    write(folder() / "first", "");
+    const auto first = waitFor(watch);
+    ASSERT_TRUE(first);
+    EXPECT_FALSE(first->named.empty());
+    for (int i = 0; i < 1000; i++) write(folder() / (std::string(100, 'n') + std::to_string(i)), "");
+    ASSERT_TRUE(watch.start());
+    const auto overflowed = waitFor(watch);
+    ASSERT_TRUE(overflowed);
+    EXPECT_TRUE(overflowed->named.empty());
+    EXPECT_TRUE(overflowed->canBeWatchedOn);
+    EXPECT_FALSE(watch.started());
+    ASSERT_TRUE(watch.start());
+    write(folder() / "after", "");
+    EXPECT_TRUE(sees(watch, "after", Kind::Appeared));
+}
+
+TEST_F(PlatformFolderWatch, AMissingFolderCannotBeWatched) {
+    platform::FolderWatch watch(folder() / "none");
+    EXPECT_FALSE(watch.start());
+    EXPECT_FALSE(watch.started());
+    EXPECT_FALSE(watch.take());
+}
+
+TEST_F(PlatformFolderWatch, AWatchEndedWhileItWaitsLetsTheFolderGo) {
+    const auto watched = folder() / "watched";
+    fs::create_directories(watched);
+    {
+        platform::FolderWatch watch(watched);
+        ASSERT_TRUE(watch.start());
+    }
+    std::error_code error;
+    EXPECT_TRUE(fs::remove(watched, error));
+    EXPECT_FALSE(fs::exists(watched));
+}
