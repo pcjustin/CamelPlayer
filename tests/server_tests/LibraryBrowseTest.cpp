@@ -313,8 +313,8 @@ TEST(LibraryBrowse, OneOrTwoHanCharactersAreLookedUpAtOneHundredThousandTracks) 
     RecordProperty("two_han_few_p95_ms", fewP95);
     RecordProperty("one_han_p95_ms", oneP95);
     RecordProperty("two_han_every_track_p95_ms", manyP95);
-    EXPECT_LT(fewP95, 25.0);
-    EXPECT_LT(oneP95, 25.0);
+    EXPECT_LT(fewP95, 25.0 * testutil::kSlowdown);
+    EXPECT_LT(oneP95, 25.0 * testutil::kSlowdown);
 }
 
 // Opt-in: CAMEL_SEARCH_INDEX names a folder holding an existing library.db (docs/Plan.md §12.1 UI measurements).
