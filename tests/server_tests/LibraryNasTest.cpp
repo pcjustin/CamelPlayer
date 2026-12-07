@@ -250,7 +250,8 @@ TEST(LibraryNas, DISABLED_UniqueFingerprintsPreserveMoveHistory) {
             db.prepare("INSERT INTO stats(file_id,rating,favorite,play_count) VALUES(?,5,1,17)").bind(1, original).run();
         })
         .get();
-    ASSERT_EQ(scanner.fingerprint(id).hashed, 1);
+    scanner.fingerprint(id);
+    ASSERT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE content_hash IS NOT NULL"), 1);
     fs::rename(old, renamed);
     EXPECT_EQ(scanner.scan(id).moved, 1);
     EXPECT_EQ(count(store, "SELECT id FROM files WHERE available=1"), original);
