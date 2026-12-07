@@ -30,14 +30,14 @@ std::vector<std::string> cjkGrams(std::string_view text);
 // a wrong encoding lost.
 std::string librarySortSource(const std::string& tag, const std::string& name);
 std::vector<uint8_t> librarySortKey(std::string_view text, std::string_view locale = "zh-TW");
-std::vector<uint8_t> libraryNlsVersion(std::string_view locale = "zh-TW");
+std::vector<uint8_t> librarySortVersion(std::string_view locale = "zh-TW");
 void updateLibraryTrackText(sqlite::Database& db, int64_t track, std::string_view locale = {});
 void updateLibraryAlbumText(sqlite::Database& db, int64_t album, std::string_view locale = {});
 
 class LibraryTextIndex {
 public:
     explicit LibraryTextIndex(LibraryStore& store,
-                              std::function<std::vector<uint8_t>(std::string_view)> version = libraryNlsVersion);
+                              std::function<std::vector<uint8_t>(std::string_view)> version = librarySortVersion);
     ~LibraryTextIndex();
     void setLocale(std::string locale);
     void waitIdle();

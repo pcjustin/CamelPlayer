@@ -3,12 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include "Server/Library/LibraryText.h"
 
-#include <windows.h>
 #define Opencc_BUILT_AS_STATIC
 #include <opencc/SimpleConverter.hpp>
+#include <unicode/uchar.h>
+#include <unicode/ucol.h>
 #include <algorithm>
-#include <cwctype>
 #include <filesystem>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <utility>
@@ -18,7 +20,6 @@
 #include "Common/platform/TextEncoding.h"
 #include "Common/platform/TextFolding.h"
 #include "Common/platform/Threads.h"
-#include "Common/platform/win/WideText.h"
 #include "Server/Library/Sqlite.h"
 #include "Server/Library/LibraryStore.h"
 
@@ -127,33 +128,53 @@ std::vector<std::string> cjkGrams(std::string_view text) {
 std::string librarySortSource(const std::string& tag, const std::string& name) {
     const auto wide = platform::utf16FromUtf8(tag);
     const auto question = [](char16_t c) { return c == u'?' || c == 0xFF1F; };
-    const bool blank = std::all_of(wide.begin(), wide.end(), [&](char16_t c) { return question(c) || iswspace(c); });
+    const bool blank = std::all_of(wide.begin(), wide.end(), [&](char16_t c) { return question(c) || u_isUWhiteSpace(c); });
     const bool garbled = std::adjacent_find(wide.begin(), wide.end(),
                                             [&](char16_t a, char16_t b) { return question(a) && question(b); }) != wide.end();
     return blank || garbled ? name : tag;
 }
 
+namespace {
+
+using Collator = std::unique_ptr<UCollator, decltype(&ucol_close)>;
+
+Collator latinThenKanaThenHan(const char* icuLocale) {
+    UErrorCode status = U_ZERO_ERROR;
+    Collator collator(ucol_open(icuLocale, &status), &ucol_close);
+    const int32_t scriptsInDefaultOrder = UCOL_REORDER_CODE_NONE;
+    ucol_setReorderCodes(collator.get(), &scriptsInDefaultOrder, 1, &status);
+    if (U_FAILURE(status)) throw std::runtime_error(std::string("cannot open the library collation: ") + u_errorName(status));
+    return collator;
+}
+
+const UCollator* collatorOf(std::string_view locale) {
+    if (locale == "zh-TW") {
+        static const Collator byStroke = latinThenKanaThenHan("zh@collation=stroke");
+        return byStroke.get();
+    }
+    if (locale == "zh-TW_pronun") {
+        static const Collator byBopomofo = latinThenKanaThenHan("zh@collation=zhuyin");
+        return byBopomofo.get();
+    }
+    throw std::invalid_argument("unsupported library sort locale");
+}
+
+} // namespace
+
 std::vector<uint8_t> librarySortKey(std::string_view text, std::string_view locale) {
-    if (locale != "zh-TW" && locale != "zh-TW_pronun") throw std::invalid_argument("unsupported library sort locale");
-    const auto wide = toWide(text);
-    const auto name = toWide(locale);
-    const int count = LCMapStringEx(name.c_str(), LCMAP_SORTKEY, wide.c_str(), -1, nullptr, 0, nullptr, nullptr, 0);
-    if (!count) throw std::invalid_argument("unsupported library sort locale");
-    std::vector<uint8_t> key(size_t(count), 0);
-    if (!LCMapStringEx(name.c_str(), LCMAP_SORTKEY, wide.c_str(), -1, reinterpret_cast<wchar_t*>(key.data()), count, nullptr,
-                       nullptr, 0))
-        throw std::runtime_error("cannot generate library sort key");
+    const UCollator* collator = collatorOf(locale);
+    const auto utf16 = platform::utf16FromUtf8(text);
+    const auto length = int32_t(utf16.size());
+    std::vector<uint8_t> key(size_t(ucol_getSortKey(collator, utf16.data(), length, nullptr, 0)));
+    if (key.empty()) throw std::runtime_error("cannot generate library sort key");
+    ucol_getSortKey(collator, utf16.data(), length, key.data(), int32_t(key.size()));
     return key;
 }
 
-std::vector<uint8_t> libraryNlsVersion(std::string_view locale) {
-    NLSVERSIONINFOEX version{};
-    version.dwNLSVersionInfoSize = sizeof(version);
-    if (locale != "zh-TW" && locale != "zh-TW_pronun") throw std::invalid_argument("unsupported library sort locale");
-    if (!GetNLSVersionEx(COMPARE_STRING, toWide(locale).c_str(), &version))
-        throw std::invalid_argument("unsupported library sort locale");
-    const auto* bytes = reinterpret_cast<const uint8_t*>(&version);
-    return {bytes, bytes + sizeof(version)};
+std::vector<uint8_t> librarySortVersion(std::string_view locale) {
+    UVersionInfo version{};
+    ucol_getVersion(collatorOf(locale), version);
+    return {std::begin(version), std::end(version)};
 }
 
 void updateLibraryTrackText(sqlite::Database& db, int64_t track, std::string_view locale) {
@@ -218,7 +239,7 @@ LibraryTextIndex::LibraryTextIndex(LibraryStore& store, std::function<std::vecto
     auto db = store_.openReader();
     auto state = db.prepare("SELECT value FROM app_state WHERE key='sort_locale'");
     requested_ = state.step() ? state.text(0) : "zh-TW";
-    libraryNlsVersion(requested_);
+    librarySortVersion(requested_);
     worker_ = std::jthread([this](std::stop_token stop) { run(std::move(stop)); });
 }
 
@@ -228,7 +249,7 @@ LibraryTextIndex::~LibraryTextIndex() {
 }
 
 void LibraryTextIndex::setLocale(std::string locale) {
-    libraryNlsVersion(locale);
+    librarySortVersion(locale);
     {
         std::lock_guard lock(mutex_);
         requested_ = std::move(locale);

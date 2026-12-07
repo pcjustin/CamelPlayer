@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <span>
@@ -51,12 +52,41 @@ TEST(LibraryText, SupportsStrokeAndBopomofoWithVersionedKeys) {
     const auto phonetic = librarySortKey("一", "zh-TW_pronun");
     EXPECT_FALSE(stroke.empty());
     EXPECT_FALSE(phonetic.empty());
-    EXPECT_FALSE(libraryNlsVersion("zh-TW").empty());
-    EXPECT_FALSE(libraryNlsVersion("zh-TW_pronun").empty());
+    EXPECT_FALSE(librarySortVersion("zh-TW").empty());
+    EXPECT_FALSE(librarySortVersion("zh-TW_pronun").empty());
     EXPECT_EQ(stroke, librarySortKey("一", "zh-TW"));
     EXPECT_LT(stroke, librarySortKey("阿", "zh-TW"));
     EXPECT_LT(librarySortKey("阿", "zh-TW_pronun"), phonetic);
     EXPECT_THROW(librarySortKey("text", "not-a-locale"), std::invalid_argument);
+    EXPECT_THROW(librarySortVersion("not-a-locale"), std::invalid_argument);
+}
+
+namespace {
+
+std::vector<std::string> sortedIn(std::string_view locale, std::vector<std::string> titles) {
+    std::ranges::reverse(titles);
+    std::ranges::sort(titles, {}, [&](const std::string& title) { return librarySortKey(title, locale); });
+    return titles;
+}
+
+} // namespace
+
+TEST(LibraryText, ChineseJapaneseAndLatinTitlesKeepOneOrderOnEveryPlatform) {
+    const std::vector<std::string> byStroke{"1989",       "25",     "abbey road", "Abbey Road", "Café Bleu", "Zebra",
+                                            "あいみょん", "カメラ", "さくら",     "一無所有",   "八度空間",  "阿密特"};
+    EXPECT_EQ(sortedIn("zh-TW", byStroke), byStroke);
+    const std::vector<std::string> byBopomofo{"1989",       "25",     "abbey road", "Abbey Road", "Café Bleu", "Zebra",
+                                              "あいみょん", "カメラ", "さくら",     "八度空間",   "阿密特",    "一無所有"};
+    EXPECT_EQ(sortedIn("zh-TW_pronun", byBopomofo), byBopomofo);
+}
+
+TEST(LibraryText, SortKeysAreThePinnedCollationsOwn) {
+    EXPECT_EQ(librarySortVersion("zh-TW"), (std::vector<uint8_t>{0x99, 0x88, 0x30, 0x00}));
+    EXPECT_EQ(librarySortVersion("zh-TW_pronun"), (std::vector<uint8_t>{0x99, 0x88, 0x30, 0x00}));
+    EXPECT_EQ(librarySortKey("A 一 あ", "zh-TW"),
+              (std::vector<uint8_t>{0x2B, 0x04, 0x83, 0x04, 0x7D, 0x06, 0x01, 0x09, 0x01, 0xDC, 0x08, 0x00}));
+    EXPECT_EQ(librarySortKey("A 一 あ", "zh-TW_pronun"),
+              (std::vector<uint8_t>{0x2B, 0x04, 0xEE, 0x56, 0x04, 0x7D, 0x06, 0x01, 0x09, 0x01, 0xDC, 0x08, 0x00}));
 }
 
 TEST(LibraryText, SortTagsOfOnlyQuestionMarksGiveWayToTheName) {

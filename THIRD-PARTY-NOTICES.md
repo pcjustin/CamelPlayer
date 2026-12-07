@@ -40,6 +40,7 @@ Built through vcpkg (`vcpkg.json`, triplet `x64-windows-static-md`). "Linked" li
 | UTF8-CPP | `utfcpp` | 4.2.1 | BSL-1.0 | linked | [Notice](third_party/licenses/native/utfcpp.txt) |
 | libwebp | `libwebp` | 1.6.0#3 | BSD-3-Clause | linked | [Notice](third_party/licenses/native/libwebp.txt) |
 | OpenCC | `opencc` | 1.4.1 | Apache-2.0 | linked | [Notice](third_party/licenses/native/opencc.txt) |
+| ICU (collation, with the Chinese data alone) | `icu` | 78.3#2 | Unicode-3.0 | linked | [Notice](third_party/licenses/native/icu.txt) |
 | marisa-trie | `marisa-trie` | 0.3.1 | BSD-2-Clause | linked | [Notice](third_party/licenses/native/marisa-trie.txt) |
 | darts-clone | `darts-clone` | 1767ab87cffe#4 | BSD-2-Clause | linked | [Notice](third_party/licenses/native/darts-clone.txt) |
 | RapidJSON | `rapidjson` | 2025-02-26#1 | MIT | linked | [Notice](third_party/licenses/native/rapidjson.txt) |
@@ -103,10 +104,12 @@ vcpkg host ports used while building the native libraries above. None is linked 
 
 | vcpkg host port | Version | License | Text |
 |---|---|---|---|
+| `icu` (its data tools) | 78.3#2 | Unicode-3.0 | [Notices](third_party/licenses/build-tools/icu/) |
 | `pkgconf` | 3.0.3#1 | ISC AND BSD-2-Clause AND BSD-4-Clause (getopt) AND GPL-2.0-or-later WITH Autoconf-exception-generic (pkg.m4) | [Notices](third_party/licenses/build-tools/pkgconf/) |
 | `vcpkg-cmake` | 2025-08-07 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-cmake/) |
 | `vcpkg-cmake-config` | 2026-07-21 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-cmake-config/) |
 | `vcpkg-cmake-get-vars` | 2025-05-29 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-cmake-get-vars/) |
+| `vcpkg-make` | 2026-07-09#1 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-make/) |
 | `vcpkg-msbuild` | 2023-08-08 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-msbuild/) |
 | `vcpkg-pkgconfig-get-modules` | 2024-04-03 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-pkgconfig-get-modules/) |
 | `vcpkg-tool-meson` | 1.9.0#10 | MIT (port scripts) AND Apache-2.0 (Meson) | [Notices](third_party/licenses/build-tools/vcpkg-tool-meson/) |

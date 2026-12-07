@@ -3,7 +3,6 @@
   "src/Server/Artwork/ArtworkCache.cpp": "images: decoding, scaling and encoding covers",
   "src/Server/Integration/CoverTunnel.cpp": "network: the socket that serves the cover, and random bytes for its path",
   "src/Server/Integration/DiscordRpc.cpp": "Discord: its named pipe",
-  "src/Server/Library/LibraryText.cpp": "library text: sort keys and their version",
   "src/Server/Network/AirPlay2.cpp": "network: sockets",
   "src/Server/Network/AirPlayFinder.cpp": "network: sockets",
   "src/Server/Network/AirPlayOutput.cpp": "network: sockets",

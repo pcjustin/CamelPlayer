@@ -241,7 +241,7 @@ CamelPlayer runs as one process with these parts:
 
 **Covers** come from the first track's own folder (including CD subfolders), then its embedded front cover, then the parent of a disc folder; the player bar prefers the playing track's embedded cover. WIC makes thumbnails up to 256 pixels in the background after a scan, with libwebp where Windows cannot decode WebP, so browsing never reads covers from the music storage. They stay within a 512 MiB disk cache and a 32 MiB in-memory cache, and source images are limited to 32 MiB, 16,384 pixels a side and 40 million pixels.
 
-**Search and sorting** normalize Chinese and Japanese text, with OpenCC dictionaries beside each executable, and sort with NLS-versioned Windows collation. A sort tag garbled into question marks is ignored in favor of the name.
+**Search and sorting** normalize Chinese and Japanese text, with OpenCC dictionaries beside each executable, and sort with the collation of a pinned ICU release, the same on every platform. A sort tag garbled into question marks is ignored in favor of the name.
 
 ## Dependencies and licensing
 

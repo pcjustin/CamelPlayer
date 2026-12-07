@@ -456,6 +456,25 @@
                                        }
                                    ],
                        "notice":  "licenses/native/libebur128.txt"
+                   },
+                   {
+                       "name":  "icu",
+                       "version":  "78.3#2",
+                       "license":  "Unicode-3.0",
+                       "role":  "runtime or verification",
+                       "port_source":  "NOASSERTION",
+                       "sources":  [
+                                       {
+                                           "location":  "https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz",
+                                           "checksums":  [
+                                                             {
+                                                                 "algorithm":  "SHA512",
+                                                                 "checksumValue":  "04a49455e1489030c520a4bfd2664fa2171e7938d08f2acdbbcb1fda976639fd8b1f0704f2eec89ba59a7b6d118ceaab6ec5a096e40d9085a0895d91ce225245"
+                                                             }
+                                                         ]
+                                       }
+                                   ],
+                       "notice":  "licenses/native/icu.txt"
                    }
                ],
     "rust":  [
@@ -694,6 +713,22 @@
                             "role":  "build",
                             "port_source":  "git+https://github.com/microsoft/vcpkg@ab9ca095051778a9e31058c71e68c1c85e2d066c",
                             "notice":  "licenses/build-tools/pkgconf/"
+                        },
+                        {
+                            "name":  "icu",
+                            "version":  "78.3#2",
+                            "license":  "Unicode-3.0",
+                            "role":  "build",
+                            "port_source":  "NOASSERTION",
+                            "notice":  "licenses/build-tools/icu/"
+                        },
+                        {
+                            "name":  "vcpkg-make",
+                            "version":  "2026-07-09#1",
+                            "license":  "MIT",
+                            "role":  "build",
+                            "port_source":  "git+https://github.com/microsoft/vcpkg@3e5c73fedd3e4415a5badecf08a180b278858f71",
+                            "notice":  "licenses/build-tools/vcpkg-make/"
                         },
                         {
                             "name":  "vcpkg-cmake",

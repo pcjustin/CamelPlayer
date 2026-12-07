@@ -16,6 +16,7 @@
     "taglib",
     "libwebp",
     "opencc",
+    "icu",
     {
       "name": "sqlite3",
       "features": [ "fts5" ]

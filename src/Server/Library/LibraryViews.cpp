@@ -356,7 +356,7 @@ template <typename Key> std::vector<LibraryInitial> initialsOf(const std::vector
     return out;
 }
 
-// Where the initials begin among the library's sort keys (LCMapString in its sort locale): the smaller key of each
+// Where the initials begin among the library's sort keys in its sort locale: the smaller key of each
 // letter's two cases, the smallest kana and the smallest of the Han characters that open the stroke and the
 // pronunciation orders.
 std::vector<std::vector<uint8_t>> sortKeyStarts(sqlite::Database& db) {

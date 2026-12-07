@@ -15,7 +15,7 @@ $nativeLicenses = [ordered]@{
     mpg123 = 'LGPL-2.1-or-later'; mp3lame = 'LGPL-2.0-only'; soxr = 'LGPL-2.1-or-later'
     'dsd-nexus' = 'LGPL-2.1-or-later'; sqlite3 = 'blessing'; taglib = 'LGPL-2.1-only OR MPL-1.1'; utfcpp = 'BSL-1.0'
     libwebp = 'BSD-3-Clause'; opencc = 'Apache-2.0'; 'marisa-trie' = 'BSD-2-Clause'; 'darts-clone' = 'BSD-2-Clause'; rapidjson = 'MIT'
-    tclap = 'MIT'; libebur128 = 'MIT'
+    tclap = 'MIT'; libebur128 = 'MIT'; icu = 'Unicode-3.0'
 }
 $testOnly = @('gtest', 'mp3lame') # linked into tests.exe only, never shipped
 $buildOnly = @('tclap') # OpenCC's command-line tools only; not part of the OpenCC library
@@ -41,7 +41,7 @@ foreach ($port in $nativeLicenses.Keys) {
 # vcpkg host tools run while building the libraries above; none is linked or shipped.
 $hostLicenses = [ordered]@{
     pkgconf = 'ISC AND BSD-2-Clause AND BSD-4-Clause (getopt) AND GPL-2.0-or-later WITH Autoconf-exception-generic (pkg.m4)'
-    'vcpkg-cmake' = 'MIT'; 'vcpkg-cmake-config' = 'MIT'; 'vcpkg-cmake-get-vars' = 'MIT'; 'vcpkg-msbuild' = 'MIT'
+    icu = 'Unicode-3.0'; 'vcpkg-make' = 'MIT'; 'vcpkg-cmake' = 'MIT'; 'vcpkg-cmake-config' = 'MIT'; 'vcpkg-cmake-get-vars' = 'MIT'; 'vcpkg-msbuild' = 'MIT'
     'vcpkg-pkgconfig-get-modules' = 'MIT'; 'vcpkg-tool-meson' = 'MIT (port scripts) AND Apache-2.0 (Meson)'
     yasm = 'BSD-2-Clause AND BSD-3-Clause AND (Artistic-1.0 OR GPL-2.0-only OR LGPL-2.0-only) (bitvect)'
 }
