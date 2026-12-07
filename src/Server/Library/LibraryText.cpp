@@ -15,25 +15,15 @@
 #include "Common/util/Log.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
+#include "Common/platform/TextEncoding.h"
+#include "Common/platform/TextFolding.h"
 #include "Common/platform/Threads.h"
 #include "Common/platform/win/WideText.h"
 #include "Server/Library/Sqlite.h"
 #include "Server/Library/LibraryStore.h"
 
-#pragma comment(lib, "normaliz.lib")
-
 namespace camel::server {
 namespace {
-
-std::wstring map(std::wstring_view text, DWORD flags) {
-    if (text.empty()) return {};
-    int count = LCMapStringEx(LOCALE_NAME_INVARIANT, flags, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr, 0);
-    if (!count) throw std::runtime_error("cannot normalize library text");
-    std::wstring out(size_t(count), L'\0');
-    if (!LCMapStringEx(LOCALE_NAME_INVARIANT, flags, text.data(), int(text.size()), out.data(), count, nullptr, nullptr, 0))
-        throw std::runtime_error("cannot normalize library text");
-    return out;
-}
 
 std::string converterConfig() {
     const auto program = platform::programPath();
@@ -41,18 +31,26 @@ std::string converterConfig() {
     return utf8Of(program.parent_path() / L"opencc" / L"t2s.json");
 }
 
-std::wstring withoutNoncharacters(std::wstring_view text) {
-    std::wstring out;
+bool isHighSurrogate(char16_t c) {
+    return c >= 0xD800 && c <= 0xDBFF;
+}
+
+bool isLowSurrogate(char16_t c) {
+    return c >= 0xDC00 && c <= 0xDFFF;
+}
+
+std::u16string withoutNoncharacters(std::u16string_view text) {
+    std::u16string out;
     out.reserve(text.size());
     for (size_t i = 0; i < text.size(); ++i) {
-        const wchar_t c = text[i];
-        if (IS_HIGH_SURROGATE(c) && i + 1 < text.size() && IS_LOW_SURROGATE(text[i + 1])) {
+        const char16_t c = text[i];
+        if (isHighSurrogate(c) && i + 1 < text.size() && isLowSurrogate(text[i + 1])) {
             const char32_t point = 0x10000 + ((char32_t(c) - 0xD800) << 10) + (char32_t(text[i + 1]) - 0xDC00);
             if ((point & 0xFFFE) != 0xFFFE) out.append(text.substr(i, 2));
             ++i;
             continue;
         }
-        const bool unpaired = IS_HIGH_SURROGATE(c) || IS_LOW_SURROGATE(c);
+        const bool unpaired = isHighSurrogate(c) || isLowSurrogate(c);
         const bool noncharacter = (c >= 0xFDD0 && c <= 0xFDEF) || c >= 0xFFFE;
         if (unpaired || noncharacter) continue;
         out.push_back(c);
@@ -62,37 +60,21 @@ std::wstring withoutNoncharacters(std::wstring_view text) {
 
 } // namespace
 
-std::wstring normalizeKc(std::wstring_view text) {
-    std::wstring source(text);
-    for (bool cleaned = false; !source.empty(); cleaned = true) {
-        // The first call only estimates; a too small buffer is answered with a better estimate.
-        int size = NormalizeString(NormalizationKC, source.data(), int(source.size()), nullptr, 0);
-        while (size > 0) {
-            std::wstring out(size_t(size), L'\0');
-            const int count = NormalizeString(NormalizationKC, source.data(), int(source.size()), out.data(), size);
-            if (count > 0) {
-                out.resize(size_t(count));
-                return out;
-            }
-            if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) break;
-            size = std::max(-count, size * 2);
-        }
-        if (cleaned) break;
-        source = withoutNoncharacters(source);
-    }
+std::u16string normalizeKc(std::u16string_view text) {
+    if (auto normalized = platform::normalizedKc(text)) return *std::move(normalized);
     // Searching and grouping by the text as it is beats losing the track.
-    return source;
+    auto cleaned = withoutNoncharacters(text);
+    return platform::normalizedKc(cleaned).value_or(cleaned);
 }
 
 std::string normalizeLibrarySearch(std::string_view text) {
     if (text.empty()) return {};
-    auto normalized = normalizeKc(toWide(std::string(text)));
-    normalized = map(map(normalized, LCMAP_HIRAGANA), LCMAP_LOWERCASE);
+    const auto normalized = platform::lowercased(platform::katakanaAsHiragana(normalizeKc(platform::utf16FromUtf8(text))));
     // One for the process: each thread's own read the dictionaries again at its first search, 11 to 14 ms. A conversion
     // takes microseconds, so they wait little for each other.
     static opencc::SimpleConverter converter(converterConfig());
     static std::mutex mutex;
-    const auto utf8 = toUtf8(normalized);
+    const auto utf8 = platform::utf8FromUtf16(normalized);
     std::lock_guard lock(mutex);
     return converter.Convert(utf8);
 }
@@ -143,11 +125,11 @@ std::vector<std::string> cjkGrams(std::string_view text) {
 }
 
 std::string librarySortSource(const std::string& tag, const std::string& name) {
-    const auto wide = toWide(tag);
-    const auto question = [](wchar_t c) { return c == L'?' || c == 0xFF1F; };
-    const bool blank = std::all_of(wide.begin(), wide.end(), [&](wchar_t c) { return question(c) || iswspace(c); });
+    const auto wide = platform::utf16FromUtf8(tag);
+    const auto question = [](char16_t c) { return c == u'?' || c == 0xFF1F; };
+    const bool blank = std::all_of(wide.begin(), wide.end(), [&](char16_t c) { return question(c) || iswspace(c); });
     const bool garbled = std::adjacent_find(wide.begin(), wide.end(),
-                                            [&](wchar_t a, wchar_t b) { return question(a) && question(b); }) != wide.end();
+                                            [&](char16_t a, char16_t b) { return question(a) && question(b); }) != wide.end();
     return blank || garbled ? name : tag;
 }
 

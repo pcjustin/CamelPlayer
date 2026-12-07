@@ -26,18 +26,18 @@
 #include <taglib/tvariant.h>
 
 #include "Common/platform/Paths.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/TextEncoding.h"
 #include "Common/util/Log.h"
 
 namespace camel::server {
 namespace {
 
-constexpr std::wstring_view kNames[] = {L"cover", L"folder", L"front"};
-constexpr std::pair<std::wstring_view, const char*> kExtensions[] = {
-    {L".jpg", "image/jpeg"}, {L".jpeg", "image/jpeg"}, {L".png", "image/png"}, {L".webp", "image/webp"}};
+constexpr std::u16string_view kNames[] = {u"cover", u"folder", u"front"};
+constexpr std::pair<std::u16string_view, const char*> kExtensions[] = {
+    {u".jpg", "image/jpeg"}, {u".jpeg", "image/jpeg"}, {u".png", "image/png"}, {u".webp", "image/webp"}};
 
-std::wstring lower(std::wstring s) {
-    for (auto& c : s) c = wchar_t(std::towlower(c));
+std::u16string lower(std::u16string s) {
+    for (auto& c : s) c = char16_t(std::towlower(c));
     return s;
 }
 
@@ -196,15 +196,15 @@ private:
     bool parent_;
 };
 
-bool isAsciiLetter(wchar_t c) {
-    return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z');
+bool isAsciiLetter(char16_t c) {
+    return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z');
 }
 
 // Optional spaces, optional zeros, then at least one digit.
-bool numberFollows(std::wstring_view s) {
+bool numberFollows(std::u16string_view s) {
     size_t i = 0;
-    while (i < s.size() && (s[i] == L' ' || s[i] == L'\t')) i++;
-    return i < s.size() && s[i] >= L'0' && s[i] <= L'9';
+    while (i < s.size() && (s[i] == u' ' || s[i] == u'\t')) i++;
+    return i < s.size() && s[i] >= u'0' && s[i] <= u'9';
 }
 
 } // namespace
@@ -240,8 +240,8 @@ std::unique_ptr<IArtworkProvider> makeFolderArtworkProvider() {
 }
 
 std::optional<std::pair<size_t, const char*>> folderArtworkRank(const std::filesystem::path& file) {
-    const std::wstring stem = lower(file.stem().wstring());
-    const std::wstring ext = lower(file.extension().wstring());
+    const std::u16string stem = lower(file.stem().u16string());
+    const std::u16string ext = lower(file.extension().u16string());
     for (size_t n = 0; n < std::size(kNames); n++)
         for (size_t e = 0; e < std::size(kExtensions); e++)
             if (stem == kNames[n] && ext == kExtensions[e].first)
@@ -274,47 +274,47 @@ ArtworkChain localArtworkChain() {
 }
 
 bool isDiscFolderName(std::string_view name) {
-    const std::wstring folded = lower(toWide(name));
+    const std::u16string folded = lower(platform::utf16FromUtf8(name));
     for (size_t i = 0; i < folded.size(); i++) {
-        if (folded[i] == L'碟' && numberFollows(std::wstring_view(folded).substr(i + 1))) return true;
+        if (folded[i] == u'碟' && numberFollows(std::u16string_view(folded).substr(i + 1))) return true;
         if (i > 0 && isAsciiLetter(folded[i - 1])) continue;
-        for (std::wstring_view word : {L"cd", L"disc", L"disk"})
-            if (std::wstring_view(folded).substr(i, word.size()) == word &&
-                numberFollows(std::wstring_view(folded).substr(i + word.size())))
+        for (std::u16string_view word : {u"cd", u"disc", u"disk"})
+            if (std::u16string_view(folded).substr(i, word.size()) == word &&
+                numberFollows(std::u16string_view(folded).substr(i + word.size())))
                 return true;
     }
     return false;
 }
 
 std::string albumTitleWithoutDiscSuffix(std::string_view title) {
-    std::wstring result = toWide(title);
+    std::u16string result = platform::utf16FromUtf8(title);
     while (!result.empty() && std::iswspace(result.back())) result.pop_back();
     size_t end = result.size();
-    if (end && (result[end - 1] == L')' || result[end - 1] == L']')) --end;
-    size_t suffix = std::wstring::npos;
+    if (end && (result[end - 1] == u')' || result[end - 1] == u']')) --end;
+    size_t suffix = std::u16string::npos;
     for (size_t i = 0; i < end; ++i) {
-        const auto candidate = std::wstring_view(result).substr(i, end - i);
-        const auto folded = lower(std::wstring(candidate));
+        const auto candidate = std::u16string_view(result).substr(i, end - i);
+        const auto folded = lower(std::u16string(candidate));
         const auto numbered = [&](size_t marker) {
             size_t n = marker;
             while (n < folded.size() && std::iswspace(folded[n])) ++n;
             const size_t first = n;
-            while (n < folded.size() && folded[n] >= L'0' && folded[n] <= L'9') ++n;
+            while (n < folded.size() && folded[n] >= u'0' && folded[n] <= u'9') ++n;
             return n > first && n == folded.size();
         };
-        const bool discSuffix = (folded.starts_with(L"cd") && numbered(2)) || (folded.starts_with(L"disc") && numbered(4)) ||
-                                (folded.starts_with(L"disk") && numbered(4)) || (folded.starts_with(L"碟") && numbered(1));
-        if ((i == 0 || std::iswspace(result[i - 1]) || result[i - 1] == L'(' || result[i - 1] == L'[') && discSuffix) {
+        const bool discSuffix = (folded.starts_with(u"cd") && numbered(2)) || (folded.starts_with(u"disc") && numbered(4)) ||
+                                (folded.starts_with(u"disk") && numbered(4)) || (folded.starts_with(u"碟") && numbered(1));
+        if ((i == 0 || std::iswspace(result[i - 1]) || result[i - 1] == u'(' || result[i - 1] == u'[') && discSuffix) {
             suffix = i;
             break;
         }
     }
-    if (suffix == std::wstring::npos) return toUtf8(result);
+    if (suffix == std::u16string::npos) return platform::utf8FromUtf16(result);
     while (suffix && std::iswspace(result[suffix - 1])) --suffix;
-    if (suffix && (result[suffix - 1] == L'(' || result[suffix - 1] == L'[')) --suffix;
+    if (suffix && (result[suffix - 1] == u'(' || result[suffix - 1] == u'[')) --suffix;
     result.resize(suffix);
     while (!result.empty() && std::iswspace(result.back())) result.pop_back();
-    return toUtf8(result);
+    return platform::utf8FromUtf16(result);
 }
 
 } // namespace camel::server

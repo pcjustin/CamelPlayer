@@ -19,7 +19,7 @@ class LibraryStore;
 
 // NFKC. What Windows will not normalize, unpaired surrogates and noncharacters such as a byte-swapped BOM left in a tag,
 // is dropped first.
-std::wstring normalizeKc(std::wstring_view text);
+std::u16string normalizeKc(std::u16string_view text);
 std::string normalizeLibrarySearch(std::string_view text);
 // Whether `text` holds a Han, kana or Hangul character. Words in those scripts are often one or two characters, which the
 // trigram index cannot look up, so the library keeps each track's characters and character pairs holding one.
