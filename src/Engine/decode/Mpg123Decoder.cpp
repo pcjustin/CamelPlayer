@@ -23,7 +23,8 @@
 #include <utility>
 #include <vector>
 
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/Files.h"
+#include "Common/util/AsciiCase.h"
 #include "Engine/decode/Quantize.h"
 
 namespace camel::audio {
@@ -56,7 +57,7 @@ std::optional<LibraryLength> libraryLength(const std::filesystem::path& path) {
     const std::filesystem::path key = libraryLengthKey(path);
     const std::scoped_lock lock(libraryLengthsMutex);
     for (const auto& [stored, length] : std::views::reverse(libraryLengths))
-        if (_wcsicmp(stored.c_str(), key.c_str()) == 0) return length;
+        if (sameIgnoringAsciiCase(stored, key)) return length;
     return std::nullopt;
 }
 
@@ -68,12 +69,10 @@ public:
         : start_(start), gate_(gate) {
         static std::once_flag once;
         std::call_once(once, [] { mpg123_init(); });
-        std::FILE* file = nullptr;
-        if (_wfopen_s(&file, longPath(path).c_str(), L"rb") != 0 || !file)
-            throw Error(ErrorCode::FileOpen, "mpg123: cannot open file");
-        file_.reset(file);
+        file_.reset(platform::openToRead(path));
+        if (!file_) throw Error(ErrorCode::FileOpen, "mpg123: cannot open file");
         audioEnd_ = end > start_ ? end - start_ : 0;
-        if (_fseeki64(file, int64_t(start_), SEEK_SET) != 0) throw Error(ErrorCode::FileOpen, "mpg123: cannot seek");
+        if (!platform::seekIn(file_.get(), int64_t(start_), SEEK_SET)) throw Error(ErrorCode::FileOpen, "mpg123: cannot seek");
         int error = MPG123_OK;
         handle_.reset(mpg123_new(nullptr, &error));
         if (!handle_) throw Error(ErrorCode::Other, std::string("mpg123_new: ") + mpg123_plain_strerror(error));
@@ -131,8 +130,8 @@ private:
         auto* stream = static_cast<Stream*>(handle);
         std::FILE* file = stream->file_.get();
         const auto start = int64_t(stream->start_);
-        if (_fseeki64(file, origin == SEEK_SET ? start + offset : offset, origin) != 0) return -1;
-        const int64_t at = _ftelli64(file) - start;
+        if (!platform::seekIn(file, origin == SEEK_SET ? start + offset : offset, origin)) return -1;
+        const int64_t at = platform::positionIn(file) - start;
         return at >= 0 ? at : -1;
     }
 
@@ -432,7 +431,7 @@ void rememberLibraryLength(const std::filesystem::path& path, uint64_t frames, b
     constexpr size_t kKept = 8;
     const std::filesystem::path key = libraryLengthKey(path);
     const std::scoped_lock lock(libraryLengthsMutex);
-    std::erase_if(libraryLengths, [&](const auto& e) { return _wcsicmp(e.first.c_str(), key.c_str()) == 0; });
+    std::erase_if(libraryLengths, [&](const auto& e) { return sameIgnoringAsciiCase(e.first, key); });
     libraryLengths.emplace_back(key, LibraryLength{frames, estimated});
     if (libraryLengths.size() > kKept) libraryLengths.erase(libraryLengths.begin());
 }

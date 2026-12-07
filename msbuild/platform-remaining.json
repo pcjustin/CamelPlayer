@@ -1,14 +1,5 @@
 {
   "src/Common/util/Md5.cpp": "hashes: MD5",
-  "src/Engine/SlowSource.cpp": "files: unbuffered reads and network drives",
-  "src/Engine/decode/DrFlac.cpp": "decoder file opening: the library takes a wide path",
-  "src/Engine/decode/DrWav.cpp": "decoder file opening: the library takes a wide path",
-  "src/Engine/decode/DsdReader.cpp": "decoder file opening: long paths",
-  "src/Engine/decode/FlacStreamInfo.cpp": "decoder file opening: reads the file through its handle",
-  "src/Engine/decode/FormatProbe.cpp": "decoder file opening: overlapped reads of the file",
-  "src/Engine/decode/Mpg123Decoder.cpp": "decoder file opening: opens a wide path",
-  "src/Engine/decode/SndfileDecoder.cpp": "decoder file opening: reads the file through its handle",
-  "src/Engine/decode/SymphoniaDecoder.cpp": "decoder file opening: long paths",
   "src/Server/Artwork/ArtworkCache.cpp": "images: decoding, scaling and encoding covers",
   "src/Server/Integration/CoverTunnel.cpp": "network: the socket that serves the cover, and random bytes for its path",
   "src/Server/Integration/DiscordRpc.cpp": "Discord: its named pipe",
@@ -48,6 +39,5 @@
   "src/Server/Support/Http.cpp": "network: the HTTP client",
   "src/Server/Support/ServerFolders.cpp": "library files: drives, shares and folder listings in name order",
   "src/Server/Support/Updates.cpp": "hashes: SHA-256 of the download",
-  "src/Tools/camelcli/CmdLibrary.cpp": "images: draws the covers of the generated library",
-  "src/Tools/testaudio/TestAudio.cpp": "files: opens a recording by its wide path"
+  "src/Tools/camelcli/CmdLibrary.cpp": "images: draws the covers of the generated library"
 }

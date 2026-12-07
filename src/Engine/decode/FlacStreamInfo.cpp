@@ -4,25 +4,18 @@
 
 #include "Engine/decode/FlacStreamInfo.h"
 
-#include <windows.h>
-
 #include <algorithm>
 
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/FileHandle.h"
+#include "Common/platform/Paths.h"
 #include "Engine/decode/Id3Tags.h"
 
 namespace camel::audio {
 
 bool readFlacStreamInfo(const std::filesystem::path& path, SourceInfo& out) {
-    HANDLE h = CreateFileW(longPath(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                           OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    auto readAt = [&](uint64_t off, void* buf, DWORD n) {
-        LARGE_INTEGER li;
-        li.QuadPart = LONGLONG(off);
-        DWORD got = 0;
-        return SetFilePointerEx(h, li, nullptr, FILE_BEGIN) && ReadFile(h, buf, n, &got, nullptr) && got == n;
-    };
+    const platform::FileHandle file(platform::pathOfAnyLength(path), platform::OpenFor::SequentialReading);
+    if (!file) return false;
+    const auto readAt = [&](uint64_t offset, void* buffer, size_t size) { return file.readAt(offset, buffer, size) == size; };
     uint8_t hdr[10];
     bool ok = false;
     if (readAt(0, hdr, 10)) {
@@ -46,7 +39,6 @@ bool readFlacStreamInfo(const std::filesystem::path& path, SourceInfo& out) {
             }
         }
     }
-    CloseHandle(h);
     return ok;
 }
 

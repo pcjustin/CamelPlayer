@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "symphonia_ffi.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/Paths.h"
 #include "Engine/decode/Quantize.h"
 
 namespace camel::audio {
@@ -21,7 +21,7 @@ class SymphoniaDecoder final : public IDecoder {
 public:
     SymphoniaDecoder(const std::filesystem::path& path, uint32_t lossyBits) {
         SymInfo si{};
-        int32_t r = sym_open(toUtf8(longPath(path)).c_str(), lossyBits, &dec_, &si);
+        int32_t r = sym_open(utf8Of(platform::pathOfAnyLength(path)).c_str(), lossyBits, &dec_, &si);
         if (r == SYM_E_IO) throw Error(ErrorCode::FileOpen, "symphonia: cannot open file");
         if (r == SYM_E_UNSUPPORTED) throw Error(ErrorCode::UnsupportedStream, "symphonia: unsupported stream");
         if (r != SYM_OK) throw Error(ErrorCode::UnsupportedStream, "symphonia: open failed (" + std::to_string(r) + ")");

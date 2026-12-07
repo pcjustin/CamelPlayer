@@ -20,7 +20,7 @@ extern "C" {
 
 #include "Common/AudioTypes.h"
 #include "Common/DsdBits.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/Paths.h"
 #include "Engine/decode/DecoderImpl.h"
 
 namespace camel::audio {
@@ -266,13 +266,13 @@ std::unique_ptr<IDecoder> openDsdNexus(const std::filesystem::path& path) {
 }
 
 std::unique_ptr<DsdReader> openDsdReader(const std::filesystem::path& path, bool allowDst) {
-    const std::wstring wide = longPath(path);
-    std::ifstream in(std::filesystem::path(wide), std::ios::binary);
+    const auto opened = platform::pathOfAnyLength(path);
+    std::ifstream in(opened, std::ios::binary);
     if (!in) throw Error(ErrorCode::FileOpen, "cannot open file");
     std::string tag(4, '\0');
     in.read(tag.data(), 4);
-    if (tag == "DSD ") return std::make_unique<DsfReader>(toUtf8(wide));
-    if (tag == "FRM8") return std::make_unique<DffReader>(toUtf8(wide), allowDst);
+    if (tag == "DSD ") return std::make_unique<DsfReader>(utf8Of(opened));
+    if (tag == "FRM8") return std::make_unique<DffReader>(utf8Of(opened), allowDst);
     throw Error(ErrorCode::UnsupportedStream, "not a DSF or DSDIFF file");
 }
 

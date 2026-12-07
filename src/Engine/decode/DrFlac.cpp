@@ -5,22 +5,40 @@
 // FLAC through dr_flac (dr_libs, header-only).
 #include "Engine/decode/DecoderImpl.h"
 
+#include <cstdio>
+#include <memory>
+
 #pragma warning(push, 0)
 #define DR_FLAC_IMPLEMENTATION
+#define DR_FLAC_NO_STDIO
 #define DR_FLAC_NO_OGG
 #include <dr_flac.h>
 #pragma warning(pop)
 
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/Files.h"
 
 namespace camel::audio {
 namespace {
 
+size_t readFile(void* file, void* bytes, size_t size) {
+    return std::fread(bytes, 1, size, static_cast<std::FILE*>(file));
+}
+
+drflac_bool32 seekFile(void* file, int offset, drflac_seek_origin origin) {
+    const int whence = origin == DRFLAC_SEEK_CUR ? SEEK_CUR : origin == DRFLAC_SEEK_END ? SEEK_END : SEEK_SET;
+    return platform::seekIn(static_cast<std::FILE*>(file), offset, whence);
+}
+
+drflac_bool32 tellFile(void* file, drflac_int64* position) {
+    *position = platform::positionIn(static_cast<std::FILE*>(file));
+    return DRFLAC_TRUE;
+}
+
 class DrFlac final : public IDecoder {
 public:
-    explicit DrFlac(const std::filesystem::path& path) {
-        flac_ = drflac_open_file_w(longPath(path).c_str(), nullptr);
-        if (!flac_) throw Error(ErrorCode::FileOpen, "drflac_open_file_w failed");
+    explicit DrFlac(const std::filesystem::path& path) : file_(platform::openToRead(path), &std::fclose) {
+        if (file_) flac_ = drflac_open(readFile, seekFile, tellFile, file_.get(), nullptr);
+        if (!flac_) throw Error(ErrorCode::FileOpen, "drflac_open failed");
         info_.sampleRate = flac_->sampleRate;
         info_.channels = flac_->channels;
         info_.bitsPerSample = flac_->bitsPerSample;
@@ -52,6 +70,7 @@ public:
     }
 
 private:
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> file_;
     drflac* flac_ = nullptr;
     SourceInfo info_;
 };

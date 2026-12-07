@@ -5,15 +5,15 @@
 // FLAC, WAV and AIFF through libsndfile (which decodes FLAC with libFLAC internally).
 #include "Engine/decode/DecoderImpl.h"
 
-#include <windows.h>
 #include <sndfile.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
+#include "Common/platform/FileHandle.h"
 #include "Common/platform/Paths.h"
-#include "Common/platform/win/WideText.h"
 #include "Engine/decode/Id3Tags.h"
 
 namespace camel::audio {
@@ -27,21 +27,13 @@ namespace {
 class FileView {
 public:
     explicit FileView(const std::filesystem::path& path)
-        : h_(CreateFileW(longPath(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                         OPEN_EXISTING, FILE_FLAG_RANDOM_ACCESS, nullptr)),
-          buffer_(size_t{64} * 1024) {
-        LARGE_INTEGER size{};
-        if (h_ == INVALID_HANDLE_VALUE || !GetFileSizeEx(h_, &size)) {
-            if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
-            throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
-        }
-        fileSize_ = size.QuadPart;
+        : file_(platform::pathOfAnyLength(path), platform::OpenFor::ScatteredReading), buffer_(size_t{64} * 1024) {
+        const auto size = file_.size();
+        if (!size) throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
+        fileSize_ = sf_count_t(*size);
         dropPictures();
         size_ = sf_count_t(header_.size()) + fileSize_ - body_;
     }
-    ~FileView() { CloseHandle(h_); }
-    FileView(const FileView&) = delete;
-    FileView& operator=(const FileView&) = delete;
 
     // A read inside the file failed, as when its share went away: what libsndfile then sees as the end is not.
     bool failed() const { return failed_; }
@@ -67,14 +59,13 @@ private:
         sf_count_t done = 0;
         while (done < length) {
             if (offset < start_ || offset >= start_ + filled_) {
-                DWORD got = 0;
-                if (!SetFilePointerEx(h_, LARGE_INTEGER{.QuadPart = offset}, nullptr, FILE_BEGIN) ||
-                    !ReadFile(h_, buffer_.data(), DWORD(buffer_.size()), &got, nullptr) || !got) {
+                const size_t got = file_.readAt(uint64_t(offset), buffer_.data(), buffer_.size()).value_or(0);
+                if (!got) {
                     if (offset < fileSize_) failed_ = true;
                     break;
                 }
                 start_ = offset;
-                filled_ = got;
+                filled_ = sf_count_t(got);
             }
             const sf_count_t n = std::min(length - done, start_ + filled_ - offset);
             std::memcpy(dst + done, buffer_.data() + (offset - start_), size_t(n));
@@ -130,7 +121,7 @@ private:
         return fromHeader + done;
     }
 
-    HANDLE h_;
+    platform::FileHandle file_;
     std::vector<uint8_t> buffer_, header_;
     sf_count_t fileSize_ = 0, body_ = 0, size_ = 0, position_ = 0, start_ = 0, filled_ = 0;
     bool failed_ = false;

@@ -8,21 +8,19 @@
 #include <FLAC/stream_decoder.h>
 #include <FLAC/stream_encoder.h>
 
-#include <windows.h>
-// windows.h comes first
-#define ENABLE_SNDFILE_WINDOWS_PROTOTYPES 1
 #include <sndfile.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
 
+#include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
-#include "Common/platform/win/WideText.h"
 
 namespace camel::audio::testaudio {
 
@@ -78,8 +76,8 @@ void writeFlacSamples(const std::filesystem::path& path, const std::vector<int32
     FLAC__stream_encoder_set_streamable_subset(enc, false); // rates above 48 kHz with large blocks are outside the subset
     FLAC__stream_encoder_set_compression_level(enc, 5);
     FLAC__stream_encoder_set_total_samples_estimate(enc, samples.size() / channels);
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, path.c_str(), L"w+b") != 0 || !f) {
+    std::FILE* f = platform::openToWriteAnew(path);
+    if (!f) {
         FLAC__stream_encoder_delete(enc);
         throw std::runtime_error("cannot create " + utf8Of(path));
     }
@@ -197,19 +195,63 @@ void writeAiff(const std::filesystem::path& path, const std::vector<int32_t>& sa
     writeAll(path, (file + data).data(), file.size() + data.size());
 }
 
+namespace {
+
+struct MemoryFile {
+    std::vector<char> bytes;
+    sf_count_t position = 0;
+};
+
+sf_count_t memorySize(void* user) {
+    return sf_count_t(static_cast<MemoryFile*>(user)->bytes.size());
+}
+
+sf_count_t seekInMemory(sf_count_t offset, int origin, void* user) {
+    auto& file = *static_cast<MemoryFile*>(user);
+    const sf_count_t from = origin == SEEK_CUR ? file.position : origin == SEEK_END ? memorySize(user) : 0;
+    file.position = from + offset;
+    return file.position;
+}
+
+sf_count_t readMemory(void* to, sf_count_t size, void* user) {
+    auto& file = *static_cast<MemoryFile*>(user);
+    const sf_count_t count = std::clamp<sf_count_t>(memorySize(user) - file.position, 0, size);
+    if (count > 0) std::memcpy(to, file.bytes.data() + file.position, size_t(count));
+    file.position += count;
+    return count;
+}
+
+sf_count_t writeMemory(const void* from, sf_count_t size, void* user) {
+    auto& file = *static_cast<MemoryFile*>(user);
+    if (size <= 0) return 0;
+    file.bytes.resize(std::max(file.bytes.size(), size_t(file.position + size)));
+    std::memcpy(file.bytes.data() + file.position, from, size_t(size));
+    file.position += size;
+    return size;
+}
+
+sf_count_t positionInMemory(void* user) {
+    return static_cast<MemoryFile*>(user)->position;
+}
+
+} // namespace
+
 void writeAdpcm(const std::filesystem::path& path, const std::vector<int32_t>& samples, uint32_t sampleRate, uint32_t channels,
                 bool microsoft) {
     SF_INFO info{};
     info.samplerate = int(sampleRate);
     info.channels = int(channels);
     info.format = SF_FORMAT_WAV | (microsoft ? SF_FORMAT_MS_ADPCM : SF_FORMAT_IMA_ADPCM);
-    SNDFILE* file = sf_wchar_open(path.c_str(), SFM_WRITE, &info);
+    MemoryFile memory;
+    SF_VIRTUAL_IO io{memorySize, seekInMemory, readMemory, writeMemory, positionInMemory};
+    SNDFILE* file = sf_open_virtual(&io, SFM_WRITE, &info, &memory);
     if (!file) throw std::runtime_error(std::string("ADPCM test file: ") + sf_strerror(nullptr));
     const std::vector<short> pcm(samples.begin(), samples.end());
     const auto frames = sf_count_t(pcm.size() / channels);
     const sf_count_t written = sf_writef_short(file, pcm.data(), frames);
     sf_close(file);
     if (written != frames) throw std::runtime_error("ADPCM test file: short write");
+    writeAll(path, memory.bytes.data(), memory.bytes.size());
 }
 
 void writeCorrupted(const std::filesystem::path& src, const std::filesystem::path& dst, double fraction) {
@@ -308,8 +350,8 @@ ReferenceDecode referenceDecode(const std::filesystem::path& path) {
     RefState st{&out};
     FLAC__StreamDecoder* dec = FLAC__stream_decoder_new();
     FLAC__stream_decoder_set_md5_checking(dec, true);
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, longPath(path).c_str(), L"rb") != 0 || !f) {
+    std::FILE* f = platform::openToRead(path);
+    if (!f) {
         FLAC__stream_decoder_delete(dec);
         out.error = "cannot open file";
         return out;

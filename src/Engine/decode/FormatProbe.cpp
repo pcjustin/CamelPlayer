@@ -4,9 +4,6 @@
 
 #include "Engine/decode/FormatProbe.h"
 
-#include <windows.h>
-#include <wil/resource.h>
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -19,8 +16,9 @@
 
 #include "Common/AudioTypes.h"
 #include "Common/DecoderRegistry.h"
+#include "Common/platform/FileHandle.h"
+#include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
-#include "Common/platform/win/WideText.h"
 #include "Engine/decode/Id3Tags.h"
 
 namespace camel::audio {
@@ -28,33 +26,20 @@ namespace {
 
 class File {
 public:
-    explicit File(const std::filesystem::path& path)
-        : h_(CreateFileW(longPath(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)) {
-        LARGE_INTEGER size{};
-        if (h_ != INVALID_HANDLE_VALUE && !GetFileSizeEx(h_, &size)) {
-            CloseHandle(h_); // the destructor does not run for a constructor that throws
-            h_ = INVALID_HANDLE_VALUE;
-        }
-        if (h_ == INVALID_HANDLE_VALUE) throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
-        size_ = uint64_t(size.QuadPart);
+    explicit File(const std::filesystem::path& path) : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading) {
+        const auto size = file_.size();
+        if (!size) throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
+        size_ = *size;
     }
-    ~File() { CloseHandle(h_); }
-    File(const File&) = delete;
-    File& operator=(const File&) = delete;
 
     uint64_t size() const { return size_; }
     bool readAt(uint64_t offset, void* buffer, size_t length) const {
         if (offset > size_ || length > size_ - offset) return false;
-        LARGE_INTEGER li;
-        li.QuadPart = LONGLONG(offset);
-        DWORD got = 0;
-        return SetFilePointerEx(h_, li, nullptr, FILE_BEGIN) && ReadFile(h_, buffer, DWORD(length), &got, nullptr) &&
-               got == length;
+        return file_.readAt(offset, buffer, length) == length;
     }
 
 private:
-    HANDLE h_;
+    platform::FileHandle file_;
     uint64_t size_ = 0;
 };
 
@@ -510,30 +495,12 @@ namespace {
 // trip on a share, about a third of a second for a VBRI table on the NAS.
 std::vector<std::array<uint8_t, 4>> headersAt(const std::filesystem::path& path, const std::vector<uint64_t>& offsets) {
     std::vector<std::array<uint8_t, 4>> headers(offsets.size());
-    const wil::unique_hfile file(CreateFileW(longPath(path).c_str(), GENERIC_READ,
-                                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, nullptr));
-    if (!file) return headers;
-    constexpr size_t kInFlight = 64;
-    std::array<OVERLAPPED, kInFlight> reads{};
-    std::array<wil::unique_event, kInFlight> done;
-    for (auto& event : done) event.create(wil::EventOptions::ManualReset);
-    for (size_t first = 0; first < offsets.size(); first += kInFlight) {
-        const size_t count = std::min(kInFlight, offsets.size() - first);
-        std::array<bool, kInFlight> pending{};
-        for (size_t i = 0; i < count; i++) {
-            reads[i] = {};
-            reads[i].Offset = DWORD(offsets[first + i]);
-            reads[i].OffsetHigh = DWORD(offsets[first + i] >> 32);
-            reads[i].hEvent = done[i].get();
-            pending[i] =
-                ReadFile(file.get(), headers[first + i].data(), 4, nullptr, &reads[i]) || GetLastError() == ERROR_IO_PENDING;
-        }
-        for (size_t i = 0; i < count; i++) {
-            DWORD got = 0;
-            if (!pending[i] || !GetOverlappedResult(file.get(), &reads[i], &got, TRUE) || got != 4) headers[first + i] = {};
-        }
-    }
+    std::vector<platform::FilePiece> pieces;
+    pieces.reserve(offsets.size());
+    for (size_t i = 0; i < offsets.size(); i++) pieces.push_back({offsets[i], headers[i]});
+    platform::readPiecesAtOnce(path, pieces);
+    for (size_t i = 0; i < pieces.size(); i++)
+        if (!pieces[i].readWhole) headers[i] = {};
     return headers;
 }
 
