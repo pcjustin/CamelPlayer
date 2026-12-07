@@ -21,6 +21,7 @@
 #include "Engine/verify/FlacMd5.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
+#include "Common/platform/Threads.h"
 #include "Common/platform/win/WideText.h"
 
 using namespace camel;
@@ -33,13 +34,6 @@ namespace {
 
 double nowMs() {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-double cpuMs() {
-    FILETIME c, e, k, u;
-    GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u);
-    auto v = [](FILETIME f) { return (double(f.dwHighDateTime) * 4294967296.0 + f.dwLowDateTime) / 10000.0; };
-    return v(k) + v(u);
 }
 
 double peakMB() {
@@ -94,7 +88,7 @@ int cmdBenchOne(const Args& args) {
     const AudioFormat format = probeFormat(file);
     std::vector<int32_t> buf(4096 * size_t(in.channels));
     uint64_t frames = 0;
-    double c0 = cpuMs();
+    double c0 = platform::threadCpuMilliseconds();
     t0 = nowMs();
     try {
         while (size_t n = dec->read(buf.data(), 4096)) frames += n;
@@ -103,7 +97,7 @@ int cmdBenchOne(const Args& args) {
     }
     r["format"] = formatName(format);
     r["decodeMs"] = nowMs() - t0;
-    r["cpuMs"] = cpuMs() - c0;
+    r["cpuMs"] = platform::threadCpuMilliseconds() - c0;
     r["framesDecoded"] = frames;
     r["peakMB"] = peakMB() - baseMB;
 

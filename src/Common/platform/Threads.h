@@ -4,10 +4,42 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 
 namespace camel::platform {
 
 uint32_t threadId();
+double threadCpuMilliseconds();
+
+enum class RaisedPriority : uint8_t { AboveNormal, Highest };
+void raiseThreadPriority(RaisedPriority priority);
+
+class BackgroundMode {
+public:
+    enum class Ends : uint8_t { IfItBegan, Always };
+    explicit BackgroundMode(Ends ends);
+    ~BackgroundMode();
+    BackgroundMode(const BackgroundMode&) = delete;
+    BackgroundMode& operator=(const BackgroundMode&) = delete;
+
+private:
+    bool ends_;
+};
+
+class SystemComponents {
+public:
+    SystemComponents();
+    ~SystemComponents();
+    SystemComponents(const SystemComponents&) = delete;
+    SystemComponents& operator=(const SystemComponents&) = delete;
+
+private:
+    bool ready_;
+};
+
+void sleepForOneTimerWait(std::chrono::milliseconds time);
+
+void keepSystemAwakeFromThisThread(bool awake);
 
 } // namespace camel::platform

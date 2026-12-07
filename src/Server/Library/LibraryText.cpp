@@ -15,6 +15,7 @@
 #include "Common/util/Log.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
+#include "Common/platform/Threads.h"
 #include "Common/platform/win/WideText.h"
 #include "Server/Library/Sqlite.h"
 #include "Server/Library/LibraryStore.h"
@@ -262,7 +263,7 @@ void LibraryTextIndex::waitIdle() {
 }
 
 void LibraryTextIndex::run(std::stop_token stop) {
-    SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    const platform::BackgroundMode background(platform::BackgroundMode::Ends::Always);
     for (;;) {
         std::string locale;
         uint64_t generation;

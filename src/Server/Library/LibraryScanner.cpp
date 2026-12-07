@@ -49,6 +49,7 @@
 #include "Common/Version.h"
 #include "Common/util/Log.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Threads.h"
 #include "Common/platform/win/WideText.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
@@ -773,8 +774,7 @@ Listing readEntries(Listing out, const std::map<std::string, Version>& known, Li
                     const std::set<std::string>& pendingIdentity, const std::set<std::string>& knownHashes, bool reread,
                     const std::set<std::string>& readAgain, const std::set<std::string>& lengthMarkedExact,
                     const CancellationToken& token, const std::function<BackgroundPace()>& pace) {
-    SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-    auto restore = wil::scope_exit([] { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END); });
+    const platform::BackgroundMode background(platform::BackgroundMode::Ends::Always);
     // Entries settled by the listing need no file access, so the alias check runs before the first file is opened.
     std::optional<std::string> aliasError;
     bool aliasChecked = false;
@@ -791,7 +791,7 @@ Listing readEntries(Listing out, const std::map<std::string, Version>& known, Li
     };
     // A file is read only while playback leaves its storage a turn; fingerprints wait for it to stop.
     const auto waitTurn = [&] {
-        while (pace() == BackgroundPace::Wait && !token.cancelled()) Sleep(20);
+        while (pace() == BackgroundPace::Wait && !token.cancelled()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     };
     const std::function<bool()> busy = [&] { return pace() != BackgroundPace::Full; };
     for (auto& entry : out.files) {
@@ -863,9 +863,7 @@ Listing readEntries(Listing out, const std::map<std::string, Version>& known, Li
 }
 
 Listing list(const Path& path, const CancellationToken& token, bool network, std::atomic<ListedIds>& listedIds) {
-    SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-    // Restored on every way out, an exception's too, which left a pool thread at background priority for later work.
-    auto restore = wil::scope_exit([] { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END); });
+    const platform::BackgroundMode background(platform::BackgroundMode::Ends::Always);
     Listing out{path};
     wil::unique_handle directory;
     try {
@@ -1891,10 +1889,7 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
     const auto backgroundBlocked = [this, pace] { return store_.activeScans_.load() != 0 || pace() == BackgroundPace::Wait; };
     rootRow.reset();
     if (token.cancelled() || backgroundBlocked()) return report;
-    const bool background = bool(SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN));
-    auto restorePriority = wil::scope_exit([&] {
-        if (background) SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
-    });
+    const platform::BackgroundMode background(platform::BackgroundMode::Ends::IfItBegan);
     struct PendingHash {
         int64_t id;
         std::string path;
@@ -1971,7 +1966,7 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
         workers.reserve(threads);
         for (unsigned i = 0; i < threads; ++i)
             workers.push_back(std::async(std::launch::async, [&, i] {
-                const bool background = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) != 0;
+                const platform::BackgroundMode background(platform::BackgroundMode::Ends::IfItBegan);
                 for (size_t at; (i == 0 || i < allowed()) && (at = next++) < count;) {
                     const auto& file = pending[first + at];
                     try {
@@ -1981,7 +1976,6 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
                         results[at].error = e.what();
                     }
                 }
-                if (background) SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
             }));
         for (auto& worker : workers) worker.get();
         for (size_t at = 0; at < count; ++at) {
@@ -2158,7 +2152,7 @@ private:
     }
 
     void run(const std::stop_token& stop) {
-        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+        const platform::BackgroundMode background(platform::BackgroundMode::Ends::Always);
         std::map<int64_t, std::unique_ptr<Watch>> watches;
         // Each root scans on its own thread, so a long NAS scan neither delays other roots nor these checks.
         std::map<int64_t, std::future<ScanReport>> scans;
@@ -2319,11 +2313,10 @@ private:
                         if (user) store_.userScanStarted();
                         taken[id] = watch.take();
                         scans.emplace(id, std::async(std::launch::async, [this, id, user, folders = taken[id]] {
-                                          SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-                                          auto normal = wil::scope_exit([this, user] {
-                                              SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+                                          auto ended = wil::scope_exit([this, user] {
                                               if (user) store_.userScanEnded();
                                           });
+                                          const platform::BackgroundMode background(platform::BackgroundMode::Ends::Always);
                                           return scanner_.scan(id, token_, folders);
                                       }));
                     }
@@ -2367,7 +2360,6 @@ private:
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
-        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
     }
 
     LibraryStore& store_;

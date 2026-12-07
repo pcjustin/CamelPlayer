@@ -22,7 +22,6 @@
 #include "Server/Playback/Outputs.h"
 
 #include <windows.h>
-#include <objbase.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -49,6 +48,7 @@
 #include "Common/platform/Environment.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
+#include "Common/platform/Threads.h"
 #include "Common/platform/win/WideText.h"
 #include "Common/util/Text.h"
 #include "OutputBridge/DeviceWatcher.h"
@@ -507,14 +507,13 @@ public:
                                 [](const ZoneSnapshot& z) { return z.playback.state != PlaybackState::Stopped; })) {
             input.capabilities = "Format support was not probed: the device was in use.\n";
         } else {
-            const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            const platform::SystemComponents components;
             try {
                 const Settings settings = loadSettings(settingsFile_);
                 input.capabilities = probeCapabilities(*factory_(settings), settings);
             } catch (const std::exception& e) {
                 input.capabilities = std::string("Format support could not be probed: ") + e.what() + "\n";
             }
-            if (SUCCEEDED(initialized)) CoUninitialize();
         }
         server::writeDiagnosticBundle(file, input);
     }
@@ -2274,7 +2273,7 @@ private:
         });
         if (playing == keptAwake_) return;
         keptAwake_ = playing;
-        SetThreadExecutionState(playing ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
+        platform::keepSystemAwakeFromThisThread(playing);
         log::info(playing ? "power: Windows kept from sleeping while zones play" : "power: Windows may sleep again");
     }
 
@@ -3361,7 +3360,7 @@ private:
     }
 
     void run() {
-        const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const platform::SystemComponents components;
         std::unique_ptr<audio::DeviceWatcher> deviceWatcher;
         try {
             deviceWatcher = audio::watchAudioDevices([this] {
@@ -3478,7 +3477,6 @@ private:
             std::unique_lock zones(zonesMutex_);
             zones_.clear();
         }
-        if (SUCCEEDED(initialized)) CoUninitialize();
     }
 
     struct LibraryEntry {
@@ -3957,10 +3955,8 @@ std::filesystem::path LocalServer::readableFile(const std::string& pathUtf8) con
     return pathFromUtf8(pathUtf8);
 }
 bool LocalServer::playerFirewallRule() const {
-    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    const bool found = firewallRuleExists();
-    if (SUCCEEDED(com)) CoUninitialize();
-    return found;
+    const platform::SystemComponents components;
+    return firewallRuleExists();
 }
 DiscordStatus LocalServer::discordStatus() const {
     return impl_->discordStatus();

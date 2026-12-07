@@ -17,6 +17,7 @@
 #include <thread>
 #include <utility>
 #include "Common/platform/Paths.h"
+#include "Common/platform/Threads.h"
 #include "Common/util/Md5.h"
 #include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryIdentity.h"
@@ -29,18 +30,6 @@ using Path = std::filesystem::path;
 void check(HRESULT hr) {
     if (FAILED(hr)) throw std::runtime_error("artwork image operation failed");
 }
-struct Apartment {
-    HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    ~Apartment() {
-        if (SUCCEEDED(hr)) CoUninitialize();
-    }
-};
-struct BackgroundPriority {
-    bool changed = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) != 0;
-    ~BackgroundPriority() {
-        if (changed) SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
-    }
-};
 std::string digest(const void* bytes, size_t size) {
     Md5 md5;
     md5.update(bytes, size);
@@ -185,7 +174,7 @@ std::optional<StoredCover> folderCover(sqlite::Database& db, int64_t folder) {
 
 std::vector<uint8_t> squarePicture(const std::vector<uint8_t>& image, unsigned pixels) {
     if (image.empty() || image.size() > kMaxArtworkBytes) throw std::invalid_argument("not a picture");
-    Apartment apartment;
+    const platform::SystemComponents components;
     ComPtr<IWICImagingFactory> factory;
     check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)));
     const auto source = decode(factory.Get(), image);
@@ -424,7 +413,7 @@ size_t ArtworkCache::prepare(const LibraryStore& store, const std::function<bool
                 return !reading.cancelled();
             };
             // Only the warmer works at background priority: a cover being shown is made at the caller's.
-            const BackgroundPriority priority;
+            const platform::BackgroundMode background(platform::BackgroundMode::Ends::IfItBegan);
             auto db = store.openReader();
             for (size_t at; turn() && (at = next++) < albums.size();) {
                 const auto cover = albumCover(db, albums[at]);
@@ -522,7 +511,7 @@ std::optional<ArtworkReference> ArtworkCache::generate(const ArtworkCandidate& i
         if (stableKey.empty() && sourceKey(image) + "-" + std::to_string(pixels) != key) return {};
     }
     if (bytes.empty() || token.cancelled()) return {};
-    Apartment apartment;
+    const platform::SystemComponents components;
     ComPtr<IWICImagingFactory> factory;
     check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)));
     const auto source = decode(factory.Get(), bytes);
@@ -534,7 +523,7 @@ std::optional<ArtworkReference> ArtworkCache::generate(const ArtworkCandidate& i
     check(factory->CreateBitmapScaler(&scaler));
     check(scaler->Initialize(source.Get(), std::max(1u, UINT(width * scale)), std::max(1u, UINT(height * scale)),
                              WICBitmapInterpolationModeFant));
-    const auto temporary = Path(target).concat("." + std::to_string(GetCurrentThreadId()) + ".tmp");
+    const auto temporary = Path(target).concat("." + std::to_string(platform::threadId()) + ".tmp");
     auto cleanup = wil::scope_exit([&] { std::filesystem::remove(temporary, ec); });
     {
         ComPtr<IWICStream> output;

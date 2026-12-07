@@ -4,8 +4,7 @@
 
 #include "Engine/PlaybackEngine.h"
 
-#include <windows.h>
-#include <objbase.h>
+#include <concurrencysal.h>
 
 #include <array>
 #include <atomic>
@@ -34,6 +33,7 @@
 #include "Common/util/Measure.h"
 #include "Common/platform/LogOutput.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Threads.h"
 
 namespace camel::audio {
 
@@ -213,7 +213,8 @@ std::atomic<int> dspStageDelayMs{0};
 
 // After each pass of the DSP stage, which decoding runs too.
 void delayDspStageForTest() {
-    if (const int delay = dspStageDelayMs.load(std::memory_order_relaxed)) Sleep(DWORD(delay));
+    if (const int delay = dspStageDelayMs.load(std::memory_order_relaxed))
+        platform::sleepForOneTimerWait(std::chrono::milliseconds(delay));
 }
 
 // The length the player shows: the exact one, or an estimate while the decoder still measures it. The snapshot's
@@ -818,7 +819,7 @@ public:
 
 private:
     void controlMain() {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const platform::SystemComponents components;
         for (;;) {
             std::function<void()> fn;
             {
@@ -836,7 +837,6 @@ private:
             if (fn) guarded(fn);
             guarded([this] { follow(); });
         }
-        CoUninitialize();
     }
 
     // An exception leaving this thread would end the program: it ends the session instead.
@@ -1487,7 +1487,8 @@ private:
 
         // Let the decoder get ahead before the device starts pulling.
         const auto startFrames = uint64_t(fmt_.sampleRate * kStartFillSeconds);
-        for (int i = 0; i < 600 && !buffering_ && bufferedFrames() < startFrames && !decodeDone_; i++) Sleep(5);
+        for (int i = 0; i < 600 && !buffering_ && bufferedFrames() < startFrames && !decodeDone_; i++)
+            platform::sleepForOneTimerWait(std::chrono::milliseconds(5));
         stages_[5] = measure::now();
 
         // A kept device would play silence until the buffer is ready; it opens again when playback starts.
@@ -1575,7 +1576,7 @@ private:
     }
 
     void decodeMain() {
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+        platform::raiseThreadPriority(platform::RaisedPriority::AboveNormal);
         struct Paced {
             std::chrono::steady_clock::time_point at;
             double decoded, pace;
@@ -1591,7 +1592,7 @@ private:
                         framesToSeconds(rust_->buffered().decoded, sourceRate_.load(std::memory_order_relaxed));
                     if (!pacedFrom || pacedFrom->pace != pace) pacedFrom = Paced{now, decoded, pace};
                     if (decoded - pacedFrom->decoded > std::chrono::duration<double>(now - pacedFrom->at).count() * pace) {
-                        Sleep(20);
+                        platform::sleepForOneTimerWait(std::chrono::milliseconds(20));
                         continue;
                     }
                 } else {
@@ -1603,13 +1604,13 @@ private:
                 if (result == RustSession::Prefill::End) {
                     // Keep polling: a file queued while the tail still plays continues the stream gaplessly.
                     decodeDone_.store(true, std::memory_order_release);
-                    Sleep(5);
+                    platform::sleepForOneTimerWait(std::chrono::milliseconds(5));
                     continue;
                 }
                 if (result == RustSession::Prefill::Full) {
                     fullAt_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_relaxed);
                     pacedFrom.reset(); // caught up, so a pause in reading is not made up for afterwards
-                    Sleep(5);
+                    platform::sleepForOneTimerWait(std::chrono::milliseconds(5));
                     continue;
                 }
                 prefilled_.fetch_add(frames, std::memory_order_relaxed);
@@ -1624,10 +1625,10 @@ private:
 
     // Keeps the short device ring filled while decoding waits for slow storage (docs/Plan.md §5.1, §5.2).
     void dspMain() {
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        platform::raiseThreadPriority(platform::RaisedPriority::Highest);
         try {
             while (!stopDecode_) {
-                if (rust_->process() == 0) Sleep(2);
+                if (rust_->process() == 0) platform::sleepForOneTimerWait(std::chrono::milliseconds(2));
                 delayDspStageForTest();
             }
         } catch (const Error& e) {
@@ -1770,7 +1771,8 @@ private:
             err = decodeError_;
         }
         teardown();
-        if (err && GetFileAttributesW(file_.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        std::error_code unreachable;
+        if (err && !std::filesystem::exists(std::filesystem::symlink_status(file_, unreachable))) {
             waitingForSource_ = true;
             return fail(Error(err->code(), std::string("Source unavailable: ") + err->what()), PlayState::Paused);
         }
