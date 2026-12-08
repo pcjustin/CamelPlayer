@@ -1,11 +1,7 @@
-﻿// This Source Code Form is subject to the terms of the Mozilla Public
+// This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include "Server/Artwork/ArtworkCache.h"
-#include <windows.h>
-#include <wincodec.h>
-#include <wrl/client.h>
-#include <wil/resource.h>
 #include <webp/decode.h>
 #include <algorithm>
 #include <atomic>
@@ -17,19 +13,17 @@
 #include <thread>
 #include <utility>
 #include "Common/platform/Paths.h"
+#include "Common/platform/Pictures.h"
 #include "Common/platform/Threads.h"
 #include "Common/util/Md5.h"
+#include "Common/util/ScopeExit.h"
 #include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryIdentity.h"
 #include "Server/Library/LibraryScanner.h"
 
 namespace camel::server {
 namespace {
-using Microsoft::WRL::ComPtr;
 using Path = std::filesystem::path;
-void check(HRESULT hr) {
-    if (FAILED(hr)) throw std::runtime_error("artwork image operation failed");
-}
 std::string digest(const void* bytes, size_t size) {
     Md5 md5;
     md5.update(bytes, size);
@@ -71,50 +65,27 @@ std::optional<ArtworkCandidate> folderImage(const Path& path, const Cancellation
     return findFolderArtworkFile(path, token);
 }
 
-// The first frame of a picture WIC reads, or a WebP; null when it is neither or too large. `bytes` must outlive it.
-ComPtr<IWICBitmapSource> decode(IWICImagingFactory* factory, const std::vector<uint8_t>& bytes) {
-    ComPtr<IWICBitmapSource> source;
-    ComPtr<IWICStream> input;
-    check(factory->CreateStream(&input));
-    check(input->InitializeFromMemory(const_cast<uint8_t*>(bytes.data()), DWORD(bytes.size())));
-    ComPtr<IWICBitmapDecoder> decoder;
-    if (SUCCEEDED(factory->CreateDecoderFromStream(input.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder))) {
-        ComPtr<IWICBitmapFrameDecode> frame;
-        check(decoder->GetFrame(0, &frame));
-        source = frame;
-    } else {
-        int w = 0, h = 0;
-        if (!WebPGetInfo(bytes.data(), bytes.size(), &w, &h) || w <= 0 || h <= 0 || w > 16384 || h > 16384 ||
-            uint64_t(w) * h > 40000000)
-            return nullptr;
-        std::unique_ptr<uint8_t, decltype(&WebPFree)> rgba(WebPDecodeBGRA(bytes.data(), bytes.size(), &w, &h), WebPFree);
-        if (!rgba) return nullptr;
-        ComPtr<IWICBitmap> bitmap;
-        check(factory->CreateBitmapFromMemory(UINT(w), UINT(h), GUID_WICPixelFormat32bppBGRA, UINT(w * 4), UINT(w * h * 4),
-                                              rgba.get(), &bitmap));
-        // WIC copies the pixels into the bitmap.
-        source = bitmap;
-    }
-    UINT width = 0, height = 0;
-    check(source->GetSize(&width, &height));
-    if (!width || !height || width > 16384 || height > 16384 || uint64_t(width) * height > 40000000) return nullptr;
-    return source;
+bool withinLimits(platform::PictureSize size) {
+    constexpr unsigned kLongestSide = 16384;
+    constexpr uint64_t kMostPixels = 40'000'000;
+    return size.width && size.height && size.width <= kLongestSide && size.height <= kLongestSide &&
+           uint64_t(size.width) * size.height <= kMostPixels;
 }
 
-void encodeJpeg(IWICImagingFactory* factory, IWICBitmapSource* source, IWICStream* output) {
-    ComPtr<IWICFormatConverter> converter;
-    check(factory->CreateFormatConverter(&converter));
-    check(converter->Initialize(source, GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, nullptr, 0,
-                                WICBitmapPaletteTypeCustom));
-    ComPtr<IWICBitmapEncoder> encoder;
-    check(factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &encoder));
-    check(encoder->Initialize(output, WICBitmapEncoderNoCache));
-    ComPtr<IWICBitmapFrameEncode> frame;
-    check(encoder->CreateNewFrame(&frame, nullptr));
-    check(frame->Initialize(nullptr));
-    check(frame->WriteSource(converter.Get(), nullptr));
-    check(frame->Commit());
-    check(encoder->Commit());
+std::unique_ptr<platform::Picture> decodeWebp(const std::vector<uint8_t>& bytes) {
+    int width = 0, height = 0;
+    if (!WebPGetInfo(bytes.data(), bytes.size(), &width, &height) || width <= 0 || height <= 0) return nullptr;
+    const platform::PictureSize size{unsigned(width), unsigned(height)};
+    if (!withinLimits(size)) return nullptr;
+    const std::unique_ptr<uint8_t, decltype(&WebPFree)> pixels(WebPDecodeBGRA(bytes.data(), bytes.size(), &width, &height),
+                                                               WebPFree);
+    return pixels ? platform::Picture::ofBgraPixels(size, pixels.get()) : nullptr;
+}
+
+std::unique_ptr<platform::Picture> decodeWithinLimits(const std::vector<uint8_t>& bytesThatOutliveIt) {
+    auto picture = platform::Picture::ofFileBytes(bytesThatOutliveIt);
+    if (!picture) return decodeWebp(bytesThatOutliveIt);
+    return withinLimits(picture->size()) ? std::move(picture) : nullptr;
 }
 
 struct StoredCover {
@@ -174,36 +145,13 @@ std::optional<StoredCover> folderCover(sqlite::Database& db, int64_t folder) {
 
 std::vector<uint8_t> squarePicture(const std::vector<uint8_t>& image, unsigned pixels) {
     if (image.empty() || image.size() > kMaxArtworkBytes) throw std::invalid_argument("not a picture");
-    const platform::SystemComponents components;
-    ComPtr<IWICImagingFactory> factory;
-    check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)));
-    const auto source = decode(factory.Get(), image);
-    if (!source) throw std::invalid_argument("not a picture");
-    UINT width = 0, height = 0;
-    check(source->GetSize(&width, &height));
-    const UINT side = std::min(width, height);
-    const WICRect square{INT((width - side) / 2), height > width ? 0 : INT((height - side) / 2), INT(side), INT(side)};
-    ComPtr<IWICBitmapClipper> clipper;
-    check(factory->CreateBitmapClipper(&clipper));
-    check(clipper->Initialize(source.Get(), &square));
-    const UINT size = std::min(side, pixels);
-    ComPtr<IWICBitmapScaler> scaler;
-    check(factory->CreateBitmapScaler(&scaler));
-    check(scaler->Initialize(clipper.Get(), size, size, WICBitmapInterpolationModeFant));
-    ComPtr<IStream> memory;
-    check(CreateStreamOnHGlobal(nullptr, TRUE, &memory));
-    ComPtr<IWICStream> output;
-    check(factory->CreateStream(&output));
-    check(output->InitializeFromIStream(memory.Get()));
-    encodeJpeg(factory.Get(), scaler.Get(), output.Get());
-    STATSTG stat{};
-    check(memory->Stat(&stat, STATFLAG_NONAME));
-    std::vector<uint8_t> jpeg(size_t(stat.cbSize.QuadPart));
-    check(memory->Seek({}, STREAM_SEEK_SET, nullptr));
-    ULONG read = 0;
-    check(memory->Read(jpeg.data(), ULONG(jpeg.size()), &read));
-    jpeg.resize(read);
-    return jpeg;
+    const auto picture = decodeWithinLimits(image);
+    if (!picture) throw std::invalid_argument("not a picture");
+    const auto [width, height] = picture->size();
+    const unsigned side = std::min(width, height);
+    const unsigned size = std::min(side, pixels);
+    const platform::PictureArea middleOrTop{(width - side) / 2, 0, {side, side}};
+    return picture->jpegScaledTo({size, size}, middleOrTop);
 }
 
 ArtworkCache::ArtworkCache(Path directory, uintmax_t maxBytes) : directory_(std::move(directory)), maxBytes_(maxBytes) {}
@@ -511,25 +459,18 @@ std::optional<ArtworkReference> ArtworkCache::generate(const ArtworkCandidate& i
         if (stableKey.empty() && sourceKey(image) + "-" + std::to_string(pixels) != key) return {};
     }
     if (bytes.empty() || token.cancelled()) return {};
-    const platform::SystemComponents components;
-    ComPtr<IWICImagingFactory> factory;
-    check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)));
-    const auto source = decode(factory.Get(), bytes);
-    if (!source || token.cancelled()) return {};
-    UINT width = 0, height = 0;
-    check(source->GetSize(&width, &height));
+    const auto picture = decodeWithinLimits(bytes);
+    if (!picture || token.cancelled()) return {};
+    const auto [width, height] = picture->size();
     const double scale = std::min(1.0, double(pixels) / std::max(width, height));
-    ComPtr<IWICBitmapScaler> scaler;
-    check(factory->CreateBitmapScaler(&scaler));
-    check(scaler->Initialize(source.Get(), std::max(1u, UINT(width * scale)), std::max(1u, UINT(height * scale)),
-                             WICBitmapInterpolationModeFant));
+    const auto jpeg = picture->jpegScaledTo({std::max(1u, unsigned(width * scale)), std::max(1u, unsigned(height * scale))});
     const auto temporary = Path(target).concat("." + std::to_string(platform::threadId()) + ".tmp");
-    auto cleanup = wil::scope_exit([&] { std::filesystem::remove(temporary, ec); });
+    const auto cleanup = ScopeExit([&] { std::filesystem::remove(temporary, ec); });
     {
-        ComPtr<IWICStream> output;
-        check(factory->CreateStream(&output));
-        check(output->InitializeFromFilename(temporary.c_str(), GENERIC_WRITE));
-        encodeJpeg(factory.Get(), scaler.Get(), output.Get());
+        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char*>(jpeg.data()), std::streamsize(jpeg.size()));
+        output.close();
+        if (!output) throw std::runtime_error("the thumbnail could not be written");
     }
     if (token.cancelled()) return {};
     std::lock_guard lock(mutex_);

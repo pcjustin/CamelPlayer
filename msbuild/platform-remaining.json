@@ -1,4 +1,1 @@
-{
-  "src/Server/Artwork/ArtworkCache.cpp": "images: decoding, scaling and encoding covers",
-  "src/Tools/camelcli/CmdLibrary.cpp": "images: draws the covers of the generated library"
-}
+{}

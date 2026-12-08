@@ -3,10 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // gen-library: a synthetic music library for the docs/Plan.md §12.1 UI measurements.
-#include <windows.h>
-#include <wincodec.h>
-#include <wrl/client.h>
-
 #include <array>
 #include <cstdio>
 #include <filesystem>
@@ -17,12 +13,8 @@
 
 #include "Commands.h"
 #include "Common/platform/Paths.h"
-#include "Common/platform/Threads.h"
+#include "Common/platform/Pictures.h"
 #include "Tools/testaudio/TestAudio.h"
-
-#pragma comment(lib, "windowscodecs.lib")
-
-using Microsoft::WRL::ComPtr;
 
 namespace camelcli {
 namespace {
@@ -74,28 +66,22 @@ void writeTagged(const std::filesystem::path& path, const FlacTemplate& flac, co
     std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size()));
 }
 
-void writeCover(IWICImagingFactory* factory, const std::filesystem::path& path, uint32_t seed) {
-    constexpr UINT size = 600;
+void writeCover(const std::filesystem::path& path, uint32_t seed) {
+    constexpr unsigned size = 600;
     std::vector<uint8_t> pixels(size_t{size} * size * 3);
     const auto r = uint8_t(seed * 73), g = uint8_t(seed * 151), b = uint8_t(seed * 199);
-    for (UINT y = 0; y < size; ++y)
-        for (UINT x = 0; x < size; ++x) {
+    for (unsigned y = 0; y < size; ++y)
+        for (unsigned x = 0; x < size; ++x) {
             uint8_t* p = &pixels[(size_t{y} * size + x) * 3];
             p[0] = uint8_t(b + x / 3);
             p[1] = uint8_t(g + y / 3);
             p[2] = uint8_t(r + ((x ^ y) & 0x3F));
         }
-    ComPtr<IWICStream> stream;
-    ComPtr<IWICBitmapEncoder> encoder;
-    ComPtr<IWICBitmapFrameEncode> frame;
-    WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
-    if (FAILED(factory->CreateStream(&stream)) || FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) ||
-        FAILED(factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &encoder)) ||
-        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) || FAILED(encoder->CreateNewFrame(&frame, nullptr)) ||
-        FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(size, size)) || FAILED(frame->SetPixelFormat(&format)) ||
-        FAILED(frame->WritePixels(size, size * 3, UINT(pixels.size()), pixels.data())) || FAILED(frame->Commit()) ||
-        FAILED(encoder->Commit()))
-        throw std::runtime_error("cannot write cover " + camel::utf8Of(path));
+    const auto jpeg = camel::platform::Picture::ofBgrPixels({size, size}, pixels.data())->jpegScaledTo({size, size});
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(jpeg.data()), std::streamsize(jpeg.size()));
+    out.close();
+    if (!out) throw std::runtime_error("cannot write cover " + camel::utf8Of(path));
 }
 
 // Deterministic names mixing Latin, Traditional Chinese and Japanese, so search and sorting see varied text.
@@ -125,10 +111,6 @@ int cmdGenLibrary(const Args& args) {
     const auto perAlbum = uint32_t(perAlbumAsked);
     const std::filesystem::path music = camel::pathFromUtf8(pos[0]) / L"music";
     std::filesystem::create_directories(music);
-    const camel::platform::SystemComponents components;
-    ComPtr<IWICImagingFactory> factory;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))))
-        throw std::runtime_error("WIC unavailable");
     const auto flac = flacTemplate(music);
     static const std::array<const char*, 12> genres{"Jazz", "Classical", "Rock",  "Pop",      "Soundtrack", "Electronic",
                                                     "Folk", "Blues",     "J-Pop", "Mandopop", "Ambient",    "Soul"};
@@ -141,7 +123,7 @@ int cmdGenLibrary(const Args& args) {
         const std::string albumName = word(album * 7 + 3) + " " + word(album / 3 + 11) + " " + std::to_string(album);
         const auto folder = music / camel::pathFromUtf8(artistName) / camel::pathFromUtf8(albumName);
         std::filesystem::create_directories(folder);
-        writeCover(factory.Get(), folder / L"cover.jpg", album);
+        writeCover(folder / L"cover.jpg", album);
         const std::string year = std::to_string(1960 + album % 66);
         for (uint32_t n = 1; n <= perAlbum && written < tracks; ++n, ++written) {
             const std::string title = word(written * 5 + n) + " " + word(written / 7 + 2) + " " + std::to_string(written);
