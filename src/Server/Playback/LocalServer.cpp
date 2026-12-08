@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Server/Library/FileDetails.h"
+#include "Common/platform/Firewall.h"
 #include "Server/Library/Waveform.h"
 #include "Server/Library/Lyrics.h"
 #include "Server/Playback/LocalServer.h"
@@ -11,7 +12,6 @@
 #include "Server/Network/AirPlayOutput.h"
 #include "Server/Network/AirPlayPairings.h"
 #include "Server/Network/Rtsp.h"
-#include "Server/Network/Firewall.h"
 #include "Server/Network/HQPlayer.h"
 #include "Server/Network/HQPlayerOutput.h"
 #include "Server/Network/NetworkOutput.h"
@@ -2655,7 +2655,7 @@ private:
             finder_->search();
         } else {
             FinderOptions options = finderOptions_;
-            if (!firewallRuleExists()) options.notifyPort = 0;
+            if (!platform::firewallRuleExists()) options.notifyPort = 0;
             finder_ = std::make_unique<PlayerFinder>(options, [this] {
                 devicesChangedAt_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
             });
@@ -3948,7 +3948,7 @@ std::filesystem::path LocalServer::readableFile(const std::string& pathUtf8) con
 }
 bool LocalServer::playerFirewallRule() const {
     const platform::SystemComponents components;
-    return firewallRuleExists();
+    return platform::firewallRuleExists();
 }
 DiscordStatus LocalServer::discordStatus() const {
     return impl_->discordStatus();

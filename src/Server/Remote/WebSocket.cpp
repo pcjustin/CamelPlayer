@@ -4,12 +4,11 @@
 
 #include "Server/Remote/WebSocket.h"
 
-#include <windows.h>
-#include <bcrypt.h>
-
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
+
+#include "Common/platform/Hashes.h"
 
 namespace camel::server::websocket {
 namespace {
@@ -54,12 +53,7 @@ std::string base64(std::span<const uint8_t> bytes) {
 }
 
 std::string acceptKey(std::string_view key) {
-    const std::string text = std::string(key) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-    std::array<uint8_t, 20> digest{};
-    if (!BCRYPT_SUCCESS(BCryptHash(BCRYPT_SHA1_ALG_HANDLE, nullptr, 0, reinterpret_cast<PUCHAR>(const_cast<char*>(text.data())),
-                                   ULONG(text.size()), digest.data(), ULONG(digest.size()))))
-        throw std::runtime_error("WebSocket: SHA-1 failed");
-    return base64(digest);
+    return base64(platform::sha1Of(std::string(key) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"));
 }
 
 std::string HttpHead::header(const std::string& name) const {

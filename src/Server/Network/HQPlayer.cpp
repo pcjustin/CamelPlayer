@@ -4,26 +4,19 @@
 
 #include "Server/Network/HQPlayer.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <charconv>
 #include <condition_variable>
-#include <cstring>
 #include <format>
 #include <mutex>
 #include <thread>
 #include <vector>
 
 #include "Common/AudioTypes.h"
+#include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
-#include "Server/Network/LocalAddresses.h"
-#include "Server/Network/SocketWait.h"
-
-#pragma comment(lib, "ws2_32.lib")
 
 namespace camel::server::hqplayer {
 
@@ -33,7 +26,6 @@ using Clock = std::chrono::steady_clock;
 using audio::Error;
 using audio::ErrorCode;
 
-constexpr SOCKET kNoSocket = INVALID_SOCKET;
 constexpr auto kPollSockets = std::chrono::milliseconds(100);
 constexpr std::string_view kDeclaration = "<?xml";
 
@@ -101,53 +93,30 @@ std::string elementName(std::string_view command) {
     return std::string(command.substr(start + 1, end == std::string_view::npos ? std::string_view::npos : end - start - 1));
 }
 
-struct Resolved {
-    std::vector<sockaddr_storage> addresses;
-    std::vector<int> lengths;
-};
-
-Resolved resolve(const std::string& host, uint16_t port) {
-    Resolved resolved;
-    const std::string name = equalsNoCase(host, "localhost") ? std::string("127.0.0.1") : host;
-    addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    hints.ai_protocol = IPPROTO_TCP;
-    addrinfo* found = nullptr;
-    if (getaddrinfo(name.c_str(), std::to_string(port).c_str(), &hints, &found) != 0) return resolved;
-    for (const addrinfo* a = found; a; a = a->ai_next) {
-        sockaddr_storage address{};
-        std::memcpy(&address, a->ai_addr, std::min(sizeof(address), size_t(a->ai_addrlen)));
-        resolved.addresses.push_back(address);
-        resolved.lengths.push_back(int(a->ai_addrlen));
-    }
-    freeaddrinfo(found);
-    return resolved;
+std::vector<platform::HostAddress> resolve(const std::string& host, uint16_t port) {
+    return platform::resolveForTcp(equalsNoCase(host, "localhost") ? std::string("127.0.0.1") : host, port);
 }
 
 enum class Connected : uint8_t { Yes, Refused, TimedOut, NoAddress };
 
 // A connection within `timeout`, to the first of the host's addresses that takes it.
-Connected connectTo(const std::string& host, uint16_t port, std::chrono::milliseconds timeout, SOCKET& out) {
-    const auto resolved = resolve(host, port);
-    if (resolved.addresses.empty()) return Connected::NoAddress;
+Connected connectTo(const std::string& host, uint16_t port, std::chrono::milliseconds timeout, platform::Socket& out) {
+    const auto addresses = resolve(host, port);
+    if (addresses.empty()) return Connected::NoAddress;
     bool refused = false;
-    for (size_t i = 0; i < resolved.addresses.size(); ++i) {
-        const auto& address = resolved.addresses[i];
-        const SOCKET s = socket(address.ss_family, SOCK_STREAM, IPPROTO_TCP);
-        if (s == kNoSocket) continue;
-        const auto reach = connectWithin(s, reinterpret_cast<const sockaddr*>(&address), resolved.lengths[i], timeout);
-        if (reach == Reach::Connected) {
-            u_long nonBlocking = 0;
-            ioctlsocket(s, FIONBIO, &nonBlocking);
-            const BOOL on = TRUE;
-            setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char*>(&on), sizeof(on));
-            setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on));
+    for (const auto& address : addresses) {
+        const platform::Socket s = platform::openTcpFor(address);
+        if (s == platform::kNoSocket) continue;
+        const auto reach = platform::connectWithin(s, address, timeout);
+        if (reach == platform::Reach::Connected) {
+            platform::setBlocking(s, true);
+            platform::keepAlive(s);
+            platform::sendWithoutDelay(s);
             out = s;
             return Connected::Yes;
         }
-        refused = refused || reach == Reach::Refused;
-        closesocket(s);
+        refused = refused || reach == platform::Reach::Refused;
+        platform::closeSocket(s);
     }
     return refused ? Connected::Refused : Connected::TimedOut;
 }
@@ -181,23 +150,16 @@ bool splitAddress(std::string_view address, std::string& host, uint16_t& port) {
 
 bool isLocalHost(std::string_view host) {
     if (equalsNoCase(host, "localhost") || host == "::1") return true;
-    in_addr address{};
-    const std::string text(host);
-    if (inet_pton(AF_INET, text.c_str(), &address) != 1) return false;
-    if ((ntohl(address.s_addr) >> 24) == 127) return true;
-    return std::ranges::any_of(localAddresses(), [&](const in_addr& local) { return local.s_addr == address.s_addr; });
+    const auto address = platform::ipv4FromText(std::string(host));
+    if (!address) return false;
+    if (address->isLoopback()) return true;
+    return std::ranges::any_of(platform::localAddresses(), [&](platform::Ipv4 local) { return local == *address; });
 }
 
 std::string ipv4Of(const std::string& host) {
-    WinsockScope winsock;
-    addrinfo hints{};
-    hints.ai_family = AF_INET;
-    addrinfo* found = nullptr;
-    if (getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0 || !found) return {};
-    char text[INET_ADDRSTRLEN] = {};
-    inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(found->ai_addr)->sin_addr, text, sizeof(text));
-    freeaddrinfo(found);
-    return text;
+    const platform::SocketsInUse sockets;
+    const auto address = platform::resolveIpv4(host);
+    return address ? platform::textOf(*address) : std::string();
 }
 
 std::vector<std::string> takeDocuments(std::string& buffer) {
@@ -250,7 +212,7 @@ std::optional<Found> parseDiscoverReply(std::string_view datagram, const std::st
 }
 
 struct Client::Impl {
-    WinsockScope winsock;
+    platform::SocketsInUse sockets;
     std::string address, host;
     uint16_t port = kDefaultPort;
     std::function<void(const Status&)> onStatus;
@@ -260,7 +222,7 @@ struct Client::Impl {
     std::mutex commandMutex; // one command at a time, a connection made under it
     mutable std::mutex mutex;
     std::condition_variable answered;
-    SOCKET sock = kNoSocket;
+    platform::Socket sock = platform::kNoSocket;
     bool broken = false, closing = false;
     std::string waitingFor;
     std::optional<upnp::XmlNode> reply;
@@ -275,7 +237,7 @@ struct Client::Impl {
         if (!splitAddress(address, host, port)) host = address;
     }
 
-    void read(SOCKET s) {
+    void read(platform::Socket s) {
         std::string buffer;
         char chunk[16384];
         while (true) {
@@ -283,11 +245,8 @@ struct Client::Impl {
                 std::scoped_lock lock(mutex);
                 if (closing) return;
             }
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(s, &readable);
-            if (!waitReadable(readable, kPollSockets)) continue;
-            const int length = recv(s, chunk, sizeof(chunk), 0);
+            if (platform::pollReadable({s}, kPollSockets).empty()) continue;
+            const int length = platform::receiveSome(s, chunk, sizeof(chunk));
             if (length <= 0) {
                 bool news = false;
                 {
@@ -326,8 +285,8 @@ struct Client::Impl {
         }
         if (reader.joinable()) reader.join();
         std::scoped_lock lock(mutex);
-        if (sock != kNoSocket) closesocket(sock);
-        sock = kNoSocket;
+        if (sock != platform::kNoSocket) platform::closeSocket(sock);
+        sock = platform::kNoSocket;
         broken = closing = established = false;
         waitingFor.clear();
         reply.reset();
@@ -336,13 +295,13 @@ struct Client::Impl {
     _Requires_lock_held_(commandMutex) std::optional<upnp::XmlNode> transact(const std::string& command,
                                                                              std::chrono::milliseconds limit) {
         std::unique_lock lock(mutex);
-        if (sock == kNoSocket || broken) return std::nullopt;
+        if (sock == platform::kNoSocket || broken) return std::nullopt;
         waitingFor = elementName(command);
         reply.reset();
         const std::string document = R"(<?xml version="1.0"?>)" + command + "\n";
-        const SOCKET s = sock;
+        const platform::Socket s = sock;
         lock.unlock();
-        if (::send(s, document.data(), int(document.size()), 0) != int(document.size())) return std::nullopt;
+        if (platform::sendSome(s, document) != int(document.size())) return std::nullopt;
         lock.lock();
         answered.wait_for(lock, limit, [&] { return reply.has_value() || broken; });
         waitingFor.clear();
@@ -354,11 +313,11 @@ struct Client::Impl {
     _Requires_lock_held_(commandMutex) bool open() {
         {
             std::scoped_lock lock(mutex);
-            if (sock != kNoSocket && !broken) return false;
+            if (sock != platform::kNoSocket && !broken) return false;
         }
         close();
         const bool local = isLocalHost(host);
-        SOCKET s = kNoSocket;
+        platform::Socket s = platform::kNoSocket;
         switch (connectTo(host, port, options.connectTimeout, s)) {
         case Connected::Yes:
             break;
@@ -443,7 +402,7 @@ void Client::disconnect() {
 
 bool Client::connected() const {
     std::scoped_lock lock(impl_->mutex);
-    return impl_->sock != kNoSocket && !impl_->broken && impl_->established;
+    return impl_->sock != platform::kNoSocket && !impl_->broken && impl_->established;
 }
 
 std::optional<Status> Client::status() const {
@@ -461,10 +420,10 @@ struct Finder::Impl {
         Clock::time_point seen;
     };
 
-    WinsockScope winsock;
+    platform::SocketsInUse sockets;
     FinderOptions options;
     std::function<void()> onChange;
-    SOCKET searcher = kNoSocket;
+    platform::Socket searcher = platform::kNoSocket;
     mutable std::mutex mutex;
     std::vector<Known> known;
     std::vector<std::string> watched, listening;
@@ -473,50 +432,38 @@ struct Finder::Impl {
 
     Impl(FinderOptions finderOptions, std::function<void()> changed)
         : options(std::move(finderOptions)), onChange(std::move(changed)) {
-        searcher = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        if (bind(searcher, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
-            log::warn("HQPlayer: cannot search (%d)", WSAGetLastError());
-        const DWORD loop = 1;
-        setsockopt(searcher, IPPROTO_IP, IP_MULTICAST_LOOP, reinterpret_cast<const char*>(&loop), sizeof(loop));
+        searcher = platform::openUdp();
+        if (const auto refused = platform::bindTo(searcher, {})) log::warn("HQPlayer: cannot search (%u)", *refused);
+        platform::hearOwnMulticast(searcher);
         thread = std::thread([this] { run(); });
     }
 
     ~Impl() {
         stopping = true;
         thread.join();
-        closesocket(searcher);
+        platform::closeSocket(searcher);
     }
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
 
     void sendSearch() {
-        sockaddr_in target{};
-        target.sin_family = AF_INET;
-        target.sin_port = htons(options.port);
-        inet_pton(AF_INET, options.group.c_str(), &target.sin_addr);
+        const platform::Endpoint target{platform::ipv4FromText(options.group).value_or(platform::Ipv4{}), options.port};
         const std::string request = discoverRequest();
-        const auto send = [&] {
-            sendto(searcher, request.data(), int(request.size()), 0, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
-        };
-        send();
-        if ((ntohl(target.sin_addr.s_addr) >> 28) != 0xE) return; // a test's unicast address
-        for (const auto& local : localAddresses()) {
-            setsockopt(searcher, IPPROTO_IP, IP_MULTICAST_IF, reinterpret_cast<const char*>(&local), sizeof(local));
-            send();
+        platform::sendTo(searcher, request, target);
+        if (!target.address.isMulticast()) return; // a test's unicast address
+        for (const auto local : platform::localAddresses()) {
+            platform::multicastThrough(searcher, local);
+            platform::sendTo(searcher, request, target);
         }
     }
 
     void receive() {
         char buffer[4096];
-        sockaddr_in from{};
-        int fromLength = sizeof(from);
-        const int length = recvfrom(searcher, buffer, sizeof(buffer), 0, reinterpret_cast<sockaddr*>(&from), &fromLength);
+        platform::Endpoint from;
+        const int length = platform::receiveFrom(searcher, buffer, sizeof(buffer), from);
         if (length <= 0) return;
-        char host[INET_ADDRSTRLEN] = {};
-        inet_ntop(AF_INET, &from.sin_addr, host, sizeof(host));
-        const auto found = parseDiscoverReply(std::string_view(buffer, size_t(length)), host, ntohs(from.sin_port));
+        const auto found =
+            parseDiscoverReply(std::string_view(buffer, size_t(length)), platform::textOf(from.address), from.port);
         if (!found) return;
         bool changed = false;
         {
@@ -575,10 +522,7 @@ struct Finder::Impl {
                 probeWatched();
                 nextSearch = Clock::now() + options.searchInterval;
             }
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(searcher, &readable);
-            if (waitReadable(readable, kPollSockets)) receive();
+            if (!platform::pollReadable({searcher}, kPollSockets).empty()) receive();
         }
     }
 };
@@ -614,13 +558,13 @@ void Finder::watch(std::vector<std::string> addresses) {
 }
 
 bool reachable(const std::string& address, std::chrono::milliseconds timeout) {
-    WinsockScope winsock;
+    const platform::SocketsInUse sockets;
     std::string host;
     uint16_t port = kDefaultPort;
     if (!splitAddress(address, host, port)) return false;
-    SOCKET s = kNoSocket;
+    platform::Socket s = platform::kNoSocket;
     if (connectTo(host, port, timeout, s) != Connected::Yes) return false;
-    closesocket(s);
+    platform::closeSocket(s);
     return true;
 }
 

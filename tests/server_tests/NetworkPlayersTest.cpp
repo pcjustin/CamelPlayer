@@ -15,8 +15,9 @@
 #include <thread>
 
 #include "FakeRenderer.h"
-#include "Server/Network/Firewall.h"
-#include "Server/Network/LocalAddresses.h"
+#include "Common/platform/Sockets.h"
+#include "Common/platform/win/AdapterAddresses.h"
+#include "Common/platform/win/FirewallRule.h"
 #include "Server/Network/PlayerEvents.h"
 #include "Server/Network/PlayerFinder.h"
 #include "Server/Network/PlayerLink.h"
@@ -327,7 +328,7 @@ TEST(UpnpMessages, ReadsTimesAsTheyAreWritten) {
 }
 
 TEST(FirewallTest, TheRuleIsForThisProgramOnPrivateNetworksOnly) {
-    const auto arguments = firewallRuleArguments(L"C:\\Program Files\\Camel\\CamelPlayer.exe");
+    const auto arguments = camel::platform::firewallRuleArguments(L"C:\\Program Files\\Camel\\CamelPlayer.exe");
     EXPECT_NE(arguments.find("dir=in"), std::string::npos);
     EXPECT_NE(arguments.find("action=allow"), std::string::npos);
     EXPECT_NE(arguments.find("profile=private"), std::string::npos);
@@ -342,8 +343,8 @@ TEST(FirewallTest, TheRuleReadBackTakesAnyAddressOnPrivateNetworksOnly) {
     ASSERT_GT(GetModuleFileNameW(nullptr, self, MAX_PATH), 0U);
     const auto program = std::filesystem::path(self).parent_path().parent_path() / L"App" / L"CamelPlayer.exe";
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    const auto rule = firewallRuleFor(program);
-    const auto missing = firewallRuleFor(L"C:\\nowhere\\CamelPlayer.exe");
+    const auto rule = camel::platform::firewallRuleFor(program);
+    const auto missing = camel::platform::firewallRuleFor(L"C:\\nowhere\\CamelPlayer.exe");
     if (SUCCEEDED(com)) CoUninitialize();
     EXPECT_FALSE(missing);
     if (!rule) GTEST_SKIP() << "no rule for " << program.string() << " on this PC";
@@ -356,8 +357,8 @@ TEST(FirewallTest, NetshIsStartedFromTheSystemDirectory) {
     wchar_t system[MAX_PATH];
     const UINT length = GetSystemDirectoryW(system, MAX_PATH);
     ASSERT_GT(length, 0U);
-    EXPECT_EQ(firewallTool(), std::filesystem::path(system, system + length) / L"netsh.exe");
-    EXPECT_EQ(GetFileAttributesW(firewallTool().c_str()) & FILE_ATTRIBUTE_DIRECTORY, 0U) << "it is there";
+    EXPECT_EQ(camel::platform::firewallTool(), std::filesystem::path(system, system + length) / L"netsh.exe");
+    EXPECT_EQ(GetFileAttributesW(camel::platform::firewallTool().c_str()) & FILE_ATTRIBUTE_DIRECTORY, 0U) << "it is there";
 }
 
 TEST(PlayerFollowerTest, FollowsThePlayersOwnPausePlayAndStop) {
@@ -599,11 +600,10 @@ TEST(PlayerFollowerTest, BeforeAnythingIsExpectedNoTrackIsATakeover) {
 
 // More adapters than the first guess has room for, as Hyper-V switches and VPNs add, still give every address.
 TEST(LocalAddressesTest, AListLongerThanTheFirstGuessIsReadWhole) {
-    const auto addresses = localAddresses();
+    const auto addresses = camel::platform::localAddresses();
     ASSERT_FALSE(addresses.empty()) << "this machine has no adapter up";
-    const auto fromSmall = localAddresses(64);
-    ASSERT_EQ(fromSmall.size(), addresses.size());
-    for (size_t i = 0; i < addresses.size(); ++i) EXPECT_EQ(fromSmall[i].s_addr, addresses[i].s_addr);
+    const auto fromSmall = camel::platform::adapterAddresses(64);
+    EXPECT_EQ(fromSmall, addresses);
 }
 
 TEST(PlayerFinderTest, FindsAPlayerThroughSsdpAndKnowsItsKind) {

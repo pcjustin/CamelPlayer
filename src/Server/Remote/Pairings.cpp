@@ -4,9 +4,6 @@
 
 #include "Server/Remote/Pairings.h"
 
-#include <windows.h>
-#include <bcrypt.h>
-
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -16,6 +13,8 @@
 #include <fstream>
 #include <stdexcept>
 
+#include "Common/platform/Hashes.h"
+#include "Common/platform/RandomBytes.h"
 #include "Common/util/Log.h"
 
 namespace camel::server {
@@ -35,16 +34,12 @@ std::string hex(const uint8_t* bytes, size_t size) {
 
 template <size_t N> std::array<uint8_t, N> randomBytes() {
     std::array<uint8_t, N> bytes{};
-    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, bytes.data(), ULONG(N), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
-        throw std::runtime_error("pairing: no random bytes");
+    platform::fillWithRandomBytes(bytes.data(), N);
     return bytes;
 }
 
 std::string sha256(const std::string& text) {
-    std::array<uint8_t, 32> digest{};
-    if (!BCRYPT_SUCCESS(BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, reinterpret_cast<PUCHAR>(const_cast<char*>(text.data())),
-                                   ULONG(text.size()), digest.data(), ULONG(digest.size()))))
-        throw std::runtime_error("pairing: SHA-256 failed");
+    const auto digest = platform::sha256Of(text);
     return hex(digest.data(), digest.size());
 }
 
@@ -222,11 +217,7 @@ std::string Pairings::challenge() {
 }
 
 std::string Pairings::answerTo(const std::string& challenge, const std::string& proof) {
-    std::array<uint8_t, 32> digest{};
-    if (!BCRYPT_SUCCESS(BCryptHash(BCRYPT_HMAC_SHA256_ALG_HANDLE, reinterpret_cast<PUCHAR>(const_cast<char*>(proof.data())),
-                                   ULONG(proof.size()), reinterpret_cast<PUCHAR>(const_cast<char*>(challenge.data())),
-                                   ULONG(challenge.size()), digest.data(), ULONG(digest.size()))))
-        throw std::runtime_error("pairing: HMAC-SHA-256 failed");
+    const auto digest = platform::hmacSha256Of(proof, challenge);
     return hex(digest.data(), digest.size());
 }
 

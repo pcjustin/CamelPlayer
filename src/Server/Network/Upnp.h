@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "Common/platform/Sockets.h"
 #include "Common/platform/Xml.h"
 
 namespace camel::server::upnp {
@@ -107,7 +108,7 @@ struct NoRoute : std::runtime_error {
     NoRoute() : std::runtime_error("no route to the player") {}
 };
 struct Listener {
-    uintptr_t socket = 0; // a SOCKET
+    platform::Socket socket = platform::kNoSocket;
     std::string base;
 };
 Listener listenFor(const PlayerDescription& player);

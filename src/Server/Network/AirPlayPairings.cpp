@@ -4,18 +4,15 @@
 
 #include "Server/Network/AirPlayPairings.h"
 
-#include <windows.h>
-#include <dpapi.h>
-
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
+#include "Common/platform/Files.h"
+#include "Common/platform/Secrets.h"
 #include "Common/util/Log.h"
-
-#pragma comment(lib, "crypt32.lib")
 
 namespace camel::server {
 
@@ -41,19 +38,6 @@ std::string newPairingId() {
     return std::format("{}-{}-{}-{}-{}", h.substr(0, 8), h.substr(8, 4), h.substr(12, 4), h.substr(16, 4), h.substr(20));
 }
 
-std::string protect(const std::string& plain, bool unprotect) {
-    DATA_BLOB in{DWORD(plain.size()), reinterpret_cast<BYTE*>(const_cast<char*>(plain.data()))};
-    DATA_BLOB out{};
-    const BOOL done = unprotect ? CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)
-                                : CryptProtectData(&in, L"CamelPlayer AirPlay pairings", nullptr, nullptr, nullptr,
-                                                   CRYPTPROTECT_UI_FORBIDDEN, &out);
-    if (!done) throw std::runtime_error(std::format("DPAPI failed: {}", GetLastError()));
-    std::string result(reinterpret_cast<const char*>(out.pbData), out.cbData);
-    SecureZeroMemory(out.pbData, out.cbData);
-    LocalFree(out.pbData);
-    return result;
-}
-
 } // namespace
 
 AirPlayPairings::AirPlayPairings(std::filesystem::path file) : file_(std::move(file)) {
@@ -74,7 +58,7 @@ void AirPlayPairings::load() {
     }
     try {
         const std::string sealed{std::istreambuf_iterator<char>(in), {}};
-        const auto j = nlohmann::json::parse(protect(sealed, true));
+        const auto j = nlohmann::json::parse(platform::openedForThisUser(sealed));
         identity_ = {j.at("id").get<std::string>(), bytesOf(j.at("seed").get<std::string>())};
         for (const auto& [id, entry] : j.at("receivers").items()) {
             AirPlayCredentials credentials;
@@ -110,7 +94,7 @@ void AirPlayPairings::store() const {
             entry["publicKey"] = hexOf(credentials.keys->publicKey);
         }
     }
-    const std::string sealed = protect(j.dump(), false);
+    const std::string sealed = platform::sealedForThisUser(j.dump(), "CamelPlayer AirPlay pairings");
     auto written = file_;
     written += L".new";
     {
@@ -119,8 +103,7 @@ void AirPlayPairings::store() const {
         out.flush();
         if (!out) throw std::runtime_error("the AirPlay pairings could not be written");
     }
-    if (!MoveFileExW(written.c_str(), file_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        throw std::runtime_error("the AirPlay pairings could not be written");
+    if (platform::replaceFileOnDisk(written, file_)) throw std::runtime_error("the AirPlay pairings could not be written");
 }
 
 airplay::PairingIdentity AirPlayPairings::identity() {

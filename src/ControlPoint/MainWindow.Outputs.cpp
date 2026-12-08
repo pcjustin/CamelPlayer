@@ -16,8 +16,8 @@
 #include "UiText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
+#include "Common/platform/Firewall.h"
 #include "Common/platform/win/WideText.h"
-#include "Server/Network/Firewall.h"
 #include "Server/Network/HQPlayer.h"
 #include "Server/Playback/Outputs.h"
 #include "Server/Remote/RemoteServer.h"
@@ -397,7 +397,7 @@ winrt::fire_and_forget MainWindow::addFirewallRule() {
     auto queue = DispatcherQueue();
     const auto server = server_;
     co_await winrt::resume_background();
-    camel::server::addFirewallRule();
+    platform::addFirewallRule();
     const bool found = server->playerFirewallRule();
     queue.TryEnqueue([weak, found] {
         const auto self = weak.get();

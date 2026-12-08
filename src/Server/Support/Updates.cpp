@@ -4,13 +4,9 @@
 
 #include "Server/Support/Updates.h"
 
-#include <windows.h>
-#include <bcrypt.h>
-
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <array>
 #include <charconv>
 #include <fstream>
 #include <sstream>
@@ -22,6 +18,7 @@
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
+#include "Common/platform/Sha256.h"
 #include "Common/platform/TextEncoding.h"
 #include "Common/util/Zip.h"
 #include "Server/Support/Http.h"
@@ -173,19 +170,14 @@ std::optional<std::string> checksumFor(std::string_view sums, std::string_view f
 std::string sha256File(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) throw std::runtime_error("cannot read " + utf8Of(file.filename()));
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    if (!BCRYPT_SUCCESS(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0)))
-        throw std::runtime_error("SHA-256 unavailable");
+    platform::Sha256 hash;
     std::vector<char> buffer(1 << 20);
     while (in) {
         in.read(buffer.data(), std::streamsize(buffer.size()));
-        if (in.gcount() > 0) BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()), ULONG(in.gcount()), 0);
+        if (in.gcount() > 0) hash.update(buffer.data(), size_t(in.gcount()));
     }
-    std::array<uint8_t, 32> digest{};
-    BCryptFinishHash(hash, digest.data(), ULONG(digest.size()), 0);
-    BCryptDestroyHash(hash);
     std::string hex;
-    for (const auto byte : digest) {
+    for (const auto byte : hash.finish()) {
         constexpr char kDigits[] = "0123456789abcdef";
         hex += kDigits[byte >> 4];
         hex += kDigits[byte & 15];

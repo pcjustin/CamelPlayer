@@ -4,8 +4,6 @@
 
 #include "Server/Remote/RemoteServer.h"
 
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <charconv>
 #include <condition_variable>
@@ -19,13 +17,13 @@
 
 #include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
 #include "Server/Api/ApiCalls.h"
 #include "Server/Api/ApiJson.h"
 #include "Server/Api/ApiTypesJson.h"
 #include "Server/Artwork/ArtworkCache.h"
 #include "Server/Integration/DiscordPresence.h"
-#include "Server/Network/SocketWait.h"
 #include "Server/Playback/Outputs.h"
 #include "Server/Remote/Connection.h"
 #include "Server/Remote/Discovery.h"
@@ -45,7 +43,6 @@ using namespace remote;
 
 namespace {
 
-constexpr SOCKET kNoSocket = INVALID_SOCKET;
 constexpr size_t kMaxMessage = size_t{256} * 1024 * 1024; // a first snapshot carries every queue whole
 constexpr size_t kMaxHead = size_t{16} * 1024;
 constexpr auto kTransferTimeout = std::chrono::seconds(120);
@@ -80,7 +77,7 @@ struct RemoteServer::Impl {
     }
 
     Options options;
-    WinsockScope winsock;
+    platform::SocketsInUse sockets;
     std::thread reader;
     // The listener hears events on a thread of its own, so it may call the Server back as it may on the Server itself;
     // the reader would otherwise wait for itself to read the answer.
@@ -266,29 +263,23 @@ struct RemoteServer::Impl {
         return {host, port};
     }
 
-    SOCKET connect() const {
+    platform::Socket connect() const {
         const auto [to, at] = address();
-        addrinfo hints{};
-        hints.ai_family = AF_INET;
-        hints.ai_socktype = SOCK_STREAM;
-        addrinfo* found = nullptr;
-        if (getaddrinfo(to.c_str(), std::to_string(at).c_str(), &hints, &found) != 0 || !found)
-            throw std::runtime_error("Server API: " + to + " is not found");
-        const SOCKET s = socket(found->ai_family, found->ai_socktype, found->ai_protocol);
-        const auto reach =
-            s == kNoSocket ? Reach::Failed : connectWithin(s, found->ai_addr, int(found->ai_addrlen), options.timeout);
-        freeaddrinfo(found);
-        if (reach != Reach::Connected) {
-            if (s != kNoSocket) closesocket(s);
+        const auto found = platform::resolveIpv4(to);
+        if (!found) throw std::runtime_error("Server API: " + to + " is not found");
+        const platform::Socket s = platform::openTcp();
+        const auto reach = s == platform::kNoSocket ? platform::Reach::Failed
+                                                    : platform::connectWithin(s, platform::Endpoint{*found, at}, options.timeout);
+        if (reach != platform::Reach::Connected) {
+            if (s != platform::kNoSocket) platform::closeSocket(s);
             throw std::runtime_error("Server API: " + to + " does not answer");
         }
-        u_long blocking = 0;
-        ioctlsocket(s, FIONBIO, &blocking);
+        platform::setBlocking(s, true);
         return s;
     }
 
     void open() {
-        const SOCKET s = connect();
+        const platform::Socket s = connect();
         const auto [to, at] = address();
         std::array<uint8_t, 16> nonce{};
         std::mt19937 generator{std::random_device{}()};
@@ -300,16 +291,16 @@ struct RemoteServer::Impl {
                                          "\r\nSec-WebSocket-Version: 13\r\n" + authorization() + "\r\n");
         const auto head = sent ? readHead(s, rest, kMaxHead, options.timeout) : std::nullopt;
         if (!head) {
-            closesocket(s);
+            platform::closeSocket(s);
             throw std::runtime_error("Server API: the Server did not answer the connection");
         }
         const auto answer = websocket::parseHead(*head);
         if (answer.second == "401") {
-            closesocket(s);
+            platform::closeSocket(s);
             throw NotPaired();
         }
         if (answer.second != "101" || answer.header("sec-websocket-accept") != websocket::acceptKey(key)) {
-            closesocket(s);
+            platform::closeSocket(s);
             throw std::runtime_error("Server API: the Server refused the connection (" + answer.second + ")");
         }
         auto made = std::make_shared<Connection>(s, true, std::move(rest));
@@ -528,7 +519,7 @@ struct RemoteServer::Impl {
     }
 
     HttpReply http(const std::string& method, const std::string& target, const std::string& body = {}) const {
-        const SOCKET s = connect();
+        const platform::Socket s = connect();
         HttpReply reply;
         std::string rest;
         const bool sent = sendAll(s, method + " " + target + " HTTP/1.1\r\nHost: " + address().first +
@@ -545,7 +536,7 @@ struct RemoteServer::Impl {
             else
                 reply.status = 0;
         }
-        closesocket(s);
+        platform::closeSocket(s);
         if (reply.status == 0) throw std::runtime_error("Server API: the Server did not answer " + target);
         if (reply.status == 401) throw NotPaired();
         if (reply.status >= 400 && reply.status != 404) {
@@ -660,7 +651,7 @@ RemoteServer::Paired RemoteServer::pair(const std::string& host, uint16_t port, 
 
 RemoteServer::Paired RemoteServer::askToPair(const Impl& impl, const std::string& host, const json& asked,
                                              std::chrono::milliseconds timeout) {
-    const SOCKET s = impl.connect();
+    const platform::Socket s = impl.connect();
     const auto body = asked.dump();
     std::string rest;
     const bool sent = sendAll(s, "POST /pair HTTP/1.1\r\nHost: " + host + "\r\nContent-Length: " + std::to_string(body.size()) +
@@ -673,7 +664,7 @@ RemoteServer::Paired RemoteServer::askToPair(const Impl& impl, const std::string
         const auto length = parsed.header("content-length");
         answer = readBody(s, rest, length.empty() ? 0 : size_t(std::stoull(length)), timeout);
     }
-    closesocket(s);
+    platform::closeSocket(s);
     if (!answer) throw std::runtime_error("Server API: the Server did not answer the pairing");
     const auto reply = json::parse(*answer);
     if (parsed.second == "200") return {reply.at("token").get<std::string>(), reply.at("device").get<std::string>()};

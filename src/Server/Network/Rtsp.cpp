@@ -4,9 +4,6 @@
 
 #include "Server/Network/Rtsp.h"
 
-#include <wil/resource.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -14,7 +11,7 @@
 #include <random>
 #include <stdexcept>
 
-#pragma comment(lib, "ws2_32.lib")
+#include "Common/util/ScopeExit.h"
 
 namespace camel::server::airplay {
 
@@ -61,9 +58,7 @@ int numberIn(std::string_view text) {
 // Six bytes of a hash of the computer's name, marked as a locally administered address.
 const std::string& senderDeviceId() {
     static const std::string id = [] {
-        char host[256] = {};
-        gethostname(host, int(sizeof(host)) - 1);
-        const std::string digest = sha512(std::string("CamelPlayer ") + host);
+        const std::string digest = sha512("CamelPlayer " + platform::hostName());
         std::string text = std::format("0x{:02x}", (uint8_t(digest[0]) & 0xFC) | 0x02);
         for (size_t i = 1; i < 6; ++i) text += std::format("{:02x}", uint8_t(digest[i]));
         return text;
@@ -95,29 +90,17 @@ RtspReply parseRtspHead(std::string_view head) {
 }
 
 RtspClient::RtspClient(const std::string& address, uint16_t port, int timeoutMs) {
-    socket_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in target{};
-    target.sin_family = AF_INET;
-    target.sin_port = htons(port);
-    if (inet_pton(AF_INET, address.c_str(), &target.sin_addr) != 1) {
-        closesocket(socket_);
-        throw std::runtime_error("not an address");
-    }
-    if (connectWithin(socket_, reinterpret_cast<const sockaddr*>(&target), sizeof(target),
-                      std::chrono::milliseconds(timeoutMs)) != Reach::Connected) {
-        closesocket(socket_);
+    const auto receiver = platform::ipv4FromText(address);
+    if (!receiver) throw std::runtime_error("not an address");
+    socket_ = platform::openTcp();
+    if (platform::connectWithin(socket_, platform::Endpoint{*receiver, port}, std::chrono::milliseconds(timeoutMs)) !=
+        platform::Reach::Connected) {
+        platform::closeSocket(socket_);
         throw std::runtime_error("the receiver does not accept a connection");
     }
-    u_long blocking = 0;
-    ioctlsocket(socket_, FIONBIO, &blocking);
+    platform::setBlocking(socket_, true);
     setTimeout(timeoutMs);
-
-    sockaddr_in local{};
-    int length = sizeof(local);
-    getsockname(socket_, reinterpret_cast<sockaddr*>(&local), &length);
-    char text[INET_ADDRSTRLEN] = {};
-    inet_ntop(AF_INET, &local.sin_addr, text, sizeof(text));
-    localAddress_ = text;
+    localAddress_ = platform::textOf(platform::boundTo(socket_).value_or(platform::Endpoint{}).address);
 
     std::random_device random;
     session_ = std::to_string(random());
@@ -125,7 +108,7 @@ RtspClient::RtspClient(const std::string& address, uint16_t port, int timeoutMs)
 }
 
 RtspClient::~RtspClient() {
-    closesocket(socket_);
+    platform::closeSocket(socket_);
 }
 
 std::string RtspClient::url() const {
@@ -134,19 +117,12 @@ std::string RtspClient::url() const {
 
 void RtspClient::setTimeout(int timeoutMs) {
     timeoutMs_ = timeoutMs;
-    const auto timeout = DWORD(timeoutMs);
-    setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
-    setsockopt(socket_, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+    platform::setReceiveTimeout(socket_, std::chrono::milliseconds(timeoutMs));
+    platform::setSendTimeout(socket_, std::chrono::milliseconds(timeoutMs));
 }
 
 bool RtspClient::closed() const {
-    fd_set readable;
-    FD_ZERO(&readable);
-    FD_SET(socket_, &readable);
-    const timeval now{0, 0};
-    if (select(0, &readable, nullptr, nullptr, &now) <= 0) return false;
-    char next = 0;
-    return recv(socket_, &next, 1, MSG_PEEK) <= 0;
+    return platform::closedByPeer(socket_);
 }
 
 RtspReply RtspClient::request(std::string_view method, std::string_view url, std::string_view contentType, std::string_view body,
@@ -161,7 +137,7 @@ RtspReply RtspClient::request(std::string_view method, std::string_view url, std
     message += kEndOfLine;
     message += body;
     if (channel_) message = channel_->seal(message);
-    if (send(socket_, message.data(), int(message.size()), 0) != int(message.size())) throw RtspClosed();
+    if (platform::sendSome(socket_, message) != int(message.size())) throw RtspClosed();
 
     std::string received, sealed;
     while (received.size() <= kMaxReplyBytes) {
@@ -177,10 +153,10 @@ RtspReply RtspClient::request(std::string_view method, std::string_view url, std
             }
         }
         char buffer[4096];
-        const int got = recv(socket_, buffer, sizeof(buffer), 0);
+        const int got = platform::receiveSome(socket_, buffer, sizeof(buffer));
         if (got == 0) throw RtspClosed();
         if (got < 0)
-            throw std::runtime_error(WSAGetLastError() == WSAETIMEDOUT ? "the receiver does not answer" : "connection lost");
+            throw std::runtime_error(platform::lastReceiveTimedOut() ? "the receiver does not answer" : "connection lost");
         if (!channel_) {
             received.append(buffer, size_t(got));
             continue;
@@ -231,7 +207,7 @@ PairOutcome RtspClient::pairTransiently(std::string_view pin) {
 bool RtspClient::showPin(int userTimeoutMs) {
     const int usual = timeoutMs_;
     setTimeout(userTimeoutMs);
-    const auto restore = wil::scope_exit([&] { setTimeout(usual); });
+    const auto restore = ScopeExit([&] { setTimeout(usual); });
     return request("POST", "/pair-pin-start", kPairingType, {}, kPairingHeaders).status == kStatusOk;
 }
 

@@ -4,17 +4,13 @@
 
 #include "Server/Network/Upnp.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
 
+#include "Common/platform/HttpClient.h"
 #include "Common/util/Text.h"
 #include "Server/Support/Http.h"
-
-#pragma comment(lib, "ws2_32.lib")
 
 namespace camel::server::upnp {
 
@@ -192,12 +188,12 @@ std::string hostOf(const std::string& url) {
 }
 
 bool isLanUrl(const std::string& url, bool loopback) {
-    const auto parts = http::crackUrl(url);
+    const auto parts = platform::partsOfUrl(url);
     if (!parts || !parts->plainHttp || parts->userInfo) return false;
-    in_addr address{};
-    if (inet_pton(AF_INET, parts->host.c_str(), &address) != 1) return false;
-    const uint32_t ip = ntohl(address.s_addr);
-    if ((ip >> 24) == 127) return loopback;
+    const auto address = platform::ipv4FromText(parts->host);
+    if (!address) return false;
+    if (address->isLoopback()) return loopback;
+    const uint32_t ip = address->bits;
     return (ip >> 24) == 10 || (ip >> 20) == 0xAC1 || (ip >> 16) == 0xC0A8 || (ip >> 16) == 0xA9FE;
 }
 
@@ -341,22 +337,8 @@ std::string didlLite(const DidlTrack& track) {
 }
 
 std::string localAddressFor(const std::string& host) {
-    const SOCKET probe = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    sockaddr_in target{};
-    target.sin_family = AF_INET;
-    target.sin_port = htons(9);
-    inet_pton(AF_INET, host.c_str(), &target.sin_addr);
-    std::string local;
-    if (connect(probe, reinterpret_cast<const sockaddr*>(&target), sizeof(target)) == 0) {
-        sockaddr_in address{};
-        int length = sizeof(address);
-        char text[INET_ADDRSTRLEN] = {};
-        if (getsockname(probe, reinterpret_cast<sockaddr*>(&address), &length) == 0 &&
-            inet_ntop(AF_INET, &address.sin_addr, text, sizeof(text)))
-            local = text;
-    }
-    closesocket(probe);
-    return local;
+    const auto local = platform::localAddressTowards(platform::ipv4FromText(host).value_or(platform::Ipv4{}));
+    return local ? platform::textOf(*local) : std::string();
 }
 
 Listener listenFor(const PlayerDescription& player) {
@@ -367,19 +349,16 @@ Listener listenFor(const PlayerDescription& player) {
 }
 
 Listener listenOn(const std::string& local) {
-    constexpr auto kNoSocket = INVALID_SOCKET;
-    const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (listener == kNoSocket) throw std::runtime_error("cannot make a socket");
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    inet_pton(AF_INET, local.c_str(), &address.sin_addr);
-    int length = sizeof(address);
-    if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 || ::listen(listener, 8) != 0 ||
-        getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) != 0) {
-        closesocket(listener);
+    const platform::Socket listener = platform::openTcp();
+    if (listener == platform::kNoSocket) throw std::runtime_error("cannot make a socket");
+    const platform::Endpoint wanted{.address = platform::ipv4FromText(local).value_or(platform::Ipv4{})};
+    const bool listening = !platform::bindTo(listener, wanted) && platform::listenAt(listener, 8);
+    const auto bound = listening ? platform::boundTo(listener) : std::nullopt;
+    if (!bound) {
+        platform::closeSocket(listener);
         throw std::runtime_error("cannot listen");
     }
-    return {listener, "http://" + local + ":" + std::to_string(ntohs(address.sin_port))};
+    return {listener, "http://" + local + ":" + std::to_string(bound->port)};
 }
 
 std::optional<uint64_t> parseDuration(std::string_view text) {

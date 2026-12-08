@@ -6,8 +6,6 @@
 // answer.
 #pragma once
 
-#include <winsock2.h>
-
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -15,8 +13,8 @@
 #include <string>
 #include <string_view>
 
+#include "Common/platform/Sockets.h"
 #include "Server/Network/Pairing.h"
-#include "Server/Network/SocketWait.h"
 
 namespace camel::server::airplay {
 
@@ -73,8 +71,8 @@ public:
     bool pairVerify(const PairingIdentity& me, const PairedReceiver& receiver);
 
 private:
-    WinsockScope winsock_;
-    SOCKET socket_ = INVALID_SOCKET;
+    platform::SocketsInUse sockets_;
+    platform::Socket socket_ = platform::kNoSocket;
     std::string localAddress_, session_, instance_, sessionHeader_, sessionKey_;
     std::map<uint8_t, std::string> pairingStep(std::string_view path, std::string_view headers, const TlvItems& items,
                                                bool& answered);

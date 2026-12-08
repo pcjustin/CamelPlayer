@@ -7,10 +7,13 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+
+#include "Common/platform/LocalPipe.h"
 
 namespace camel::server {
 
@@ -33,7 +36,7 @@ std::string discordActivityJson(const DiscordActivity& activity, bool statusDisp
 bool discordActivityChanged(const std::optional<DiscordActivity>& shown, const std::optional<DiscordActivity>& next);
 
 struct DiscordClientOptions {
-    std::string pipePrefix = R"(\\.\pipe\discord-ipc-)";
+    std::string pipePrefix = platform::localPipeName("discord-ipc-");
     std::string clientId = "1566326816900251688"; // the "CamelPlayer" Discord application
     std::chrono::milliseconds reconnect{15000}, retry{5000}, merge{300}, timeout{5000};
 };
@@ -73,7 +76,7 @@ private:
     std::chrono::steady_clock::time_point sendAt_, connectAt_;
     State state_ = State::Off;
     // Only the worker touches these.
-    void* pipe_ = nullptr;
+    std::unique_ptr<platform::LocalPipe> pipe_;
     uint64_t nonce_ = 0;
     bool statusDisplay_ = true; // dropped for the run once Discord refuses it
     std::stop_token stop_;      // the worker's, so that a wait on Discord ends when the client closes

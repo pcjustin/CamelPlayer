@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// HTTP GET over WinHTTP for the update check and the online lookups (docs/Plan.md §7.4, §8.6).
+// HTTP GET for the update check and the online lookups (docs/Plan.md §7.4, §8.6).
 #pragma once
 #include <cstdint>
 #include <functional>
-#include <optional>
 #include <string>
 #include <string_view>
 
+#include "Common/platform/HttpClient.h"
 #include "Server/Artwork/ArtworkProvider.h"
 
 namespace camel::server::http {
@@ -34,21 +34,9 @@ Response get(const std::string& url, const char* accept, const CancellationToken
 // One request without a proxy, to a player on the local network only: an https address is spoken to over TLS with
 // the player's own certificate accepted, as no authority signs it. `headers` are CRLF-separated lines without a final
 // CRLF. Throws std::runtime_error on network errors and past `maxBytes`.
-struct Reply {
-    unsigned status = 0;
-    std::string headers; // CRLF-separated, the status line first
-    std::string body;
-};
+using Reply = platform::LanHttpReply;
 Reply send(const std::string& method, const std::string& url, const std::string& headers, const std::string& body, int timeoutMs,
            size_t maxBytes);
-
-// The parts of `url` that `get` and `send` connect with, as WinHTTP reads them. Nothing when it is not a URL.
-struct UrlParts {
-    bool plainHttp = false;
-    bool userInfo = false; // a user name or a password, before an '@'
-    std::string host;
-};
-std::optional<UrlParts> crackUrl(const std::string& url);
 
 // The value of the header `name`, of any case, in `head`: CRLF-separated lines after the start line. Empty when it has
 // none.

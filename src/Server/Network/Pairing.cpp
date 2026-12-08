@@ -4,14 +4,11 @@
 
 #include "Server/Network/Pairing.h"
 
-#include <windows.h>
-#include <bcrypt.h>
-
 #include <algorithm>
 #include <array>
-#include <stdexcept>
 
-#pragma comment(lib, "bcrypt.lib")
+#include "Common/platform/Hashes.h"
+#include "Common/platform/RandomBytes.h"
 
 namespace camel::server::airplay {
 
@@ -23,14 +20,8 @@ constexpr size_t kPrimeBytes = 384;
 constexpr uint8_t kGenerator = 5;
 constexpr int kLimbBits = 32;
 
-std::string hashWith(BCRYPT_ALG_HANDLE algorithm, std::string_view key, std::string_view data) {
-    std::string out(64, '\0');
-    // BCryptHash takes no const input, though it only reads it.
-    if (BCryptHash(algorithm, reinterpret_cast<PUCHAR>(const_cast<char*>(key.data())), ULONG(key.size()),
-                   reinterpret_cast<PUCHAR>(const_cast<char*>(data.data())), ULONG(data.size()),
-                   reinterpret_cast<PUCHAR>(out.data()), ULONG(out.size())) != 0)
-        throw std::runtime_error("SHA-512 is not available");
-    return out;
+std::string textOf(const std::array<uint8_t, 64>& digest) {
+    return {digest.begin(), digest.end()};
 }
 
 // Numbers as 32-bit limbs, least significant first.
@@ -419,17 +410,16 @@ std::string nonceOf(uint64_t count) {
 
 std::string randomBytes(size_t size) {
     std::string out(size, '\0');
-    if (BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(out.data()), ULONG(out.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
-        throw std::runtime_error("no random numbers");
+    platform::fillWithRandomBytes(out.data(), out.size());
     return out;
 }
 
 std::string sha512(std::string_view data) {
-    return hashWith(BCRYPT_SHA512_ALG_HANDLE, {}, data);
+    return textOf(platform::sha512Of(data));
 }
 
 std::string hmacSha512(std::string_view key, std::string_view data) {
-    return hashWith(BCRYPT_HMAC_SHA512_ALG_HANDLE, key, data);
+    return textOf(platform::hmacSha512Of(key, data));
 }
 
 std::string hkdfSha512(std::string_view secret, std::string_view salt, std::string_view info, size_t size) {

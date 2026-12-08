@@ -4,15 +4,13 @@
 
 #include "Server/Integration/DiscordRpc.h"
 
-#include <windows.h>
-
 #include <cstdlib>
 #include <cstring>
 
 #include <nlohmann/json.hpp>
 
 #include "Common/platform/Process.h"
-#include "Common/platform/win/WideText.h"
+#include "Common/platform/TextEncoding.h"
 #include "Common/util/Log.h"
 
 namespace camel::server {
@@ -25,31 +23,13 @@ using Clock = std::chrono::steady_clock;
 // Each frame is the opcode and the payload's length, both little-endian, before the UTF-8 JSON.
 enum Op : uint32_t { kHandshake = 0, kFrame = 1, kClose = 2, kPing = 3, kPong = 4 };
 
-bool writeFrame(HANDLE pipe, uint32_t op, const std::string& payload) {
+bool writeFrame(platform::LocalPipe& pipe, uint32_t op, const std::string& payload) {
     std::string frame(8 + payload.size(), '\0');
     const auto length = uint32_t(payload.size());
     std::memcpy(frame.data(), &op, 4);
     std::memcpy(frame.data() + 4, &length, 4);
     std::memcpy(frame.data() + 8, payload.data(), payload.size());
-    DWORD written = 0;
-    return WriteFile(pipe, frame.data(), DWORD(frame.size()), &written, nullptr) && written == frame.size();
-}
-
-// The bytes waiting in the pipe; nullopt once Discord has closed it.
-std::optional<DWORD> available(HANDLE pipe) {
-    DWORD bytes = 0;
-    if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &bytes, nullptr)) return std::nullopt;
-    return bytes;
-}
-
-bool readExactly(HANDLE pipe, char* data, DWORD size) {
-    while (size > 0) {
-        DWORD read = 0;
-        if (!ReadFile(pipe, data, size, &read, nullptr) || read == 0) return false;
-        data += read;
-        size -= read;
-    }
-    return true;
+    return pipe.write(frame);
 }
 
 struct Message {
@@ -59,19 +39,19 @@ struct Message {
 
 // The next frame within `timeout`; nullopt when none came, the pipe closed, the frame was broken or the client is
 // stopping.
-std::optional<Message> readFrame(HANDLE pipe, std::chrono::milliseconds timeout, const std::stop_token& stop) {
+std::optional<Message> readFrame(platform::LocalPipe& pipe, std::chrono::milliseconds timeout, const std::stop_token& stop) {
     const auto deadline = Clock::now() + timeout;
     for (;;) {
-        const auto bytes = available(pipe);
+        const auto bytes = pipe.bytesWaitingUnlessClosed();
         if (!bytes) return std::nullopt;
         if (*bytes >= 8) break;
         if (Clock::now() >= deadline || stop.stop_requested()) return std::nullopt;
-        Sleep(10);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     uint32_t header[2]{};
-    if (!readExactly(pipe, reinterpret_cast<char*>(header), sizeof(header)) || header[1] > (1u << 20)) return std::nullopt;
+    if (!pipe.readExactly(reinterpret_cast<char*>(header), sizeof(header)) || header[1] > (1u << 20)) return std::nullopt;
     std::string payload(header[1], '\0');
-    if (!readExactly(pipe, payload.data(), header[1])) return std::nullopt;
+    if (!pipe.readExactly(payload.data(), header[1])) return std::nullopt;
     return Message{header[0], json::parse(payload, nullptr, false)};
 }
 
@@ -83,14 +63,15 @@ std::string field(const json& body, const char* name) {
 } // namespace
 
 std::string discordText(const std::string& text) {
-    std::wstring wide = toWide(text);
-    if (wide.empty()) return {};
-    if (wide.size() == 1) wide += L' ';
-    if (wide.size() > 128) {
-        wide.resize(128);
-        if (IS_HIGH_SURROGATE(wide.back())) wide.pop_back();
+    std::u16string units = platform::utf16FromUtf8(text);
+    if (units.empty()) return {};
+    if (units.size() == 1) units += u' ';
+    if (units.size() > 128) {
+        units.resize(128);
+        const bool cutInsidePair = units.back() >= 0xD800 && units.back() <= 0xDBFF;
+        if (cutInsidePair) units.pop_back();
     }
-    return toUtf8(wide);
+    return platform::utf8FromUtf16(units);
 }
 
 std::string discordActivityJson(const DiscordActivity& activity, bool statusDisplay) {
@@ -130,9 +111,7 @@ DiscordClient::DiscordClient(Options options)
 // on a frame it never finishes: the worker's waiting I/O is cancelled until it ends.
 DiscordClient::~DiscordClient() {
     worker_.request_stop();
-    const HANDLE worker = worker_.native_handle();
-    while (WaitForSingleObject(worker, 50) == WAIT_TIMEOUT) CancelSynchronousIo(worker);
-    worker_.join();
+    platform::joinEndingItsPipeWaits(worker_);
 }
 
 void DiscordClient::setEnabled(bool enabled) {
@@ -233,18 +212,16 @@ void DiscordClient::run(const std::stop_token& stop) {
 
 bool DiscordClient::connect() {
     for (int i = 0; i < 10 && !stop_.stop_requested(); ++i) {
-        const auto name = toWide(options_.pipePrefix + std::to_string(i));
-        HANDLE pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-        if (pipe == INVALID_HANDLE_VALUE) continue;
+        auto pipe = platform::LocalPipe::open(options_.pipePrefix + std::to_string(i));
+        if (!pipe) continue;
         const json handshake = {{"v", 1}, {"client_id", options_.clientId}};
-        if (writeFrame(pipe, kHandshake, handshake.dump()))
-            if (const auto ready = readFrame(pipe, options_.timeout, stop_);
+        if (writeFrame(*pipe, kHandshake, handshake.dump()))
+            if (const auto ready = readFrame(*pipe, options_.timeout, stop_);
                 ready && ready->op == kFrame && field(ready->body, "evt") == "READY") {
-                pipe_ = pipe;
+                pipe_ = std::move(pipe);
                 log::info("Discord: connected on pipe %d", i);
                 return true;
             }
-        CloseHandle(pipe);
     }
     return false;
 }
@@ -255,7 +232,7 @@ bool DiscordClient::send(const std::optional<DiscordActivity>& activity) {
     if (activity) args["activity"] = json::parse(discordActivityJson(*activity, statusDisplay_));
     const std::string nonce = std::to_string(++nonce_);
     const json command = {{"cmd", "SET_ACTIVITY"}, {"args", args}, {"nonce", nonce}};
-    if (!writeFrame(pipe_, kFrame, command.dump())) {
+    if (!writeFrame(*pipe_, kFrame, command.dump())) {
         close();
         return false;
     }
@@ -263,14 +240,14 @@ bool DiscordClient::send(const std::optional<DiscordActivity>& activity) {
     const auto deadline = Clock::now() + options_.timeout;
     while (Clock::now() < deadline) {
         const auto reply =
-            readFrame(pipe_, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()), stop_);
+            readFrame(*pipe_, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()), stop_);
         if (!reply) {
-            if (available(pipe_)) return true;
+            if (pipe_->bytesWaitingUnlessClosed()) return true;
             close();
             return false;
         }
         if (reply->op == kPing) {
-            writeFrame(pipe_, kPong, reply->body.dump());
+            writeFrame(*pipe_, kPong, reply->body.dump());
             continue;
         }
         if (reply->op == kClose) {
@@ -291,20 +268,18 @@ bool DiscordClient::send(const std::optional<DiscordActivity>& activity) {
 
 bool DiscordClient::drain() {
     for (;;) {
-        const auto bytes = available(pipe_);
+        const auto bytes = pipe_->bytesWaitingUnlessClosed();
         if (!bytes) return false;
         if (*bytes < 8) return true;
-        const auto message = readFrame(pipe_, options_.timeout, stop_);
-        if (!message) return available(pipe_).has_value();
-        if (message->op == kPing) writeFrame(pipe_, kPong, message->body.dump());
+        const auto message = readFrame(*pipe_, options_.timeout, stop_);
+        if (!message) return pipe_->bytesWaitingUnlessClosed().has_value();
+        if (message->op == kPing) writeFrame(*pipe_, kPong, message->body.dump());
         if (message->op == kClose) return false;
     }
 }
 
 void DiscordClient::close() {
-    if (!pipe_) return;
-    CloseHandle(pipe_);
-    pipe_ = nullptr;
+    pipe_.reset();
 }
 
 } // namespace camel::server

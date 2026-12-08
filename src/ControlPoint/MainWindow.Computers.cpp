@@ -19,9 +19,9 @@
 #include "ThemeBrush.h"
 #include "UiText.h"
 #include "Common/util/Log.h"
+#include "Common/platform/Firewall.h"
 #include "Common/platform/win/StartWithWindows.h"
 #include "Common/platform/win/WideText.h"
-#include "Server/Network/Firewall.h"
 #include "Server/Remote/Discovery.h"
 #include "Server/Remote/RemoteAccess.h"
 #include "Server/Remote/RemoteServer.h"
@@ -502,8 +502,8 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
     if (access) {
         // Opened by RemoteAccess's own thread once the setting has reached the Server.
         for (int i = 0; i < 30 && !(port = access->port()); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        rule = withCom([] { return firewallRuleExists(); });
-        onPublic = withCom([] { return publicNetworkConnected(); });
+        rule = withCom([] { return platform::firewallRuleExists(); });
+        onPublic = withCom([] { return platform::publicNetworkConnected(); });
     }
     nlohmann::json devices = nlohmann::json::array();
     bool read = true;
@@ -592,8 +592,8 @@ winrt::fire_and_forget MainWindow::allowControl() {
     settings_.allowControl = true;
     applySettingsNow();
     co_await winrt::resume_background();
-    const bool rule = withCom([] { return firewallRuleExists(); });
-    const bool onPublic = withCom([] { return publicNetworkConnected(); });
+    const bool rule = withCom([] { return platform::firewallRuleExists(); });
+    const bool onPublic = withCom([] { return platform::publicNetworkConnected(); });
     co_await foreground;
     const auto root = ContentLayout().XamlRoot();
     if (!rule && co_await ui::showDialog(question(root, tr(L"Control_FirewallTitle"), tr(L"Control_FirewallText"),
@@ -665,8 +665,8 @@ Windows::Foundation::IAsyncAction MainWindow::addControlFirewallRule() {
     auto strong = get_strong();
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
-    camel::server::addFirewallRule();
-    const bool found = withCom([] { return firewallRuleExists(); });
+    platform::addFirewallRule();
+    const bool found = withCom([] { return platform::firewallRuleExists(); });
     co_await foreground;
     firewallRule_ = found;
     populateOutputs();

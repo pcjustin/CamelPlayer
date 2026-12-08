@@ -4,8 +4,6 @@
 
 #include "Server/Remote/ApiServer.h"
 
-#include <ws2tcpip.h>
-
 #include <atomic>
 #include <fstream>
 #include <map>
@@ -13,14 +11,13 @@
 #include <stdexcept>
 #include <thread>
 
-#include <wil/resource.h>
-
+#include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
 #include "Common/util/ReadWholeFile.h"
 #include "Common/platform/Paths.h"
+#include "Common/util/ScopeExit.h"
 #include "Server/Api/ApiCalls.h"
 #include "Server/Api/ApiTypesJson.h"
-#include "Server/Network/SocketWait.h"
 #include "Server/Api/Caller.h"
 #include "Server/Remote/ApiSession.h"
 #include "Server/Remote/Connection.h"
@@ -33,7 +30,6 @@ using namespace remote;
 
 namespace {
 
-constexpr SOCKET kNoSocket = INVALID_SOCKET;
 constexpr size_t kMaxHead = size_t{16} * 1024;
 constexpr size_t kMaxMessage = size_t{4} * 1024 * 1024;
 constexpr size_t kMaxUpload = size_t{64} * 1024 * 1024;
@@ -43,13 +39,13 @@ constexpr size_t kMostWaiting = 64, kMostWaitingFromOne = 16;
 constexpr size_t kMostChallenges = 64;
 constexpr int64_t kChallengeLifetimeMs = 60000;
 
-void respond(SOCKET s, int status, const char* reason, const std::string& type, const std::string& body,
+void respond(platform::Socket s, int status, const char* reason, const std::string& type, const std::string& body,
              const std::string& extra = {}) {
     sendAll(s, "HTTP/1.1 " + std::to_string(status) + " " + reason + "\r\nContent-Type: " + type +
                    "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n" + extra + "Connection: close\r\n\r\n" + body);
 }
 
-void respondError(SOCKET s, int status, const char* reason, const std::exception_ptr& error) {
+void respondError(platform::Socket s, int status, const char* reason, const std::exception_ptr& error) {
     respond(s, status, reason, "application/json", json{{"error", api::errorOf(error)}}.dump());
 }
 
@@ -89,14 +85,14 @@ std::string textOf(const std::map<std::string, std::string>& query, const char* 
 
 struct ApiServer::Impl {
     struct Client {
-        SOCKET socket = INVALID_SOCKET; // until its thread closes it
+        platform::Socket socket = platform::kNoSocket; // until its thread closes it
         std::shared_ptr<ApiSession> session;
         std::shared_ptr<Connection> connection;
         std::string device; // the paired device it belongs to
         std::thread thread;
         bool done = false;
-        uint32_t address = 0; // the peer's IPv4 address
-        bool waiting = true;  // its request's head has not come yet
+        platform::Ipv4 address; // the peer's
+        bool waiting = true;    // its request's head has not come yet
     };
 
     Impl(LocalServer& s, Options o) : server(s), options(std::move(o)), pairings(options.pairings) {}
@@ -104,8 +100,8 @@ struct ApiServer::Impl {
     LocalServer& server;
     Options options;
     Pairings pairings;
-    WinsockScope winsock;
-    SOCKET listener = INVALID_SOCKET;
+    platform::SocketsInUse sockets;
+    platform::Socket listener = platform::kNoSocket;
     uint16_t port = 0;
     mutable std::mutex mutex;
     std::map<uint64_t, Client> clients;
@@ -124,22 +120,16 @@ struct ApiServer::Impl {
     void listen() {
         for (int i = 0; i < std::max(1, options.portsToTry); ++i) {
             const auto wanted = uint16_t(options.port == 0 ? 0 : options.port + i);
-            const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-            if (s == kNoSocket) break;
-            BOOL exclusive = TRUE; // another program on the port is seen, not shared
-            setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive));
-            sockaddr_in address{};
-            address.sin_family = AF_INET;
-            address.sin_port = htons(wanted);
-            address.sin_addr.s_addr = htonl(options.loopbackOnly ? INADDR_LOOPBACK : INADDR_ANY);
-            if (bind(s, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0 && ::listen(s, SOMAXCONN) == 0) {
-                int length = sizeof(address);
-                getsockname(s, reinterpret_cast<sockaddr*>(&address), &length);
+            const platform::Socket s = platform::openTcp();
+            if (s == platform::kNoSocket) break;
+            platform::claimPortAlone(s);
+            const auto address = options.loopbackOnly ? platform::kLoopbackAddress : platform::kAnyAddress;
+            if (!platform::bindTo(s, {address, wanted}) && platform::listenForMany(s)) {
                 listener = s;
-                port = ntohs(address.sin_port);
+                port = platform::boundTo(s).value_or(platform::Endpoint{address, wanted}).port;
                 return;
             }
-            closesocket(s);
+            platform::closeSocket(s);
             if (options.port == 0) break;
         }
         throw std::runtime_error("Server API: no free port from " + std::to_string(options.port));
@@ -147,15 +137,14 @@ struct ApiServer::Impl {
 
     void accept() {
         for (;;) {
-            sockaddr_in peer{};
-            int peerLength = sizeof(peer);
-            const SOCKET s = ::accept(listener, reinterpret_cast<sockaddr*>(&peer), &peerLength);
+            platform::Endpoint peer;
+            const platform::Socket s = platform::acceptFrom(listener, &peer);
             std::lock_guard lock(mutex);
             if (stopping) {
-                if (s != kNoSocket) closesocket(s);
+                if (s != platform::kNoSocket) platform::closeSocket(s);
                 return;
             }
-            if (s == kNoSocket) continue;
+            if (s == platform::kNoSocket) continue;
             for (auto it = clients.begin(); it != clients.end();) {
                 if (!it->second.done) {
                     ++it;
@@ -166,7 +155,7 @@ struct ApiServer::Impl {
             }
             // Connections that have not said what they want yet each hold a thread for up to kHeadTimeout: only a few
             // at a time from one address, and not many from all.
-            const uint32_t address = peer.sin_addr.s_addr;
+            const platform::Ipv4 address = peer.address;
             size_t waiting = 0, fromAddress = 0;
             for (const auto& [other, c] : clients)
                 if (!c.done && c.waiting) {
@@ -174,7 +163,7 @@ struct ApiServer::Impl {
                     fromAddress += c.address == address;
                 }
             if (waiting >= kMostWaiting || fromAddress >= kMostWaitingFromOne) {
-                closesocket(s);
+                platform::closeSocket(s);
                 continue;
             }
             const auto id = ++lastClient;
@@ -189,11 +178,11 @@ struct ApiServer::Impl {
     void finished(uint64_t id) {
         std::lock_guard lock(mutex);
         clients[id].done = true;
-        clients[id].socket = INVALID_SOCKET;
+        clients[id].socket = platform::kNoSocket;
         clients[id].session.reset();
     }
 
-    void serve(uint64_t id, SOCKET s) {
+    void serve(uint64_t id, platform::Socket s) {
         std::string rest;
         try {
             const auto head = readHead(s, rest, kMaxHead, kHeadTimeout);
@@ -227,10 +216,10 @@ struct ApiServer::Impl {
             log::warn("Server API: %s", e.what());
         }
         finished(id);
-        closesocket(s);
+        platform::closeSocket(s);
     }
 
-    void servePair(SOCKET s, const websocket::HttpHead& request, std::string& rest) {
+    void servePair(platform::Socket s, const websocket::HttpHead& request, std::string& rest) {
         const auto lengthText = request.header("content-length");
         const size_t length = lengthText.empty() ? 0 : size_t(std::stoull(lengthText));
         if (length > kMaxHead) throw std::invalid_argument("API: a pairing request too long");
@@ -365,12 +354,13 @@ struct ApiServer::Impl {
             if (client.connection && (device.empty() || client.device == device)) client.connection->shut(1008);
     }
 
-    void serveApi(uint64_t id, SOCKET s, const websocket::HttpHead& request, std::string rest, const std::string& device) {
+    void serveApi(uint64_t id, platform::Socket s, const websocket::HttpHead& request, std::string rest,
+                  const std::string& device) {
         const auto key = request.header("sec-websocket-key");
         if (key.empty() || request.header("sec-websocket-version") != "13") {
             respond(s, 426, "Upgrade Required", "text/plain", "a WebSocket is needed here", "Sec-WebSocket-Version: 13\r\n");
             finished(id);
-            closesocket(s);
+            platform::closeSocket(s);
             return;
         }
         sendAll(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
@@ -403,14 +393,14 @@ struct ApiServer::Impl {
             clients[id].session.reset();
             clients[id].connection.reset();
             clients[id].done = true;
-            clients[id].socket = INVALID_SOCKET;
+            clients[id].socket = platform::kNoSocket;
             followed.erase(id);
         }
         session.reset(); // waits for its calls, which send through the connection
         connection.reset();
     }
 
-    void serveHttp(SOCKET s, const websocket::HttpHead& request, const std::string& path, std::string& rest) {
+    void serveHttp(platform::Socket s, const websocket::HttpHead& request, const std::string& path, std::string& rest) {
         try {
             const auto query = websocket::queryOf(request.second);
             const auto lengthText = request.header("content-length");
@@ -441,7 +431,7 @@ struct ApiServer::Impl {
             } else if (request.first == "POST" && path == "/playlist") {
                 const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
                 std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
-                const auto removeUpload = wil::scope_exit([&] {
+                const auto removeUpload = ScopeExit([&] {
                     std::error_code ignored;
                     std::filesystem::remove(file, ignored);
                 });
@@ -524,12 +514,12 @@ ApiServer::~ApiServer() {
     {
         std::lock_guard lock(impl_->mutex);
         impl_->stopping = true;
-        closesocket(impl_->listener);
+        platform::closeSocket(impl_->listener);
         for (auto& [id, client] : impl_->clients)
             if (client.connection)
                 client.connection->shut(1001);
-            else if (client.socket != kNoSocket)
-                shutdown(client.socket, SD_BOTH);
+            else if (client.socket != platform::kNoSocket)
+                platform::endBothWays(client.socket);
     }
     impl_->acceptor.join();
     for (auto& [id, client] : impl_->clients) client.thread.join();

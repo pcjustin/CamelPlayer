@@ -4,9 +4,6 @@
 
 #include "Server/Network/AirPlayFinder.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -17,12 +14,9 @@
 #include <set>
 #include <thread>
 
+#include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
-#include "Server/Network/LocalAddresses.h"
 #include "Server/Network/Rtsp.h"
-#include "Server/Network/SocketWait.h"
-
-#pragma comment(lib, "ws2_32.lib")
 
 namespace camel::server {
 
@@ -34,8 +28,7 @@ using Clock = std::chrono::steady_clock;
 constexpr auto kPollSockets = std::chrono::milliseconds(100);
 constexpr int kQueriesInASearch = 3;
 constexpr int kSilentSearches = 2; // a service that answered no query for this many searches has gone
-constexpr DWORD kMulticastTtl = 255;
-constexpr SOCKET kNoSocket = INVALID_SOCKET;
+constexpr uint8_t kMulticastHops = 255;
 constexpr std::string_view kRaopService = "_raop._tcp";
 constexpr std::string_view kAirPlayService = "_airplay._tcp";
 constexpr int kStatusOk = 200;
@@ -141,11 +134,11 @@ struct AirPlayFinder::Impl {
         bool transient = false;
     };
 
-    WinsockScope winsock;
+    platform::SocketsInUse sockets;
     AirPlayFinderOptions options;
     std::function<void()> onChange;
-    SOCKET udp = INVALID_SOCKET;
-    SOCKET group = kNoSocket; // on the group's port, shared with Windows' own responder
+    platform::Socket udp = platform::kNoSocket;
+    platform::Socket group = platform::kNoSocket; // on the group's port, shared with Windows' own responder
     DnsName raopService = serviceName(kRaopService);
     DnsName airplayService = serviceName(kAirPlayService);
     // A host on several networks answers from each with its own address: the one in use stays while the host gave it in
@@ -177,12 +170,9 @@ struct AirPlayFinder::Impl {
 
     Impl(AirPlayFinderOptions finderOptions, std::function<void()> changed)
         : options(std::move(finderOptions)), onChange(std::move(changed)) {
-        udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        if (bind(udp, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
-            log::warn("AirPlay receivers: cannot search (%d)", WSAGetLastError());
-        setsockopt(udp, IPPROTO_IP, IP_MULTICAST_TTL, reinterpret_cast<const char*>(&kMulticastTtl), sizeof(kMulticastTtl));
+        udp = platform::openUdp();
+        if (const auto refused = platform::bindTo(udp, {})) log::warn("AirPlay receivers: cannot search (%u)", *refused);
+        platform::setMulticastHops(udp, kMulticastHops);
         if (options.groupPort) joinGroup();
         thread = std::thread([this] { run(); });
         asker = std::thread([this] {
@@ -197,8 +187,8 @@ struct AirPlayFinder::Impl {
         stopping = true;
         thread.join();
         asker.join();
-        closesocket(udp);
-        if (group != kNoSocket) closesocket(group);
+        platform::closeSocket(udp);
+        if (group != platform::kNoSocket) platform::closeSocket(group);
     }
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
@@ -213,68 +203,49 @@ struct AirPlayFinder::Impl {
         return list;
     }
 
+    static std::vector<platform::Ipv4> interfacesWithLoopback() {
+        auto interfaces = platform::localAddresses();
+        interfaces.push_back(platform::kLoopbackAddress);
+        return interfaces;
+    }
+
     // Joins the group on every interface, the loopback one included, for answers and announcements sent to it.
     void joinGroup() {
-        group = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        const BOOL reuse = TRUE;
-        setsockopt(group, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_port = htons(options.groupPort);
-        if (bind(group, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
-            log::warn("AirPlay receivers: cannot listen on the mDNS group's port (%d)", WSAGetLastError());
-            closesocket(group);
-            group = kNoSocket;
+        group = platform::openUdp();
+        platform::sharePort(group);
+        if (const auto refused = platform::bindTo(group, {.port = options.groupPort})) {
+            log::warn("AirPlay receivers: cannot listen on the mDNS group's port (%u)", *refused);
+            platform::closeSocket(group);
+            group = platform::kNoSocket;
             return;
         }
-        setsockopt(group, IPPROTO_IP, IP_MULTICAST_TTL, reinterpret_cast<const char*>(&kMulticastTtl), sizeof(kMulticastTtl));
-        auto interfaces = localAddresses();
-        in_addr loopback{};
-        loopback.s_addr = htonl(INADDR_LOOPBACK);
-        interfaces.push_back(loopback);
-        for (const auto& local : interfaces) {
-            ip_mreq membership{};
-            inet_pton(AF_INET, options.groupHost.c_str(), &membership.imr_multiaddr);
-            membership.imr_interface = local;
-            setsockopt(group, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&membership), sizeof(membership));
-        }
+        platform::setMulticastHops(group, kMulticastHops);
+        const auto joined = platform::ipv4FromText(options.groupHost).value_or(platform::Ipv4{});
+        for (const auto local : interfacesWithLoopback()) platform::joinGroup(group, joined, local);
     }
 
     // The same questions from the group's port, to the group, answered to the group.
     void sendGroupQuery() {
-        if (group == kNoSocket) return;
+        if (group == platform::kNoSocket) return;
         const std::string message = queryMessage(questions(), false);
-        sockaddr_in target{};
-        target.sin_family = AF_INET;
-        target.sin_port = htons(options.groupPort);
-        inet_pton(AF_INET, options.groupHost.c_str(), &target.sin_addr);
-        auto interfaces = localAddresses();
-        in_addr loopback{};
-        loopback.s_addr = htonl(INADDR_LOOPBACK);
-        interfaces.push_back(loopback);
-        for (const auto& local : interfaces) {
-            setsockopt(group, IPPROTO_IP, IP_MULTICAST_IF, reinterpret_cast<const char*>(&local), sizeof(local));
-            sendto(group, message.data(), int(message.size()), 0, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+        const platform::Endpoint target{platform::ipv4FromText(options.groupHost).value_or(platform::Ipv4{}), options.groupPort};
+        for (const auto local : interfacesWithLoopback()) {
+            platform::multicastThrough(group, local);
+            platform::sendTo(group, message, target);
         }
     }
 
     void sendQuery() {
         sendGroupQuery();
         const std::string message = queryMessage(questions());
-        sockaddr_in target{};
-        target.sin_family = AF_INET;
-        target.sin_port = htons(options.queryPort);
-        inet_pton(AF_INET, options.queryHost.c_str(), &target.sin_addr);
-        const auto send = [&] {
-            sendto(udp, message.data(), int(message.size()), 0, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
-        };
-        if ((ntohl(target.sin_addr.s_addr) >> 28) != 0xE) { // a test's unicast address
-            send();
+        const platform::Endpoint target{platform::ipv4FromText(options.queryHost).value_or(platform::Ipv4{}), options.queryPort};
+        if (!target.address.isMulticast()) { // a test's unicast address
+            platform::sendTo(udp, message, target);
             return;
         }
-        for (const auto& local : localAddresses()) {
-            setsockopt(udp, IPPROTO_IP, IP_MULTICAST_IF, reinterpret_cast<const char*>(&local), sizeof(local));
-            send();
+        for (const auto local : platform::localAddresses()) {
+            platform::multicastThrough(udp, local);
+            platform::sendTo(udp, message, target);
         }
     }
 
@@ -424,15 +395,9 @@ struct AirPlayFinder::Impl {
                 update();
             }
             if (verdictsChanged) update();
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(udp, &readable);
-            if (group != kNoSocket) FD_SET(group, &readable);
-            if (!waitReadable(readable, kPollSockets)) continue;
-            for (const SOCKET from : {udp, group}) {
-                if (from == kNoSocket || !FD_ISSET(from, &readable)) continue;
+            for (const platform::Socket from : platform::pollReadable({udp, group}, kPollSockets)) {
                 char buffer[9000];
-                const int length = recv(from, buffer, sizeof(buffer), 0);
+                const int length = platform::receiveSome(from, buffer, sizeof(buffer));
                 if (length <= 0) continue;
                 apply(parseRecords(std::string_view(buffer, size_t(length))));
             }

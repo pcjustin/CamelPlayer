@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "Common/platform/ChildProcess.h"
+#include "Common/platform/Sockets.h"
 
 namespace camel::server {
 
@@ -76,7 +77,8 @@ private:
     std::string tunnel_; // https://<name>.trycloudflare.com once cloudflared reports it
     std::string key_;    // the served cover's path, without the slash
     std::vector<uint8_t> cover_;
-    uint64_t listener_ = ~0ull; // the 127.0.0.1 socket
+    platform::SocketsInUse sockets_;
+    platform::Socket listener_ = platform::kNoSocket; // the 127.0.0.1 socket
     uint16_t port_ = 0;
     std::unique_ptr<platform::HelperProcess> process_; // cloudflared, which ends with CamelPlayer
     std::jthread reader_, server_, worker_;

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#include "Common/util/Md5.h"
+#include "Common/platform/Md5.h"
 
 #include <windows.h>
 #include <bcrypt.h>
@@ -11,7 +11,7 @@
 
 #pragma comment(lib, "bcrypt.lib")
 
-namespace camel {
+namespace camel::platform {
 
 Md5::Md5() {
     BCRYPT_ALG_HANDLE alg = nullptr;
@@ -47,14 +47,4 @@ std::array<uint8_t, 16> Md5::finish() {
     return d;
 }
 
-std::string toHex(const std::array<uint8_t, 16>& digest) {
-    static const char* hex = "0123456789abcdef";
-    std::string s;
-    for (uint8_t b : digest) {
-        s += hex[b >> 4];
-        s += hex[b & 15];
-    }
-    return s;
-}
-
-} // namespace camel
+} // namespace camel::platform

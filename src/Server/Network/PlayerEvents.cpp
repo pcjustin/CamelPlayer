@@ -4,9 +4,6 @@
 
 #include "Server/Network/PlayerEvents.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <charconv>
 #include <mutex>
@@ -14,11 +11,9 @@
 #include <stdexcept>
 #include <thread>
 
+#include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
-#include "Server/Network/SocketWait.h"
 #include "Server/Support/Http.h"
-
-#pragma comment(lib, "ws2_32.lib")
 
 namespace camel::server {
 
@@ -30,7 +25,6 @@ constexpr int kNotifyTimeoutMs = 2000;
 // Nothing waits for the answer, which a Linkplay module takes 5 s to give; a subscription left behind just expires.
 constexpr int kUnsubscribeTimeoutMs = 300;
 constexpr auto kRenewRetry = std::chrono::seconds(10); // after a renewal the player refused or did not answer
-constexpr SOCKET kNoSocket = INVALID_SOCKET;
 
 uint64_t number(std::string_view text) {
     uint64_t value = 0;
@@ -67,9 +61,9 @@ struct PlayerEvents::Impl {
         std::string sid, body;
     };
 
-    WinsockScope winsock;
+    platform::SocketsInUse sockets;
     LinkOptions options;
-    SOCKET listener = INVALID_SOCKET;
+    platform::Socket listener = platform::kNoSocket;
     std::string callback;
     // The addresses of the player's event URLs, the only hosts whose NOTIFY is taken; set before the listener runs.
     std::vector<std::string> playerHosts;
@@ -118,7 +112,7 @@ struct PlayerEvents::Impl {
     }
 
     void stopListening() {
-        closesocket(listener);
+        platform::closeSocket(listener);
         listening.join();
     }
 
@@ -131,7 +125,7 @@ struct PlayerEvents::Impl {
         } catch (const std::runtime_error&) {
             throw std::runtime_error("cannot listen for the player's events");
         }
-        listener = SOCKET(bound.socket);
+        listener = bound.socket;
         callback = bound.base + "/event";
     }
 
@@ -174,20 +168,16 @@ struct PlayerEvents::Impl {
         subscribe(subscription);
     }
 
-    bool fromPlayer(const sockaddr_in& peer) const {
-        char text[INET_ADDRSTRLEN] = {};
-        return inet_ntop(AF_INET, &peer.sin_addr, text, sizeof(text)) &&
-               std::ranges::find(playerHosts, text) != playerHosts.end();
+    bool fromPlayer(platform::Ipv4 peer) const {
+        return std::ranges::find(playerHosts, platform::textOf(peer)) != playerHosts.end();
     }
 
     void listen() {
         for (;;) {
-            sockaddr_in peer{};
-            int peerLength = sizeof(peer);
-            const SOCKET client = accept(listener, reinterpret_cast<sockaddr*>(&peer), &peerLength);
-            if (client == kNoSocket) return;
-            const DWORD timeout = kNotifyTimeoutMs;
-            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+            platform::Endpoint peer;
+            const platform::Socket client = platform::acceptFrom(listener, &peer);
+            if (client == platform::kNoSocket) return;
+            platform::setReceiveTimeout(client, std::chrono::milliseconds(kNotifyTimeoutMs));
             std::string request;
             char buffer[4096];
             size_t headEnd = std::string::npos;
@@ -195,7 +185,7 @@ struct PlayerEvents::Impl {
             bool chunked = false;
             std::optional<std::string> body;
             while (request.size() < upnp::kMaxMessageBytes) {
-                const int read = recv(client, buffer, sizeof(buffer), 0);
+                const int read = platform::receiveSome(client, buffer, sizeof(buffer));
                 if (read <= 0) break;
                 request.append(buffer, size_t(read));
                 if (headEnd == std::string::npos) {
@@ -215,7 +205,7 @@ struct PlayerEvents::Impl {
             if (headEnd != std::string::npos && !chunked) body = request.substr(headEnd + 4);
             bool accepted = false;
             // Another host on the network may have seen the SID; only the player's own address is believed.
-            if (body && request.starts_with("NOTIFY ") && fromPlayer(peer)) {
+            if (body && request.starts_with("NOTIFY ") && fromPlayer(peer.address)) {
                 const auto head = request.substr(0, headEnd);
                 std::scoped_lock lock(mutex);
                 received.push_back({http::headerValue(head, "SID"), std::move(*body)});
@@ -224,9 +214,9 @@ struct PlayerEvents::Impl {
             const std::string reply = accepted
                                           ? "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                                           : "HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-            send(client, reply.data(), int(reply.size()), 0);
-            shutdown(client, SD_SEND);
-            closesocket(client);
+            platform::sendSome(client, reply);
+            platform::endSending(client);
+            platform::closeSocket(client);
         }
     }
 };

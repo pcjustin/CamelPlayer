@@ -2,14 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#include "Server/Network/Firewall.h"
+#include "Common/platform/Firewall.h"
 
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
+#include "Common/platform/win/FirewallRule.h"
 #include "Common/platform/win/WideText.h"
 
 #include <windows.h>
-// windows.h comes first
+
 #include <netfw.h>
 #include <netlistmgr.h>
 #include <shellapi.h>
@@ -18,7 +19,7 @@
 
 #pragma comment(lib, "shell32.lib")
 
-namespace camel::server {
+namespace camel::platform {
 
 namespace {
 
@@ -27,10 +28,9 @@ constexpr wchar_t kRuleName[] = L"CamelPlayer network players";
 } // namespace
 
 bool firewallRuleExists() {
-    return firewallRuleFor(platform::programPath()).has_value();
+    return firewallRuleFor(programPath()).has_value();
 }
 
-// Each copy of CamelPlayer has its own rule under one name, so every rule of that name is looked at.
 std::optional<FirewallRuleState> firewallRuleFor(const std::filesystem::path& program) {
     const auto policy = wil::CoCreateInstanceNoThrow<NetFwPolicy2, INetFwPolicy2>();
     wil::com_ptr<INetFwRules> rules;
@@ -88,7 +88,7 @@ std::filesystem::path firewallTool() {
 bool addFirewallRule() {
     const std::filesystem::path tool = firewallTool();
     if (tool.empty()) return false;
-    const std::wstring arguments = toWide(firewallRuleArguments(platform::programPath()));
+    const std::wstring arguments = toWide(firewallRuleArguments(programPath()));
     SHELLEXECUTEINFOW execute{};
     execute.cbSize = sizeof(execute);
     execute.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
@@ -103,4 +103,4 @@ bool addFirewallRule() {
     return GetExitCodeProcess(process.get(), &code) && code == 0;
 }
 
-} // namespace camel::server
+} // namespace camel::platform

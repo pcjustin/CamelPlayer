@@ -26,13 +26,13 @@
 #include "Server/Api/ApiTypesJson.h"
 #include "Server/Artwork/ArtworkCache.h"
 #include "Server/Library/LibraryScanner.h"
-#include "Server/Network/SocketWait.h"
 #include "Server/Remote/ApiServer.h"
 #include "Server/Remote/ApiSession.h"
 #include "Server/Remote/Connection.h"
 #include "Server/Remote/RemoteServer.h"
 #include "Common/util/ReadWholeFile.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Sockets.h"
 #include "TestUtil.h"
 
 using namespace camel::server;
@@ -132,12 +132,9 @@ protected:
 // The client side of a WebSocket to `port`, past the handshake, to send what RemoteServer never would.
 std::unique_ptr<remote::Connection> rawConnection(uint16_t port, const std::string& token) {
     const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    EXPECT_EQ(connectWithin(s, reinterpret_cast<sockaddr*>(&address), sizeof(address), std::chrono::seconds(2)),
-              Reach::Connected);
+    EXPECT_EQ(camel::platform::connectWithin(s, camel::platform::Endpoint{camel::platform::kLoopbackAddress, port},
+                                             std::chrono::seconds(2)),
+              camel::platform::Reach::Connected);
     u_long blocking = 0;
     ioctlsocket(s, FIONBIO, &blocking);
     remote::sendAll(s, std::string("GET /api HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
@@ -513,12 +510,9 @@ TEST_F(RemoteServerTest, MalformedMessagesAreRefusedWithoutHarm) {
 TEST_F(RemoteServerTest, NothingIsServedBeforePairing) {
     EXPECT_THROW(connect("0123456789abcdef"), NotPaired);
     const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(api->port());
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    ASSERT_EQ(connectWithin(s, reinterpret_cast<sockaddr*>(&address), sizeof(address), std::chrono::seconds(2)),
-              Reach::Connected);
+    ASSERT_EQ(camel::platform::connectWithin(s, camel::platform::Endpoint{camel::platform::kLoopbackAddress, api->port()},
+                                             std::chrono::seconds(2)),
+              camel::platform::Reach::Connected);
     u_long blocking = 0;
     ioctlsocket(s, FIONBIO, &blocking);
     remote::sendAll(s, "GET /artwork?kind=artist&name=Amy HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
@@ -709,12 +703,9 @@ namespace {
 SOCKET connectTo(uint16_t port, int receiveBuffer = 0) {
     const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (receiveBuffer) setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&receiveBuffer), sizeof(receiveBuffer));
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    EXPECT_EQ(connectWithin(s, reinterpret_cast<sockaddr*>(&address), sizeof(address), std::chrono::seconds(2)),
-              Reach::Connected);
+    EXPECT_EQ(camel::platform::connectWithin(s, camel::platform::Endpoint{camel::platform::kLoopbackAddress, port},
+                                             std::chrono::seconds(2)),
+              camel::platform::Reach::Connected);
     u_long blocking = 0;
     ioctlsocket(s, FIONBIO, &blocking);
     return s;

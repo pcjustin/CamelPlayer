@@ -6,21 +6,14 @@
 
 #include <chrono>
 
-#include "Server/Network/SocketWait.h"
+#include "Common/platform/Sockets.h"
 
-using namespace camel::server;
+using namespace camel;
 using namespace std::chrono_literals;
 
-// A wait that fails, as on a socket that could not be made, still takes its time, so the finder and AirPlay loops
-// around it do not spin a core.
-TEST(SocketWait, AFailedWaitTakesItsTime) {
-    WSADATA wsa;
-    ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
-    fd_set sockets;
-    FD_ZERO(&sockets);
-    FD_SET(INVALID_SOCKET, &sockets);
+TEST(SocketWait, AFailedWaitTakesItsTimeSoALoopAroundItDoesNotSpin) {
+    const platform::SocketsInUse sockets;
     const auto start = std::chrono::steady_clock::now();
-    EXPECT_FALSE(waitReadable(sockets, 100ms));
+    EXPECT_TRUE(platform::pollReadable({platform::kNoSocket}, 100ms).empty());
     EXPECT_GE(std::chrono::steady_clock::now() - start, 90ms);
-    WSACleanup();
 }

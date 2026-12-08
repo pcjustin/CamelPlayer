@@ -4,9 +4,6 @@
 
 #include "Server/Network/NetworkOutput.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -17,11 +14,9 @@
 #include <vector>
 
 #include "Common/platform/Paths.h"
+#include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
-#include "Server/Network/SocketWait.h"
 #include "Server/Support/Http.h"
-
-#pragma comment(lib, "ws2_32.lib")
 
 namespace camel::server {
 
@@ -37,7 +32,6 @@ using audio::StreamTrack;
 using Clock = std::chrono::steady_clock;
 using std::chrono::milliseconds;
 
-constexpr SOCKET kNoSocket = INVALID_SOCKET;
 constexpr size_t kChunkFrames = 2048;
 constexpr size_t kRetainBytes = size_t{16} << 20; // what a player that reconnects can ask for again
 constexpr uint64_t kUnknownLength = uint64_t{1} << 31;
@@ -330,12 +324,12 @@ public:
             std::scoped_lock lock(mutex_);
             if (!acceptor_.joinable()) return;
             closing_ = true;
-            for (const SOCKET client : clients_) closesocket(client);
+            for (const platform::Socket client : clients_) platform::closeSocket(client);
             clients_.clear();
             moved_.notify_all();
         }
-        closesocket(listener_);
-        listener_ = kNoSocket;
+        platform::closeSocket(listener_);
+        listener_ = platform::kNoSocket;
         acceptor_.join();
         announcer_.join();
         for (auto& connection : connections_) connection.join();
@@ -610,36 +604,34 @@ private:
 
     void openListener() {
         const auto listening = player_->listen();
-        listener_ = SOCKET(listening.socket);
+        listener_ = listening.socket;
         base_ = listening.base;
         hosts_ = player_->hosts();
     }
 
     // Another host on the network may have seen a URL; only the player's own addresses fetch, and a seek is its own.
-    bool fromPlayer(const sockaddr_in& peer) {
-        char text[INET_ADDRSTRLEN] = {};
-        if (!inet_ntop(AF_INET, &peer.sin_addr, text, sizeof(text))) return false;
+    bool fromPlayer(platform::Ipv4 peer) {
+        const std::string text = platform::textOf(peer);
         if (std::ranges::find(hosts_, text) != hosts_.end()) return true;
         if (refusedHosts_.insert(text).second)
-            log::warn("network player %s: a request from %s refused", player_->name().c_str(), text);
+            log::warn("network player %s: a request from %s refused", player_->name().c_str(), text.c_str());
         return false;
     }
 
     void acceptLoop() {
         for (;;) {
-            sockaddr_in peer{};
-            int peerLength = sizeof(peer);
-            const SOCKET client = accept(listener_, reinterpret_cast<sockaddr*>(&peer), &peerLength);
-            if (client == kNoSocket) return;
-            if (!fromPlayer(peer)) {
-                closesocket(client);
+            platform::Endpoint peer;
+            const platform::Socket client = platform::acceptFrom(listener_, &peer);
+            if (client == platform::kNoSocket) return;
+            if (!fromPlayer(peer.address)) {
+                platform::closeSocket(client);
                 continue;
             }
             std::vector<std::thread::id> served;
             {
                 std::scoped_lock lock(mutex_);
                 if (closing_) {
-                    closesocket(client);
+                    platform::closeSocket(client);
                     return;
                 }
                 clients_.push_back(client);
@@ -737,31 +729,29 @@ private:
         return (positionMs > leadMs ? positionMs - leadMs : 0) + body.track.startFrame * 1000 / rate;
     }
 
-    void forget(SOCKET client) {
+    void forget(platform::Socket client) {
         std::scoped_lock lock(mutex_);
-        if (std::erase(clients_, client)) closesocket(client);
+        if (std::erase(clients_, client)) platform::closeSocket(client);
         served_.push_back(std::this_thread::get_id());
     }
 
-    static bool sendAll(SOCKET client, const char* data, size_t size) {
+    static bool sendAll(platform::Socket client, const char* data, size_t size) {
         for (size_t sent = 0; sent < size;) {
-            const int n = send(client, data + sent, int(std::min<size_t>(size - sent, 1U << 20)), 0);
+            const int n = platform::sendSome(client, {data + sent, std::min<size_t>(size - sent, 1U << 20)});
             if (n <= 0) return false;
             sent += size_t(n);
         }
         return true;
     }
 
-    void serve(SOCKET client) {
-        const BOOL noDelay = TRUE;
-        setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
+    void serve(platform::Socket client) {
+        platform::sendWithoutDelay(client);
         // A connection that sends no request ends, rather than hold its thread.
-        const auto timeout = DWORD(options_.requestTimeout.count());
-        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+        platform::setReceiveTimeout(client, options_.requestTimeout);
         std::string request;
         char buffer[4096];
         while (request.find("\r\n\r\n") == std::string::npos && request.size() < sizeof(buffer) * 4) {
-            const int read = recv(client, buffer, sizeof(buffer), 0);
+            const int read = platform::receiveSome(client, buffer, sizeof(buffer));
             if (read <= 0) break;
             request.append(buffer, size_t(read));
         }
@@ -769,7 +759,7 @@ private:
         forget(client);
     }
 
-    void answer(SOCKET client, const std::string& request) {
+    void answer(platform::Socket client, const std::string& request) {
         const auto space = request.find(' ');
         if (space == std::string::npos) return;
         log::info("network player asks: %s", request.substr(0, request.find("\r\n")).c_str());
@@ -847,7 +837,7 @@ private:
         stream(client, id, start, last + 1);
     }
 
-    void respond(SOCKET client, const std::string& status) {
+    void respond(platform::Socket client, const std::string& status) {
         const std::string reply = "HTTP/1.1 " + status + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         sendAll(client, reply.data(), reply.size());
     }
@@ -870,7 +860,7 @@ private:
         return found == bodies_.end() ? nullptr : &*found;
     }
 
-    void stream(SOCKET client, uint32_t id, uint64_t from, uint64_t to) {
+    void stream(platform::Socket client, uint32_t id, uint64_t from, uint64_t to) {
         std::vector<uint8_t> chunk;
         uint64_t offset = from;
         while (offset < to) {
@@ -1046,7 +1036,7 @@ private:
         body.retainedFrom += drop;
     }
 
-    WinsockScope winsock_;
+    platform::SocketsInUse sockets_;
     std::unique_ptr<StreamPlayer> player_;
     std::function<TrackDetails(const std::filesystem::path&)> details_;
     std::function<void(const PlayerEvent&)> follow_;
@@ -1057,7 +1047,7 @@ private:
     std::chrono::steady_clock::time_point askAgainAt_; // for what the player could not tell
     std::unique_ptr<PlayerControl> link_;
 
-    SOCKET listener_ = kNoSocket;
+    platform::Socket listener_ = platform::kNoSocket;
     std::string base_;
     std::vector<std::string> hosts_;     // the player's, set before the accept loop runs
     std::set<std::string> refusedHosts_; // told in the log once each; the accept loop's own
@@ -1065,7 +1055,7 @@ private:
     std::vector<std::thread> connections_;
     mutable std::mutex mutex_;
     std::condition_variable moved_;
-    _Guarded_by_(mutex_) std::vector<SOCKET> clients_;
+    _Guarded_by_(mutex_) std::vector<platform::Socket> clients_;
     _Guarded_by_(mutex_) std::vector<std::thread::id> served_; // connections done, for acceptLoop to join
     _Guarded_by_(mutex_) DeviceFormat format_ {};
     _Guarded_by_(mutex_) IRenderSource* source_ = nullptr;

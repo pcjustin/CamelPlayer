@@ -4,12 +4,10 @@
 
 #include "Server/Network/AirPlay2.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <format>
 #include <stdexcept>
 
@@ -125,57 +123,31 @@ std::optional<ReceiverEvent> receiverEventFrom(const Plist& command) {
 namespace {
 
 constexpr size_t kMaxEventBytes = 65536;
-
-// The channel's socket does not block: what does not go at once waits until it can.
-bool sendAll(SOCKET s, std::string_view data) {
-    constexpr timeval kWait{1, 0};
-    while (!data.empty()) {
-        const int sent = send(s, data.data(), int(data.size()), 0);
-        if (sent > 0) {
-            data.remove_prefix(size_t(sent));
-            continue;
-        }
-        if (WSAGetLastError() != WSAEWOULDBLOCK) return false;
-        fd_set writable;
-        FD_ZERO(&writable);
-        FD_SET(s, &writable);
-        if (select(0, nullptr, &writable, nullptr, &kWait) <= 0) return false;
-    }
-    return true;
-}
+constexpr auto kLongestSendWait = std::chrono::seconds(1);
 
 } // namespace
 
 EventChannel::EventChannel(const std::string& address, uint16_t port, std::string_view sessionKey, int timeoutMs)
     : channel_(hkdfSha512(sessionKey, "Events-Salt", "Events-Read-Encryption-Key", 32),
                hkdfSha512(sessionKey, "Events-Salt", "Events-Write-Encryption-Key", 32)) {
-    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    socket_ = s;
-    sockaddr_in target{};
-    target.sin_family = AF_INET;
-    target.sin_port = htons(port);
-    if (inet_pton(AF_INET, address.c_str(), &target.sin_addr) != 1 ||
-        connectWithin(s, reinterpret_cast<const sockaddr*>(&target), sizeof(target), std::chrono::milliseconds(timeoutMs)) !=
-            Reach::Connected) {
-        closesocket(s);
+    const auto receiver = platform::ipv4FromText(address);
+    socket_ = platform::openTcp();
+    if (!receiver || platform::connectWithin(socket_, platform::Endpoint{*receiver, port},
+                                             std::chrono::milliseconds(timeoutMs)) != platform::Reach::Connected) {
+        platform::closeSocket(socket_);
         throw std::runtime_error("the receiver's event channel does not accept a connection");
     }
 }
 
 EventChannel::~EventChannel() {
-    closesocket(SOCKET(socket_));
+    platform::closeSocket(socket_);
 }
 
 std::vector<ReceiverEvent> EventChannel::read() {
-    const auto s = SOCKET(socket_);
     for (;;) {
-        fd_set readable;
-        FD_ZERO(&readable);
-        FD_SET(s, &readable);
-        const timeval now{0, 0};
-        if (select(0, &readable, nullptr, nullptr, &now) <= 0) break;
+        if (!platform::readableWithin(socket_, std::chrono::microseconds::zero())) break;
         char buffer[4096];
-        const int got = recv(s, buffer, int(sizeof(buffer)), 0);
+        const int got = platform::receiveSome(socket_, buffer, sizeof(buffer));
         if (got <= 0) break;
         sealed_.append(buffer, size_t(got));
         if (sealed_.size() > kMaxEventBytes) sealed_.clear();
@@ -207,7 +179,8 @@ std::vector<ReceiverEvent> EventChannel::read() {
         if (!head.starts_with("RTSP/")) {
             const std::string answer =
                 std::format("RTSP/1.0 200 OK\r\nCSeq: {}\r\nContent-Length: 0\r\n\r\n", http::headerValue(head, "CSeq"));
-            if (!sendAll(s, channel_.seal(answer))) log::info("AirPlay receiver: an answer on its event channel was not sent");
+            if (!platform::sendAllWithoutBlocking(socket_, channel_.seal(answer), kLongestSendWait))
+                log::info("AirPlay receiver: an answer on its event channel was not sent");
         }
         if (head.starts_with("POST /command ")) {
             const auto command = parseBinaryPlist(std::string_view(plain_).substr(headEnd + 4, bodyBytes));

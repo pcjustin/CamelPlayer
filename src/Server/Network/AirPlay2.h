@@ -14,9 +14,9 @@
 #include <string_view>
 #include <vector>
 
+#include "Common/platform/Sockets.h"
 #include "Server/Network/Pairing.h"
 #include "Server/Network/Plist.h"
-#include "Server/Network/SocketWait.h"
 
 namespace camel::server::airplay {
 
@@ -65,8 +65,8 @@ public:
     std::vector<ReceiverEvent> read();
 
 private:
-    WinsockScope winsock_;
-    uintptr_t socket_ = 0; // a SOCKET
+    platform::SocketsInUse sockets_;
+    platform::Socket socket_ = platform::kNoSocket;
     SecureChannel channel_;
     std::string sealed_, plain_;
     bool damaged_ = false;

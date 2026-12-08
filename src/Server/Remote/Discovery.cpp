@@ -4,9 +4,6 @@
 
 #include "Server/Remote/Discovery.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -14,10 +11,9 @@
 #include <set>
 #include <thread>
 
+#include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
 #include "Server/Network/AirPlay.h"
-#include "Server/Network/LocalAddresses.h"
-#include "Server/Network/SocketWait.h"
 
 namespace camel::server {
 namespace {
@@ -25,7 +21,7 @@ namespace {
 using Labels = std::vector<std::string>;
 
 constexpr uint16_t kMdnsPort = 5353;
-constexpr char kGroup[] = "224.0.0.251";
+constexpr platform::Endpoint kGroup{{0xE00000FB}, kMdnsPort};
 constexpr auto kAddressesEvery = std::chrono::seconds(2);
 
 std::string lower(std::string text) {
@@ -106,26 +102,15 @@ uint16_t read16(std::string_view message, size_t at) {
 }
 
 std::string hostName() {
-    char name[256] = {};
-    gethostname(name, sizeof(name));
-    std::string host(name);
+    const std::string host = platform::hostName();
     return host.empty() ? std::string("camelplayer") : host.substr(0, host.find('.'));
 }
 
-sockaddr_in groupAddress() {
-    sockaddr_in group{};
-    group.sin_family = AF_INET;
-    group.sin_port = htons(kMdnsPort);
-    inet_pton(AF_INET, kGroup, &group.sin_addr);
-    return group;
-}
-
 // Sends `message` to the group through every interface, as each has its own subnet.
-void sendToGroup(SOCKET s, const std::string& message) {
-    const auto group = groupAddress();
-    for (const auto& address : localAddresses()) {
-        setsockopt(s, IPPROTO_IP, IP_MULTICAST_IF, reinterpret_cast<const char*>(&address), sizeof(address));
-        sendto(s, message.data(), int(message.size()), 0, reinterpret_cast<const sockaddr*>(&group), sizeof(group));
+void sendToGroup(platform::Socket s, const std::string& message) {
+    for (const auto address : platform::localAddresses()) {
+        platform::multicastThrough(s, address);
+        platform::sendTo(s, message, kGroup);
     }
 }
 
@@ -133,11 +118,7 @@ void sendToGroup(SOCKET s, const std::string& message) {
 
 std::vector<std::string> lanAddresses() {
     std::vector<std::string> out;
-    for (const auto& address : localAddresses()) {
-        char text[INET_ADDRSTRLEN] = {};
-        inet_ntop(AF_INET, &address, text, sizeof(text));
-        out.emplace_back(text);
-    }
+    for (const auto address : platform::localAddresses()) out.push_back(platform::textOf(address));
     return out;
 }
 
@@ -172,9 +153,11 @@ std::string responseMessage(const ServerAnnouncement& announcement, std::string_
     }
     putRecord(out, instance, uint16_t(airplay::DnsType::Txt), true, ttl, txt);
     for (const auto& address : addresses) {
-        in_addr ip{};
-        if (inet_pton(AF_INET, address.c_str(), &ip) != 1) continue;
-        putRecord(out, hostLabels, uint16_t(airplay::DnsType::A), true, ttl, std::string(reinterpret_cast<const char*>(&ip), 4));
+        const auto ip = platform::ipv4FromText(address);
+        if (!ip) continue;
+        std::string data;
+        put32(data, ip->bits);
+        putRecord(out, hostLabels, uint16_t(airplay::DnsType::A), true, ttl, data);
     }
     return out;
 }
@@ -256,8 +239,8 @@ struct ServerAnnouncer::Impl {
     std::string host;
     std::function<std::vector<std::string>()> addresses;
     std::set<std::string> joined;
-    WinsockScope winsock;
-    SOCKET socket = INVALID_SOCKET;
+    platform::SocketsInUse sockets;
+    platform::Socket socket = platform::kNoSocket;
     std::jthread thread;
 
     std::string response(uint32_t ttl, uint16_t id = 0, std::string_view question = {}) const {
@@ -270,25 +253,19 @@ struct ServerAnnouncer::Impl {
     bool join() {
         const auto now = addresses();
         const std::set<std::string> current(now.begin(), now.end());
-        const auto group = groupAddress();
-        ip_mreq membership{};
-        membership.imr_multiaddr = group.sin_addr;
         for (auto it = joined.begin(); it != joined.end();) {
             if (current.contains(*it)) {
                 ++it;
                 continue;
             }
-            if (inet_pton(AF_INET, it->c_str(), &membership.imr_interface) == 1)
-                setsockopt(socket, IPPROTO_IP, IP_DROP_MEMBERSHIP, reinterpret_cast<const char*>(&membership),
-                           sizeof(membership));
+            if (const auto gone = platform::ipv4FromText(*it)) platform::leaveGroup(socket, kGroup.address, *gone);
             it = joined.erase(it);
         }
         bool added = false;
         for (const auto& text : current) {
-            if (joined.contains(text) || inet_pton(AF_INET, text.c_str(), &membership.imr_interface) != 1) continue;
-            if (setsockopt(socket, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&membership),
-                           sizeof(membership)) != 0)
-                continue;
+            if (joined.contains(text)) continue;
+            const auto address = platform::ipv4FromText(text);
+            if (!address || !platform::joinGroup(socket, kGroup.address, *address)) continue;
             joined.insert(text);
             added = true;
         }
@@ -308,22 +285,17 @@ struct ServerAnnouncer::Impl {
                 lookAgain = std::chrono::steady_clock::now() + kAddressesEvery;
                 if (join()) sendToGroup(socket, response(120));
             }
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(socket, &readable);
-            if (!waitReadable(readable, std::chrono::milliseconds(250))) continue;
+            if (platform::pollReadable({socket}, std::chrono::milliseconds(250)).empty()) continue;
             char buffer[9000];
-            sockaddr_in from{};
-            int length = sizeof(from);
-            const int got = recvfrom(socket, buffer, int(sizeof(buffer)), 0, reinterpret_cast<sockaddr*>(&from), &length);
+            platform::Endpoint from;
+            const int got = platform::receiveFrom(socket, buffer, sizeof(buffer), from);
             if (got <= 0) continue;
             const std::string_view message(buffer, size_t(got));
             std::string question;
             if (!discovery::asksFor(message, host, &question)) continue;
             // A query from a port of its own wants its answer there, with its ID and question back.
-            if (ntohs(from.sin_port) != kMdnsPort) {
-                const auto reply = response(10, read16(message, 0), question);
-                sendto(socket, reply.data(), int(reply.size()), 0, reinterpret_cast<const sockaddr*>(&from), length);
+            if (from.port != kMdnsPort) {
+                platform::sendTo(socket, response(10, read16(message, 0), question), from);
             } else {
                 sendToGroup(socket, response(120));
             }
@@ -334,46 +306,36 @@ struct ServerAnnouncer::Impl {
 
 ServerAnnouncer::ServerAnnouncer(ServerAnnouncement announcement, std::function<std::vector<std::string>()> addresses)
     : impl_(std::make_unique<Impl>(std::move(announcement), addresses ? std::move(addresses) : lanAddresses)) {
-    impl_->socket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    BOOL reuse = TRUE;
-    setsockopt(impl_->socket, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
-    sockaddr_in any{};
-    any.sin_family = AF_INET;
-    any.sin_port = htons(kMdnsPort);
-    any.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(impl_->socket, reinterpret_cast<sockaddr*>(&any), sizeof(any)) != 0)
-        log::warn("Server API: mDNS port 5353 cannot be used (%d); this Server is found by its address alone", WSAGetLastError());
+    impl_->socket = platform::openUdp();
+    platform::sharePort(impl_->socket);
+    if (const auto refused = platform::bindTo(impl_->socket, {.port = kMdnsPort}))
+        log::warn("Server API: mDNS port 5353 cannot be used (%u); this Server is found by its address alone", *refused);
     impl_->join();
     impl_->thread = std::jthread([impl = impl_.get()](const std::stop_token& stop) { impl->run(stop); });
 }
 
 ServerAnnouncer::~ServerAnnouncer() {
     impl_->thread = {};
-    closesocket(impl_->socket);
+    platform::closeSocket(impl_->socket);
 }
 
 std::vector<FoundServer> findServers(std::chrono::milliseconds wait) {
-    WinsockScope winsock;
-    const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    sockaddr_in any{};
-    any.sin_family = AF_INET;
-    if (bind(s, reinterpret_cast<sockaddr*>(&any), sizeof(any)) != 0) {
-        closesocket(s);
+    const platform::SocketsInUse sockets;
+    const platform::Socket s = platform::openUdp();
+    if (platform::bindTo(s, {})) {
+        platform::closeSocket(s);
         return {};
     }
     sendToGroup(s, airplay::queryMessage({{airplay::serviceName(discovery::kService), airplay::DnsType::Ptr}}));
     std::vector<std::string> messages;
     const auto deadline = std::chrono::steady_clock::now() + wait;
     for (auto now = std::chrono::steady_clock::now(); now < deadline; now = std::chrono::steady_clock::now()) {
-        fd_set readable;
-        FD_ZERO(&readable);
-        FD_SET(s, &readable);
-        if (!waitReadable(readable, std::chrono::duration_cast<std::chrono::microseconds>(deadline - now))) continue;
+        if (platform::pollReadable({s}, std::chrono::duration_cast<std::chrono::microseconds>(deadline - now)).empty()) continue;
         char buffer[9000];
-        const int got = recv(s, buffer, int(sizeof(buffer)), 0);
+        const int got = platform::receiveSome(s, buffer, sizeof(buffer));
         if (got > 0) messages.emplace_back(buffer, size_t(got));
     }
-    closesocket(s);
+    platform::closeSocket(s);
     return discovery::serversIn(messages);
 }
 

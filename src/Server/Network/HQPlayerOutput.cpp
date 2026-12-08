@@ -4,9 +4,6 @@
 
 #include "Server/Network/HQPlayerOutput.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <atomic>
 #include <condition_variable>
 #include <deque>

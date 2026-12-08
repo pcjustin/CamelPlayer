@@ -15,9 +15,9 @@
 #include <thread>
 
 #include "Common/platform/Paths.h"
+#include "Common/platform/Sockets.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
-#include "Server/Network/SocketWait.h"
 #include "Server/Remote/Connection.h"
 #include "Server/Remote/Pairings.h"
 #include "Server/Remote/RemoteAccess.h"
@@ -319,11 +319,9 @@ namespace {
 // answer's body in `reply`.
 std::string pairedBy(uint16_t port, const std::string& body, std::string* reply = nullptr) {
     const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (connectWithin(s, reinterpret_cast<sockaddr*>(&address), sizeof(address), 2s) != Reach::Connected) return {};
+    if (camel::platform::connectWithin(s, camel::platform::Endpoint{camel::platform::kLoopbackAddress, port}, 2s) !=
+        camel::platform::Reach::Connected)
+        return {};
     u_long blocking = 0;
     ioctlsocket(s, FIONBIO, &blocking);
     remote::sendAll(s, "POST /pair HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: " +

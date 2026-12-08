@@ -4,8 +4,6 @@
 
 #include "Server/Remote/Connection.h"
 
-#include "Server/Network/SocketWait.h"
-
 #include <array>
 #include <random>
 #include <stdexcept>
@@ -14,17 +12,12 @@ namespace camel::server::remote {
 namespace {
 
 // Up to one chunk more into `buffer`; false when the connection closed or `deadline` passed first.
-bool receiveMore(SOCKET s, std::string& buffer, std::chrono::steady_clock::time_point deadline) {
+bool receiveMore(platform::Socket s, std::string& buffer, std::chrono::steady_clock::time_point deadline) {
     const auto left = deadline - std::chrono::steady_clock::now();
     if (left <= std::chrono::steady_clock::duration::zero()) return false;
-    fd_set readable;
-    FD_ZERO(&readable);
-    FD_SET(s, &readable);
-    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(left).count();
-    const timeval wait{long(us / 1'000'000), long(us % 1'000'000)};
-    if (select(0, &readable, nullptr, nullptr, &wait) <= 0) return false;
+    if (!platform::readableWithin(s, std::chrono::duration_cast<std::chrono::microseconds>(left))) return false;
     char chunk[16384];
-    const int got = recv(s, chunk, int(sizeof(chunk)), 0);
+    const int got = platform::receiveSome(s, chunk, sizeof(chunk));
     if (got <= 0) return false;
     buffer.append(chunk, size_t(got));
     return true;
@@ -38,17 +31,16 @@ std::array<uint8_t, 4> randomMask() {
 
 } // namespace
 
-bool sendAll(SOCKET s, std::string_view data) {
+bool sendAll(platform::Socket s, std::string_view data) {
     while (!data.empty()) {
-        const auto part = data.substr(0, 1 << 20);
-        const int sent = ::send(s, part.data(), int(part.size()), 0);
+        const int sent = platform::sendSome(s, data.substr(0, 1 << 20));
         if (sent <= 0) return false;
         data.remove_prefix(size_t(sent));
     }
     return true;
 }
 
-std::optional<std::string> readHead(SOCKET s, std::string& rest, size_t limit, std::chrono::milliseconds timeout) {
+std::optional<std::string> readHead(platform::Socket s, std::string& rest, size_t limit, std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     for (;;) {
         if (const auto end = rest.find("\r\n\r\n"); end != std::string::npos) {
@@ -60,7 +52,7 @@ std::optional<std::string> readHead(SOCKET s, std::string& rest, size_t limit, s
     }
 }
 
-std::optional<std::string> readBody(SOCKET s, std::string& rest, size_t length, std::chrono::milliseconds timeout) {
+std::optional<std::string> readBody(platform::Socket s, std::string& rest, size_t length, std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (rest.size() < length)
         if (!receiveMore(s, rest, deadline)) return std::nullopt;
@@ -69,10 +61,11 @@ std::optional<std::string> readBody(SOCKET s, std::string& rest, size_t length, 
     return body;
 }
 
-Connection::Connection(SOCKET s, bool client, std::string pending) : socket_(s), client_(client), buffer_(std::move(pending)) {}
+Connection::Connection(platform::Socket s, bool client, std::string pending)
+    : socket_(s), client_(client), buffer_(std::move(pending)) {}
 
 Connection::~Connection() {
-    closesocket(socket_);
+    platform::closeSocket(socket_);
 }
 
 void Connection::sendFrame(websocket::Opcode opcode, std::string_view payload) {
@@ -95,16 +88,13 @@ std::optional<std::string> Connection::read(size_t limit) {
         const auto frame = websocket::decodeFrame(buffer_, !client_, limit);
         if (!frame) {
             // A peer that never closes its side would otherwise hold the read until Windows gives up on it.
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(socket_, &readable);
-            if (!waitReadable(readable, std::chrono::milliseconds(250))) {
+            if (platform::pollReadable({socket_}, std::chrono::milliseconds(250)).empty()) {
                 if (shut_) return std::nullopt;
                 continue;
             }
             if (shut_) return std::nullopt;
             char chunk[65536];
-            const int got = recv(socket_, chunk, int(sizeof(chunk)), 0);
+            const int got = platform::receiveSome(socket_, chunk, sizeof(chunk));
             if (got <= 0) return std::nullopt;
             buffer_.append(chunk, size_t(got));
             continue;
@@ -151,7 +141,7 @@ void Connection::shut(uint16_t code) {
                                  : websocket::encodeFrame(websocket::Opcode::Close, payload));
         closed_ = true;
     }
-    shutdown(socket_, SD_BOTH);
+    platform::endBothWays(socket_);
 }
 
 } // namespace camel::server::remote

@@ -4,33 +4,15 @@
 
 #include "Server/Remote/ServerTokens.h"
 
-#include <windows.h>
-#include <dpapi.h>
-
 #include <nlohmann/json.hpp>
 
 #include <fstream>
 #include <stdexcept>
 
+#include "Common/platform/Secrets.h"
 #include "Common/util/Log.h"
 
 namespace camel::server {
-namespace {
-
-std::string protect(const std::string& plain, bool unprotect) {
-    DATA_BLOB in{DWORD(plain.size()), reinterpret_cast<BYTE*>(const_cast<char*>(plain.data()))};
-    DATA_BLOB out{};
-    const BOOL done = unprotect ? CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)
-                                : CryptProtectData(&in, L"CamelPlayer Server tokens", nullptr, nullptr, nullptr,
-                                                   CRYPTPROTECT_UI_FORBIDDEN, &out);
-    if (!done) throw std::runtime_error("DPAPI failed: " + std::to_string(GetLastError()));
-    std::string result(reinterpret_cast<const char*>(out.pbData), out.cbData);
-    SecureZeroMemory(out.pbData, out.cbData);
-    LocalFree(out.pbData);
-    return result;
-}
-
-} // namespace
 
 ServerTokens::ServerTokens(std::filesystem::path file) : file_(std::move(file)) {
     std::error_code ec;
@@ -38,7 +20,7 @@ ServerTokens::ServerTokens(std::filesystem::path file) : file_(std::move(file)) 
     try {
         std::ifstream in(file_, std::ios::binary);
         const std::string sealed{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-        tokens_ = nlohmann::json::parse(protect(sealed, true)).get<std::map<std::string, std::string>>();
+        tokens_ = nlohmann::json::parse(platform::openedForThisUser(sealed)).get<std::map<std::string, std::string>>();
     } catch (const std::exception& e) {
         log::warn("Server tokens cannot be read: %s", e.what());
         tokens_.clear();
@@ -46,7 +28,7 @@ ServerTokens::ServerTokens(std::filesystem::path file) : file_(std::move(file)) 
 }
 
 void ServerTokens::save() const {
-    const auto sealed = protect(nlohmann::json(tokens_).dump(), false);
+    const auto sealed = platform::sealedForThisUser(nlohmann::json(tokens_).dump(), "CamelPlayer Server tokens");
     const auto partial = std::filesystem::path(file_).concat(L".tmp");
     {
         std::ofstream out(partial, std::ios::binary | std::ios::trunc);

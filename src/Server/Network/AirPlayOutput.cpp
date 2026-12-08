@@ -4,9 +4,6 @@
 
 #include "Server/Network/AirPlayOutput.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -22,12 +19,10 @@
 #include <thread>
 #include <vector>
 
+#include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
 #include "Server/Network/AirPlay2.h"
 #include "Server/Network/Rtsp.h"
-#include "Server/Network/SocketWait.h"
-
-#pragma comment(lib, "ws2_32.lib")
 
 namespace camel::server {
 
@@ -97,7 +92,7 @@ struct TrackNotice {
 
 // Where a speaker takes its packets.
 struct Destination {
-    sockaddr_in audio{}, control{};
+    platform::Endpoint audio, control;
     std::string key; // an AirPlay 2 stream's, under which its packets are sealed; empty for AirPlay 1
 };
 
@@ -133,19 +128,10 @@ struct Target {
     uint64_t sealed = 0;                       // the packets sealed for it, each sealed with the next nonce
 };
 
-bool sameAddress(const sockaddr_in& a, const sockaddr_in& b) {
-    return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port;
-}
-
-SOCKET boundUdp(uint16_t& port) {
-    const SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    if (bind(udp, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
-        log::warn("AirPlay: cannot open a UDP port (%d)", WSAGetLastError());
-    int length = sizeof(address);
-    getsockname(udp, reinterpret_cast<sockaddr*>(&address), &length);
-    port = ntohs(address.sin_port);
+platform::Socket boundUdp(uint16_t& port) {
+    const platform::Socket udp = platform::openUdp();
+    if (const auto refused = platform::bindTo(udp, {})) log::warn("AirPlay: cannot open a UDP port (%u)", *refused);
+    port = platform::boundTo(udp).value_or(platform::Endpoint{}).port;
     return udp;
 }
 
@@ -208,9 +194,9 @@ public:
             std::scoped_lock lock(rtspMutex_);
             endSession();
         }
-        closesocket(audio_);
-        closesocket(control_);
-        closesocket(timing_);
+        platform::closeSocket(audio_);
+        platform::closeSocket(control_);
+        platform::closeSocket(timing_);
     }
     AirPlayOutput(const AirPlayOutput&) = delete;
     AirPlayOutput& operator=(const AirPlayOutput&) = delete;
@@ -341,9 +327,8 @@ private:
         for (const auto& member : members_) {
             latency = std::max(latency, member.latency);
             for (const auto& destination : member.destinations) {
-                const auto was = std::ranges::find_if(targets_, [&](const Target& t) {
-                    return t.member == member.id && sameAddress(t.destination.audio, destination.audio);
-                });
+                const auto was = std::ranges::find_if(
+                    targets_, [&](const Target& t) { return t.member == member.id && t.destination.audio == destination.audio; });
                 Target target = was == targets_.end() ? Target{member.id, destination} : *was;
                 target.channels = member.channels;
                 added |= was == targets_.end();
@@ -445,12 +430,8 @@ private:
         }
     }
 
-    static sockaddr_in addressOf(const std::string& speaker, uint16_t port) {
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        inet_pton(AF_INET, speaker.c_str(), &address.sin_addr);
-        address.sin_port = htons(port);
-        return address;
+    static platform::Endpoint addressOf(const std::string& speaker, uint16_t port) {
+        return {platform::ipv4FromText(speaker).value_or(platform::Ipv4{}), port};
     }
 
     int64_t nextConnectionId() {
@@ -464,13 +445,7 @@ private:
         const uint16_t server = portIn(transport->second, "server_port=");
         const uint16_t control = portIn(transport->second, "control_port=");
         if (!server) throw Error(ErrorCode::DriverError, "the receiver gave no ports");
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        inet_pton(AF_INET, speaker.c_str(), &address.sin_addr);
-        Destination destination{address, address};
-        destination.audio.sin_port = htons(server);
-        destination.control.sin_port = htons(control ? control : server);
-        return destination;
+        return {addressOf(speaker, server), addressOf(speaker, control ? control : server), {}};
     }
 
     std::string rtpInfo() {
@@ -685,21 +660,18 @@ private:
 
     void answerTiming() {
         std::array<char, 64> buffer{};
-        sockaddr_in from{};
-        int length = sizeof(from);
-        const int got = recvfrom(timing_, buffer.data(), int(buffer.size()), 0, reinterpret_cast<sockaddr*>(&from), &length);
+        platform::Endpoint from;
+        const int got = platform::receiveFrom(timing_, buffer.data(), buffer.size(), from);
         if (got <= 0) return;
         const uint64_t received = ntpNow();
         const auto reply = timingReply(std::string_view(buffer.data(), size_t(got)), received, ntpNow());
-        if (!reply.empty())
-            sendto(timing_, reply.data(), int(reply.size()), 0, reinterpret_cast<const sockaddr*>(&from), sizeof(from));
+        if (!reply.empty()) platform::sendTo(timing_, reply, from);
     }
 
     void answerResend() {
         std::array<char, 64> buffer{};
-        sockaddr_in from{};
-        int length = sizeof(from);
-        const int got = recvfrom(control_, buffer.data(), int(buffer.size()), 0, reinterpret_cast<sockaddr*>(&from), &length);
+        platform::Endpoint from;
+        const int got = platform::receiveFrom(control_, buffer.data(), buffer.size(), from);
         if (got <= 0) return;
         const auto request = parseResend(std::string_view(buffer.data(), size_t(got)));
         if (!request) return;
@@ -707,11 +679,10 @@ private:
         {
             std::scoped_lock lock(mutex_);
             // Only a speaker of the session, by its control port, else by its address alone.
-            auto asking =
-                std::ranges::find_if(targets_, [&](const Target& t) { return sameAddress(t.destination.control, from); });
+            auto asking = std::ranges::find_if(targets_, [&](const Target& t) { return t.destination.control == from; });
             if (asking == targets_.end())
-                asking = std::ranges::find_if(
-                    targets_, [&](const Target& t) { return t.destination.control.sin_addr.s_addr == from.sin_addr.s_addr; });
+                asking = std::ranges::find_if(targets_,
+                                              [&](const Target& t) { return t.destination.control.address == from.address; });
             if (asking == targets_.end()) return;
             // One pass over what was sent, which is never more than the history holds, however many a request names.
             const size_t count = std::min<size_t>(request->count, history_.size());
@@ -721,19 +692,14 @@ private:
                         resendPacket(packet.sequence, packetFor(*asking, rtpPacket(packet.sequence, packet.rtpTime, ssrc_, false,
                                                                                    packet.frame(asking->channels)))));
         }
-        for (const auto& packet : answers)
-            sendto(control_, packet.data(), int(packet.size()), 0, reinterpret_cast<const sockaddr*>(&from), sizeof(from));
+        for (const auto& packet : answers) platform::sendTo(control_, packet, from);
     }
 
     void serviceLoop() {
         while (!stopping_) {
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(control_, &readable);
-            FD_SET(timing_, &readable);
-            if (waitReadable(readable, kPollSockets)) {
-                if (FD_ISSET(timing_, &readable)) answerTiming();
-                if (FD_ISSET(control_, &readable)) answerResend();
+            for (const platform::Socket from : platform::pollReadable({timing_, control_}, kPollSockets)) {
+                if (from == timing_) answerTiming();
+                if (from == control_) answerResend();
             }
         }
     }
@@ -768,17 +734,14 @@ private:
         return sealedRtpPacket(rtp, target.destination.key, target.sealed++);
     }
 
-    void sendTo(const sockaddr_in& target, const std::string& packet) const {
-        sendto(audio_, packet.data(), int(packet.size()), 0, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
-    }
+    void sendAudio(platform::Endpoint target, const std::string& packet) const { platform::sendTo(audio_, packet, target); }
 
     _Requires_lock_held_(mutex_) void sendSync(Clock::time_point now) {
         const uint32_t head = runRtp_ + uint32_t(framesDue(now));
         const uint64_t ntp = ntpNow();
         for (auto& target : targets_) {
             const auto packet = syncPacket(std::exchange(target.firstSync, false), head - kSyncLatency, ntp, head);
-            sendto(control_, packet.data(), int(packet.size()), 0, reinterpret_cast<const sockaddr*>(&target.destination.control),
-                   sizeof(target.destination.control));
+            platform::sendTo(control_, packet, target.destination.control);
         }
         nextSync_ = now + kSyncEvery;
     }
@@ -834,9 +797,9 @@ private:
         packet.rtpTime = rtpNext_;
         rtpNext_ += kFramesPerPacket;
         for (auto& target : targets_)
-            sendTo(target.destination.audio,
-                   packetFor(target, rtpPacket(packet.sequence, packet.rtpTime, ssrc_, std::exchange(target.firstPacket, false),
-                                               packet.frame(target.channels))));
+            sendAudio(target.destination.audio,
+                      packetFor(target, rtpPacket(packet.sequence, packet.rtpTime, ssrc_,
+                                                  std::exchange(target.firstPacket, false), packet.frame(target.channels))));
         sentSinceFlush_ = true;
         ++nextPacket_;
         return true;
@@ -861,11 +824,11 @@ private:
         moved_.notify_all();
     }
 
-    WinsockScope winsock_;
+    platform::SocketsInUse sockets_;
     AirPlayOutputOptions options_;
-    SOCKET audio_ = INVALID_SOCKET;
-    SOCKET control_ = INVALID_SOCKET;
-    SOCKET timing_ = INVALID_SOCKET;
+    platform::Socket audio_ = platform::kNoSocket;
+    platform::Socket control_ = platform::kNoSocket;
+    platform::Socket timing_ = platform::kNoSocket;
     uint16_t audioPort_ = 0, controlPort_ = 0, timingPort_ = 0;
     const std::string groupUuid_ = randomUuid(); // the AirPlay 2 receivers this output plays to, as one group
     std::chrono::system_clock::time_point systemStart_;

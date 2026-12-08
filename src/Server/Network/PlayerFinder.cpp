@@ -4,11 +4,6 @@
 
 #include "Server/Network/PlayerFinder.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <iphlpapi.h>
-#include <netioapi.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -16,13 +11,9 @@
 #include <mutex>
 #include <thread>
 
+#include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
-#include "Server/Network/LocalAddresses.h"
 #include "Server/Support/Http.h"
-#include "Server/Network/SocketWait.h"
-
-#pragma comment(lib, "ws2_32.lib")
-#pragma comment(lib, "iphlpapi.lib")
 
 namespace camel::server {
 
@@ -56,10 +47,10 @@ struct PlayerFinder::Impl {
         Clock::time_point seen;
     };
 
-    WinsockScope winsock;
+    platform::SocketsInUse sockets;
     FinderOptions options;
     std::function<void()> onChange;
-    SOCKET searcher = INVALID_SOCKET, listener = INVALID_SOCKET;
+    platform::Socket searcher = platform::kNoSocket, listener = platform::kNoSocket;
     uint16_t boundNotifyPort = 0;
     mutable std::mutex mutex;
     std::vector<Known> known;
@@ -71,66 +62,48 @@ struct PlayerFinder::Impl {
 
     // Players answer on this machine itself only when it is where they are looked for.
     bool loopback() const {
-        in_addr address{};
-        return inet_pton(AF_INET, options.searchHost.c_str(), &address) == 1 && (ntohl(address.s_addr) >> 24) == 127;
+        const auto address = platform::ipv4FromText(options.searchHost);
+        return address && address->isLoopback();
     }
 
     Impl(FinderOptions finderOptions, std::function<void()> changed)
         : options(std::move(finderOptions)), onChange(std::move(changed)) {
-        searcher = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        if (bind(searcher, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
-            log::warn("network players: cannot search (%d)", WSAGetLastError());
+        searcher = platform::openUdp();
+        if (const auto bindError = platform::bindTo(searcher, {})) log::warn("network players: cannot search (%u)", *bindError);
 
-        listener = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        const BOOL reuse = TRUE;
-        setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
-        address.sin_port = htons(options.notifyPort);
-        if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
-            log::warn("network players: cannot listen for announcements (%d)", WSAGetLastError());
-        int length = sizeof(address);
-        getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length);
-        boundNotifyPort = ntohs(address.sin_port);
+        listener = platform::openUdp();
+        platform::sharePort(listener);
+        if (const auto bindError = platform::bindTo(listener, {.port = options.notifyPort}))
+            log::warn("network players: cannot listen for announcements (%u)", *bindError);
+        boundNotifyPort = platform::boundTo(listener).value_or(platform::Endpoint{.port = options.notifyPort}).port;
         if (options.notifyPort != 0)
-            for (const auto& local : localAddresses()) {
-                ip_mreq group{};
-                inet_pton(AF_INET, options.searchHost.c_str(), &group.imr_multiaddr);
-                group.imr_interface = local;
-                setsockopt(listener, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&group), sizeof(group));
-            }
+            for (const auto local : platform::localAddresses()) platform::joinGroup(listener, searchAddress(), local);
         thread = std::thread([this] { run(); });
     }
 
     ~Impl() {
         stopping = true;
         thread.join();
-        closesocket(searcher);
-        closesocket(listener);
+        platform::closeSocket(searcher);
+        platform::closeSocket(listener);
     }
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
 
+    platform::Ipv4 searchAddress() const { return platform::ipv4FromText(options.searchHost).value_or(platform::Ipv4{}); }
+
     void sendSearch() {
-        sockaddr_in target{};
-        target.sin_family = AF_INET;
-        target.sin_port = htons(options.searchPort);
-        inet_pton(AF_INET, options.searchHost.c_str(), &target.sin_addr);
-        const auto send = [&] {
+        const auto address = searchAddress();
+        const auto searchOn = [&](uint16_t port) {
             for (const auto& request : upnp::searchRequests(options.searchHost, options.searchPort))
-                sendto(searcher, request.data(), int(request.size()), 0, reinterpret_cast<const sockaddr*>(&target),
-                       sizeof(target));
+                platform::sendTo(searcher, request, {address, port});
         };
-        send();
-        for (const uint16_t port : options.moreSearchPorts) {
-            target.sin_port = htons(port);
-            send();
-        }
-        target.sin_port = htons(options.searchPort);
-        if ((ntohl(target.sin_addr.s_addr) >> 28) != 0xE) return; // a test's unicast address
-        for (const auto& local : localAddresses()) {
-            setsockopt(searcher, IPPROTO_IP, IP_MULTICAST_IF, reinterpret_cast<const char*>(&local), sizeof(local));
-            send();
+        searchOn(options.searchPort);
+        for (const uint16_t port : options.moreSearchPorts) searchOn(port);
+        if (!address.isMulticast()) return; // a test's unicast address
+        for (const auto local : platform::localAddresses()) {
+            platform::multicastThrough(searcher, local);
+            searchOn(options.searchPort);
         }
     }
 
@@ -183,9 +156,9 @@ struct PlayerFinder::Impl {
         changed();
     }
 
-    void receive(SOCKET from) {
+    void receive(platform::Socket from) {
         char buffer[8192];
-        const int length = recv(from, buffer, sizeof(buffer), 0);
+        const int length = platform::receiveSome(from, buffer, sizeof(buffer));
         if (length <= 0) return;
         const auto message = upnp::parseSsdp(std::string_view(buffer, size_t(length)), loopback());
         if (!message) return;
@@ -241,13 +214,7 @@ struct PlayerFinder::Impl {
                 checkSilentPlayers();
                 nextSearch = Clock::now() + options.searchInterval;
             }
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(searcher, &readable);
-            FD_SET(listener, &readable);
-            if (!waitReadable(readable, kPollSockets)) continue;
-            if (FD_ISSET(searcher, &readable)) receive(searcher);
-            if (FD_ISSET(listener, &readable)) receive(listener);
+            for (const platform::Socket from : platform::pollReadable({searcher, listener}, kPollSockets)) receive(from);
         }
     }
 };
@@ -257,14 +224,12 @@ std::string arpMacOf(const std::string& location) {
     if (start == std::string::npos) return {};
     const std::string rest = location.substr(start + 3);
     const std::string host = rest.substr(0, rest.find_first_of(":/"));
-    MIB_IPNET_ROW2 row{};
-    row.Address.si_family = AF_INET;
-    if (inet_pton(AF_INET, host.c_str(), &row.Address.Ipv4.sin_addr) != 1) return {};
-    if (ResolveIpNetEntry2(&row, nullptr) != NO_ERROR || !row.PhysicalAddressLength) return {};
+    const auto address = platform::ipv4FromText(host);
+    if (!address) return {};
     std::string mac;
-    for (ULONG i = 0; i < row.PhysicalAddressLength; ++i) {
+    for (const uint8_t byte : platform::hardwareAddressOf(*address)) {
         char part[4];
-        std::snprintf(part, sizeof(part), i ? ":%02x" : "%02x", row.PhysicalAddress[i]);
+        std::snprintf(part, sizeof(part), mac.empty() ? "%02x" : ":%02x", byte);
         mac += part;
     }
     return mac;
