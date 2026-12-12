@@ -36,6 +36,7 @@ pub(crate) struct Settings {
     pub impulse: Option<Arc<ImpulseResponse>>,
     /// The software volume in dB, 0 or less; negative infinity mutes.
     pub volume_db: f64,
+    pub mono: bool,
 }
 
 impl Settings {
@@ -242,9 +243,10 @@ pub(crate) fn analyze(settings: &Settings, rate: u32, channels: usize) -> Analys
     let eq_on = eq::acts(&settings.bands, rate_f);
     let crossfeed = settings.crossfeed.filter(|p| p.valid() && channels >= 2);
     let impulse = settings.impulse.as_ref().filter(|ir| ir.rate() == rate);
+    let mono = settings.mono && channels >= 2;
     if !eq_on && crossfeed.is_none() && impulse.is_none() {
         return Analysis {
-            active: false,
+            active: mono,
             preamp_db: 0.0,
         };
     }
@@ -308,6 +310,10 @@ pub(crate) fn analyze(settings: &Settings, rate: u32, channels: usize) -> Analys
             if let Some(stage) = stage {
                 chain = multiply(&stage, &chain);
             }
+        }
+        if mono {
+            let half = Complex::new(0.5, 0.0);
+            chain = multiply(&[[half, half], [half, half]], &chain);
         }
         for row in chain.iter().take(channels.min(2)) {
             peak = peak.max(row[0].norm() + row[1].norm());
@@ -405,6 +411,8 @@ pub(crate) struct Dsp {
     ramp_left: usize,
     started: bool,
     clipped: u64,
+    mono: f64,
+    mono_target: f64,
     // Replaced convolvers, freed on the next change rather than in the DSP stage.
     retired: Vec<Convolver>,
 }
@@ -429,6 +437,8 @@ impl Dsp {
             ramp_left: 0,
             started: false,
             clipped: 0,
+            mono: 0.0,
+            mono_target: 0.0,
             retired: Vec::with_capacity(4),
         }
     }
@@ -511,6 +521,14 @@ impl Dsp {
                 self.gain = target;
             }
         }
+        self.mono_target = if settings.mono && self.channels >= 2 {
+            1.0
+        } else {
+            0.0
+        };
+        if !started {
+            self.mono = self.mono_target;
+        }
         self.settings = settings;
         released
     }
@@ -523,6 +541,8 @@ impl Dsp {
             || self.reorder.is_some()
             || self.ramp_left > 0
             || self.gain != 1.0
+            || self.mono > 0.0
+            || self.mono_target > 0.0
     }
 
     /// Forgets the stream: filter state, tails and fades. The next frame starts a new stream.
@@ -535,6 +555,7 @@ impl Dsp {
         }
         self.gain = self.target_gain;
         self.ramp_left = 0;
+        self.mono = self.mono_target;
     }
 
     /// The frames after the input ends that still carry the chain's response.
@@ -595,6 +616,19 @@ impl Dsp {
                 NODE_EQ => self.eq.process(block, channels),
                 NODE_CROSSFEED => self.crossfeed.process(block, channels),
                 _ => self.convolution.process(block, channels),
+            }
+        }
+        if self.mono > 0.0 || self.mono_target > 0.0 {
+            let step = 1.0 / self.fade_frames() as f64;
+            for frame in block.chunks_exact_mut(channels) {
+                self.mono = if self.mono < self.mono_target {
+                    (self.mono + step).min(self.mono_target)
+                } else {
+                    (self.mono - step).max(self.mono_target)
+                };
+                let mean = (frame[0] + frame[1]) / 2.0;
+                frame[0] += (mean - frame[0]) * self.mono;
+                frame[1] += (mean - frame[1]) * self.mono;
             }
         }
         let half = (self.fade_frames() / 2).max(1) as f64;
@@ -786,6 +820,7 @@ mod tests {
             }),
             impulse: None,
             volume_db: 0.0,
+            mono: false,
         };
         let mut dsp = Dsp::new(48_000, 2);
         dsp.set(ordered(DEFAULT_ORDER));
@@ -821,6 +856,7 @@ mod tests {
                 crossfeed,
                 impulse: None,
                 volume_db: 0.0,
+                mono: false,
             });
             let mut samples: Vec<f64> = (0..9_600)
                 .flat_map(|i| [(i as f64 * 0.04).sin() * 0.3, 0.0])
@@ -847,6 +883,7 @@ mod tests {
             crossfeed,
             impulse: None,
             volume_db: 0.0,
+            mono: false,
         });
         let mut first = sine(500.0, 48_000.0, 0.5, 0..4800);
         dsp.process(&mut first);
@@ -856,6 +893,7 @@ mod tests {
             crossfeed,
             impulse: None,
             volume_db: 0.0,
+            mono: false,
         });
         let mut second = sine(500.0, 48_000.0, 0.5, 4800..9600);
         dsp.process(&mut second);
@@ -925,6 +963,67 @@ mod tests {
             order: DEFAULT_ORDER,
             ..Settings::default()
         });
+        let mut rest = sine(1000.0, 48_000.0, 0.5, 9600..14400);
+        dsp.process(&mut rest);
+        assert!(!dsp.active());
+    }
+
+    fn one_side(side: usize, frames: std::ops::Range<usize>) -> Vec<f64> {
+        let mut samples = sine(1000.0, 48_000.0, 0.5, frames);
+        for frame in samples.as_chunks_mut::<2>().0 {
+            frame[1 - side] = 0.0;
+        }
+        samples
+    }
+
+    #[test]
+    fn mono_sends_each_side_to_both_at_half_level_and_fades() {
+        let mono = Settings {
+            order: DEFAULT_ORDER,
+            mono: true,
+            ..Settings::default()
+        };
+        for side in 0..2 {
+            let mut dsp = Dsp::new(48_000, 2);
+            dsp.set(mono.clone());
+            assert!(dsp.active());
+            let source = one_side(side, 0..4800);
+            let mut mixed = source.clone();
+            dsp.process(&mut mixed);
+            for (out, input) in mixed
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .zip(source.as_chunks::<2>().0)
+            {
+                let want = (input[0] + input[1]) / 2.0;
+                assert!((out[0] - want).abs() < 1e-12 && (out[1] - want).abs() < 1e-12);
+            }
+        }
+        assert!(analyze(&mono, 48_000, 2).active);
+        assert_eq!(analyze(&mono, 48_000, 2).preamp_db, 0.0);
+        assert!(!analyze(&mono, 48_000, 1).active);
+
+        let mut dsp = Dsp::new(48_000, 2);
+        dsp.set(eq(&[]));
+        let mut first = one_side(0, 0..4800);
+        dsp.process(&mut first);
+        dsp.set(mono);
+        let mut second = one_side(0, 4800..9600);
+        dsp.process(&mut second);
+        let right: Vec<f64> = first
+            .iter()
+            .chain(&second)
+            .skip(1)
+            .step_by(2)
+            .copied()
+            .collect();
+        let largest_step = right
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f64::max);
+        assert!(largest_step < 0.1, "{largest_step}");
+        dsp.set(eq(&[]));
         let mut rest = sine(1000.0, 48_000.0, 0.5, 9600..14400);
         dsp.process(&mut rest);
         assert!(!dsp.active());

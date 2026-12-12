@@ -117,7 +117,7 @@ std::string partsReadBackOtherwise(const SettingsDto& sent, const SettingsDto& b
     part(sent.hqplayer == back.hqplayer, "hqplayer");
     part(sent.volume == back.volume, "volume");
     part(sent.eq == back.eq && sent.crossfeed == back.crossfeed && sent.convolution == back.convolution &&
-             sent.dspOrder == back.dspOrder && sent.replayGain == back.replayGain,
+             sent.dspOrder == back.dspOrder && sent.replayGain == back.replayGain && sent.mono == back.mono,
          "dsp");
     part(sent.crossfade == back.crossfade, "crossfade");
     part(sent.outputs.size() == back.outputs.size(), "outputs");

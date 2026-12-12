@@ -90,6 +90,7 @@ struct SettingsDto {
     CrossfeedSettings crossfeed;
     ConvolutionSettings convolution;
     audio::DspOrder dspOrder = audio::kDefaultDspOrder;
+    bool mono = false;
     VolumeSettings volume;
     ReplayGainSettings replayGain;
     CrossfadeSettings crossfade;

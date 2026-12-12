@@ -203,7 +203,7 @@ std::pair<uint32_t, double> crossfeedValues(const CrossfeedSettings& crossfeed) 
 }
 
 OutputDsp outputDsp(const Settings& s) {
-    OutputDsp dsp{s.eq, s.crossfeed, s.convolution, s.dspOrder, s.replayGain};
+    OutputDsp dsp{s.eq, s.crossfeed, s.convolution, s.dspOrder, s.replayGain, s.mono};
     dsp.eq.presets.clear();
     return dsp;
 }
@@ -216,6 +216,7 @@ void setOutputDsp(Settings& s, const OutputDsp& dsp) {
     s.convolution = dsp.convolution;
     s.dspOrder = dsp.dspOrder;
     s.replayGain = dsp.replayGain;
+    s.mono = dsp.mono;
 }
 
 ZoneChoices zoneChoices(const Settings& s) {
@@ -368,7 +369,8 @@ static json dspJson(const OutputDsp& d) {
             {"crossfeed", crossfeedJson(d.crossfeed)},
             {"convolution", convolutionJson(d.convolution)},
             {"order", dspOrderJson(d.dspOrder)},
-            {"replayGain", replayGainJson(d.replayGain)}};
+            {"replayGain", replayGainJson(d.replayGain)},
+            {"mono", d.mono}};
 }
 
 static OutputDsp dspFrom(const json& d) {
@@ -378,6 +380,7 @@ static OutputDsp dspFrom(const json& d) {
     if (d.contains("convolution") && d["convolution"].is_object()) readConvolution(d["convolution"], dsp.convolution);
     if (d.contains("order")) readDspOrder(d["order"], dsp.dspOrder);
     if (d.contains("replayGain") && d["replayGain"].is_object()) readReplayGain(d["replayGain"], dsp.replayGain);
+    dsp.mono = boolean(d, "mono", false);
     return dsp;
 }
 
@@ -840,6 +843,7 @@ std::string toJson(const Settings& s) {
     j["eq"]["presets"] = presets;
     j["crossfeed"] = crossfeedJson(s.crossfeed);
     j["convolution"] = convolutionJson(s.convolution);
+    j["mono"] = s.mono;
     j["volume"] = {{"mode", volumeModeId(s.volume.mode)}, {"db", s.volume.db}, {"muted", s.volume.muted}};
     j["replayGain"] = replayGainJson(s.replayGain);
     j["crossfade"] = crossfadeJson(s.crossfade);
@@ -998,6 +1002,7 @@ Settings fromJson(const std::string& text) {
     }
     if (j.contains("crossfeed") && j["crossfeed"].is_object()) readCrossfeed(j["crossfeed"], s.crossfeed);
     if (j.contains("convolution") && j["convolution"].is_object()) readConvolution(j["convolution"], s.convolution);
+    s.mono = boolean(j, "mono", false);
     if (j.contains("volume") && j["volume"].is_object()) {
         const json& v = j["volume"];
         s.volume.mode = volumeModeFromId(str(v, "mode", "fixed"));

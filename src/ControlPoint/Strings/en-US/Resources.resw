@@ -792,8 +792,8 @@ Details: {0}</value></data>
   <data name="Eq_ImportDropped" xml:space="preserve"><value>Lines {0} were left out: their values are not numbers the EQ can use.</value></data>
   <data name="Eq_ImportFailed" xml:space="preserve"><value>The file has no filters CamelPlayer can read. Choose an Equalizer APO configuration or an AutoEq ParametricEQ.txt file.</value></data>
   <data name="SignalPath_Eq" xml:space="preserve"><value>Parametric EQ</value></data>
-  <data name="Dsp_Button.ToolTipService.ToolTip" xml:space="preserve"><value>DSP: ReplayGain, equalizer, crossfeed and convolution</value></data>
-  <data name="Dsp_Button.AutomationProperties.Name" xml:space="preserve"><value>DSP: ReplayGain, equalizer, crossfeed and convolution</value></data>
+  <data name="Dsp_Button.ToolTipService.ToolTip" xml:space="preserve"><value>DSP: ReplayGain, equalizer, crossfeed, convolution and mono</value></data>
+  <data name="Dsp_Button.AutomationProperties.Name" xml:space="preserve"><value>DSP: ReplayGain, equalizer, crossfeed, convolution and mono</value></data>
   <data name="Dsp_Off" xml:space="preserve"><value>Every DSP node is off, so playback stays bit-perfect.</value></data>
   <data name="Dsp_Flat" xml:space="preserve"><value>Nothing in the chain changes the signal now, so playback stays bit-perfect.</value></data>
   <data name="Dsp_Headroom" xml:space="preserve"><value>Automatic preamp for the whole chain: −{0} dB, so nothing clips.</value></data>
@@ -806,7 +806,7 @@ Details: {0}</value></data>
   <data name="Dsp_MenuSettings" xml:space="preserve"><value>DSP settings…</value></data>
   <data name="Dsp_ForOutput" xml:space="preserve"><value>For {0}, the output in use. Each output keeps its own.</value></data>
   <data name="Dsp_MenuForOutput" xml:space="preserve"><value>For {0}</value></data>
-  <data name="Dsp_ButtonForOutput" xml:space="preserve"><value>DSP for {0}: ReplayGain, equalizer, crossfeed and convolution</value></data>
+  <data name="Dsp_ButtonForOutput" xml:space="preserve"><value>DSP for {0}: ReplayGain, equalizer, crossfeed, convolution and mono</value></data>
   <data name="Dsp_ButtonActive" xml:space="preserve"><value>{0}. Changing the signal now</value></data>
   <data name="Output_Dsp" xml:space="preserve"><value>DSP</value></data>
   <data name="Output_DspNone" xml:space="preserve"><value>All off</value></data>
@@ -844,6 +844,12 @@ Details: {0}</value></data>
   <data name="Convolution_FileTypes" xml:space="preserve"><value>Impulse response (*.wav, *.zip)</value></data>
   <data name="SignalPath_Crossfeed" xml:space="preserve"><value>Crossfeed</value></data>
   <data name="SignalPath_Convolution" xml:space="preserve"><value>Convolution</value></data>
+  <data name="Dsp_NodeMono" xml:space="preserve"><value>Mono</value></data>
+  <data name="SignalPath_Mono" xml:space="preserve"><value>Mono</value></data>
+  <data name="Settings_Mono.Header" xml:space="preserve"><value>Mono</value></data>
+  <data name="Settings_Mono.OnContent" xml:space="preserve"><value>Both ears hear both channels (for hearing on one side)</value></data>
+  <data name="Settings_Mono.OffContent" xml:space="preserve"><value>Both ears hear both channels (for hearing on one side)</value></data>
+  <data name="Settings_MonoNote.Text" xml:space="preserve"><value>Mixes left and right into one and sends it to both channels after the rest of the DSP, at half of each so nothing clips. Unlike Windows' own Mono audio, it works in exclusive mode, with ASIO and KS, and on network players, AirPlay and HQPlayer. A DSD source is mixed only while DSP on DSD sources is on. Each output keeps its own setting; Copy DSP from, in an output's settings, gives it to another.</value></data>
   <data name="Settings_Volume.Text" xml:space="preserve"><value>Volume</value></data>
   <data name="Settings_VolumeMode.Header" xml:space="preserve"><value>Volume control</value></data>
   <data name="Settings_VolumeFixed.Content" xml:space="preserve"><value>Fixed (bit-perfect)</value></data>
@@ -869,7 +875,7 @@ Details: {0}</value></data>
   <data name="SignalPath_ReplayGain" xml:space="preserve"><value>ReplayGain</value></data>
   <data name="SignalPath_Volume" xml:space="preserve"><value>Volume</value></data>
   <data name="SignalPath_Muted" xml:space="preserve"><value>Muted</value></data>
-  <data name="Dsp_OffLevelled" xml:space="preserve"><value>EQ, crossfeed and convolution are off; the software volume or ReplayGain can still change the level.</value></data>
+  <data name="Dsp_OffLevelled" xml:space="preserve"><value>EQ, crossfeed, convolution and mono are off; the software volume or ReplayGain can still change the level.</value></data>
   <data name="Dsp_FlatLevelled" xml:space="preserve"><value>Nothing in the chain changes the signal now; the software volume or ReplayGain can still change the level.</value></data>
   <data name="Settings_Crossfade.Text" xml:space="preserve"><value>Crossfade</value></data>
   <data name="Settings_CrossfadeSwitch.OnContent" xml:space="preserve"><value>Overlap tracks as they change</value></data>

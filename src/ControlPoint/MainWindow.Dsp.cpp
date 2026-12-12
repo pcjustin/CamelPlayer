@@ -411,6 +411,7 @@ void MainWindow::showDsp() {
     ConvolutionSwitch().IsEnabled(hasFile);
     ConvolutionRemoveButton().IsEnabled(hasFile);
     ConvolutionFileText().Text(hasFile ? ui::utf8(settings_.convolution.file) : tr(L"Convolution_NoFile"));
+    MonoSwitch().IsOn(settings_.mono);
     populating_ = wasPopulating;
     showDspOrder();
     showEq();
@@ -468,9 +469,10 @@ void MainWindow::showDspOrder() {
 
 void MainWindow::showDspSummary() {
     const uint32_t rate = eqRate();
-    const auto chain = camel::audio::dspChain(settings_.eq, settings_.crossfeed, settings_.convolution, settings_.dspOrder,
-                                              impulseRate_ == rate ? impulse_ : nullptr);
-    const bool anyOn = settings_.eq.enabled || settings_.crossfeed.enabled ||
+    auto chain = camel::audio::dspChain(settings_.eq, settings_.crossfeed, settings_.convolution, settings_.dspOrder,
+                                        impulseRate_ == rate ? impulse_ : nullptr);
+    chain.mono = settings_.mono;
+    const bool anyOn = settings_.eq.enabled || settings_.crossfeed.enabled || settings_.mono ||
                        (settings_.convolution.enabled && !settings_.convolution.file.empty());
     const auto analysis = camel::audio::analyzeDsp(chain, rate);
     // The software volume and ReplayGain change the level whatever the chain does.
@@ -521,6 +523,13 @@ winrt::fire_and_forget MainWindow::loadConvolution() {
 void MainWindow::OnDspRestoreOrderClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     settings_.dspOrder = camel::audio::kDefaultDspOrder;
     showDspOrder();
+    showDspSummary();
+    settingsChanged();
+}
+
+void MainWindow::OnMonoToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    if (populating_) return;
+    settings_.mono = MonoSwitch().IsOn();
     showDspSummary();
     settingsChanged();
 }
@@ -635,8 +644,11 @@ void MainWindow::OnDspMenuOpening(Windows::Foundation::IInspectable const&, Wind
                    !settings_.convolution.file.empty(),
                    [this] { settings_.convolution.enabled = !settings_.convolution.enabled; });
             break;
+        case camel::audio::DspNode::Mono:
+            break;
         }
     }
+    toggle(camel::audio::DspNode::Mono, settings_.mono, true, [this] { settings_.mono = !settings_.mono; });
     MenuFlyoutSubItem replayGain;
     replayGain.Text(tr(L"Settings_ReplayGain/Text"));
     constexpr const wchar_t* kModes[] = {L"Settings_ReplayGainOff/Content", L"Settings_ReplayGainTrack/Content",

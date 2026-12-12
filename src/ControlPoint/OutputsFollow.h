@@ -29,6 +29,7 @@ inline OutputsRefill followServerOutputs(camel::server::SettingsDto& target, con
         target.convolution = server.convolution;
         target.dspOrder = server.dspOrder;
         target.replayGain = server.replayGain;
+        target.mono = server.mono;
     }
     target.outputs = server.outputs;
     target.followedDefault = server.followedDefault;

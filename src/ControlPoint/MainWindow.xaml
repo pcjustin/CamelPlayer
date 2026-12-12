@@ -567,6 +567,9 @@
                                 <TextBlock x:Name="ConvolutionFileText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 <TextBlock x:Name="ConvolutionInfoText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <TextBlock x:Name="ConvolutionNote" x:Uid="Settings_ConvolutionNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                                <ToggleSwitch x:Name="MonoSwitch" x:Uid="Settings_Mono" Margin="0,8,0,0" Toggled="OnMonoToggled" />
+                                <TextBlock x:Name="MonoNote" x:Uid="Settings_MonoNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                         </Border>
 

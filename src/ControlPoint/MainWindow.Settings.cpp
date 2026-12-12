@@ -491,6 +491,7 @@ void MainWindow::readSettingsFromUi() {
     if (eqEditor_) settings_.eq.bands = eqEditor_->settings().bands;
     settings_.crossfeed.enabled = CrossfeedSwitch().IsOn();
     settings_.convolution.enabled = ConvolutionSwitch().IsOn();
+    settings_.mono = MonoSwitch().IsOn();
     settings_.volume.mode = chosenVolumeMode();
     settings_.volume.db = std::round(VolumeSlider().Value() * 2) / 2;
     auto& rg = settings_.replayGain;

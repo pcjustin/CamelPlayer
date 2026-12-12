@@ -200,6 +200,7 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnCrossfeedValueChanged(Microsoft::UI::Xaml::Controls::NumberBox const&,
                                  Microsoft::UI::Xaml::Controls::NumberBoxValueChangedEventArgs const&);
     void OnConvolutionToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnMonoToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnConvolutionChooseClick(Windows::Foundation::IInspectable const&,
                                                     Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnConvolutionRemoveClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);

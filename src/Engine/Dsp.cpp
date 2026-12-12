@@ -24,7 +24,9 @@ CamelDspV1 DspChain::abi() const {
             bands.data(),
             crossfeed ? &*crossfeed : nullptr,
             impulse.get(),
-            volumeDb};
+            volumeDb,
+            mono ? 1u : 0u,
+            0};
 }
 
 DspChain dspChain(const EqSettings& eq, const CrossfeedSettings& crossfeed, const ConvolutionSettings& convolution,
@@ -43,6 +45,7 @@ DspChain dspChain(const EqSettings& eq, const CrossfeedSettings& crossfeed, cons
 DspChain dspChain(const Settings& settings, Impulse impulse) {
     auto chain = dspChain(settings.eq, settings.crossfeed, settings.convolution, settings.dspOrder, std::move(impulse));
     chain.volumeDb = volumeDb(settings.volume);
+    chain.mono = settings.mono;
     return chain;
 }
 
@@ -81,6 +84,7 @@ std::vector<DspNode> actingNodes(const DspChain& chain, uint32_t rateHz, uint32_
         }
         if (acts) nodes.push_back(node);
     }
+    if (chain.mono && channels >= 2) nodes.push_back(DspNode::Mono);
     return nodes;
 }
 

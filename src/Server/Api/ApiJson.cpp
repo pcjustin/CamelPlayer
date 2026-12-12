@@ -154,8 +154,8 @@ constexpr Names<DsdPath, 4> kDsdPaths = {
     {DsdPath::None, "none"}, {DsdPath::Native, "native"}, {DsdPath::Dop, "dop"}, {DsdPath::Pcm, "pcm"}};
 constexpr Names<FadeSkip, 4> kFadeSkips = {
     {FadeSkip::None, "none"}, {FadeSkip::RawDsd, "rawDsd"}, {FadeSkip::Format, "format"}, {FadeSkip::NoPreload, "noPreload"}};
-constexpr Names<DspNode, 3> kDspNodes = {
-    {DspNode::Eq, "eq"}, {DspNode::Crossfeed, "crossfeed"}, {DspNode::Convolution, "convolution"}};
+constexpr Names<DspNode, 4> kDspNodes = {
+    {DspNode::Eq, "eq"}, {DspNode::Crossfeed, "crossfeed"}, {DspNode::Convolution, "convolution"}, {DspNode::Mono, "mono"}};
 
 Backend backendFrom(const json& v) {
     Backend b{};

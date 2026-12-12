@@ -28,6 +28,7 @@ struct DspChain {
     std::optional<CamelCrossfeedV1> crossfeed;
     Impulse impulse;
     double volumeDb = 0.0; // negative infinity mutes
+    bool mono = false;
     // Points into this chain, which must outlive its use.
     CamelDspV1 abi() const;
 };

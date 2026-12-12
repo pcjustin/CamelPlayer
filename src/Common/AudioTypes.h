@@ -85,7 +85,7 @@ inline uint64_t secondsToFrames(double seconds, uint32_t rate) {
 }
 
 // The DSP nodes whose order the user sets (docs/Plan.md §5.9), EQ -> crossfeed -> convolution by default.
-enum class DspNode : uint8_t { Eq = 1, Crossfeed, Convolution };
+enum class DspNode : uint8_t { Eq = 1, Crossfeed, Convolution, Mono };
 using DspOrder = std::array<DspNode, 3>;
 inline constexpr DspOrder kDefaultDspOrder{DspNode::Eq, DspNode::Crossfeed, DspNode::Convolution};
 

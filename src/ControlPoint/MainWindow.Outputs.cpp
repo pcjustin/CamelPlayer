@@ -85,6 +85,10 @@ hstring dspSummary(const camel::server::SettingsDto& p) {
         if (!text.empty()) text += L" → ";
         text += tr(dspNodeKey(node));
     }
+    if (p.mono) {
+        if (!text.empty()) text += L" → ";
+        text += tr(dspNodeKey(DspNode::Mono));
+    }
     if (p.replayGain.mode != camel::ReplayGainMode::Off) {
         constexpr const wchar_t* kModes[] = {L"Settings_ReplayGainOff/Content", L"Settings_ReplayGainTrack/Content",
                                              L"Settings_ReplayGainAlbum/Content", L"Settings_ReplayGainAuto/Content"};

@@ -1134,6 +1134,7 @@ OutputDsp someDsp() {
     dsp.replayGain.mode = ReplayGainMode::Album;
     dsp.replayGain.preampDb = 3.0;
     dsp.replayGain.preventClipping = false;
+    dsp.mono = true;
     return dsp;
 }
 
@@ -1152,6 +1153,7 @@ TEST(OutputDspTest, EachOutputKeepsItsOwnAndAChangeReachesOnlyTheOneInUse) {
 
     selectOutput(s, Backend::Wasapi, "w-dave", catalog());
     EXPECT_EQ(outputDsp(s), someDsp());
+    EXPECT_EQ(saved(fromJson(toJson(s)), Backend::Wasapi, "w-dave")->dsp, someDsp());
     selectOutput(s, Backend::Asio, "a-dave", catalog());
     EXPECT_TRUE(s.crossfeed.enabled);
     EXPECT_FALSE(s.eq.enabled);

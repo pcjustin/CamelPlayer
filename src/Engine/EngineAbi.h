@@ -290,6 +290,8 @@ typedef struct CamelDspV1 {
     const CamelCrossfeedV1* crossfeed;
     const CamelImpulse* impulse;
     double volume_db; // the software volume, 0 or less; negative infinity mutes
+    uint32_t mono;
+    uint32_t reserved;
 } CamelDspV1;
 
 // What a DSP setting does at a rate: whether it changes the signal, and the chain's preamp (0 dB or less).

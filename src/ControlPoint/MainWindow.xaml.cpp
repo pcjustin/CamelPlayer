@@ -75,6 +75,8 @@ const wchar_t* dspNodeKey(DspNode node) {
         return L"Dsp_NodeEq";
     case DspNode::Crossfeed:
         return L"Dsp_NodeCrossfeed";
+    case DspNode::Mono:
+        return L"Dsp_NodeMono";
     default:
         return L"Dsp_NodeConvolution";
     }
@@ -417,8 +419,8 @@ void MainWindow::InitializeComponent() {
     setButtonTip(ShuffleButton(), L"Tip_Shuffle");
     setButtonTip(RepeatButton(), L"Tip_RepeatOff");
     setButtonTip(QueueToggleButton(), L"Tip_Queue");
-    for (const TextBlock& note :
-         {VolumeNote(), ReplayGainNote(), CrossfadeNote(), DspOrderNote(), EqNote(), CrossfeedNote(), ConvolutionNote()})
+    for (const TextBlock& note : {VolumeNote(), ReplayGainNote(), CrossfadeNote(), DspOrderNote(), EqNote(), CrossfeedNote(),
+                                  ConvolutionNote(), MonoNote()})
         foldNote(note);
     wrapNotes(SettingsScroller().Content().as<UIElement>());
 
@@ -1201,6 +1203,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
             for (const auto node : plan.dsp)
                 add(tr(node == DspNode::Eq          ? L"SignalPath_Eq"
                        : node == DspNode::Crossfeed ? L"SignalPath_Crossfeed"
+                       : node == DspNode::Mono      ? L"SignalPath_Mono"
                                                     : L"SignalPath_Convolution"),
                     {}, PathState::Processed);
             if (plan.muted) {

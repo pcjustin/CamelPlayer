@@ -115,13 +115,16 @@ TEST(DspSettings, CrossfeedConvolutionAndOrderRoundTripAndFallBack) {
     EXPECT_FALSE(defaults.crossfeed.enabled);
     EXPECT_FALSE(defaults.convolution.enabled);
     EXPECT_EQ(defaults.dspOrder, kDefaultDspOrder);
+    EXPECT_FALSE(defaults.mono);
     EXPECT_EQ(crossfeedValues(defaults.crossfeed), std::make_pair(700u, 4.5));
 
     Settings settings;
     settings.crossfeed = {true, CrossfeedPreset::Custom, 1234, 7.5};
     settings.convolution = {true, "D:\\Room\\Filters 48k.zip"};
     settings.dspOrder = {DspNode::Convolution, DspNode::Eq, DspNode::Crossfeed};
+    settings.mono = true;
     const auto back = fromJson(toJson(settings));
+    EXPECT_TRUE(back.mono);
     EXPECT_EQ(back.crossfeed, settings.crossfeed);
     EXPECT_EQ(back.convolution, settings.convolution);
     EXPECT_EQ(back.dspOrder, settings.dspOrder);
@@ -294,4 +297,19 @@ TEST(DspChain, TheActingNodesFollowTheOrderAndRawDsdHasNone) {
     settings.convolution.enabled = false;
     EXPECT_EQ(actingNodes(dspChain(settings, impulse), 44100, 2), std::vector{DspNode::Crossfeed});
     EXPECT_TRUE(actingNodes(dspChain(Settings{}, nullptr), 44100, 2).empty());
+}
+
+TEST(DspChain, MonoComesLastAndActsOnTwoChannelsAlone) {
+    Settings settings;
+    settings.mono = true;
+    const auto alone = dspChain(settings, nullptr);
+    EXPECT_EQ(actingNodes(alone, 44100, 2), std::vector{DspNode::Mono});
+    EXPECT_TRUE(actingNodes(alone, 44100, 1).empty());
+    const auto analysis = analyzeDsp(alone, 44100);
+    EXPECT_TRUE(analysis.active);
+    EXPECT_EQ(analysis.preampDb, 0.0);
+    settings.crossfeed.enabled = true;
+    EXPECT_EQ(actingNodes(dspChain(settings, nullptr), 44100, 2), (std::vector{DspNode::Crossfeed, DspNode::Mono}));
+    settings.mono = false;
+    EXPECT_EQ(actingNodes(dspChain(settings, nullptr), 44100, 2), std::vector{DspNode::Crossfeed});
 }

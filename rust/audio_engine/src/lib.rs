@@ -365,6 +365,8 @@ pub struct CamelDspV1 {
     pub impulse: *const CamelImpulse,
     /// The software volume in dB, 0 or less; negative infinity mutes.
     pub volume_db: f64,
+    pub mono: u32,
+    pub reserved: u32,
 }
 
 /// What a DSP setting does at a rate: `active` 1 when it changes the signal, and the chain's preamp (0 or less).
@@ -3104,6 +3106,7 @@ unsafe fn dsp_settings(dsp: *const CamelDspV1) -> Result<dsp::Settings, i32> {
         crossfeed,
         impulse: (!dsp.impulse.is_null()).then(|| (*dsp.impulse).0.clone()),
         volume_db: dsp.volume_db,
+        mono: dsp.mono != 0,
     })
 }
 
@@ -3735,6 +3738,8 @@ mod tests {
             crossfeed: crossfeed.map_or(ptr::null(), |c| c as *const _),
             impulse,
             volume_db: 0.0,
+            mono: 0,
+            reserved: 0,
         }
     }
 
@@ -5534,7 +5539,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<CamelDspSummaryV1>(), 24);
         assert_eq!(std::mem::size_of::<CamelCrossfeedV1>(), 24);
         assert_eq!(std::mem::size_of::<CamelImpulseResponseV1>(), 32);
-        assert_eq!(std::mem::size_of::<CamelDspV1>(), 56);
+        assert_eq!(std::mem::size_of::<CamelDspV1>(), 64);
+        assert_eq!(std::mem::offset_of!(CamelDspV1, mono), 56);
         assert_eq!(std::mem::offset_of!(CamelDspV1, bands), 24);
         assert_eq!(std::mem::offset_of!(CamelEqBandV1, frequency_hz), 24);
         assert_eq!(std::mem::offset_of!(CamelAudioFormatV1, channel_mask), 32);

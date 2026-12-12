@@ -792,8 +792,8 @@
   <data name="Eq_ImportDropped" xml:space="preserve"><value>第 {0} 行已略過：數值不是等化器能使用的數字。</value></data>
   <data name="Eq_ImportFailed" xml:space="preserve"><value>檔案裡沒有 CamelPlayer 能讀取的濾波器。請選擇 Equalizer APO 設定檔或 AutoEq 的 ParametricEQ.txt。</value></data>
   <data name="SignalPath_Eq" xml:space="preserve"><value>參數式等化器</value></data>
-  <data name="Dsp_Button.ToolTipService.ToolTip" xml:space="preserve"><value>DSP：ReplayGain、等化器、Crossfeed 與卷積</value></data>
-  <data name="Dsp_Button.AutomationProperties.Name" xml:space="preserve"><value>DSP：ReplayGain、等化器、Crossfeed 與卷積</value></data>
+  <data name="Dsp_Button.ToolTipService.ToolTip" xml:space="preserve"><value>DSP：ReplayGain、等化器、Crossfeed、卷積與單聲道</value></data>
+  <data name="Dsp_Button.AutomationProperties.Name" xml:space="preserve"><value>DSP：ReplayGain、等化器、Crossfeed、卷積與單聲道</value></data>
   <data name="Dsp_Off" xml:space="preserve"><value>所有 DSP 都已關閉，播放維持 bit-perfect。</value></data>
   <data name="Dsp_Flat" xml:space="preserve"><value>目前沒有任何處理改變訊號，播放維持 bit-perfect。</value></data>
   <data name="Dsp_Headroom" xml:space="preserve"><value>整條 DSP 鏈的自動前級增益：−{0} dB，避免削波。</value></data>
@@ -806,7 +806,7 @@
   <data name="Dsp_MenuSettings" xml:space="preserve"><value>DSP 設定…</value></data>
   <data name="Dsp_ForOutput" xml:space="preserve"><value>設定的是使用中的輸出「{0}」，每個輸出各有自己的一組。</value></data>
   <data name="Dsp_MenuForOutput" xml:space="preserve"><value>用於 {0}</value></data>
-  <data name="Dsp_ButtonForOutput" xml:space="preserve"><value>用於 {0} 的 DSP：ReplayGain、等化器、Crossfeed 與卷積</value></data>
+  <data name="Dsp_ButtonForOutput" xml:space="preserve"><value>用於 {0} 的 DSP：ReplayGain、等化器、Crossfeed、卷積與單聲道</value></data>
   <data name="Dsp_ButtonActive" xml:space="preserve"><value>{0}。目前正在改變訊號</value></data>
   <data name="Output_Dsp" xml:space="preserve"><value>DSP</value></data>
   <data name="Output_DspNone" xml:space="preserve"><value>全部關閉</value></data>
@@ -844,6 +844,12 @@
   <data name="Convolution_FileTypes" xml:space="preserve"><value>IR 檔案 (*.wav, *.zip)</value></data>
   <data name="SignalPath_Crossfeed" xml:space="preserve"><value>Crossfeed</value></data>
   <data name="SignalPath_Convolution" xml:space="preserve"><value>卷積</value></data>
+  <data name="Dsp_NodeMono" xml:space="preserve"><value>單聲道</value></data>
+  <data name="SignalPath_Mono" xml:space="preserve"><value>單聲道</value></data>
+  <data name="Settings_Mono.Header" xml:space="preserve"><value>單聲道</value></data>
+  <data name="Settings_Mono.OnContent" xml:space="preserve"><value>兩耳都聽到左右聲道（單耳聽力用）</value></data>
+  <data name="Settings_Mono.OffContent" xml:space="preserve"><value>兩耳都聽到左右聲道（單耳聽力用）</value></data>
+  <data name="Settings_MonoNote.Text" xml:space="preserve"><value>在其他 DSP 之後把左右聲道混成一個，送到兩個聲道；左右各取一半，不會破音。和 Windows 內建的「單聲道音訊」不同，獨佔模式、ASIO、KS、網路播放器、AirPlay 和 HQPlayer 也有效。DSD 來源只有在開啟「DSD 來源也套用 DSP」時才會混音。每個輸出各自保存這個設定；輸出設定裡的「從其他輸出複製 DSP」可以套用到其他輸出。</value></data>
   <data name="Settings_Volume.Text" xml:space="preserve"><value>音量</value></data>
   <data name="Settings_VolumeMode.Header" xml:space="preserve"><value>音量控制</value></data>
   <data name="Settings_VolumeFixed.Content" xml:space="preserve"><value>固定（bit-perfect）</value></data>
@@ -869,7 +875,7 @@
   <data name="SignalPath_ReplayGain" xml:space="preserve"><value>ReplayGain</value></data>
   <data name="SignalPath_Volume" xml:space="preserve"><value>音量</value></data>
   <data name="SignalPath_Muted" xml:space="preserve"><value>靜音</value></data>
-  <data name="Dsp_OffLevelled" xml:space="preserve"><value>等化器、Crossfeed 與卷積都已關閉；軟體音量或 ReplayGain 仍可能調整音量。</value></data>
+  <data name="Dsp_OffLevelled" xml:space="preserve"><value>等化器、Crossfeed、卷積與單聲道都已關閉；軟體音量或 ReplayGain 仍可能調整音量。</value></data>
   <data name="Dsp_FlatLevelled" xml:space="preserve"><value>目前鏈上沒有任何處理改變訊號；軟體音量或 ReplayGain 仍可能調整音量。</value></data>
   <data name="Settings_Crossfade.Text" xml:space="preserve"><value>交叉淡化</value></data>
   <data name="Settings_CrossfadeSwitch.OnContent" xml:space="preserve"><value>換曲時讓前後兩首重疊</value></data>

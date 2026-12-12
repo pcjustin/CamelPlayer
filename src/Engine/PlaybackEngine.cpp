@@ -606,7 +606,8 @@ public:
     void applySettings(const Settings& s) {
         const bool outputChanged = !sameBackendConfig(settings_, s);
         const bool chainChanged = settings_.eq != s.eq || settings_.crossfeed != s.crossfeed ||
-                                  settings_.convolution != s.convolution || settings_.dspOrder != s.dspOrder;
+                                  settings_.convolution != s.convolution || settings_.dspOrder != s.dspOrder ||
+                                  settings_.mono != s.mono;
         if (settings_.convolution != s.convolution) {
             std::lock_guard lock(impulseMutex_);
             impulseFailed_.clear();
