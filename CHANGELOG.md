@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.4
+
+Upgrading from 0.6.3: the settings and the library are kept as they are; the library's sort keys are rebuilt once at its first start, which takes a moment on a large library. A 0.6.4 Control point and a 0.6.3 Server work together, but Mono acts only on a 0.6.4 Server.
+
+Added in 0.6.4:
+
+- **Mono:** at the top of the DSP processing card in Settings, and in the DSP button's menu, a switch mixes left and right into one and sends it to both channels, for listeners who hear with one ear. It works where Windows' own Mono audio does not, in exclusive mode, with ASIO and KS, and on network players, AirPlay and HQPlayer. It is one setting for every output, stays on when another output is chosen, and takes DSD sources through the DSP so they are mixed too.
+- **The library's order remembered:** the Albums and Tracks pages open in the order and direction chosen last time.
+
+Changed in 0.6.4:
+
+- **Sorting:** the library sorts by a collation built into CamelPlayer rather than Windows', so it sorts alike on every computer; Latin, kana and Han keep their order.
+
 ## 0.6.3
 
 Upgrading from 0.6.2: the library gains what the file check and hidden duplicates need (library schema 32); a copy of it as it was is kept beside it as `library.db.v30.bak`, and 0.6.2 cannot open the new one. The settings are kept as they are. A 0.6.3 Control point and a 0.6.2 Server work together, the Control point leaving out what the older Server cannot do (Library health, the file check and the sleep timer).
