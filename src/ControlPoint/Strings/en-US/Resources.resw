@@ -847,9 +847,9 @@ Details: {0}</value></data>
   <data name="Dsp_NodeMono" xml:space="preserve"><value>Mono</value></data>
   <data name="SignalPath_Mono" xml:space="preserve"><value>Mono</value></data>
   <data name="Settings_Mono.Header" xml:space="preserve"><value>Mono</value></data>
-  <data name="Settings_Mono.OnContent" xml:space="preserve"><value>Both ears hear both channels (for hearing on one side)</value></data>
-  <data name="Settings_Mono.OffContent" xml:space="preserve"><value>Both ears hear both channels (for hearing on one side)</value></data>
-  <data name="Settings_MonoNote.Text" xml:space="preserve"><value>Mixes left and right into one and sends it to both channels after the rest of the DSP, at half of each so nothing clips. Unlike Windows' own Mono audio, it works in exclusive mode, with ASIO and KS, and on network players, AirPlay and HQPlayer. A DSD source is mixed only while DSP on DSD sources is on. Each output keeps its own setting; Copy DSP from, in an output's settings, gives it to another.</value></data>
+  <data name="Settings_Mono.OnContent" xml:space="preserve"><value>Both ears hear both channels, for listeners who hear with one ear</value></data>
+  <data name="Settings_Mono.OffContent" xml:space="preserve"><value>Both ears hear both channels, for listeners who hear with one ear</value></data>
+  <data name="Settings_MonoNote.Text" xml:space="preserve"><value>Mixes left and right into one and sends it to both channels after the rest of the DSP, at half of each so nothing clips. Unlike Windows' own Mono audio, it works in exclusive mode, with ASIO and KS, and on network players, AirPlay and HQPlayer. It applies to every output, and takes DSD sources through the DSP as well, so they are mixed too.</value></data>
   <data name="Settings_Volume.Text" xml:space="preserve"><value>Volume</value></data>
   <data name="Settings_VolumeMode.Header" xml:space="preserve"><value>Volume control</value></data>
   <data name="Settings_VolumeFixed.Content" xml:space="preserve"><value>Fixed (bit-perfect)</value></data>

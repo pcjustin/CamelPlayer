@@ -1134,7 +1134,6 @@ OutputDsp someDsp() {
     dsp.replayGain.mode = ReplayGainMode::Album;
     dsp.replayGain.preampDb = 3.0;
     dsp.replayGain.preventClipping = false;
-    dsp.mono = true;
     return dsp;
 }
 
@@ -1158,6 +1157,20 @@ TEST(OutputDspTest, EachOutputKeepsItsOwnAndAChangeReachesOnlyTheOneInUse) {
     EXPECT_TRUE(s.crossfeed.enabled);
     EXPECT_FALSE(s.eq.enabled);
     EXPECT_EQ(s.replayGain.mode, ReplayGainMode::Off);
+}
+
+TEST(OutputDspTest, MonoStaysOnForEveryOutputAndThroughItsDsp) {
+    Settings s = fresh();
+    s.mono = true;
+    syncOutputs(s, catalog());
+    selectOutput(s, Backend::Asio, "a-dave", catalog());
+    EXPECT_TRUE(s.mono);
+    setOutputEnabled(s, Backend::Ks, "k-dave", true, catalog());
+    selectOutput(s, Backend::Ks, "k-dave", catalog());
+    EXPECT_TRUE(s.mono);
+    setOutputDsp(s, {});
+    EXPECT_TRUE(s.mono);
+    EXPECT_TRUE(fromJson(toJson(s)).mono);
 }
 
 TEST(OutputDspTest, AnOutputNewToItStartsWithAllOfItOff) {

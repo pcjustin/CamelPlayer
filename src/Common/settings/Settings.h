@@ -449,7 +449,6 @@ struct OutputDsp {
     ConvolutionSettings convolution;
     audio::DspOrder dspOrder = audio::kDefaultDspOrder;
     ReplayGainSettings replayGain;
-    bool mono = false;
     bool operator==(const OutputDsp&) const = default;
 };
 

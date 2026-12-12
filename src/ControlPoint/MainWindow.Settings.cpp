@@ -125,7 +125,7 @@ uint32_t valueIn(std::span<const uint32_t> values, int index) {
 
 constexpr int kUpsamplingModes = 3;
 
-template <class T> void showRateControls(const RateControls& c, const T& t) {
+template <class T> void showRateControls(const RateControls& c, const T& t, bool mono) {
     auto rates = rateItems();
     rates.insert(rates.begin() + 1, {tr(L"Rate_IntegerHighest"), tr(L"Rate_IntegerMultiple"), tr(L"Rate_AnyHighest")});
     const int setRate = rateIndex(t.fixedRate);
@@ -150,7 +150,7 @@ template <class T> void showRateControls(const RateControls& c, const T& t) {
     fill(c.dsdMultiple, dsdMultiples, indexIn(kDsdUpsamplingMultiples, d.multiple));
     c.pcmAsDsd.IsOn(d.pcm);
     fill(c.pcmDsdRate, dsdRates, indexIn(kDsdSetRates, d.rate));
-    c.dspOnDsd.IsOn(t.dspOnDsd || d.mode != DsdUpsampling::Off);
+    c.dspOnDsd.IsOn(t.dspOnDsd || d.mode != DsdUpsampling::Off || mono);
 }
 
 template <class T> void readRateControls(const RateControls& c, T& t) {
@@ -180,7 +180,7 @@ template <class T> void readRateControls(const RateControls& c, T& t) {
 // PCM's DSD rate only while PCM goes as DSD by a multiple, showing the set rate otherwise, as both lists hold the one
 // rate; PCM sent as DSD takes no PCM rate. What depends on a choice not made is not shown; what shows a value in effect
 // is greyed.
-template <class T> void enableRateControls(const RateControls& c, const T& t, bool enabled) {
+template <class T> void enableRateControls(const RateControls& c, const T& t, bool enabled, bool mono) {
     const auto shown = [](bool on) { return on ? Visibility::Visible : Visibility::Collapsed; };
     const auto& d = t.dsdUpsampling;
     const bool dsd = enabled && t.dsdOutput != DsdOutput::Pcm;
@@ -201,8 +201,8 @@ template <class T> void enableRateControls(const RateControls& c, const T& t, bo
         c.pcmDsdRate.SelectedIndex(rate);
     // DSD upsampling always takes DSD sources through the DSP. Greyed first, so that showing it on is not read back as
     // the output's own choice.
-    c.dspOnDsd.IsEnabled(dsd && !upsampling);
-    if (const bool on = t.dspOnDsd || d.mode != DsdUpsampling::Off; c.dspOnDsd.IsOn() != on) c.dspOnDsd.IsOn(on);
+    c.dspOnDsd.IsEnabled(dsd && !upsampling && !mono);
+    if (const bool on = t.dspOnDsd || d.mode != DsdUpsampling::Off || mono; c.dspOnDsd.IsOn() != on) c.dspOnDsd.IsOn(on);
     c.pcmDsdRate.IsEnabled(upsampling && d.pcm && d.mode == DsdUpsampling::Multiple);
 }
 
@@ -280,7 +280,7 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     const auto rates = rateItems();
     const std::vector<hstring> tasks = {L"Pro Audio", L"Playback", tr(L"Mmcss_Disabled")};
     const std::vector<hstring> priorities = {tr(L"Priority_Normal"), tr(L"Priority_High"), tr(L"Priority_Critical")};
-    showRateControls(wasapiRateControls(*this), p.wasapi);
+    showRateControls(wasapiRateControls(*this), p.wasapi, p.mono);
     // WASAPI and KS have no native DSD; a stored Native plays as DoP.
     const std::vector<hstring> dopOrPcm = {tr(L"Dsd_Dop"), tr(L"Dsd_Pcm")};
     const auto dsdRates = dsdRateItems();
@@ -299,7 +299,7 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     AsioBufferBox().Value(double(p.asio.bufferSize));
     AsioLeftBox().Value(p.asio.outLeft + 1);
     AsioRightBox().Value(p.asio.outRight + 1);
-    showRateControls(asioRateControls(*this), p.asio);
+    showRateControls(asioRateControls(*this), p.asio, p.mono);
     fill(AsioDsdCombo(), {tr(L"Dsd_Native"), tr(L"Dsd_Dop"), tr(L"Dsd_Pcm")}, int(p.asio.dsdOutput));
     fill(AsioDsdRateCombo(), dsdRates, dsdRateIndex(p.asio.dsdPcmRate));
     fill(AsioMaxRateCombo(), deviceLimits, rateIndex(p.asio.maxSampleRate));
@@ -312,7 +312,7 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     KsPacketCountBox().Value(p.ks.packetCount);
     KsPacketMsBox().Value(p.ks.packetMs);
     fill(KsFormatCombo(), formats, formatIndex(p.ks.sampleType));
-    showRateControls(ksRateControls(*this), p.ks);
+    showRateControls(ksRateControls(*this), p.ks, p.mono);
     fill(KsDsdCombo(), dopOrPcm, p.ks.dsdOutput == DsdOutput::Pcm ? 1 : 0);
     fill(KsDsdRateCombo(), dsdRates, dsdRateIndex(p.ks.dsdPcmRate));
     fill(KsMaxRateCombo(), deviceLimits, rateIndex(p.ks.maxSampleRate));
@@ -321,7 +321,7 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     fill(KsMmcssPriorityCombo(), priorities, int(p.ks.mmcssPriority));
     showTiming(KsPredecodeBox(), KsSilenceBox(), KsReleaseBox(), p.ks.timing);
 
-    showRateControls(networkRateControls(*this), p.network);
+    showRateControls(networkRateControls(*this), p.network, p.mono);
     auto limits = rates;
     limits.front() = tr(L"Limit_FollowPlayer");
     fill(NetworkRateCombo(), limits, rateIndex(p.network.maxSampleRate));
@@ -573,10 +573,10 @@ void MainWindow::updateBackendGroups() {
     AirPlayGroup().Visibility(p.backend == Backend::AirPlay ? Visibility::Visible : Visibility::Collapsed);
     HQPlayerGroup().Visibility(p.backend == Backend::HQPlayer ? Visibility::Visible : Visibility::Collapsed);
     WasapiPeriodBox().IsEnabled(p.wasapi.period == WasapiPeriod::Custom);
-    enableRateControls(wasapiRateControls(*this), p.wasapi, !p.wasapi.shared); // the mixer sets the rate in shared mode
-    enableRateControls(asioRateControls(*this), p.asio, true);
-    enableRateControls(ksRateControls(*this), p.ks, true);
-    enableRateControls(networkRateControls(*this), p.network, true);
+    enableRateControls(wasapiRateControls(*this), p.wasapi, !p.wasapi.shared, p.mono); // the mixer sets the rate in shared mode
+    enableRateControls(asioRateControls(*this), p.asio, true, p.mono);
+    enableRateControls(ksRateControls(*this), p.ks, true, p.mono);
+    enableRateControls(networkRateControls(*this), p.network, true, p.mono);
     WasapiMaxRateCombo().IsEnabled(!p.wasapi.shared);
     WasapiMaxDsdCombo().IsEnabled(!p.wasapi.shared);
     WasapiPollBufferBox().IsEnabled(!p.wasapi.eventDriven);

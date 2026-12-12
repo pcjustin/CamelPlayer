@@ -849,7 +849,7 @@
   <data name="Settings_Mono.Header" xml:space="preserve"><value>單聲道</value></data>
   <data name="Settings_Mono.OnContent" xml:space="preserve"><value>兩耳都聽到左右聲道（單耳聽力用）</value></data>
   <data name="Settings_Mono.OffContent" xml:space="preserve"><value>兩耳都聽到左右聲道（單耳聽力用）</value></data>
-  <data name="Settings_MonoNote.Text" xml:space="preserve"><value>在其他 DSP 之後把左右聲道混成一個，送到兩個聲道；左右各取一半，不會破音。和 Windows 內建的「單聲道音訊」不同，獨佔模式、ASIO、KS、網路播放器、AirPlay 和 HQPlayer 也有效。DSD 來源只有在開啟「DSD 來源也套用 DSP」時才會混音。每個輸出各自保存這個設定；輸出設定裡的「從其他輸出複製 DSP」可以套用到其他輸出。</value></data>
+  <data name="Settings_MonoNote.Text" xml:space="preserve"><value>在其他 DSP 之後把左右聲道混成一個，送到兩個聲道；左右各取一半，不會破音。和 Windows 內建的「單聲道音訊」不同，獨佔模式、ASIO、KS、網路播放器、AirPlay 和 HQPlayer 也有效。它套用到所有輸出，DSD 來源也會經過 DSP 一起混音。</value></data>
   <data name="Settings_Volume.Text" xml:space="preserve"><value>音量</value></data>
   <data name="Settings_VolumeMode.Header" xml:space="preserve"><value>音量控制</value></data>
   <data name="Settings_VolumeFixed.Content" xml:space="preserve"><value>固定（bit-perfect）</value></data>

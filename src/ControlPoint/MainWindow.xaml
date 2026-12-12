@@ -516,6 +516,8 @@
                                     <FontIcon Glyph="&#xE7F6;" FontSize="20" />
                                     <TextBlock x:Uid="Settings_DspChain" Style="{StaticResource CardHeaderStyle}" />
                                 </StackPanel>
+                                <ToggleSwitch x:Name="MonoSwitch" x:Uid="Settings_Mono" Toggled="OnMonoToggled" />
+                                <TextBlock x:Name="MonoNote" x:Uid="Settings_MonoNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <TextBlock x:Name="DspOutputText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <TextBlock x:Name="DspSummaryText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
@@ -568,8 +570,6 @@
                                 <TextBlock x:Name="ConvolutionInfoText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <TextBlock x:Name="ConvolutionNote" x:Uid="Settings_ConvolutionNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-                                <ToggleSwitch x:Name="MonoSwitch" x:Uid="Settings_Mono" Margin="0,8,0,0" Toggled="OnMonoToggled" />
-                                <TextBlock x:Name="MonoNote" x:Uid="Settings_MonoNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                         </Border>
 

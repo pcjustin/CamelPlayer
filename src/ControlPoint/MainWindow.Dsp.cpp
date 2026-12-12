@@ -611,13 +611,6 @@ void MainWindow::OnConvolutionRemoveClick(Windows::Foundation::IInspectable cons
 void MainWindow::OnDspMenuOpening(Windows::Foundation::IInspectable const&, Windows::Foundation::IInspectable const&) {
     auto items = DspMenu().Items();
     items.Clear();
-    // Not a command, so not enabled, but read as text: the disabled colour is about 3:1.
-    MenuFlyoutItem forOutput;
-    forOutput.Text(ui::format(L"Dsp_MenuForOutput", {std::wstring(dspOutputLabel_)}));
-    forOutput.IsEnabled(false);
-    forOutput.Resources().Insert(box_value(L"MenuFlyoutItemForegroundDisabled"), themeBrush(L"TextFillColorSecondaryBrush"));
-    items.Append(forOutput);
-    items.Append(MenuFlyoutSeparator());
     const auto toggle = [&](camel::audio::DspNode node, bool on, bool available, auto flip) {
         ToggleMenuFlyoutItem item;
         item.Text(tr(dspNodeKey(node)));
@@ -630,6 +623,15 @@ void MainWindow::OnDspMenuOpening(Windows::Foundation::IInspectable const&, Wind
         });
         items.Append(item);
     };
+    toggle(camel::audio::DspNode::Mono, settings_.mono, true, [this] { settings_.mono = !settings_.mono; });
+    items.Append(MenuFlyoutSeparator());
+    // Not a command, so not enabled, but read as text: the disabled colour is about 3:1.
+    MenuFlyoutItem forOutput;
+    forOutput.Text(ui::format(L"Dsp_MenuForOutput", {std::wstring(dspOutputLabel_)}));
+    forOutput.IsEnabled(false);
+    forOutput.Resources().Insert(box_value(L"MenuFlyoutItemForegroundDisabled"), themeBrush(L"TextFillColorSecondaryBrush"));
+    items.Append(forOutput);
+    items.Append(MenuFlyoutSeparator());
     for (const auto node : settings_.dspOrder) {
         switch (node) {
         case camel::audio::DspNode::Eq:
@@ -648,7 +650,6 @@ void MainWindow::OnDspMenuOpening(Windows::Foundation::IInspectable const&, Wind
             break;
         }
     }
-    toggle(camel::audio::DspNode::Mono, settings_.mono, true, [this] { settings_.mono = !settings_.mono; });
     MenuFlyoutSubItem replayGain;
     replayGain.Text(tr(L"Settings_ReplayGain/Text"));
     constexpr const wchar_t* kModes[] = {L"Settings_ReplayGainOff/Content", L"Settings_ReplayGainTrack/Content",

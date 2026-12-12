@@ -313,3 +313,14 @@ TEST(DspChain, MonoComesLastAndActsOnTwoChannelsAlone) {
     settings.mono = false;
     EXPECT_EQ(actingNodes(dspChain(settings, nullptr), 44100, 2), std::vector{DspNode::Crossfeed});
 }
+
+TEST(DspChain, MonoTakesDsdThroughTheDspUnlessItIsConvertedToPcm) {
+    Settings settings;
+    settings.backend = Backend::Wasapi;
+    settings.wasapi.dsdOutput = DsdOutput::Dop;
+    EXPECT_FALSE(dspOnDsd(settings));
+    settings.mono = true;
+    EXPECT_TRUE(dspOnDsd(settings));
+    settings.wasapi.dsdOutput = DsdOutput::Pcm;
+    EXPECT_FALSE(dspOnDsd(settings));
+}

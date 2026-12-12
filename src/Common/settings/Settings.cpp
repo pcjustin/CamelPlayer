@@ -203,7 +203,7 @@ std::pair<uint32_t, double> crossfeedValues(const CrossfeedSettings& crossfeed) 
 }
 
 OutputDsp outputDsp(const Settings& s) {
-    OutputDsp dsp{s.eq, s.crossfeed, s.convolution, s.dspOrder, s.replayGain, s.mono};
+    OutputDsp dsp{s.eq, s.crossfeed, s.convolution, s.dspOrder, s.replayGain};
     dsp.eq.presets.clear();
     return dsp;
 }
@@ -216,7 +216,6 @@ void setOutputDsp(Settings& s, const OutputDsp& dsp) {
     s.convolution = dsp.convolution;
     s.dspOrder = dsp.dspOrder;
     s.replayGain = dsp.replayGain;
-    s.mono = dsp.mono;
 }
 
 ZoneChoices zoneChoices(const Settings& s) {
@@ -369,8 +368,7 @@ static json dspJson(const OutputDsp& d) {
             {"crossfeed", crossfeedJson(d.crossfeed)},
             {"convolution", convolutionJson(d.convolution)},
             {"order", dspOrderJson(d.dspOrder)},
-            {"replayGain", replayGainJson(d.replayGain)},
-            {"mono", d.mono}};
+            {"replayGain", replayGainJson(d.replayGain)}};
 }
 
 static OutputDsp dspFrom(const json& d) {
@@ -380,7 +378,6 @@ static OutputDsp dspFrom(const json& d) {
     if (d.contains("convolution") && d["convolution"].is_object()) readConvolution(d["convolution"], dsp.convolution);
     if (d.contains("order")) readDspOrder(d["order"], dsp.dspOrder);
     if (d.contains("replayGain") && d["replayGain"].is_object()) readReplayGain(d["replayGain"], dsp.replayGain);
-    dsp.mono = boolean(d, "mono", false);
     return dsp;
 }
 
@@ -433,7 +430,7 @@ DsdUpsamplingSettings dsdUpsampling(const Settings& s) {
 }
 
 bool dspOnDsd(const Settings& s) {
-    return fromDevice(s, [](const auto& b) { return b.dsdOutput != DsdOutput::Pcm && b.dspOnDsd; }, false);
+    return fromDevice(s, [&s](const auto& b) { return b.dsdOutput != DsdOutput::Pcm && (b.dspOnDsd || s.mono); }, false);
 }
 
 uint32_t maxSampleRate(const Settings& s) {
