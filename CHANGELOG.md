@@ -2,7 +2,7 @@
 
 ## 0.6.4
 
-Upgrading from 0.6.3: the settings and the library are kept as they are; the library's sort keys are rebuilt once at its first start, which takes a moment on a large library. A 0.6.4 Control point and a 0.6.3 Server work together, but Mono acts only on a 0.6.4 Server.
+Upgrading from 0.6.3: the settings and the library are kept as they are; the library's sort keys are rebuilt once at its first start, which takes a moment on a large library. A 0.6.4 Control point and a 0.6.3 Server work together; the Mono switch shows there but does nothing until the Server is updated too.
 
 Added in 0.6.4:
 
