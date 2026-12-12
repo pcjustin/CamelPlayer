@@ -429,13 +429,16 @@ struct ApiServer::Impl {
             } else if (request.first == "POST" && path == "/artist-picture") {
                 respond(s, 200, "OK", "application/json", json(server.setArtistPicture(textOf(query, "name"), bytes())).dump());
             } else if (request.first == "POST" && path == "/playlist") {
-                const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
-                std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
-                const auto removeUpload = ScopeExit([&] {
-                    std::error_code ignored;
-                    std::filesystem::remove(file, ignored);
-                });
-                respond(s, 200, "OK", "application/json", json(server.importPlaylist(file)).dump());
+                const auto imported = [&] {
+                    const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
+                    std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
+                    const auto removeUpload = ScopeExit([&] {
+                        std::error_code ignored;
+                        std::filesystem::remove(file, ignored);
+                    });
+                    return server.importPlaylist(file);
+                }();
+                respond(s, 200, "OK", "application/json", json(imported).dump());
             } else if (request.first == "GET" && path == "/playlist") {
                 const auto file = uploadPath(L"export.m3u8");
                 server.exportPlaylist(number(query, "id"), file);

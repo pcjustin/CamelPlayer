@@ -61,6 +61,10 @@ protected:
         finder_ = std::make_unique<AirPlayFinder>(options, nullptr);
     }
     std::vector<Receiver> receivers() const { return finder_->receivers(); }
+    std::optional<Receiver> only() const {
+        const auto now = receivers();
+        return now.size() == 1 ? std::optional(now.front()) : std::nullopt;
+    }
     bool found(size_t count) {
         return waitFor([&] { return receivers().size() == count; });
     }
@@ -311,7 +315,10 @@ TEST_F(AirPlayFinderTest, AReceiverComesBackAtANewAddressAsTheSameOne) {
     start();
     ASSERT_TRUE(found(1));
     mdns_.moveTo("800A805D016B", "127.0.0.2");
-    EXPECT_TRUE(waitFor([&] { return receivers().size() == 1 && receivers().front().address == "127.0.0.2"; }));
+    EXPECT_TRUE(waitFor([&] {
+        const auto receiver = only();
+        return receiver && receiver->address == "127.0.0.2";
+    }));
     EXPECT_EQ(receivers().front().id, "800A805D016B");
 }
 
@@ -327,7 +334,8 @@ TEST_F(AirPlayFinderTest, AReceiverWithTwoAddressesKeepsTheOneInUse) {
     bool moved = false;
     const auto until = std::chrono::steady_clock::now() + 1500ms;
     while (std::chrono::steady_clock::now() < until) {
-        moved = moved || receivers().front().address != first;
+        const auto receiver = only();
+        moved = moved || (receiver && receiver->address != first);
         std::this_thread::sleep_for(10ms);
     }
     EXPECT_FALSE(moved);
@@ -585,8 +593,10 @@ TEST_F(AirPlayFinderTest, AStereoPairIsListedOnce) {
     mdns_.add(follower);
     mdns_.add(leader);
     start();
-    EXPECT_TRUE(waitFor([&] { return receivers().size() == 1 && receivers().front().id == "GROUP"; }));
-    EXPECT_TRUE(waitFor([&] { return receivers().front().port == second.port(); }));
+    EXPECT_TRUE(waitFor([&] {
+        const auto receiver = only();
+        return receiver && receiver->id == "GROUP" && receiver->port == second.port();
+    }));
     EXPECT_EQ(receivers().front().name, "Pair");
     EXPECT_EQ(receivers().front().speakers, (std::vector<std::string>{"32FBAAAB399D", "FAE2708FA125"}));
 }
