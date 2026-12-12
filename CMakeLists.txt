@@ -101,9 +101,9 @@ endfunction()
 function(camel_library target)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/${target}/*.cpp")
     if(APPLE)
-        list(FILTER sources EXCLUDE REGEX "/platform/win/|/OutputBridge/(AsioCallbacks|AsioOutput|KsOutput|WasapiOutput|CaptureOutput|DeviceWatcher)\\.cpp$")
+        list(FILTER sources EXCLUDE REGEX "/platform/win/|/OutputBridge/(AsioCallbacks|AsioOutput|KsOutput|WasapiOutput|DeviceWatcher)\\.cpp$")
     else()
-        list(FILTER sources EXCLUDE REGEX "/platform/mac/")
+        list(FILTER sources EXCLUDE REGEX "/mac/")
     endif()
     add_library(${target} STATIC ${sources})
     target_compile_definitions(${target} PRIVATE CAMEL_CORE)
@@ -119,8 +119,9 @@ if(WIN32)
     target_link_libraries(Common PUBLIC WIL::WIL
         windowscodecs ws2_32 bcrypt advapi32 ole32 oleaut32 uuid secur32 ncrypt crypt32 shlwapi winhttp)
 else()
-    target_link_libraries(Common PUBLIC "-framework CoreFoundation" "-framework CoreServices" "-framework Security"
-        "-framework ImageIO" "-framework CoreGraphics" "-framework IOKit")
+    target_link_libraries(Common PUBLIC ICU::uc ICU::data xml2 curl "-framework CoreFoundation" "-framework CoreServices"
+        "-framework Security" "-framework ImageIO" "-framework CoreGraphics" "-framework IOKit"
+        "-framework SystemConfiguration")
 endif()
 
 camel_library(OutputBridge)

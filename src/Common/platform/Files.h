@@ -38,6 +38,8 @@ std::optional<SystemError> copyToNewFile(const std::filesystem::path& from, cons
 
 std::FILE* openToRead(const std::filesystem::path& file);
 std::FILE* openToWriteAnew(const std::filesystem::path& file);
+// Write-only, emptied first; others may read it while it is written.
+std::FILE* openToWriteAnewWhileOthersRead(const std::filesystem::path& file);
 bool seekIn(std::FILE* file, int64_t offset, int origin);
 int64_t positionIn(std::FILE* file);
 

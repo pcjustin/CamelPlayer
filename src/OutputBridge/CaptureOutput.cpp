@@ -4,15 +4,13 @@
 
 #include "OutputBridge/CaptureOutput.h"
 
-#include <windows.h>
-
 #include <atomic>
 #include <chrono>
 #include <cstdio>
-#include <share.h>
 #include <thread>
 #include <vector>
 
+#include "Common/platform/Files.h"
 #include "Common/util/Log.h"
 
 namespace camel::audio {
@@ -30,7 +28,7 @@ public:
 
     void open(const DeviceFormat& f, IRenderSource* source) override {
         close();
-        file_ = _wfsopen(opts_.file.c_str(), L"wb", _SH_DENYWR);
+        file_ = platform::openToWriteAnewWhileOthersRead(opts_.file);
         if (!file_) throw Error(ErrorCode::DeviceNotFound, "cannot create capture file");
         fmt_ = f;
         source_ = source;
@@ -66,7 +64,7 @@ private:
         uint64_t frames = 0;
         while (!quit_) {
             if (!running_) {
-                Sleep(1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 continue;
             }
             if (opts_.realtime) {
@@ -83,7 +81,7 @@ private:
                 }
                 frames += got;
             } else {
-                Sleep(1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         }
     }

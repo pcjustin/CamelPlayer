@@ -3,7 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -13,6 +15,7 @@
 #include <vector>
 
 #include "Common/AudioFormat.h"
+#include "Common/platform/Process.h"
 #include "Engine/decode/IDecoder.h"
 #include "Tools/testaudio/TestAudio.h"
 
@@ -32,18 +35,16 @@ inline constexpr int kPairingSlowdown = 1;
 
 // build\testtmp (next to build\<Configuration>\tests\tests.exe); avoids %TEMP%, which Storage Sense may wipe.
 inline std::filesystem::path tempDir() {
-    wchar_t exe[MAX_PATH];
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    auto dir = std::filesystem::path(exe).parent_path().parent_path().parent_path() / L"testtmp";
+    const auto exe = camel::platform::programPath();
+    auto dir = exe.parent_path().parent_path().parent_path() / L"testtmp";
     std::filesystem::create_directories(dir);
     return dir;
 }
 
 // A file committed in tests/fixtures, which tests/fixtures/README.md lists.
 inline std::filesystem::path fixtureFile(const std::string& name) {
-    wchar_t exe[MAX_PATH];
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    return std::filesystem::path(exe).parent_path().parent_path().parent_path().parent_path() / L"tests" / L"fixtures" / name;
+    const auto exe = camel::platform::programPath();
+    return exe.parent_path().parent_path().parent_path().parent_path() / L"tests" / L"fixtures" / name;
 }
 
 inline void copyFixture(const std::string& name, const std::filesystem::path& to) {
@@ -81,9 +82,8 @@ inline std::filesystem::path generatedFile(const camel::audio::testaudio::GenSpe
 }
 
 inline std::filesystem::path acceptanceFile(const char* name) {
-    wchar_t exe[MAX_PATH];
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    const auto dir = tempDir() / "acceptance" / std::filesystem::path(exe).parent_path().parent_path().filename();
+    const auto exe = camel::platform::programPath();
+    const auto dir = tempDir() / "acceptance" / exe.parent_path().parent_path().filename();
     static std::once_flag once;
     std::call_once(once, [&] { camel::audio::testaudio::generateAll(dir); });
     return dir / (std::string(name) + ".flac");
