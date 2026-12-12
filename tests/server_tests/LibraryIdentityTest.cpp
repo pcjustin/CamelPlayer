@@ -881,6 +881,7 @@ TEST_F(LibraryIdentityTest, UnreadableSourceRootDoesNotTransferHistory) {
     EXPECT_EQ(scalar(store, "SELECT file_id FROM stats"), original);
 }
 
+#if defined(_WIN32)
 TEST_F(LibraryIdentityTest, LegacySchemaUpgradePreservesVerifiedCurrentPathIdentity) {
     const auto source = file("old.lrc");
     const auto legacy = library::fileVersion(source).legacyIndex;
@@ -900,6 +901,7 @@ TEST_F(LibraryIdentityTest, LegacySchemaUpgradePreservesVerifiedCurrentPathIdent
     EXPECT_EQ(scalar(store, "SELECT length(file_index) FROM files WHERE available=1"), 16);
     EXPECT_EQ(scalar(store, "SELECT rating FROM stats"), 5);
 }
+#endif
 
 // A file the library does not read changing in the root folder, as Explorer's desktop.ini or a sync tool's files do,
 // starts no scan; an audio file there still does.

@@ -103,8 +103,11 @@ std::optional<size_t> LocalPipe::bytesWaitingUnlessClosed() const {
     if (ioctl(fdOf(handle_), FIONREAD, &bytes) != 0) return std::nullopt;
     if (bytes > 0) return size_t(bytes);
     pollfd one{fdOf(handle_), POLLIN, 0};
-    if (poll(&one, 1, 0) != 0) return std::nullopt;
-    return 0;
+    const int readable = poll(&one, 1, 0);
+    if (readable == 0) return 0;
+    // Readable with nothing to read is the other end closed; bytes may also have come since they were counted.
+    if (readable < 0 || ioctl(fdOf(handle_), FIONREAD, &bytes) != 0 || bytes == 0) return std::nullopt;
+    return size_t(bytes);
 }
 
 // Like Windows' CancelSynchronousIo loop, the thread gets a moment to end by itself first.

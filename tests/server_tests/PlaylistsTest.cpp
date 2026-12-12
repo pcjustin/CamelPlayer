@@ -41,6 +41,14 @@ PlaylistSource artist(std::string name) {
     return {Kind::Artist, 0, {}, std::move(name)};
 }
 
+// The tests' Windows paths, stored as this system spells them.
+void spelledHere([[maybe_unused]] sqlite::Database& db) {
+#if !defined(_WIN32)
+    for (const char* table : {"roots", "folders", "files"})
+        db.exec(std::string("UPDATE ") + table + " SET path=replace(substr(path,3),'\\','/') WHERE path GLOB '?:*'");
+#endif
+}
+
 class PlaylistsTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -75,6 +83,7 @@ INSERT INTO tracks(id,file_id,album_id,title,artist,album,album_artist,year,disc
  (6,6,2,'Encore','Pekora & Miko','Live','Pekora',2022,1,2,1000,60000,0,NULL);
 INSERT INTO track_values(track_id,field,position,value) VALUES(6,'artist',0,'Pekora'),(6,'artist',1,'Miko');
 )sql");
+                spelledHere(db);
                 for (int64_t id = 1; id <= 6; ++id) updateLibraryTrackText(db, id);
                 for (int64_t id = 1; id <= 2; ++id) updateLibraryAlbumText(db, id);
             })
@@ -261,11 +270,19 @@ TEST_F(PlaylistsTest, AYearAndAvailableFilePathsBecomeTracks) {
     EXPECT_EQ(year.name, "2021");
     EXPECT_EQ(tracks(year.playlist), (std::vector<LibraryTrackKey>{{1}, {2}, {4}, {3}}));
     EXPECT_EQ(year.skippedUnavailable, 1);
+#if defined(_WIN32)
     const auto paths = createPlaylist(*store, "",
                                       {{Kind::Path, 0, {}, R"(c:\m\album\02.flac)"},
                                        {Kind::Path, 0, {}, "d:\\outside.flac"},
                                        {Kind::Path, 0, {}, R"(c:\m\album\cd2\gone.flac)"},
                                        {Kind::Path, 0, {}, R"(c:\m\album\01.flac)"}});
+#else
+    const auto paths = createPlaylist(*store, "",
+                                      {{Kind::Path, 0, {}, "/m/album/02.flac"},
+                                       {Kind::Path, 0, {}, "/outside.flac"},
+                                       {Kind::Path, 0, {}, "/m/album/cd2/gone.flac"},
+                                       {Kind::Path, 0, {}, "/m/album/01.flac"}});
+#endif
     EXPECT_EQ(paths.name, "Bluerose +3");
     EXPECT_EQ(tracks(paths.playlist), (std::vector<LibraryTrackKey>{{2}, {1}}));
     EXPECT_EQ(paths.skippedUnavailable, 2);
@@ -279,7 +296,11 @@ TEST_F(PlaylistsTest, ItemsPageByPositionAndListTheFilesCurrentPath) {
     ASSERT_EQ(first.items.size(), 2u);
     ASSERT_EQ(rest.items.size(), 2u);
     EXPECT_EQ(first.items[0].path, "c:\\m\\moved\\01.flac");
+#if defined(_WIN32)
     EXPECT_EQ(first.items[0].source, "c:\\m\\album\\01.flac");
+#else
+    EXPECT_EQ(first.items[0].source, "/m/album/01.flac");
+#endif
     EXPECT_EQ(rest.items[0].position, 2);
 }
 
@@ -307,11 +328,19 @@ TEST_F(PlaylistsTest, AnM3u8ImportResolvesPathsAndKeepsOrderDuplicatesAndOutside
         })
         .get();
     const auto file = dir / L"Mix 一.m3u8";
+#if defined(_WIN32)
     std::ofstream(file, std::ios::binary)
         << "\xEF\xBB\xBF#EXTM3U\r\n#EXTINF:60,Suisei - Comet\r\nC:\\M\\ALBUM\\01.flac\r\n"
            "\xE9\x9F\xB3\xE6\xA8\x82/\xE5\xA4\x9C\xE3\x81\xAB\xE9\xA7\x86\xE3\x81\x91\xE3\x82\x8B.flac\n"
            "  c:\\m\\album\\01.flac  \n\nhttp://radio.example/stream\n"
            "c:\\m\\album\\cd2\\gone.flac\nd:\\elsewhere\\x.flac\n";
+#else
+    std::ofstream(file, std::ios::binary)
+        << "\xEF\xBB\xBF#EXTM3U\r\n#EXTINF:60,Suisei - Comet\r\n/M/ALBUM/01.flac\r\n"
+           "\xE9\x9F\xB3\xE6\xA8\x82/\xE5\xA4\x9C\xE3\x81\xAB\xE9\xA7\x86\xE3\x81\x91\xE3\x82\x8B.flac\n"
+           "  /m/album/01.flac  \n\nhttp://radio.example/stream\n"
+           "/m/album/cd2/gone.flac\n/elsewhere/x.flac\n";
+#endif
     const auto change = importPlaylistFile(*store, file);
     EXPECT_EQ(change.name, "Mix \xE4\xB8\x80");
     EXPECT_EQ(change.added, 5);
@@ -325,7 +354,11 @@ TEST_F(PlaylistsTest, AnM3u8ImportResolvesPathsAndKeepsOrderDuplicatesAndOutside
     EXPECT_EQ(page.items[3].track, (LibraryTrackKey{5})); // known but unavailable: returns with its file
     EXPECT_FALSE(page.items[3].available);
     EXPECT_FALSE(page.items[4].track);
+#if defined(_WIN32)
     EXPECT_EQ(page.items[4].path, "d:\\elsewhere\\x.flac");
+#else
+    EXPECT_EQ(page.items[4].path, "/elsewhere/x.flac");
+#endif
 }
 
 #if defined(_WIN32)
@@ -354,23 +387,39 @@ TEST_F(PlaylistsTest, AnM3u8ExportWritesRelativePathsOnTheSameDriveAndRoundTrips
                     "VALUES(10,7,1,'A','B',1000,2400,0)");
         })
         .get();
+#if defined(_WIN32)
     const auto saved = savePlaylist(*store, "Out",
                                     {{LibraryTrackKey{7}, camel::utf8Of(inside)},
                                      {LibraryTrackKey{7}, camel::utf8Of(inside)},
                                      {std::nullopt, R"(\\nas\share\x.flac)"}});
+#else
+    const auto outside = camel::utf8Of(dir / "elsewhere" / "x.flac");
+    const auto saved = savePlaylist(
+        *store, "Out",
+        {{LibraryTrackKey{7}, camel::utf8Of(inside)}, {LibraryTrackKey{7}, camel::utf8Of(inside)}, {std::nullopt, outside}});
+#endif
     const auto file = dir / "lists" / "out.m3u8";
     std::filesystem::create_directories(file.parent_path());
     exportPlaylistFile(*store, saved.playlist, file);
     std::ifstream in(file, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+#if defined(_WIN32)
     EXPECT_EQ(text, "#EXTM3U\r\n#EXTINF:2,B - A\r\n..\\\xE9\x9F\xB3\xE6\xA8\x82\\a.flac\r\n#EXTINF:2,B - A\r\n"
                     "..\\\xE9\x9F\xB3\xE6\xA8\x82\\a.flac\r\n#EXTINF:-1,x\r\n\\\\nas\\share\\x.flac\r\n");
+#else
+    EXPECT_EQ(text, "#EXTM3U\r\n#EXTINF:2,B - A\r\n../\xE9\x9F\xB3\xE6\xA8\x82/a.flac\r\n#EXTINF:2,B - A\r\n"
+                    "../\xE9\x9F\xB3\xE6\xA8\x82/a.flac\r\n#EXTINF:-1,x\r\n../elsewhere/x.flac\r\n");
+#endif
     EXPECT_FALSE(std::filesystem::exists(file.wstring() + L".tmp"));
     const auto again = playlistItems(*store, importPlaylistFile(*store, file).playlist, 0, 500);
     ASSERT_EQ(again.items.size(), 3u);
     EXPECT_EQ(again.items[0].track, (LibraryTrackKey{7}));
     EXPECT_EQ(again.items[1].track, (LibraryTrackKey{7}));
+#if defined(_WIN32)
     EXPECT_EQ(again.items[2].path, "\\\\nas\\share\\x.flac");
+#else
+    EXPECT_EQ(again.items[2].path, outside);
+#endif
 }
 
 // The library keeps paths case-folded; an exported playlist spells each folder, as well as the file, as it is on disk,
@@ -378,9 +427,15 @@ TEST_F(PlaylistsTest, AnM3u8ExportWritesRelativePathsOnTheSameDriveAndRoundTrips
 TEST_F(PlaylistsTest, AnExportSpellsTheFoldersAsTheyAreOnDisk) {
     store
         ->write([](sqlite::Database& db) {
+#if defined(_WIN32)
             db.exec(R"(UPDATE roots SET display='C:\M' WHERE id=1;
 UPDATE folders SET name='Album' WHERE id=2;
 UPDATE files SET name='01.flac' WHERE id=1;)");
+#else
+            db.exec(R"(UPDATE roots SET display='/M' WHERE id=1;
+UPDATE folders SET name='Album' WHERE id=2;
+UPDATE files SET name='01.flac' WHERE id=1;)");
+#endif
         })
         .get();
     const auto saved = savePlaylist(*store, "Case", {{LibraryTrackKey{1}, ""}});
@@ -388,7 +443,11 @@ UPDATE files SET name='01.flac' WHERE id=1;)");
     exportPlaylistFile(*store, saved.playlist, file);
     std::ifstream in(file, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+#if defined(_WIN32)
     EXPECT_NE(text.find("M\\Album\\01.flac"), std::string::npos) << text;
+#else
+    EXPECT_NE(text.find("M/Album/01.flac"), std::string::npos) << text;
+#endif
 }
 
 #if defined(_WIN32)
@@ -411,6 +470,7 @@ TEST_F(PlaylistsTest, AnExportThatCannotBeWrittenOutLeavesTheFileAsItWas) {
 }
 #endif
 
+#if defined(_WIN32)
 TEST_F(PlaylistsTest, PlaylistFilesUseTheUsualPathFormAndTheOnDiskNameOfExtendedLibraryPaths) {
     store
         ->write([](sqlite::Database& db) {
@@ -437,6 +497,7 @@ INSERT INTO tracks(id,file_id,album_id,sample_rate,total_frames,start_frame) VAL
     EXPECT_EQ(createPlaylist(*store, "", {{Kind::Path, 0, {}, "\\\\NAS\\Music\\a\\Track 1.flac"}}).name, "Track 1");
     EXPECT_EQ(createPlaylist(*store, "", {track(8)}).name, "B");
 }
+#endif
 
 TEST_F(PlaylistsTest, AHundredThousandTrackFolderBecomesAPlaylistQuicklyAndWithBoundedMemory) {
     store
@@ -447,6 +508,7 @@ TEST_F(PlaylistsTest, AHundredThousandTrackFolderBecomesAPlaylistQuicklyAndWithB
                     "SELECT 1000+x,10,1,printf('c:\\m\\big\\%06d.flac',x),'audio',1,1 FROM n;"
                     "INSERT INTO tracks(file_id,title,artist,album,track_number,sample_rate,total_frames) "
                     "SELECT id,'T','A','Big',0,1000,1000 FROM files WHERE folder_id=10;");
+            spelledHere(db);
         })
         .get();
     const auto before = camel::platform::processMemory();
@@ -461,7 +523,11 @@ TEST_F(PlaylistsTest, AHundredThousandTrackFolderBecomesAPlaylistQuicklyAndWithB
     const auto page = playlistItems(*store, change.playlist, 99990, 20);
     EXPECT_EQ(page.total, 100000);
     ASSERT_EQ(page.items.size(), 10u);
+#if defined(_WIN32)
     EXPECT_EQ(page.items.back().source, "c:\\m\\big\\100000.flac");
+#else
+    EXPECT_EQ(page.items.back().source, "/m/big/100000.flac");
+#endif
     CancellationToken cancelled;
     cancelled.cancel();
     EXPECT_THROW(createPlaylist(*store, "Cancelled", {folder(10)}, cancelled), std::exception);

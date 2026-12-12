@@ -253,7 +253,7 @@ std::optional<std::string> libraryStoredPath(sqlite::Database& db, int64_t file)
         id = folder.integer(0);
     }
     std::string path = row.text(2);
-    for (const auto& name : std::views::reverse(names)) path += "\\" + name;
+    for (const auto& name : std::views::reverse(names)) path += CAMEL_LIBRARY_SEPARATOR + name;
     return path;
 }
 
@@ -936,7 +936,8 @@ LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64
                                          "coalesce(r.location,'') FROM folders d JOIN roots r ON r.id=d.root_id "
                                          "WHERE d.parent_id=? AND r.removed IS NULL AND r.online=1 AND EXISTS("
                                          "SELECT 1 FROM files f JOIN tracks t ON t.file_id=f.id WHERE f.available=1 "
-                                         "AND f.path>d.path||'\\' AND f.path<d.path||']') ORDER BY d.path")
+                                         "AND f.path>d.path||'" CAMEL_LIBRARY_SEPARATOR
+                                         "' AND f.path<d.path||'" CAMEL_LIBRARY_PAST_SEPARATOR "') ORDER BY d.path")
                           : q.db.prepare("SELECT d.id,d.path,coalesce(d.name,''),coalesce(r.display,''),"
                                          "coalesce(r.location,'') FROM folders d JOIN roots r ON r.id=d.root_id "
                                          "WHERE d.parent_id IS NULL AND r.removed IS NULL AND r.online=1 ORDER BY d.path");
@@ -976,13 +977,15 @@ std::vector<LibraryTrackRow> folderTracks(const LibraryStore& store, int64_t fol
     // The folders and tracks below `folder` are each read in one pass over a path range of their index: a library
     // folder holds thousands of folders, and a query for each took most of a minute.
     std::unordered_map<int64_t, std::vector<int64_t>> children; // by parent, in path order
-    auto below = q.db.prepare("SELECT id,parent_id FROM folders WHERE path>?1||'\\' AND path<?1||']' ORDER BY path");
+    auto below = q.db.prepare("SELECT id,parent_id FROM folders WHERE path>?1||'" CAMEL_LIBRARY_SEPARATOR
+                              "' AND path<?1||'" CAMEL_LIBRARY_PAST_SEPARATOR "' ORDER BY path");
     below.bind(1, path);
     while (below.step()) children[below.integer(1)].push_back(below.integer(0));
     std::unordered_map<int64_t, std::vector<LibraryTrackRow>> tracks; // by folder
-    auto rows = q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration + ",f.folder_id FROM tracks t" + kJoins + kStats +
-                             "WHERE f.path>?1||'\\' AND f.path<?1||']' AND" + kVisible +
-                             " ORDER BY (coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path");
+    auto rows =
+        q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration + ",f.folder_id FROM tracks t" + kJoins + kStats +
+                     "WHERE f.path>?1||'" CAMEL_LIBRARY_SEPARATOR "' AND f.path<?1||'" CAMEL_LIBRARY_PAST_SEPARATOR "' AND" +
+                     kVisible + " ORDER BY (coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path");
     rows.bind(1, path);
     while (rows.step()) {
         if (token.cancelled()) throw std::runtime_error("library query cancelled");

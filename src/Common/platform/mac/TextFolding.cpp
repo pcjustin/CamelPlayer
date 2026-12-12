@@ -29,11 +29,12 @@ template <UChar32 (*Map)(UChar32)> std::u16string mappedOneByOne(std::u16string 
     return text;
 }
 
-bool hasUnpairedSurrogate(std::u16string_view text) {
+// What Windows' NormalizeString refuses: an unpaired surrogate or a noncharacter.
+bool refusedByWindows(std::u16string_view text) {
     for (int32_t i = 0, size = int32_t(text.size()); i < size;) {
         UChar32 c = 0;
         U16_NEXT(text.data(), i, size, c);
-        if (U_IS_SURROGATE(c)) return true;
+        if (U_IS_SURROGATE(c) || U_IS_UNICODE_NONCHAR(c)) return true;
     }
     return false;
 }
@@ -62,7 +63,7 @@ std::u16string katakanaAsHiragana(std::u16string_view text) {
 // CoreFoundation, as the ICU data CamelPlayer links holds only collation.
 std::optional<std::u16string> normalizedKc(std::u16string_view text) {
     if (text.empty()) return std::u16string();
-    if (hasUnpairedSurrogate(text)) return std::nullopt;
+    if (refusedByWindows(text)) return std::nullopt;
     CFMutableStringRef normalized = CFStringCreateMutable(nullptr, 0);
     if (!normalized) return std::nullopt;
     CFStringAppendCharacters(normalized, reinterpret_cast<const UniChar*>(text.data()), CFIndex(text.size()));

@@ -652,13 +652,23 @@ TEST_F(RemoteServerTest, FoldersAndFilesGoThroughTheServer) {
     EXPECT_FALSE(remote->filesHere());
     const auto drives = remote->serverFolders("");
     EXPECT_EQ(drives, local->serverFolders(""));
+#if defined(_WIN32)
     EXPECT_TRUE(std::ranges::any_of(drives, [](const ServerFolder& d) { return d.pathUtf8 == "C:\\"; }));
+#else
+    EXPECT_TRUE(std::ranges::any_of(drives, [](const ServerFolder& d) { return d.pathUtf8 == "/"; }));
+#endif
     const auto here = camel::utf8Of(dir);
     const auto listed = remote->serverFolders(here);
     EXPECT_EQ(listed, local->serverFolders(here));
+#if defined(_WIN32)
     EXPECT_TRUE(
         std::ranges::any_of(listed, [&](const ServerFolder& f) { return f.name == "music" && f.pathUtf8 == here + "\\music"; }));
     EXPECT_THROW(remote->serverFolders(here + "\\nowhere"), std::runtime_error);
+#else
+    EXPECT_TRUE(
+        std::ranges::any_of(listed, [&](const ServerFolder& f) { return f.name == "music" && f.pathUtf8 == here + "/music"; }));
+    EXPECT_THROW(remote->serverFolders(here + "/nowhere"), std::runtime_error);
+#endif
 
     const auto chosen = dir / "control" / "room.wav";
     std::filesystem::create_directories(chosen.parent_path());

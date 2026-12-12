@@ -261,9 +261,12 @@ void sharePort(Socket socket) {
     setOption(socket, SOL_SOCKET, SO_REUSEPORT, 1);
 }
 
-// macOS has no SO_EXCLUSIVEADDRUSE; with SO_REUSEADDR and SO_REUSEPORT left unset, other users cannot bind the port, though
-// this user's processes still can bind it on a more specific address.
-void claimPortAlone(Socket) {}
+// macOS has no SO_EXCLUSIVEADDRUSE; with SO_REUSEPORT left unset, other users cannot bind the port, though this user's
+// processes still can bind it on a more specific address. SO_REUSEADDR binds it again while the connections of the
+// listener before wait in TIME_WAIT, as Windows does.
+void claimPortAlone(Socket socket) {
+    setOption(socket, SOL_SOCKET, SO_REUSEADDR, 1);
+}
 
 void setMulticastHops(Socket socket, uint8_t hops) {
     setOption(socket, IPPROTO_IP, IP_MULTICAST_TTL, hops);

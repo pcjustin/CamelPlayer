@@ -24,6 +24,7 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 
+#if defined(_WIN32)
 fs::path shell() {
     return platform::environmentPath("ComSpec");
 }
@@ -31,6 +32,15 @@ fs::path shell() {
 std::string shellCommand(const std::string& script) {
     return "\"" + camel::utf8Of(shell()) + "\" /d /c " + script;
 }
+#else
+fs::path shell() {
+    return "/bin/sh";
+}
+
+std::string shellCommand(const std::string& script) {
+    return "/bin/sh -c " + script;
+}
+#endif
 
 std::string allOutput(platform::HelperProcess& process) {
     std::string output;
@@ -48,9 +58,15 @@ bool within(std::chrono::seconds limit, const auto& condition) {
 } // namespace
 
 TEST(PlatformChildProcess, AFinishedProgramGivesItsOutputAndExitCode) {
+#if defined(_WIN32)
     const auto finished = platform::runForItsOutput(shellCommand("\"echo one&echo two&exit 7\""));
     ASSERT_TRUE(finished);
     EXPECT_EQ(finished->output, "one\r\ntwo\r\n");
+#else
+    const auto finished = platform::runForItsOutput(shellCommand("\"echo one;echo two;exit 7\""));
+    ASSERT_TRUE(finished);
+    EXPECT_EQ(finished->output, "one\ntwo\n");
+#endif
     EXPECT_EQ(finished->exitCode, 7u);
 }
 
@@ -67,19 +83,33 @@ TEST(PlatformChildProcess, AStartedProgramRunsInItsWorkingFolder) {
     const auto folder = testutil::tempDir() / fs::path(L"platform child \u97F3");
     fs::remove_all(folder);
     fs::create_directories(folder);
+#if defined(_WIN32)
     ASSERT_FALSE(platform::startProgram(shell(), shellCommand("\"echo here>started.tmp&ren started.tmp started.txt\""), folder));
+#else
+    ASSERT_FALSE(platform::startProgram(shell(), shellCommand("\"echo here>started.tmp;mv started.tmp started.txt\""), folder));
+#endif
     EXPECT_TRUE(within(std::chrono::seconds(20), [&] { return fs::exists(folder / "started.txt"); }));
 }
 
 TEST(PlatformChildProcess, AHelpersOutputAndErrorsAreReadToTheirEnd) {
+#if defined(_WIN32)
     const auto started = platform::HelperProcess::start(shellCommand("\"echo out&echo err>&2\""));
     ASSERT_TRUE(started.process);
     EXPECT_EQ(allOutput(*started.process), "out\r\nerr\r\n");
+#else
+    const auto started = platform::HelperProcess::start(shellCommand("\"echo out;echo err>&2\""));
+    ASSERT_TRUE(started.process);
+    EXPECT_EQ(allOutput(*started.process), "out\nerr\n");
+#endif
     EXPECT_TRUE(within(std::chrono::seconds(20), [&] { return started.process->ended(); }));
 }
 
 TEST(PlatformChildProcess, EndingAHelperEndsItsChildrenAndItsOutput) {
+#if defined(_WIN32)
     const auto started = platform::HelperProcess::start(shellCommand("\"echo ready&ping -n 60 127.0.0.1\""));
+#else
+    const auto started = platform::HelperProcess::start(shellCommand("\"echo ready;sleep 60\""));
+#endif
     ASSERT_TRUE(started.process);
     char buffer[256];
     ASSERT_GT(started.process->waitForOutput(buffer, sizeof(buffer)), 0u);

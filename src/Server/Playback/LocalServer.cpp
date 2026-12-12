@@ -2005,7 +2005,7 @@ private:
         auto roots = reader.prepare("SELECT path FROM roots WHERE removed IS NOT NULL");
         while (roots.step()) {
             auto path = roots.text(0);
-            if (!path.ends_with('\\')) path.push_back('\\');
+            if (!path.ends_with(CAMEL_LIBRARY_SEPARATOR)) path += CAMEL_LIBRARY_SEPARATOR;
             removed.push_back(std::move(path));
         }
         // A large queue reads the unavailable files once instead of asking about each entry, which kept the worker busy

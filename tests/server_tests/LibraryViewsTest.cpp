@@ -21,6 +21,14 @@ using namespace camel::server;
 
 namespace {
 
+// The tests' Windows paths, stored as this system spells them.
+void spelledHere([[maybe_unused]] sqlite::Database& db) {
+#if !defined(_WIN32)
+    for (const char* table : {"roots", "folders", "files"})
+        db.exec(std::string("UPDATE ") + table + " SET path=replace(substr(path,3),'\\','/') WHERE path GLOB '?:*'");
+#endif
+}
+
 class LibraryViewsTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -56,6 +64,7 @@ INSERT INTO tracks(id,file_id,album_id,title,artist,album,composer,genre,year,di
 INSERT INTO track_values(track_id,field,position,value,value_norm,sort_key) VALUES
  (3,'artist',0,'Amy','amy',CAST('amy' AS BLOB)),(3,'artist',1,'Zed','zed',CAST('zed' AS BLOB));
 )sql");
+                spelledHere(db);
             })
             .get();
     }
@@ -451,15 +460,22 @@ TEST_F(LibraryViewsTest, FoldersStartAtOnlineRootsAndListSubfoldersAndTracks) {
 INSERT INTO folders(id,root_id,parent_id,path) VALUES(5,1,1,'c:\m\empty'),(6,1,1,'c:\m\c'),(7,1,6,'c:\m\c\d');
 INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(7,5,1,'c:\m\empty\cover.jpg','image',1,1,1);
 )sql");
+            spelledHere(db);
         })
         .get();
     const auto roots = browseFolder(*store, std::nullopt);
     ASSERT_EQ(roots.folders.size(), 1u); // the offline root is hidden
+#if defined(_WIN32)
     EXPECT_EQ(roots.folders[0].path, "c:\\m");
     EXPECT_EQ(roots.folders[0].name, "m");
     const auto& location = roots.folders[0].location; // "COMPUTER › [C:] label › m"
     EXPECT_NE(location.find("[C:]"), std::string::npos);
     EXPECT_TRUE(location.ends_with("\xe2\x80\xba m"));
+#else
+    EXPECT_EQ(roots.folders[0].path, "/m");
+    EXPECT_EQ(roots.folders[0].name, "m");
+    EXPECT_EQ(roots.folders[0].location, "/m");
+#endif
     EXPECT_TRUE(roots.tracks.empty());
     EXPECT_TRUE(roots.trail.empty());
     const auto top = browseFolder(*store, 1);
@@ -471,6 +487,7 @@ INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(7,
             db.exec("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) "
                     "VALUES(8,7,1,'c:\\m\\c\\d\\1.flac','audio',1,1,1);"
                     "INSERT INTO tracks(id,file_id,title) VALUES(7,8,'Nested');");
+            spelledHere(db);
         })
         .get();
     EXPECT_EQ(browseFolder(*store, 1).folders.size(), 3u); // "c" has a track two levels down
@@ -499,6 +516,7 @@ INSERT INTO folders(id,root_id,parent_id,path,name) VALUES(6,1,1,'c:\m\c','c'),(
 INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(8,7,1,'c:\m\c\d\1.flac','audio',1,1,1);
 INSERT INTO tracks(id,file_id,title) VALUES(7,8,'Nested');
 )sql");
+            spelledHere(db);
         })
         .get();
     const auto atRoot = ui::folderTrail(browseFolder(*store, 1).trail, "Folders");
@@ -520,6 +538,7 @@ TEST_F(LibraryViewsTest, FoldersCountTheTracksBelowThemAndPlayInTreeOrder) {
 INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(7,1,1,'c:\m\loose.flac','audio',1,1,1);
 INSERT INTO tracks(id,file_id,title) VALUES(7,7,'Loose');
 )sql");
+            spelledHere(db);
         })
         .get();
     const auto roots = browseFolder(*store, std::nullopt);
@@ -545,6 +564,7 @@ INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES
  (7,1,1,'c:\m\loose.flac','audio',1,1,1),(8,7,1,'c:\m\c\d\1.flac','audio',1,1,1),(9,6,1,'c:\m\c\1.flac','audio',1,1,1);
 INSERT INTO tracks(id,file_id,title) VALUES(7,7,'Loose'),(8,8,'Nested'),(9,9,'Own');
 )sql");
+            spelledHere(db);
         })
         .get();
     const auto from = [&](int64_t track) {

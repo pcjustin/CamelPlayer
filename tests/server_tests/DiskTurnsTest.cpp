@@ -81,6 +81,7 @@ TEST(DiskTurns, WindowsSaysWhichDrivesSeek) {
 // A NAS of hard disks is set to be read one at a time, as the system cannot tell; an SSD can be set back to parallel reads.
 TEST(DiskTurns, ALibraryFolderSetsItsOwnWay) {
     auto turns = fakeDisks();
+#if defined(_WIN32)
     turns.choose(L"N:\\Share\\Music", true);
     EXPECT_TRUE(turns.seeks(L"n:\\share\\music\\a.flac")) << "whatever the case of its letters";
     EXPECT_FALSE(turns.seeks(L"n:\\share\\musicals\\a.flac")) << "only the folder itself and below";
@@ -90,4 +91,15 @@ TEST(DiskTurns, ALibraryFolderSetsItsOwnWay) {
     EXPECT_TRUE(turns.seeks(L"h:\\other\\a.flac"));
     turns.choose(L"h:\\music", std::nullopt);
     EXPECT_TRUE(turns.seeks(L"h:\\music\\a.flac")) << "back to what the drive says";
+#else
+    turns.choose(L"N/Share/Music", true);
+    EXPECT_TRUE(turns.seeks(L"n/share/music/a.flac")) << "whatever the case of its letters";
+    EXPECT_FALSE(turns.seeks(L"n/share/musicals/a.flac")) << "only the folder itself and below";
+    EXPECT_FALSE(readsBeside(turns, L"n/share/music/a.flac", L"n/share/music/b.flac"));
+    turns.choose(L"h/music/", false);
+    EXPECT_FALSE(turns.seeks(L"h/music/a.flac"));
+    EXPECT_TRUE(turns.seeks(L"h/other/a.flac"));
+    turns.choose(L"h/music", std::nullopt);
+    EXPECT_TRUE(turns.seeks(L"h/music/a.flac")) << "back to what the drive says";
+#endif
 }
