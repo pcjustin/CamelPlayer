@@ -475,6 +475,7 @@ TEST(SettingsBoundary, EverySettingIsInAResetGroupOrKeptOnPurpose) {
                                               "convolution",
                                               "crossfeed",
                                               "dspOrder",
+                                              "mono",
                                               "volume",
                                               "replayGain",
                                               "crossfade",
