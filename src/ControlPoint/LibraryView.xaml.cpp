@@ -54,6 +54,15 @@ using ui::tr;
 namespace winrt::CamelPlayer::implementation {
 namespace {
 
+static_assert(AlbumSort(camel::AlbumOrder::Title) == AlbumSort::Title &&
+              AlbumSort(camel::AlbumOrder::Artist) == AlbumSort::Artist &&
+              AlbumSort(camel::AlbumOrder::Year) == AlbumSort::Year && AlbumSort(camel::AlbumOrder::Added) == AlbumSort::Added);
+static_assert(TrackSort(camel::TrackOrder::Title) == TrackSort::Title &&
+              TrackSort(camel::TrackOrder::Artist) == TrackSort::Artist &&
+              TrackSort(camel::TrackOrder::Album) == TrackSort::Album && TrackSort(camel::TrackOrder::Year) == TrackSort::Year &&
+              TrackSort(camel::TrackOrder::Duration) == TrackSort::Duration &&
+              TrackSort(camel::TrackOrder::Added) == TrackSort::Added);
+
 // A count's text for one and for any other number, as ui::counted chooses them.
 struct CountText {
     explicit CountText(const wchar_t* key) : many(tr(key)), one(tr((std::wstring(key) + L"_One").c_str())) {}
@@ -688,6 +697,28 @@ void LibraryView::setGrids(bool folders, bool artists, bool composers, std::func
     artistGrid_ = artists;
     composerGrid_ = composers;
     if (server_ && was != gridShown()) open(current_, false);
+}
+
+void LibraryView::setOrder(const camel::LibraryOrder& order, std::function<void(const camel::LibraryOrder&)> changed) {
+    orderChanged_ = std::move(changed);
+    const auto albumSort = AlbumSort(order.albums);
+    const auto trackSort = TrackSort(order.tracks);
+    if (albumSort == albumSort_ && order.albumsDescending == albumDescending_ && trackSort == trackSort_ &&
+        order.tracksDescending == descending_)
+        return;
+    albumSort_ = albumSort;
+    albumDescending_ = order.albumsDescending;
+    trackSort_ = trackSort;
+    descending_ = order.tracksDescending;
+    if (server_ && (current_.mode == Mode::Albums || current_.mode == Mode::Tracks)) open(current_, false);
+}
+
+void LibraryView::keepOrder() const {
+    if (orderChanged_)
+        orderChanged_({.albums = camel::AlbumOrder(albumSort_),
+                       .albumsDescending = albumDescending_,
+                       .tracks = camel::TrackOrder(trackSort_),
+                       .tracksDescending = descending_});
 }
 
 void LibraryView::OnLayoutClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -2967,12 +2998,14 @@ void LibraryView::OnSortChanged(Windows::Foundation::IInspectable const&, Select
         albumSort_ = AlbumSort(index);
     else if (current_.mode == Mode::Tracks)
         trackSort_ = TrackSort(index);
+    keepOrder();
     open(current_, false);
 }
 
 void LibraryView::OnOrderClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     auto& descending = current_.mode == Mode::Albums ? albumDescending_ : descending_;
     descending = !descending;
+    keepOrder();
     open(current_, false);
 }
 
@@ -2995,6 +3028,7 @@ void LibraryView::OnTrackColumnClick(Windows::Foundation::IInspectable const& se
     const auto sort = TrackSort(std::stoi(std::wstring(unbox_value<hstring>(sender.as<Button>().Tag()))));
     descending_ = sort == trackSort_ && !descending_;
     trackSort_ = sort;
+    keepOrder();
     open(current_, false);
 }
 

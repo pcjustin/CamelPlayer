@@ -259,6 +259,15 @@ void MainWindow::showLibraryGrids() {
                                                });
 }
 
+void MainWindow::showLibraryOrder() {
+    get_self<LibraryView>(Library())->setOrder(settings_.libraryOrder, [weak = get_weak()](const camel::LibraryOrder& order) {
+        auto self = weak.get();
+        if (!self || self->settings_.libraryOrder == order) return;
+        self->settings_.libraryOrder = order;
+        self->applySettingsNow();
+    });
+}
+
 void MainWindow::showOutputParameters(const SettingsDto& p) {
     fill(WasapiShareCombo(), {tr(L"Share_Exclusive"), tr(L"Share_Shared")}, p.wasapi.shared ? 1 : 0);
     fill(WasapiSharedQualityCombo(), {tr(L"Quality_Quick"), tr(L"Quality_High"), tr(L"Quality_VeryHigh")},
@@ -359,6 +368,7 @@ void MainWindow::populateSettings() {
     DiscordCoversSwitch().IsEnabled(settings_.discord.enabled);
     get_self<LibraryView>(Library())->setFolderTree(settings_.folderTree);
     showLibraryGrids();
+    showLibraryOrder();
     layOutNowPlaying();
     get_self<LibraryView>(Library())->setFolderPlaysOn(settings_.folderPlaysOn);
     ui::trackColumns().columns(settings_.trackColumns);

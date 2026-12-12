@@ -81,6 +81,7 @@ struct SettingsDto {
     ScanSpeed scanSpeed = ScanSpeed::Low;
     WaveformSettings waveform;
     TrackColumns trackColumns;
+    LibraryOrder libraryOrder;
     std::optional<WindowPlace> window;
     DiscordSettings discord;
     std::string skippedVersion;

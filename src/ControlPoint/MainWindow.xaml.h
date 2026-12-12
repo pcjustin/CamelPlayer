@@ -321,6 +321,7 @@ private:
     void showRoots(Microsoft::UI::Xaml::Controls::ListView const& list);
     winrt::fire_and_forget showDataLocation();
     void showLibraryGrids();
+    void showLibraryOrder();
     winrt::fire_and_forget offerDataMove(std::filesystem::path current, std::filesystem::path chosen,
                                          camel::DataMoveRefusal refusal, bool holds, uintmax_t size);
     void applySettingsNow();

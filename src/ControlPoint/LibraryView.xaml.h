@@ -56,6 +56,7 @@ struct LibraryView : LibraryViewT<LibraryView> {
     void setFolderTree(bool on);
     // The Folders, Artists and Composers pages as a grid rather than a list; `changed` hears the page's button.
     void setGrids(bool folders, bool artists, bool composers, std::function<void(ui::GridPage, bool)> changed);
+    void setOrder(const camel::LibraryOrder& order, std::function<void(const camel::LibraryOrder&)> changed);
     // Settings › Playback: a track played from a folder goes on to the end of its library folder instead of stopping at
     // the end of its own folder.
     void setFolderPlaysOn(bool on) { folderPlaysOn_ = on; }
@@ -296,6 +297,8 @@ private:
     bool folderGrid_ = false, artistGrid_ = false, composerGrid_ = false;
     bool folderTiles_ = false; // the folder shown has subfolders as tiles, its tracks in FolderTracks
     std::function<void(ui::GridPage, bool)> gridChanged_;
+    std::function<void(const camel::LibraryOrder&)> orderChanged_;
+    void keepOrder() const;
     ui::GridPage gridPage() const;
     bool gridShown() const;
     void showLayoutButton();

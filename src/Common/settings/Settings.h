@@ -418,6 +418,17 @@ struct TrackColumns {
     bool operator==(const TrackColumns&) const = default;
 };
 
+enum class AlbumOrder : uint8_t { Title, Artist, Year, Added };
+enum class TrackOrder : uint8_t { Title, Artist, Album, Year, Duration, Added };
+
+struct LibraryOrder {
+    AlbumOrder albums = AlbumOrder::Title;
+    bool albumsDescending = false;
+    TrackOrder tracks = TrackOrder::Title;
+    bool tracksDescending = false;
+    bool operator==(const LibraryOrder&) const = default;
+};
+
 enum class RepeatMode : uint8_t { Off, One, All };
 
 // What a zone keeps of its own besides its queue and DSP (docs/Plan.md §5.12): its queue's shuffle and repeat, crossfade
@@ -517,6 +528,7 @@ struct Settings {
     ScanSpeed scanSpeed = ScanSpeed::Low;
     WaveformSettings waveform;
     TrackColumns trackColumns;
+    LibraryOrder libraryOrder;
     std::optional<WindowPlace> window; // none starts maximized on the main monitor
     DiscordSettings discord;
     std::string skippedVersion; // the release the automatic check no longer offers

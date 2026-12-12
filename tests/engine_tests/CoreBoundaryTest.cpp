@@ -452,7 +452,8 @@ TEST(SettingsBoundary, EverySettingIsInAResetGroupOrKeptOnPurpose) {
     const std::set<std::string> interfaceGroup{
         "language",         "closeAction",    "theme",        "trayNoticeShown", "firstRunDone", "hotkeys",
         "checkUpdates",     "artistPictures", "folderTree",   "folderGrid",      "artistGrid",   "composerGrid",
-        "nowPlayingLyrics", "waveform",       "trackColumns", "window",          "discord",      "startWithWindowsAsked"};
+        "nowPlayingLyrics", "waveform",       "trackColumns", "window",          "discord",      "startWithWindowsAsked",
+        "libraryOrder"};
     const std::set<std::string> playbackGroup{"backend",
                                               "wasapi",
                                               "asio",

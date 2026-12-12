@@ -181,6 +181,8 @@ static constexpr const char* kCrossfeedPresetIds[] = {"default", "chuMoy", "janM
 static constexpr const char* kDspNodeIds[] = {"eq", "crossfeed", "convolution"};
 static constexpr const char* kReplayGainModeIds[] = {"off", "track", "album", "auto"};
 static constexpr const char* kScanSpeedIds[] = {"low", "medium", "high"};
+static constexpr const char* kAlbumOrderIds[] = {"title", "artist", "year", "added"};
+static constexpr const char* kTrackOrderIds[] = {"title", "artist", "album", "year", "duration", "added"};
 
 double volumeDb(const VolumeSettings& volume) {
     if (volume.mode != VolumeMode::Software) return 0.0;
@@ -816,6 +818,10 @@ std::string toJson(const Settings& s) {
                      {"from", s.waveform.fromMinute},
                      {"to", s.waveform.toMinute}};
     j["trackColumns"] = {s.trackColumns.title, s.trackColumns.artist, s.trackColumns.album};
+    j["libraryOrder"] = {{"albums", kAlbumOrderIds[int(s.libraryOrder.albums)]},
+                         {"albumsDescending", s.libraryOrder.albumsDescending},
+                         {"tracks", kTrackOrderIds[int(s.libraryOrder.tracks)]},
+                         {"tracksDescending", s.libraryOrder.tracksDescending}};
     if (s.window)
         j["window"] = {{"x", s.window->x},
                        {"y", s.window->y},
@@ -943,6 +949,14 @@ Settings fromJson(const std::string& text) {
         std::all_of(columns->begin(), columns->end(),
                     [](const json& c) { return c.is_number() && std::isfinite(c.get<double>()) && c.get<double>() > 0; }))
         s.trackColumns = {(*columns)[0].get<double>(), (*columns)[1].get<double>(), (*columns)[2].get<double>()};
+    if (const auto order = j.find("libraryOrder"); order != j.end() && order->is_object()) {
+        const auto albums = std::ranges::find(kAlbumOrderIds, str(*order, "albums", "title"));
+        if (albums != std::end(kAlbumOrderIds)) s.libraryOrder.albums = AlbumOrder(albums - std::begin(kAlbumOrderIds));
+        const auto tracks = std::ranges::find(kTrackOrderIds, str(*order, "tracks", "title"));
+        if (tracks != std::end(kTrackOrderIds)) s.libraryOrder.tracks = TrackOrder(tracks - std::begin(kTrackOrderIds));
+        s.libraryOrder.albumsDescending = boolean(*order, "albumsDescending", false);
+        s.libraryOrder.tracksDescending = boolean(*order, "tracksDescending", false);
+    }
     if (const auto window = j.find("window"); window != j.end() && window->is_object()) {
         const auto edge = [&](const char* name) {
             const auto v = window->find(name);
@@ -1086,6 +1100,7 @@ Settings resetPlayback(const Settings& s) {
     reset.nowPlayingLyrics = s.nowPlayingLyrics;
     reset.waveform = s.waveform;
     reset.trackColumns = s.trackColumns;
+    reset.libraryOrder = s.libraryOrder;
     reset.window = s.window;
     reset.discord = s.discord;
     reset.skippedVersion = s.skippedVersion;
@@ -1119,6 +1134,7 @@ Settings resetInterface(const Settings& s) {
     reset.nowPlayingLyrics = defaults.nowPlayingLyrics;
     reset.waveform = defaults.waveform;
     reset.trackColumns = defaults.trackColumns;
+    reset.libraryOrder = defaults.libraryOrder;
     reset.window = defaults.window;
     reset.discord = defaults.discord;
     reset.startWithWindowsAsked = defaults.startWithWindowsAsked;
@@ -1139,6 +1155,7 @@ void copyComputerSettings(const Settings& from, Settings& to) {
     to.composerGrid = from.composerGrid;
     to.nowPlayingLyrics = from.nowPlayingLyrics;
     to.trackColumns = from.trackColumns;
+    to.libraryOrder = from.libraryOrder;
     to.window = from.window;
     to.discord = from.discord;
     to.skippedVersion = from.skippedVersion;
