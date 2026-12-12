@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <string_view>
 
 namespace camel {
 
@@ -19,6 +20,10 @@ inline bool sameIgnoringAsciiCase(const std::filesystem::path& a, const std::fil
 
 inline bool startsIgnoringAsciiCase(const std::filesystem::path& path, const std::filesystem::path& start) {
     return sameIgnoringAsciiCase(path.native().substr(0, start.native().size()), start);
+}
+
+inline bool sameTextIgnoringAsciiCase(std::string_view a, std::string_view b) {
+    return std::ranges::equal(a, b, {}, asciiLowercased, asciiLowercased);
 }
 
 } // namespace camel

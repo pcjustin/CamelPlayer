@@ -1407,7 +1407,7 @@ private:
                                     src.sampleRate, src.bitsPerSample, src.channels)
                          : snprintf(msg, sizeof msg, "%u Hz / %u-bit / %u ch has no bit-perfect format on this device%s",
                                     src.sampleRate, src.bitsPerSample, src.channels, hint);
-            if (length < 0 || size_t(length) >= sizeof msg) strcpy_s(msg, "No bit-perfect format available on this device");
+            if (length < 0 || size_t(length) >= sizeof msg) snprintf(msg, sizeof msg, "No bit-perfect format available on this device");
             // A driver that takes several formats and starts none, as Chord's ASIO driver does while WASAPI or Kernel
             // Streaming holds its DAC (docs/Task-breakdown.md MZ-R00), is held by something else.
             if (refusedAtStart_ >= 2) {

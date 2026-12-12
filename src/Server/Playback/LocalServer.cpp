@@ -2770,7 +2770,7 @@ private:
                 auto client = codeShown_.first == id && codeShown_.second && !codeShown_.second->closed()
                                   ? std::move(codeShown_.second)
                                   : std::make_unique<airplay::RtspClient>(receiver->address, receiver->port, kPairingTimeoutMs);
-                codeShown_ = {};
+                codeShown_ = {std::string(), nullptr};
                 airplay::PairedReceiver keys;
                 outcome = client->pairSetup(code, airplayPairings_->identity(), keys);
                 if (outcome == airplay::PairOutcome::Paired) credentials.keys = keys;

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Server/Network/PlayerEvents.h"
+#include "Common/util/AsciiCase.h"
 
 #include <algorithm>
 #include <charconv>
@@ -192,7 +193,7 @@ struct PlayerEvents::Impl {
                     headEnd = request.find("\r\n\r\n");
                     if (headEnd == std::string::npos) continue;
                     const auto head = request.substr(0, headEnd);
-                    chunked = _stricmp(http::headerValue(head, "TRANSFER-ENCODING").c_str(), "chunked") == 0;
+                    chunked = sameTextIgnoringAsciiCase(http::headerValue(head, "TRANSFER-ENCODING"), "chunked");
                     total = headEnd + 4 + size_t(number(http::headerValue(head, "CONTENT-LENGTH")));
                 }
                 if (chunked) {

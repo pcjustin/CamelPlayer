@@ -15,6 +15,7 @@
 #include <limits>
 #include <memory>
 
+#include "Common/platform/LocalTime.h"
 #include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
 #include "Engine/decode/FormatProbe.h"
@@ -272,8 +273,8 @@ std::optional<std::vector<uint8_t>> LoudnessAnalyzer::playingWaveform(const std:
 
 int LoudnessAnalyzer::minuteOfDay() const {
     if (options_.minuteOfDay) return options_.minuteOfDay();
-    const auto local = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
-    return int(std::chrono::duration_cast<std::chrono::minutes>(local - std::chrono::floor<std::chrono::days>(local)).count());
+    const platform::LocalTime local = platform::localTime();
+    return int(local.hour * 60 + local.minute);
 }
 
 bool LoudnessAnalyzer::waveformsOn() const {

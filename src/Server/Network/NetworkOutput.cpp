@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -768,8 +769,12 @@ private:
         const bool head = method == "HEAD";
         if (method != "GET" && !head) return respond(client, "405 Method Not Allowed");
         unsigned generation = 0, id = 0;
-        char kind = 0;
-        if (sscanf_s(path.c_str(), "/%c/%u/%u.", &kind, 1, &generation, &id) != 3) return respond(client, "404 Not Found");
+        const char kind = path.size() > 3 && path[0] == '/' && path[2] == '/' ? path[1] : 0;
+        const char* const pathEnd = path.data() + path.size();
+        const auto readGeneration = std::from_chars(path.data() + 3, pathEnd, generation);
+        if (kind == 0 || readGeneration.ec != std::errc{} || readGeneration.ptr == pathEnd || *readGeneration.ptr != '/' ||
+            std::from_chars(readGeneration.ptr + 1, pathEnd, id).ec != std::errc{})
+            return respond(client, "404 Not Found");
         std::unique_lock lock(mutex_);
         if (generation != generation_ || closing_) {
             lock.unlock();
@@ -847,11 +852,13 @@ private:
         std::ranges::transform(lowered, lowered.begin(), [](unsigned char c) { return char(tolower(c)); });
         const auto at = lowered.find("\r\nrange: bytes=");
         if (at == std::string::npos) return false;
-        unsigned long long first = 0, last = 0;
-        const int read = sscanf_s(lowered.c_str() + at + 15, "%llu-%llu", &first, &last);
-        if (read < 1) return false;
+        uint64_t first = 0, last = 0;
+        const char* const textEnd = lowered.data() + lowered.size();
+        const auto readFirst = std::from_chars(lowered.data() + at + 15, textEnd, first);
+        if (readFirst.ec != std::errc{}) return false;
         start = first;
-        if (read == 2) end = last;
+        if (readFirst.ptr != textEnd && *readFirst.ptr == '-' && std::from_chars(readFirst.ptr + 1, textEnd, last).ec == std::errc{})
+            end = last;
         return true;
     }
 

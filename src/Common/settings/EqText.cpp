@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Common/settings/EqText.h"
+#include "Common/util/DecimalNumber.h"
 
 #include <algorithm>
 #include <cctype>
@@ -26,7 +27,7 @@ std::optional<double> number(std::string_view text) {
     // from_chars takes no leading "+", which presets write for a boost.
     if (text.size() > 1 && text.front() == '+' && text[1] != '-' && text[1] != '+') text.remove_prefix(1);
     double value = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    const auto [end, error] = decimalFromChars(text.data(), text.data() + text.size(), value);
     if (error != std::errc{} || end != text.data() + text.size()) return std::nullopt;
     return value;
 }

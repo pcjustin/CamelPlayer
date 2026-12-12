@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Server/Network/PlayerVolume.h"
+#include "Common/util/AsciiCase.h"
 
 #include <algorithm>
 #include <charconv>
@@ -27,7 +28,7 @@ constexpr auto kSubscribeRetry = std::chrono::seconds(30);
 constexpr auto kSettling = milliseconds(1500); // what a player reports this long after a write can be older than the write
 
 bool mutedFrom(const std::string& text) {
-    return text == "1" || _stricmp(text.c_str(), "true") == 0;
+    return text == "1" || sameTextIgnoringAsciiCase(text, "true");
 }
 
 } // namespace
