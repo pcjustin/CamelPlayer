@@ -13,7 +13,9 @@
 #include <functional>
 #include <thread>
 
+#if defined(_WIN32)
 #include <wil/resource.h>
+#endif
 
 #include <future>
 

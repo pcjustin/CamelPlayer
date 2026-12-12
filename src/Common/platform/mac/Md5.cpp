@@ -9,11 +9,15 @@
 
 #include <CommonCrypto/CommonDigest.h>
 
+#include <stdexcept>
+
 namespace camel::platform {
 
 namespace {
 
+// A finished hash has no context left, and refuses more, as BCrypt does.
 CC_MD5_CTX& contextOf(void* hash) {
+    if (!hash) throw std::runtime_error("MD5 already finished");
     return *static_cast<CC_MD5_CTX*>(hash);
 }
 
@@ -40,6 +44,8 @@ void Md5::update(const void* data, size_t len) {
 std::array<uint8_t, 16> Md5::finish() {
     std::array<uint8_t, 16> digest{};
     CC_MD5_Final(digest.data(), &contextOf(hash_));
+    delete static_cast<CC_MD5_CTX*>(hash_);
+    hash_ = nullptr;
     return digest;
 }
 

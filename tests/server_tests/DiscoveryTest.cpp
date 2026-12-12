@@ -3,12 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <gtest/gtest.h>
 
-#include <winsock2.h>
-
 #include <algorithm>
 #include <atomic>
 #include <string>
 
+#include "Common/platform/Process.h"
+#include "Common/platform/Sockets.h"
 #include "Server/Network/AirPlay.h"
 #include "Server/Remote/Discovery.h"
 
@@ -55,9 +55,8 @@ TEST(Discovery, AnswersQuestionsForTheServiceItsInstanceAndItsHost) {
 
 // The announcer on this computer is found through multicast, as a Control point on the LAN finds it.
 TEST(Discovery, AServerOnThisComputerIsFound) {
-    WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
-    ServerAnnouncer announcer({"discovery-test-" + std::to_string(GetCurrentProcessId()), "Test Server", 9440});
+    const camel::platform::SocketsInUse sockets;
+    ServerAnnouncer announcer({"discovery-test-" + std::to_string(camel::platform::processId()), "Test Server", 9440});
     std::vector<FoundServer> found;
     for (int attempt = 0; attempt < 3; ++attempt) {
         found = findServers(std::chrono::milliseconds(800));
@@ -66,15 +65,13 @@ TEST(Discovery, AServerOnThisComputerIsFound) {
     const auto ours = std::ranges::find(found, "Test Server", [](const FoundServer& f) { return f.announced.name; });
     ASSERT_NE(ours, found.end());
     EXPECT_EQ(ours->announced.port, 9440);
-    WSACleanup();
 }
 
 // A network that comes after the Server started, as Wi-Fi joined and the wired adapter unplugged, finds it too.
 TEST(Discovery, AServerIsFoundOnANetworkThatCameAfterItStarted) {
-    WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
+    const camel::platform::SocketsInUse sockets;
     std::atomic<bool> networkUp = false;
-    ServerAnnouncer announcer({"discovery-late-" + std::to_string(GetCurrentProcessId()), "Late Server", 9441},
+    ServerAnnouncer announcer({"discovery-late-" + std::to_string(camel::platform::processId()), "Late Server", 9441},
                               [&] { return networkUp ? lanAddresses() : std::vector<std::string>{}; });
     networkUp = true;
     std::vector<FoundServer> found;
@@ -83,5 +80,4 @@ TEST(Discovery, AServerIsFoundOnANetworkThatCameAfterItStarted) {
         if (std::ranges::any_of(found, [](const FoundServer& f) { return f.announced.name == "Late Server"; })) break;
     }
     EXPECT_TRUE(std::ranges::any_of(found, [](const FoundServer& f) { return f.announced.name == "Late Server"; }));
-    WSACleanup();
 }

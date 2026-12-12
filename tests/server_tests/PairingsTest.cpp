@@ -3,8 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <gtest/gtest.h>
 
-#include <windows.h>
-
 #include <filesystem>
 #include <fstream>
 
@@ -77,7 +75,7 @@ TEST(Pairings, ANameAPairedDeviceHasIsAskedToChange) {
 }
 
 TEST(Pairings, RevokedTokensStopAndResetOwnerOpensTheServerToAClaim) {
-    const auto file = testutil::tempDir() / ("pairings-" + std::to_string(GetCurrentProcessId()) + ".json");
+    const auto file = testutil::tempDir() / ("pairings-" + std::to_string(camel::platform::processId()) + ".json");
     std::filesystem::remove(file);
     std::string first, second;
     {
@@ -113,7 +111,7 @@ TEST(Pairings, RevokedTokensStopAndResetOwnerOpensTheServerToAClaim) {
 
 // A Control point keeps each Server's token encrypted with DPAPI for the Windows user, by the Server's ID.
 TEST(ServerTokens, AreKeptEncryptedByServer) {
-    const auto file = testutil::tempDir() / ("server-tokens-" + std::to_string(GetCurrentProcessId()) + ".dat");
+    const auto file = testutil::tempDir() / ("server-tokens-" + std::to_string(camel::platform::processId()) + ".dat");
     std::filesystem::remove(file);
     {
         ServerTokens tokens(file);

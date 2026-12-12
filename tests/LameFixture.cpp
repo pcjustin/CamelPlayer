@@ -10,6 +10,8 @@
 
 #include <lame/lame.h>
 
+#include "Common/platform/Files.h"
+
 namespace testutil {
 
 void writeMp3(const std::filesystem::path& path, const std::vector<int32_t>& samples, uint32_t sampleRate, uint32_t bits,
@@ -28,8 +30,8 @@ void writeMp3(const std::filesystem::path& path, const std::vector<int32_t>& sam
     lame_set_bWriteVbrTag(lame.get(), lameTag ? 1 : 0);
     if (lame_init_params(lame.get()) < 0) throw std::runtime_error("lame_init_params failed");
 
-    FILE* raw = nullptr;
-    if (_wfopen_s(&raw, path.c_str(), L"w+b") || !raw) throw std::runtime_error("cannot create MP3 test file");
+    FILE* raw = camel::platform::openToWriteAnew(path);
+    if (!raw) throw std::runtime_error("cannot create MP3 test file");
     const std::unique_ptr<FILE, decltype(&fclose)> file(raw, fclose);
     const size_t frames = samples.size() / channels;
     std::vector<int> full(samples.size());

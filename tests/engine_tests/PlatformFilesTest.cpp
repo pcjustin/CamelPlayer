@@ -4,10 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <wil/resource.h>
+#endif
 
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -32,9 +35,11 @@ using PlatformFileHandle = PlatformTestFolder;
 
 using Stream = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
 
+#if defined(_WIN32)
 wil::unique_hfile hold(const fs::path& file, DWORD share) {
     return wil::unique_hfile(CreateFileW(file.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, 0, nullptr));
 }
+#endif
 
 } // namespace
 
@@ -76,6 +81,7 @@ TEST_F(PlatformFiles, AReplacedFileHoldsTheNewText) {
     EXPECT_EQ(read(folder() / "old"), "newer");
 }
 
+#if defined(_WIN32)
 TEST_F(PlatformFiles, AFileAnotherHandleHoldsIsNotReplacedAndSaysSo) {
     write(folder() / "new", "new");
     write(folder() / "old", "old");
@@ -92,6 +98,7 @@ TEST_F(PlatformFiles, AFileAnotherHandleHoldsIsNotReplacedAndSaysSo) {
     EXPECT_EQ(read(folder() / "new"), "new");
     EXPECT_EQ(platform::replaceFile(folder() / "new", folder() / "old"), std::nullopt);
 }
+#endif
 
 TEST_F(PlatformFiles, AMissingFileIsNeitherFlushedNorMoved) {
     EXPECT_TRUE(platform::meansMissing(platform::flushToDisk(folder() / "none").value_or(0)));
@@ -196,6 +203,7 @@ TEST_F(PlatformFileHandle, AMissingFileKeepsItsError) {
     EXPECT_EQ(file.finalPath(), std::nullopt);
 }
 
+#if defined(_WIN32)
 TEST_F(PlatformFileHandle, AFileHeldWithoutSharingTellsAMomentaryHoldFromAMissingFile) {
     write(folder() / "file", "x");
     const auto held = hold(folder() / "file", 0);
@@ -205,6 +213,7 @@ TEST_F(PlatformFileHandle, AFileHeldWithoutSharingTellsAMomentaryHoldFromAMissin
     EXPECT_TRUE(platform::meansHeldByAnother(file.error()));
     EXPECT_FALSE(platform::meansMissing(file.error()));
 }
+#endif
 
 TEST_F(PlatformFileHandle, AnOpenFileMayStillBeRenamedAndDeleted) {
     write(folder() / "file", "x");
@@ -246,6 +255,7 @@ TEST_F(PlatformFileHandle, PathsLongerThanTheUsualLimitOpen) {
     EXPECT_TRUE(pieces[0].readWhole);
 }
 
+#if defined(_WIN32)
 TEST(PlatformPathSpelling, TheExtendedAndUsualSpellingsTurnIntoEachOther) {
     const std::vector<std::pair<fs::path, fs::path>> spellings{
         {LR"(C:\Music\Caf)"
@@ -262,8 +272,10 @@ TEST(PlatformPathSpelling, TheExtendedAndUsualSpellingsTurnIntoEachOther) {
     }
     EXPECT_EQ(platform::usualSpelling(LR"(\\?\unc\server\share)"), fs::path(LR"(\\server\share)"));
 }
+#endif
 
 TEST(PlatformSystemError, TheReasonsACallerTellsApartDoNotOverlap) {
+#if defined(_WIN32)
     EXPECT_TRUE(platform::meansMissing(ERROR_FILE_NOT_FOUND));
     EXPECT_TRUE(platform::meansMissing(ERROR_PATH_NOT_FOUND));
     EXPECT_TRUE(platform::meansAccessDenied(ERROR_ACCESS_DENIED));
@@ -274,10 +286,25 @@ TEST(PlatformSystemError, TheReasonsACallerTellsApartDoNotOverlap) {
         EXPECT_FALSE(platform::meansAccessDenied(network)) << network;
         EXPECT_FALSE(platform::meansHeldByAnother(network)) << network;
     }
+#else
+    EXPECT_TRUE(platform::meansMissing(ENOENT));
+    EXPECT_TRUE(platform::meansMissing(ENOTDIR));
+    EXPECT_TRUE(platform::meansAccessDenied(EACCES));
+    EXPECT_TRUE(platform::meansHeldByAnother(EBUSY));
+    for (const int network : {ENETDOWN, ENETUNREACH, EHOSTUNREACH, ESTALE}) {
+        EXPECT_FALSE(platform::meansMissing(network)) << network;
+        EXPECT_FALSE(platform::meansAccessDenied(network)) << network;
+        EXPECT_FALSE(platform::meansHeldByAnother(network)) << network;
+    }
+#endif
 }
 
 TEST(PlatformSystemError, AMessageHasNoLineBreakAndAnUnknownErrorItsNumber) {
+#if defined(_WIN32)
     const auto message = platform::systemMessage(ERROR_ACCESS_DENIED);
+#else
+    const auto message = platform::systemMessage(EACCES);
+#endif
     ASSERT_FALSE(message.empty());
     EXPECT_EQ(message.find_first_of("\r\n"), std::string::npos);
     EXPECT_NE(message.back(), ' ');

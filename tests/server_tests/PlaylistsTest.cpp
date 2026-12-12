@@ -3,15 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
-#include <psapi.h>
+#endif
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 
 #include "Common/platform/Paths.h"
+#include "Common/platform/Process.h"
+#if defined(_WIN32)
 #include "Common/platform/win/WideText.h"
+#endif
 #include "ControlPoint/EditSequence.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryText.h"
@@ -48,7 +52,8 @@ protected:
     void SetUp() override {
         dir = testutil::tempDir() / "playlists" /
               (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-               std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+               std::to_string(camel::platform::processId()) + "-" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir);
         store = std::make_unique<LibraryStore>(dir);
         store
@@ -323,6 +328,7 @@ TEST_F(PlaylistsTest, AnM3u8ImportResolvesPathsAndKeepsOrderDuplicatesAndOutside
     EXPECT_EQ(page.items[4].path, "d:\\elsewhere\\x.flac");
 }
 
+#if defined(_WIN32)
 TEST_F(PlaylistsTest, AnM3uWithoutUtf8IsReadInTheSystemCodePage) {
     const auto file = dir / "legacy.m3u";
     std::ofstream(file, std::ios::binary) << "c:\\m\\album\\02.flac\nd:\\caf\xE9.flac\n";
@@ -333,6 +339,7 @@ TEST_F(PlaylistsTest, AnM3uWithoutUtf8IsReadInTheSystemCodePage) {
     MultiByteToWideChar(CP_ACP, 0, "d:\\caf\xE9.flac", -1, expected, 16);
     EXPECT_EQ(page.items[1].path, camel::toUtf8(expected));
 }
+#endif
 
 TEST_F(PlaylistsTest, AnM3u8ExportWritesRelativePathsOnTheSameDriveAndRoundTrips) {
     const auto music = dir / L"音樂";
@@ -384,6 +391,7 @@ UPDATE files SET name='01.flac' WHERE id=1;)");
     EXPECT_NE(text.find("M\\Album\\01.flac"), std::string::npos) << text;
 }
 
+#if defined(_WIN32)
 // A write that fails only as the file is closed, as on a full disk, leaves the playlist file as it was.
 TEST_F(PlaylistsTest, AnExportThatCannotBeWrittenOutLeavesTheFileAsItWas) {
     const auto saved = savePlaylist(*store, "Full", {{LibraryTrackKey{1}, ""}});
@@ -401,6 +409,7 @@ TEST_F(PlaylistsTest, AnExportThatCannotBeWrittenOutLeavesTheFileAsItWas) {
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     EXPECT_EQ(text, "#EXTM3U\r\nkept.flac\r\n");
 }
+#endif
 
 TEST_F(PlaylistsTest, PlaylistFilesUseTheUsualPathFormAndTheOnDiskNameOfExtendedLibraryPaths) {
     store
@@ -440,16 +449,15 @@ TEST_F(PlaylistsTest, AHundredThousandTrackFolderBecomesAPlaylistQuicklyAndWithB
                     "SELECT id,'T','A','Big',0,1000,1000 FROM files WHERE folder_id=10;");
         })
         .get();
-    PROCESS_MEMORY_COUNTERS before{}, after{};
-    GetProcessMemoryInfo(GetCurrentProcess(), &before, sizeof(before));
+    const auto before = camel::platform::processMemory();
     const auto start = std::chrono::steady_clock::now();
     const auto change = createPlaylist(*store, "Big", {folder(10)});
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    GetProcessMemoryInfo(GetCurrentProcess(), &after, sizeof(after));
+    const auto after = camel::platform::processMemory();
     RecordProperty("create_100k_seconds", std::to_string(seconds));
     EXPECT_EQ(change.added, 100000);
     EXPECT_LT(seconds, 30.0);
-    EXPECT_LT(after.PeakWorkingSetSize - before.PeakWorkingSetSize, 256u << 20);
+    EXPECT_LT(after.peakWorkingSet - before.peakWorkingSet, 256u << 20);
     const auto page = playlistItems(*store, change.playlist, 99990, 20);
     EXPECT_EQ(page.total, 100000);
     ASSERT_EQ(page.items.size(), 10u);

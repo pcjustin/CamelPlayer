@@ -45,7 +45,8 @@ protected:
     void SetUp() override {
         dir = testutil::tempDir() / "control-points" /
               (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-               std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+               std::to_string(camel::platform::processId()) + "-" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir);
         startServer();
         serve(0);

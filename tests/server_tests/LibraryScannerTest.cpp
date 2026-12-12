@@ -8,11 +8,16 @@
 #include <algorithm>
 #include <regex>
 #include <thread>
+#if defined(_WIN32)
 #include <wil/resource.h>
 #include <aclapi.h>
 #include <cfapi.h>
 
 #pragma comment(lib, "cldapi.lib")
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <taglib/flacfile.h>
 #include <taglib/flacpicture.h>
@@ -49,6 +54,7 @@ protected:
         fs::copy_file(testutil::testFile("16-44.1k"), dest, fs::copy_options::overwrite_existing);
         return dest;
     }
+#if defined(_WIN32)
     // A folder held with no sharing cannot be listed, which leaves a scan incomplete until it is let go.
     wil::unique_handle heldFolder() const {
         const auto folder = dir / "music" / "held";
@@ -56,6 +62,7 @@ protected:
         return wil::unique_handle(
             CreateFileW(folder.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
     }
+#endif
     static int64_t count(LibraryStore& store, const char* sql = "SELECT COUNT(*) FROM files WHERE available=1") {
         return store.openReader().scalar(sql).value();
     }
@@ -131,8 +138,10 @@ TEST_F(LibraryScannerTest, ASpelledPathMatchesTheStoredKey) {
     EXPECT_EQ(spelledLibraryPath(file), canonicalLibraryPath(file));
     EXPECT_EQ(spelledLibraryPath(dir / "music" / "ALBUM" / ".." / "album" / "One.FLAC"), canonicalLibraryPath(file));
     EXPECT_EQ(spelledLibraryPath(canonicalLibraryPath(file)), canonicalLibraryPath(file));
+#if defined(_WIN32)
     EXPECT_EQ(spelledLibraryPath(LR"(\\Tachikoma\Music/日本\A\..\B.mp3)"), fs::path(LR"(\\?\unc\tachikoma\music\日本\b.mp3)"));
     EXPECT_EQ(spelledLibraryPath(L"C:/Music/A.flac"), fs::path(LR"(\\?\c:\music\a.flac)"));
+#endif
 }
 
 // A queued library file shows under the spelling the scan stored, which is the one on disk, without asking the disk.
@@ -528,12 +537,17 @@ TEST_F(LibraryScannerTest, ExternalArtworkIsIndexedWithoutReadingItsPayload) {
     LibraryStore store(dir / "db");
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(dir / "music");
+#if defined(_WIN32)
     IO_COUNTERS before{}, after{};
     ASSERT_TRUE(GetProcessIoCounters(GetCurrentProcess(), &before));
     ASSERT_TRUE(scanner.scan(root).complete);
     ASSERT_TRUE(GetProcessIoCounters(GetCurrentProcess(), &after));
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM covers WHERE source='folder'"), 1);
     EXPECT_LT(after.ReadTransferCount - before.ReadTransferCount, 2ull << 20);
+#else
+    ASSERT_TRUE(scanner.scan(root).complete);
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM covers WHERE source='folder'"), 1);
+#endif
 }
 
 TEST_F(LibraryScannerTest, Mp3MetadataUsesDeclaredLengthsAndEstimatesTheRestWithoutReadingThem) {
@@ -543,12 +557,17 @@ TEST_F(LibraryScannerTest, Mp3MetadataUsesDeclaredLengthsAndEstimatesTheRestWith
     for (const bool header : {true, false}) {
         const auto path = dir / "music" / "album" / (header ? "tagged.mp3" : "plain.mp3");
         testutil::writeMp3(path, pcm, 44100, 16, 2, header);
+#if defined(_WIN32)
         IO_COUNTERS before{}, after{};
         ASSERT_TRUE(GetProcessIoCounters(GetCurrentProcess(), &before));
         bool estimated = !header;
         const auto info = probeMp3Info(path, estimated);
         ASSERT_TRUE(GetProcessIoCounters(GetCurrentProcess(), &after));
         EXPECT_LT(after.ReadTransferCount - before.ReadTransferCount, fs::file_size(path) / 2);
+#else
+        bool estimated = !header;
+        const auto info = probeMp3Info(path, estimated);
+#endif
         EXPECT_EQ(estimated, !header);
         // Playback learns the exact length by the end of the file.
         auto decoder = openDecoder(DecoderKind::Mpg123, path);
@@ -602,14 +621,22 @@ TEST_F(LibraryScannerTest, AFileThatCannotBeReadLeavesTheScanComplete) {
     ASSERT_TRUE(scanner.scan(root).complete);
     fs::remove(gone);
     const auto held = audio("held.flac");
+#if defined(_WIN32)
     wil::unique_handle handle(CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr));
     ASSERT_TRUE(handle);
+#else
+    fs::permissions(held, fs::perms::none);
+#endif
     const auto report = scanner.scan(root);
     EXPECT_TRUE(report.complete);
     EXPECT_EQ(report.diagnostics.size(), 1u);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE path LIKE '%gone.flac' AND available=1"), 0);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE path LIKE '%kept.flac' AND available=1"), 1);
+#if defined(_WIN32)
     handle.reset();
+#else
+    fs::permissions(held, fs::perms::owner_read | fs::perms::owner_write);
+#endif
     ASSERT_TRUE(scanner.scan(root).complete);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE path LIKE '%held.flac' AND available=1"), 1);
 }
@@ -635,7 +662,12 @@ TEST_F(LibraryScannerTest, ARootLostDuringTheScanIsReportedOnceWithWhatWasLeftUn
             hold = true;
             moved = std::async(std::launch::async, [&] {
                 const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+#if defined(_WIN32)
                 while (!MoveFileW(music.c_str(), away.c_str()) && std::chrono::steady_clock::now() < until)
+#else
+                std::error_code error;
+                while ((fs::rename(music, away, error), error) && std::chrono::steady_clock::now() < until)
+#endif
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 hold = false;
                 return fs::exists(away);
@@ -655,6 +687,7 @@ TEST_F(LibraryScannerTest, ARootLostDuringTheScanIsReportedOnceWithWhatWasLeftUn
     EXPECT_GT(std::stoul(counts[1]) + std::stoul(counts[2]), 1u) << report.diagnostics.front();
 }
 
+#if defined(_WIN32)
 TEST_F(LibraryScannerTest, UnchangedScanKeepsTheBrowseRevisionAndDerivedWorkResumesAfterFailure) {
     const auto path = audio();
     LibraryStore store(dir / "db");
@@ -678,6 +711,7 @@ TEST_F(LibraryScannerTest, UnchangedScanKeepsTheBrowseRevisionAndDerivedWorkResu
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM albums WHERE title='Changed album'"), 1);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM app_state WHERE key LIKE 'library_derived_dirty:%'"), 0);
 }
+#endif
 
 TEST_F(LibraryScannerTest, AnAllTagsRereadKeepsIdentityAndFingerprint) {
     audio();
@@ -767,6 +801,7 @@ TEST_F(LibraryScannerTest, AnEstimatedMp3LengthIsEstimatedAgainOncePerVersion) {
     EXPECT_EQ(length(), estimate + 50000);
 }
 
+#if defined(_WIN32)
 // The once-per-version reading ends only with a complete scan; a scan after an interrupted one reads only what this
 // version has not read yet.
 TEST_F(LibraryScannerTest, AnInterruptedReadingAgainGoesOnWhereItStopped) {
@@ -813,6 +848,7 @@ TEST_F(LibraryScannerTest, AnInterruptedReadingAgainGoesOnWhereItStopped) {
     EXPECT_EQ(length("left.mp3"), estimate);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM app_state WHERE key LIKE 'library_refused_from:%'"), 0);
 }
+#endif
 
 // An earlier version marked the estimated length of an MP3 with a VBRI header as exact, so a complete scan estimates it
 // again once per version; a length its header declares stays.
@@ -941,6 +977,7 @@ TEST_F(LibraryScannerTest, CueSheetsAreIgnoredAndEachFileIsOneTrack) {
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks"), 1);
 }
 
+#if defined(_WIN32)
 TEST_F(LibraryScannerTest, OfflineCancelledAndPartialScansRetainUnseenFiles) {
     const auto file = audio();
     LibraryStore store(dir / "db");
@@ -973,6 +1010,7 @@ TEST_F(LibraryScannerTest, OfflineCancelledAndPartialScansRetainUnseenFiles) {
     EXPECT_EQ(count(store), 1); // blocked.flac replaces the now-confirmed missing one
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE available=0"), 1);
 }
+#endif
 
 TEST_F(LibraryScannerTest, ReadsEverySupportedContainer) {
     using namespace camel::audio::testaudio;
@@ -1178,11 +1216,19 @@ TEST_F(LibraryScannerTest, ReparseDirectoriesDoNotEscapeOrLoop) {
     audio();
     fs::create_directories(dir / "outside");
     fs::copy_file(testutil::testFile("16-44.1k"), dir / "outside" / "outside.flac");
+#if defined(_WIN32)
     // Junctions do not require the symbolic-link privilege.
     const auto junction = [&](const fs::path& link, const fs::path& target) {
         const auto command = L"cmd /c mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\" >nul";
         return _wsystem(command.c_str()) == 0;
     };
+#else
+    const auto junction = [&](const fs::path& link, const fs::path& target) {
+        std::error_code error;
+        fs::create_directory_symlink(target, link, error);
+        return !error;
+    };
+#endif
     auto removeLinks = wil::scope_exit([&] {
         std::error_code error;
         fs::remove(dir / "music" / "escape", error);
@@ -1208,6 +1254,7 @@ TEST_F(LibraryScannerTest, ReparseDirectoriesDoNotEscapeOrLoop) {
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks"), 1);
 }
 
+#if defined(_WIN32)
 // A cloud sync client's placeholder (OneDrive, Synology Drive) is a reparse point that is the file or folder itself, not
 // a link to another path. Windows hides it from programs on the computer that holds it, but a share shows it as one: a
 // reporter's library folder on a share lost its 43 placeholders, passed over as links.
@@ -1361,6 +1408,7 @@ TEST_F(LibraryScannerTest, AFileLeftOnlineOnlyAfterItsScanStaysInTheLibrary) {
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks"), 2);
     EXPECT_TRUE(GetFileAttributesW(freed.c_str()) & FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS) << "the scan fetched it";
 }
+#endif
 
 TEST_F(LibraryScannerTest, MonitorScansChangesAndReconnectsAnOfflineRoot) {
     const auto renameWhenReleased = [&](const fs::path& from, const fs::path& to) {
@@ -1606,9 +1654,16 @@ TEST_F(LibraryScannerTest, AttributeNotificationTriggersAnIncrementalScan) {
     LibraryMonitor monitor(store, options);
     ASSERT_TRUE(waitFor([&] { return count(store) == 1; }));
     store.write([](sqlite::Database& db) { db.exec("UPDATE files SET name=NULL"); }).get(); // what a scan fills in
+#if defined(_WIN32)
     const DWORD attributes = GetFileAttributesW(file.c_str());
     auto restore = wil::scope_exit([&] { SetFileAttributesW(file.c_str(), attributes); });
     ASSERT_TRUE(SetFileAttributesW(file.c_str(), attributes | FILE_ATTRIBUTE_HIDDEN));
+#else
+    struct stat info{};
+    ASSERT_EQ(stat(file.c_str(), &info), 0);
+    auto restore = wil::scope_exit([&] { chflags(file.c_str(), info.st_flags); });
+    ASSERT_EQ(chflags(file.c_str(), info.st_flags | UF_HIDDEN), 0);
+#endif
     ASSERT_TRUE(waitFor([&] { return count(store, "SELECT COUNT(*) FROM files WHERE name IS NULL") == 0; }));
     EXPECT_EQ(count(store), 1);
 }
@@ -1656,6 +1711,7 @@ TEST_F(LibraryScannerTest, AnAlbumIsAddedWhenAScanFirstFindsIt) {
     fs::create_directories(dir / "music" / "later");
     const auto later = dir / "music" / "later" / "one.flac";
     fs::copy_file(testutil::testFile("16-44.1k"), later);
+#if defined(_WIN32)
     {
         const wil::unique_hfile file(CreateFileW(later.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                                  FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -1665,6 +1721,10 @@ TEST_F(LibraryScannerTest, AnAlbumIsAddedWhenAScanFirstFindsIt) {
         ASSERT_TRUE(SystemTimeToFileTime(&made, &old));
         ASSERT_TRUE(SetFileTime(file.get(), &old, nullptr, &old));
     }
+#else
+    // A modification time before the birth time moves the birth time back with it.
+    fs::last_write_time(later, fs::last_write_time(later) - std::chrono::hours(24 * 365 * 25));
+#endif
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto second = browseAlbums(store, AlbumSort::Added, std::nullopt, 0, 10, std::nullopt, {});
     ASSERT_EQ(second.albums.size(), 2u);
@@ -1672,6 +1732,7 @@ TEST_F(LibraryScannerTest, AnAlbumIsAddedWhenAScanFirstFindsIt) {
 
     // A file changed on the disk is read in again, and its album is added again.
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+#if defined(_WIN32)
     {
         const auto changed = dir / "music" / "earlier" / "one.flac";
         const wil::unique_hfile file(CreateFileW(changed.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
@@ -1681,6 +1742,9 @@ TEST_F(LibraryScannerTest, AnAlbumIsAddedWhenAScanFirstFindsIt) {
         GetSystemTimeAsFileTime(&now);
         ASSERT_TRUE(SetFileTime(file.get(), nullptr, nullptr, &now));
     }
+#else
+    fs::last_write_time(dir / "music" / "earlier" / "one.flac", fs::file_time_type::clock::now());
+#endif
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto third = browseAlbums(store, AlbumSort::Added, std::nullopt, 0, 10, std::nullopt, {});
     ASSERT_EQ(third.albums.size(), 2u);
@@ -1719,6 +1783,7 @@ TEST_F(LibraryScannerTest, AFolderScanReconcilesOnlyThatSubtree) {
 
 namespace {
 
+#if defined(_WIN32)
 // Denies the current user `access` to `path` until it goes out of scope.
 class Denied {
 public:
@@ -1754,6 +1819,24 @@ private:
     wil::unique_hlocal_security_descriptor descriptor_;
     PACL dacl_ = nullptr; // within descriptor_
 };
+#else
+constexpr fs::perms FILE_LIST_DIRECTORY = fs::perms::owner_read;
+
+// Takes `access` from the owner's permissions on `path` until it goes out of scope.
+class Denied {
+public:
+    Denied(fs::path path, fs::perms access) : path_(std::move(path)), kept_(fs::status(path_).permissions()) {
+        fs::permissions(path_, access, fs::perm_options::remove);
+    }
+    ~Denied() { fs::permissions(path_, kept_); }
+    Denied(const Denied&) = delete;
+    Denied& operator=(const Denied&) = delete;
+
+private:
+    fs::path path_;
+    fs::perms kept_;
+};
+#endif
 
 } // namespace
 
@@ -1773,8 +1856,13 @@ TEST(FolderWalk, AnEntryThatCannotBeReadOrRemovedIsPassedOver) {
     }
     EXPECT_EQ(camel::sizeOnDisk(root), 150u);
     std::ofstream(root / "held.bin", std::ios::binary) << 'z';
+#if defined(_WIN32)
     const wil::unique_hfile held(
         CreateFileW((root / "held.bin").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+#else
+    ASSERT_EQ(chflags((root / "held.bin").c_str(), UF_IMMUTABLE), 0);
+    const auto held = wil::scope_exit([&] { chflags((root / "held.bin").c_str(), 0); });
+#endif
     std::vector<fs::path> kept;
     EXPECT_NO_THROW(kept = camel::removeEntries(root));
     EXPECT_EQ(kept, std::vector<fs::path>{L"held.bin"});
@@ -1797,10 +1885,17 @@ TEST_F(LibraryScannerTest, AFolderThatCannotBeCheckedKeepsItsFiles) {
     ASSERT_TRUE(row.step());
     const fs::path stored = camel::pathFromUtf8(row.text(0));
     {
+#if defined(_WIN32)
         const Denied listing(dir / "music" / "album", FILE_LIST_DIRECTORY);
         const Denied attributes(disc, FILE_READ_ATTRIBUTES);
         ASSERT_EQ(GetFileAttributesW(disc.c_str()), INVALID_FILE_ATTRIBUTES);
         ASSERT_EQ(GetLastError(), DWORD(ERROR_ACCESS_DENIED));
+#else
+        const Denied listing(dir / "music" / "album", fs::perms::owner_all);
+        std::error_code error;
+        ASSERT_FALSE(fs::exists(disc, error));
+        ASSERT_EQ(error, std::errc::permission_denied);
+#endif
         const auto report = scanner.scan(root, {}, {stored / "album" / "disc"});
         EXPECT_FALSE(report.complete);
         EXPECT_EQ(report.deferred, std::vector<fs::path>{stored / "album" / "disc"}) << "the monitor scans it again";
@@ -1851,6 +1946,7 @@ TEST_F(LibraryScannerTest, AFolderThatMayNotBeListedLeavesTheRestOfTheScanComple
     EXPECT_FALSE(report.diagnostics.empty()) << "the refused folder is told";
 }
 
+#if defined(_WIN32)
 // A notified folder whose scan did not complete is scanned again, so what changed in it is not left until the next poll.
 TEST_F(LibraryScannerTest, ANotifiedFolderWhoseScanDidNotCompleteIsScannedAgain) {
     const auto album = dir / "music" / "album";
@@ -1881,6 +1977,7 @@ TEST_F(LibraryScannerTest, ANotifiedFolderWhoseScanDidNotCompleteIsScannedAgain)
     }
     EXPECT_TRUE(waitFor(gone));
 }
+#endif
 
 TEST_F(LibraryScannerTest, ANotifiedFolderIsScannedWithoutTheWholeRoot) {
     audio();

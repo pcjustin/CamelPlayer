@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -763,6 +764,7 @@ TEST(NetworkOutputTest, ARangeEndingBeforeItsStartIsRefused) {
     EXPECT_EQ(http::send("GET", url, "Range: bytes=2000-1000", "", 2000, 1 << 20).status, 416U);
 }
 
+#if defined(_WIN32)
 TEST(NetworkOutputTest, ShortRequestsDoNotPileUpThreadsDuringTheSession) {
     FakeRenderer renderer(RendererKind::UpnpAv);
     CountingSource source(k16.bytesPerFrame(), 20000);
@@ -789,6 +791,7 @@ TEST(NetworkOutputTest, ShortRequestsDoNotPileUpThreadsDuringTheSession) {
         30s))
         << before << " handles before, " << after << " after";
 }
+#endif
 
 TEST(NetworkOutputTest, ARangePastTheStreamIsThePlayersOwnSeek) {
     FakeRenderer renderer(RendererKind::UpnpAv);
@@ -812,31 +815,36 @@ struct Exchange {
 };
 
 // `request` sent from the local address `from` to `url`'s host and port, and what comes back, read until `enough`.
-Exchange exchangeFrom(const char* from, const std::string& url, const std::string& request, DWORD waitMs = 3000,
+Exchange exchangeFrom(const char* from, const std::string& url, const std::string& request, uint32_t waitMs = 3000,
                       size_t enough = SIZE_MAX) {
     const size_t hostAt = url.find("//") + 2, portAt = url.find(':', hostAt), pathAt = url.find('/', hostAt);
     const std::string host = url.substr(hostAt, portAt - hostAt);
     const auto port = uint16_t(std::stoi(url.substr(portAt + 1, pathAt - portAt - 1)));
-    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in local{};
-    local.sin_family = AF_INET;
-    inet_pton(AF_INET, from, &local.sin_addr);
+    const camel::platform::Socket s = camel::platform::openTcp();
     sockaddr_in remote{};
     remote.sin_family = AF_INET;
     remote.sin_port = htons(port);
     inet_pton(AF_INET, host.c_str(), &remote.sin_addr);
     Exchange result;
-    if (bind(s, reinterpret_cast<sockaddr*>(&local), sizeof(local)) == 0 &&
+    if (!camel::platform::bindTo(s, {camel::platform::ipv4FromText(from).value_or(camel::platform::kAnyAddress), 0}) &&
+#if defined(_WIN32)
         connect(s, reinterpret_cast<sockaddr*>(&remote), sizeof(remote)) == 0) {
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&waitMs), sizeof(waitMs));
-        if (!request.empty()) send(s, request.data(), int(request.size()), 0);
+#else
+        connect(int(s), reinterpret_cast<sockaddr*>(&remote), sizeof(remote)) == 0) {
+#endif
+        camel::platform::setReceiveTimeout(s, std::chrono::milliseconds(waitMs));
+        if (!request.empty()) camel::platform::sendSome(s, request);
         char buffer[4096];
         int n = 0;
-        while (result.reply.size() < enough && (n = recv(s, buffer, sizeof(buffer), 0)) > 0)
+        while (result.reply.size() < enough && (n = camel::platform::receiveSome(s, buffer, sizeof(buffer))) > 0)
             result.reply.append(buffer, size_t(n));
+#if defined(_WIN32)
         result.closed = n == 0 || (n < 0 && WSAGetLastError() == WSAECONNRESET);
+#else
+        result.closed = n == 0 || (n < 0 && errno == ECONNRESET);
+#endif
     }
-    closesocket(s);
+    camel::platform::closeSocket(s);
     return result;
 }
 

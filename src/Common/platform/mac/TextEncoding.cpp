@@ -27,10 +27,10 @@ CFStringEncoding windowsEncodingOfTheUsersLanguage() {
             CFRelease(languages);
         }
         constexpr std::array<std::pair<const char*, UInt32>, 33> kCodePages{{
-            {"zh-Hant", 950}, {"zh-TW", 950}, {"zh-HK", 950}, {"zh-MO", 950}, {"zh", 936},   {"ja", 932},   {"ko", 949},
-            {"th", 874},      {"vi", 1258},   {"ru", 1251},   {"uk", 1251},   {"be", 1251},  {"bg", 1251},  {"sr", 1251},
-            {"mk", 1251},     {"kk", 1251},   {"el", 1253},   {"tr", 1254},   {"he", 1255},  {"ar", 1256},  {"fa", 1256},
-            {"lt", 1257},     {"lv", 1257},   {"et", 1257},   {"pl", 1250},   {"cs", 1250},  {"sk", 1250},  {"hu", 1250},
+            {"zh-Hant", 950}, {"zh-TW", 950}, {"zh-HK", 950}, {"zh-MO", 950}, {"zh", 936},  {"ja", 932},  {"ko", 949},
+            {"th", 874},      {"vi", 1258},   {"ru", 1251},   {"uk", 1251},   {"be", 1251}, {"bg", 1251}, {"sr", 1251},
+            {"mk", 1251},     {"kk", 1251},   {"el", 1253},   {"tr", 1254},   {"he", 1255}, {"ar", 1256}, {"fa", 1256},
+            {"lt", 1257},     {"lv", 1257},   {"et", 1257},   {"pl", 1250},   {"cs", 1250}, {"sk", 1250}, {"hu", 1250},
             {"ro", 1250},     {"hr", 1250},   {"sl", 1250},   {"bs", 1250},   {"sq", 1250},
         }};
         UInt32 codePage = 1252;
@@ -48,8 +48,8 @@ CFStringEncoding windowsEncodingOfTheUsersLanguage() {
 
 std::string utf8FromEncoding(std::string_view text, CFStringEncoding encoding) {
     if (text.empty()) return {};
-    CFStringRef decoded = CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(text.data()), CFIndex(text.size()),
-                                                  encoding, false);
+    CFStringRef decoded =
+        CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(text.data()), CFIndex(text.size()), encoding, false);
     if (!decoded) return {};
     std::u16string wide(size_t(CFStringGetLength(decoded)), u'\0');
     CFStringGetCharacters(decoded, CFRangeMake(0, CFIndex(wide.size())), reinterpret_cast<UniChar*>(wide.data()));

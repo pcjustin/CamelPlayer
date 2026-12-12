@@ -4,9 +4,6 @@
 
 // A minimal HTTP/1.1 server on 127.0.0.1 that stands in for the services the Server talks to.
 #pragma once
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <gtest/gtest.h>
 
 #include <map>
@@ -16,28 +13,22 @@
 #include <utility>
 #include <vector>
 
+#include "Common/platform/Sockets.h"
+
 namespace testutil {
 
 class FakeHttp {
 public:
     FakeHttp() {
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
-        listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        EXPECT_EQ(bind(listener_, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-        int length = sizeof(address);
-        getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &length);
-        port_ = ntohs(address.sin_port);
-        listen(listener_, 8);
+        listener_ = camel::platform::openTcp();
+        EXPECT_FALSE(camel::platform::bindTo(listener_, {camel::platform::kLoopbackAddress, 0}));
+        port_ = camel::platform::boundTo(listener_).value_or(camel::platform::Endpoint{}).port;
+        camel::platform::listenAt(listener_, 8);
         thread_ = std::thread([this] { serve(); });
     }
     ~FakeHttp() {
-        closesocket(listener_);
+        camel::platform::closeSocket(listener_);
         thread_.join();
-        WSACleanup();
     }
     FakeHttp(const FakeHttp&) = delete;
     FakeHttp& operator=(const FakeHttp&) = delete;
@@ -58,12 +49,12 @@ public:
 private:
     void serve() {
         for (;;) {
-            const SOCKET client = accept(listener_, nullptr, nullptr);
-            if (client == INVALID_SOCKET) return;
+            const camel::platform::Socket client = camel::platform::acceptFrom(listener_);
+            if (client == camel::platform::kNoSocket) return;
             std::string request;
             char buffer[4096];
             while (request.find("\r\n\r\n") == std::string::npos) {
-                const int read = recv(client, buffer, sizeof(buffer), 0);
+                const int read = camel::platform::receiveSome(client, buffer, sizeof(buffer));
                 if (read <= 0) break;
                 request.append(buffer, size_t(read));
             }
@@ -89,16 +80,17 @@ private:
                                      "\r\nConnection: close\r\n\r\n";
             const std::string whole = head + response.second;
             for (size_t sent = 0; sent < whole.size();) {
-                const int n = send(client, whole.data() + sent, int(std::min<size_t>(whole.size() - sent, 1 << 16)), 0);
+                const int n = camel::platform::sendSome(client, std::string_view(whole).substr(sent, 1 << 16));
                 if (n <= 0) break;
                 sent += size_t(n);
             }
-            shutdown(client, SD_SEND);
-            closesocket(client);
+            camel::platform::endSending(client);
+            camel::platform::closeSocket(client);
         }
     }
 
-    SOCKET listener_ = INVALID_SOCKET;
+    camel::platform::SocketsInUse sockets_;
+    camel::platform::Socket listener_ = camel::platform::kNoSocket;
     uint16_t port_ = 0;
     std::thread thread_;
     mutable std::mutex mutex_;

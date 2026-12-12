@@ -29,7 +29,8 @@ constexpr double kSameDb = 0.05;
 double attribute(const upnp::XmlNode& node, const char* name) {
     const auto found = node.attributes.find(name);
     double value = 0.0;
-    if (found != node.attributes.end()) decimalFromChars(found->second.data(), found->second.data() + found->second.size(), value);
+    if (found != node.attributes.end())
+        decimalFromChars(found->second.data(), found->second.data() + found->second.size(), value);
     return value;
 }
 

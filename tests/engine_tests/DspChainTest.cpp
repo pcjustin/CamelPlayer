@@ -5,8 +5,11 @@
 // The DSP chain outside the Engine (docs/Plan.md §5.9): its settings, impulse responses from .wav and .zip files,
 // and what the chain does for the path and the headroom.
 #include <gtest/gtest.h>
+#if defined(_WIN32)
 #include <windows.h>
-#include <psapi.h>
+#else
+#include <cstdlib>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -19,6 +22,7 @@
 #include <numeric>
 #include <thread>
 
+#include "Common/platform/Process.h"
 #include "Common/settings/Settings.h"
 #include "Engine/Dsp.h"
 #include "Engine/ImpulseResponse.h"
@@ -75,9 +79,17 @@ public:
     DataFolder() {
         dir_ = testutil::tempDir() / "impulse-data";
         std::filesystem::remove_all(dir_);
+#if defined(_WIN32)
         SetEnvironmentVariableW(L"CAMELPLAYER_DATA", dir_.c_str());
+#else
+        setenv("CAMELPLAYER_DATA", dir_.c_str(), 1);
+#endif
     }
+#if defined(_WIN32)
     ~DataFolder() { SetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr); }
+#else
+    ~DataFolder() { unsetenv("CAMELPLAYER_DATA"); }
+#endif
     const std::filesystem::path& path() const { return dir_; }
 
 private:
@@ -213,11 +225,7 @@ namespace {
 
 // The most private memory the process used above what it used before `work`, sampled while it runs.
 size_t peakPrivateGrowth(const std::function<void()>& work) {
-    const auto usage = [] {
-        PROCESS_MEMORY_COUNTERS_EX counters{};
-        GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
-        return counters.PrivateUsage;
-    };
+    const auto usage = [] { return size_t(camel::platform::processMemory().privateBytes); };
     const size_t before = usage();
     std::atomic<size_t> peak = before;
     std::atomic<bool> done = false;

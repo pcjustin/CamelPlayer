@@ -4,11 +4,18 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <filesystem>
+#include <thread>
 #include <vector>
+#if defined(_WIN32)
 #include <windows.h>
 #include <psapi.h>
 #pragma comment(lib, "psapi.lib")
+#else
+#include <sys/sysctl.h>
+#endif
+#include "Common/platform/Environment.h"
 #include "Server/Library/LibraryBrowse.h"
 #include "Server/Library/LibraryStore.h"
 #include "Server/Library/LibraryText.h"
@@ -187,8 +194,12 @@ TEST(LibraryBrowse, WarmFirstPageMeetsOneHundredMillisecondTargetAtOneHundredTho
     for (int i = 0; i < 8; ++i) ASSERT_EQ(searchLibrary(store, "099999 Café Orchestra", 0, 50).tracks.tracks.size(), 1u);
     std::vector<double> samples;
     samples.reserve(30);
+#if defined(_WIN32)
     FILETIME creation{}, exit{}, kernelStart{}, userStart{}, kernelEnd{}, userEnd{};
     GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernelStart, &userStart);
+#else
+    const std::clock_t cpuStart = std::clock();
+#endif
     for (int i = 0; i < 30; ++i) {
         const auto start = Clock::now();
         auto page = searchLibrary(store, "099999 Café Orchestra", 0, 50);
@@ -227,7 +238,11 @@ TEST(LibraryBrowse, WarmFirstPageMeetsOneHundredMillisecondTargetAtOneHundredTho
     }
     std::sort(broadTimings.begin(), broadTimings.end());
     const double broadSuggestionP95 = broadTimings[broadTimings.size() * 95 / 100];
+#if defined(_WIN32)
     GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernelEnd, &userEnd);
+#else
+    const std::clock_t cpuEnd = std::clock();
+#endif
     std::sort(samples.begin(), samples.end());
     const double p95 = samples[samples.size() * 95 / 100];
     auto db = store.openReader();
@@ -236,6 +251,7 @@ TEST(LibraryBrowse, WarmFirstPageMeetsOneHundredMillisecondTargetAtOneHundredTho
         std::error_code ec;
         databaseBytes += std::filesystem::file_size(std::filesystem::path(store.path().wstring() + suffix), ec);
     }
+#if defined(_WIN32)
     SYSTEM_INFO system{};
     GetSystemInfo(&system);
     MEMORYSTATUSEX memory{sizeof(memory)};
@@ -247,6 +263,12 @@ TEST(LibraryBrowse, WarmFirstPageMeetsOneHundredMillisecondTargetAtOneHundredTho
         return result.QuadPart;
     };
     const auto cpu100ns = ticks(kernelEnd) - ticks(kernelStart) + ticks(userEnd) - ticks(userStart);
+#else
+    uint64_t physicalMemory = 0;
+    size_t length = sizeof(physicalMemory);
+    sysctlbyname("hw.memsize", &physicalMemory, &length, nullptr, 0);
+    const auto cpu100ns = uint64_t(cpuEnd - cpuStart) * 10'000'000 / CLOCKS_PER_SEC;
+#endif
     RecordProperty("corpus_tracks", 100000);
     RecordProperty("query_runs", samples.size());
     RecordProperty("warm_search_first_page_p95_ms", p95);
@@ -255,8 +277,13 @@ TEST(LibraryBrowse, WarmFirstPageMeetsOneHundredMillisecondTargetAtOneHundredTho
     RecordProperty("broad_suggestions_p95_ms", broadSuggestionP95);
     RecordProperty("normalization_average_ms", normalizeAverageMs);
     RecordProperty("database_bytes", databaseBytes);
+#if defined(_WIN32)
     RecordProperty("processor_count", system.dwNumberOfProcessors);
     RecordProperty("physical_memory_bytes", memory.ullTotalPhys);
+#else
+    RecordProperty("processor_count", std::thread::hardware_concurrency());
+    RecordProperty("physical_memory_bytes", physicalMemory);
+#endif
     RecordProperty("query_cpu_delta_100ns", cpu100ns);
     EXPECT_LT(p95, 100.0 * testutil::kSlowdown);
     EXPECT_LT(broadSuggestionP95, 100.0 * testutil::kSlowdown);
@@ -319,8 +346,13 @@ TEST(LibraryBrowse, OneOrTwoHanCharactersAreLookedUpAtOneHundredThousandTracks) 
 
 // Opt-in: CAMEL_SEARCH_INDEX names a folder holding an existing library.db (docs/Plan.md §12.1 UI measurements).
 TEST(LibraryBrowse, DISABLED_SearchTimingsOnAnExistingLibrary) {
+#if defined(_WIN32)
     wchar_t folder[MAX_PATH]{};
     if (!GetEnvironmentVariableW(L"CAMEL_SEARCH_INDEX", folder, DWORD(std::size(folder)))) GTEST_SKIP();
+#else
+    const auto folder = camel::platform::environmentPath("CAMEL_SEARCH_INDEX");
+    if (folder.empty()) GTEST_SKIP();
+#endif
     LibraryStore store{std::filesystem::path(folder)};
     for (const char* query : {"nig", "nigh", "night", "blue", "echo", "echo 4", "garden", "silver garden", "zzzq"}) {
         for (const bool totals : {false, true}) {

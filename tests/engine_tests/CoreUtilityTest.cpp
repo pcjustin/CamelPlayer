@@ -13,15 +13,24 @@
 #include <vector>
 
 #include "Tools/testaudio/TestAudio.h"
+#include "Common/platform/ChildProcess.h"
+#include "Common/platform/Paths.h"
+#include "Common/platform/Process.h"
 #include "Common/util/CrashDump.h"
 #include "Common/util/Zip.h"
 #include "Server/Support/ZipWriter.h"
 #include "Tools/camelcli/ScanBenchData.h"
 #include "TestUtil.h"
 // after windows.h, which TestUtil.h includes
+#if defined(_WIN32)
 #include <dbghelp.h>
 #include <psapi.h>
 #include <tlhelp32.h>
+#else
+#include <cstdlib>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 
 using namespace camel;
 using namespace camel::audio;
@@ -102,6 +111,7 @@ TEST(TestAudio, InvalidCorruptionFractionsAndMissingInputsAreRejected) {
     std::filesystem::remove(destination);
 }
 
+#if defined(_WIN32)
 TEST(CrashDump, UnhandledChildExceptionCreatesDump) {
     constexpr wchar_t marker[] = L"CAMELPLAYER_CRASHDUMP_TEST_CHILD";
     wchar_t childDirectory[32768];
@@ -173,9 +183,11 @@ TEST(CrashDump, UnhandledChildExceptionCreatesDump) {
     for (const auto& entry : std::filesystem::directory_iterator(directory)) std::filesystem::remove(entry.path());
     std::filesystem::remove(directory);
 }
+#endif
 
 // A fail fast, as WinUI ends the program with on an unhandled XAML exception, passes by the crash handler: the dump the
 // handler of that exception writes is the only one there is.
+#if defined(_WIN32)
 TEST(CrashDump, ADumpWrittenBeforeAFailFastIsKept) {
     constexpr wchar_t marker[] = L"CAMELPLAYER_FAILFAST_TEST_CHILD";
     wchar_t childDirectory[32768];
@@ -253,6 +265,7 @@ TEST(CrashDump, AFolderLongerThanMaxPathGetsItsDumps) {
     EXPECT_EQ(dumps, 1u);
     std::filesystem::remove_all(root, ec);
 }
+#endif
 
 TEST(CrashDump, StartupKeepsTheNewestFiveDumpsAndOtherFiles) {
     const auto directory = testutil::tempDir() / "crashdump-retention";
@@ -279,6 +292,7 @@ std::vector<std::wstring> dumpNames(const std::filesystem::path& directory) {
     return names;
 }
 
+#if defined(_WIN32)
 TEST(CrashDump, AbortInChildCreatesDump) {
     constexpr wchar_t marker[] = L"CAMELPLAYER_ABORTDUMP_TEST_CHILD";
     wchar_t childDirectory[32768];
@@ -313,9 +327,31 @@ TEST(CrashDump, AbortInChildCreatesDump) {
     EXPECT_TRUE(names.front().ends_with(L"-abort.dmp"));
     std::filesystem::remove_all(directory);
 }
+#else
+TEST(CrashDump, AbortInChildCreatesDump) {
+    constexpr char marker[] = "CAMELPLAYER_ABORTDUMP_TEST_CHILD";
+    if (const char* childDirectory = getenv(marker)) {
+        installCrashDumps(childDirectory);
+        std::abort();
+    }
+    const auto directory = testutil::tempDir() / "abortdump-unit-test";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    ASSERT_EQ(setenv(marker, directory.c_str(), 1), 0);
+    const auto finished =
+        platform::runForItsOutput("\"" + utf8Of(platform::programPath()) + "\" --gtest_filter=CrashDump.AbortInChildCreatesDump");
+    unsetenv(marker);
+    ASSERT_TRUE(finished);
+    const auto names = dumpNames(directory);
+    ASSERT_EQ(names.size(), 1u);
+    EXPECT_TRUE(names.front().ends_with(L"-abort.dmp"));
+    std::filesystem::remove_all(directory);
+}
+#endif
 
 // A crash inside HeapAlloc leaves the heap's lock held, which the dump's writer needs: the process ends without its
 // dump rather than waiting for it, and holding CamelPlayer's single instance, for ever.
+#if defined(_WIN32)
 TEST(CrashDump, ACrashThatHoldsTheHeapEndsWithoutWaitingForItsDump) {
     constexpr wchar_t marker[] = L"CAMELPLAYER_HEAPDUMP_TEST_CHILD";
     wchar_t childDirectory[32768];
@@ -353,11 +389,13 @@ TEST(CrashDump, ACrashThatHoldsTheHeapEndsWithoutWaitingForItsDump) {
     std::error_code error;
     std::filesystem::remove_all(directory, error);
 }
+#endif
 
 // An entry declaring nearly 4 GB over a few bytes, as a damaged or tampered impulse-response zip or update can: it is
 // refused with the documented error, and nothing near that size is allocated first. Read in a child process, whose
 // peak memory is its own.
 TEST(Zip, AnEntryDeclaringMoreThanItsDataCanHoldIsRefusedBeforeItIsAllocated) {
+#if defined(_WIN32)
     constexpr wchar_t marker[] = L"CAMELPLAYER_ZIPSIZE_TEST_CHILD";
     wchar_t childFile[32768];
     const DWORD length = GetEnvironmentVariableW(marker, childFile, DWORD(std::size(childFile)));
@@ -365,6 +403,13 @@ TEST(Zip, AnEntryDeclaringMoreThanItsDataCanHoldIsRefusedBeforeItIsAllocated) {
         std::ifstream in(childFile, std::ios::binary);
         const std::string zip{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         UINT code = 1;
+#else
+    constexpr char marker[] = "CAMELPLAYER_ZIPSIZE_TEST_CHILD";
+    if (const char* childFile = getenv(marker)) {
+        std::ifstream in(childFile, std::ios::binary);
+        const std::string zip{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        int code = 1;
+#endif
         try {
             readZip(zip);
         } catch (const std::runtime_error&) {
@@ -372,11 +417,18 @@ TEST(Zip, AnEntryDeclaringMoreThanItsDataCanHoldIsRefusedBeforeItIsAllocated) {
         } catch (...) {
             code = 2;
         }
+#if defined(_WIN32)
         PROCESS_MEMORY_COUNTERS counters{};
         counters.cb = sizeof counters;
         GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters);
         if (code == 0 && counters.PeakPagefileUsage > size_t(256) * 1024 * 1024) code = 3;
         ExitProcess(code);
+#else
+        rusage usage{};
+        getrusage(RUSAGE_SELF, &usage);
+        if (code == 0 && size_t(usage.ru_maxrss) > size_t(256) * 1024 * 1024) code = 3;
+        _exit(code);
+#endif
     }
     const auto file = testutil::tempDir() / "zip-declared-size.zip";
     std::string large(size_t(1) << 20, '\0');
@@ -406,6 +458,7 @@ TEST(Zip, AnEntryDeclaringMoreThanItsDataCanHoldIsRefusedBeforeItIsAllocated) {
     ASSERT_NE(central, std::string::npos);
     for (int i = 0; i < 4; ++i) zip[central + 24 + i] = char(i == 0 ? 0xFE : 0xFF); // the uncompressed size
     std::ofstream(file, std::ios::binary | std::ios::trunc) << zip;
+#if defined(_WIN32)
     ASSERT_TRUE(SetEnvironmentVariableW(marker, file.c_str()));
     wchar_t executable[32768];
     ASSERT_NE(GetModuleFileNameW(nullptr, executable, DWORD(std::size(executable))), 0u);
@@ -424,6 +477,15 @@ TEST(Zip, AnEntryDeclaringMoreThanItsDataCanHoldIsRefusedBeforeItIsAllocated) {
     GetExitCodeProcess(process.hProcess, &exitCode);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+#else
+    ASSERT_EQ(setenv(marker, file.c_str(), 1), 0);
+    const auto finished =
+        platform::runForItsOutput("\"" + utf8Of(platform::programPath()) +
+                                  "\" --gtest_filter=Zip.AnEntryDeclaringMoreThanItsDataCanHoldIsRefusedBeforeItIsAllocated");
+    unsetenv(marker);
+    ASSERT_TRUE(finished);
+    const uint32_t exitCode = finished->exitCode;
+#endif
     EXPECT_EQ(exitCode, 0u) << "1: read without an error, 2: an error other than std::runtime_error, 3: more than "
                                "256 MB of memory committed on the way, 4: still reading after a minute";
     std::filesystem::remove(file);
@@ -504,6 +566,7 @@ TEST(CrashDump, UnansweredPingWritesOneHangDump) {
 
 // A dump is written from a copy of the process made for it, which ends with the dump: none is left running, holding a
 // copy of the whole process's memory.
+#if defined(_WIN32)
 TEST(CrashDump, AHangDumpLeavesNoCopyOfTheProcessRunning) {
     const auto children = [] {
         std::vector<DWORD> found;
@@ -534,6 +597,7 @@ TEST(CrashDump, AHangDumpLeavesNoCopyOfTheProcessRunning) {
         }
     std::filesystem::remove_all(directory);
 }
+#endif
 
 // A long session whose UI stops answering again and again keeps no more dumps than a start leaves.
 TEST(CrashDump, AHangDumpKeepsTheLimitDuringASession) {

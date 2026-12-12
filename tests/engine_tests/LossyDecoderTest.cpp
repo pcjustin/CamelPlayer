@@ -19,7 +19,9 @@
 #include <thread>
 #include <tuple>
 #include <utility>
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
@@ -717,6 +719,7 @@ TEST(LossyDecoderPolicy, Mpg123LeavesAnApeTagOutOfItsEstimate) {
 
 // Where the library knows the exact length, a file played through is read once: the scan, a second reading of the
 // whole file, waits for a seek. A seek starts it and still lands where the linear decode does.
+#if defined(_WIN32)
 TEST(LossyDecoderPolicy, Mpg123ReadsAnMp3OnceWhenTheLibraryKnowsItsLength) {
     std::vector<int32_t> pcm;
     for (int i = 0; i < 20; i++) pcm.insert(pcm.end(), reference().begin(), reference().end());
@@ -745,6 +748,7 @@ TEST(LossyDecoderPolicy, Mpg123ReadsAnMp3OnceWhenTheLibraryKnowsItsLength) {
     ASSERT_EQ(rest.size(), all.size() - target * kChannels);
     EXPECT_TRUE(std::equal(rest.begin(), rest.end(), all.begin() + std::ptrdiff_t(target * kChannels)));
 }
+#endif
 
 // After a seek the scan had not reached, the positions count from the estimate, and the Engine holds the frames read
 // to the length a decoder reports: the exact one the scan learns meanwhile waits for a seek that lands exactly.

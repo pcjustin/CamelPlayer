@@ -3,8 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <gtest/gtest.h>
 
-#include <windows.h>
-
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -33,7 +31,8 @@ protected:
     void SetUp() override {
         dir = testutil::tempDir() / "library-views" /
               (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-               std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+               std::to_string(camel::platform::processId()) + "-" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir);
         store = std::make_unique<LibraryStore>(dir);
         store
@@ -349,7 +348,7 @@ TEST_F(LibraryViewsTest, SmartListsFollowPlaysFavoritesAndTheDateAdded) {
     EXPECT_EQ(list(SmartList::MostPlayed), (std::vector<int64_t>{1, 2})); // plays are read again without a library change
 
     setTrackFavorite(*store, {{1}}, true);
-    Sleep(5);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
     setTrackFavorite(*store, {{4}}, true);
     EXPECT_EQ(list(SmartList::Favorites), (std::vector<int64_t>{4, 1}));
     setTrackFavorite(*store, {{1}}, true); // keeps the time it became a favorite
@@ -357,7 +356,7 @@ TEST_F(LibraryViewsTest, SmartListsFollowPlaysFavoritesAndTheDateAdded) {
 
     EXPECT_EQ(favoriteAlbums(*store, 0, 10).total, 0);
     setAlbumFavorite(*store, {1}, true);
-    Sleep(5);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
     setAlbumFavorite(*store, {2}, true);
     const auto albums = favoriteAlbums(*store, 0, 10);
     ASSERT_EQ(albums.albums.size(), 2u);
@@ -375,7 +374,7 @@ TEST_F(LibraryViewsTest, FavoriteArtistsAndComposersAreKeptByName) {
     };
     const auto before = browseGroups(*store, LibraryGroupField::Artist, false, 0, 50).revision;
     setArtistFavorite(*store, {{LibraryGroupField::Artist, "Zed"}}, true);
-    Sleep(5);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
     setArtistFavorite(*store, {{LibraryGroupField::Composer, "Bach"}, {LibraryGroupField::Artist, "Amy"}}, true);
     const auto artists = browseGroups(*store, LibraryGroupField::Artist, false, 0, 50);
     EXPECT_NE(artists.revision, before);

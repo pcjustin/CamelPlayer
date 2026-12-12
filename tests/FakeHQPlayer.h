@@ -5,8 +5,14 @@
 // HQPlayer's control port and discovery on 127.0.0.1, both on one port number as HQPlayer has them, answering as
 // HQPlayer Desktop 6 did (docs/reports/HQPlayer-control-2026-11-16.md), with the faults a test asks for.
 #pragma once
+#if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
 
 #include <gtest/gtest.h>
 
@@ -23,6 +29,7 @@
 #include <thread>
 #include <vector>
 
+#include "Common/platform/Sockets.h"
 #include "Server/Network/HQPlayer.h"
 #include "Server/Support/Http.h"
 
@@ -68,19 +75,12 @@ public:
     std::atomic<int> ignorePlays = 0;
 
     FakeHQPlayer() {
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
-        listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        EXPECT_EQ(bind(listener_, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-        int length = sizeof(address);
-        getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &length);
-        port_ = ntohs(address.sin_port);
-        listen(listener_, 8);
-        discovery_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        EXPECT_EQ(bind(discovery_, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+        listener_ = camel::platform::openTcp();
+        EXPECT_FALSE(camel::platform::bindTo(listener_, {camel::platform::kLoopbackAddress, 0}));
+        port_ = camel::platform::boundTo(listener_).value_or(camel::platform::Endpoint{}).port;
+        camel::platform::listenAt(listener_, 8);
+        discovery_ = camel::platform::openUdp();
+        EXPECT_FALSE(camel::platform::bindTo(discovery_, {camel::platform::kLoopbackAddress, port_}));
         acceptor_ = std::thread([this] { accept(); });
         player_ = std::thread([this] { play(); });
         answerer_ = std::thread([this] { answer(); });
@@ -89,13 +89,12 @@ public:
         stopping_ = true;
         if (player_.joinable()) player_.join();
         for (auto& f : fetchers_) f.join();
-        closesocket(listener_);
-        closesocket(discovery_);
+        camel::platform::closeSocket(listener_);
+        camel::platform::closeSocket(discovery_);
         dropConnections();
         acceptor_.join();
         answerer_.join();
         for (auto& t : connections_) t.join();
-        WSACleanup();
     }
     FakeHQPlayer(const FakeHQPlayer&) = delete;
     FakeHQPlayer& operator=(const FakeHQPlayer&) = delete;
@@ -151,7 +150,7 @@ public:
     }
     // Sends every subscribed connection a Status, as HQPlayer does about once a second and on every change.
     void pushStatus() {
-        std::vector<SOCKET> targets;
+        std::vector<camel::platform::Socket> targets;
         std::string status;
         {
             std::scoped_lock lock(mutex_);
@@ -160,14 +159,14 @@ public:
             targets.assign(subscribed_.begin(), subscribed_.end());
             status = statusDocument();
         }
-        for (const SOCKET s : targets) send(s, status.data(), int(status.size()), 0);
+        for (const camel::platform::Socket s : targets) camel::platform::sendSome(s, status);
     }
     // HQPlayer quitting: every connection closes at once.
     void dropConnections() {
         std::scoped_lock lock(mutex_);
-        for (const SOCKET s : open_) {
-            shutdown(s, SD_BOTH);
-            closesocket(s);
+        for (const camel::platform::Socket s : open_) {
+            camel::platform::endBothWays(s);
+            camel::platform::closeSocket(s);
         }
         open_.clear();
         subscribed_.clear();
@@ -185,8 +184,8 @@ private:
 
     void accept() {
         while (!stopping_) {
-            const SOCKET client = ::accept(listener_, nullptr, nullptr);
-            if (client == INVALID_SOCKET) return;
+            const camel::platform::Socket client = camel::platform::acceptFrom(listener_);
+            if (client == camel::platform::kNoSocket) return;
             {
                 std::scoped_lock lock(mutex_);
                 open_.insert(client);
@@ -196,23 +195,23 @@ private:
         }
     }
 
-    void write(SOCKET s, const std::string& text) {
+    void write(camel::platform::Socket s, const std::string& text) {
         if (splitReplies && text.size() > 4) {
             const size_t half = text.size() / 2;
-            send(s, text.data(), int(half), 0);
+            camel::platform::sendSome(s, std::string_view(text).substr(0, half));
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
-            send(s, text.data() + half, int(text.size() - half), 0);
+            camel::platform::sendSome(s, std::string_view(text).substr(half));
         } else {
-            send(s, text.data(), int(text.size()), 0);
+            camel::platform::sendSome(s, text);
         }
     }
 
-    void serve(SOCKET s, bool) {
+    void serve(camel::platform::Socket s, bool) {
         std::string buffer;
         char chunk[4096];
         bool answeredOnce = false;
         while (true) {
-            const int length = recv(s, chunk, sizeof(chunk), 0);
+            const int length = camel::platform::receiveSome(s, chunk, sizeof(chunk));
             if (length <= 0) break;
             buffer.append(chunk, size_t(length));
             for (const auto& document : camel::server::hqplayer::takeDocuments(buffer)) {
@@ -273,7 +272,7 @@ private:
         }
         std::scoped_lock lock(mutex_);
         subscribed_.erase(s);
-        if (open_.erase(s)) closesocket(s);
+        if (open_.erase(s)) camel::platform::closeSocket(s);
     }
 
     void simulate(const camel::server::upnp::XmlNode& element) {
@@ -446,21 +445,24 @@ private:
         uint16_t port = 0;
         const auto start = uri.find("://") + 3, slash = uri.find('/', start);
         if (!camel::server::hqplayer::splitAddress(uri.substr(start, slash - start), host, port)) return;
-        const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        const camel::platform::Socket s = camel::platform::openTcp();
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_port = htons(port);
         inet_pton(AF_INET, host.c_str(), &address.sin_addr);
-        const DWORD patience = 5000;
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&patience), sizeof(patience));
+        camel::platform::setReceiveTimeout(s, std::chrono::milliseconds(5000));
+#if defined(_WIN32)
         if (connect(s, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
+#else
+        if (connect(int(s), reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
+#endif
             const std::string request = "GET " + uri.substr(slash) + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n";
-            send(s, request.data(), int(request.size()), 0);
+            camel::platform::sendSome(s, request);
             char chunk[8192];
             std::string head;
             size_t read = 0;
             while (read < want) {
-                const int n = recv(s, chunk, sizeof(chunk), 0);
+                const int n = camel::platform::receiveSome(s, chunk, sizeof(chunk));
                 if (n <= 0) break;
                 if (head.size() < 4096) head.append(chunk, size_t(n));
                 read += size_t(n);
@@ -475,15 +477,14 @@ private:
                 }
             }
         }
-        closesocket(s);
+        camel::platform::closeSocket(s);
     }
 
     void answer() {
         char buffer[2048];
         while (!stopping_) {
-            sockaddr_in from{};
-            int fromLength = sizeof(from);
-            const int length = recvfrom(discovery_, buffer, sizeof(buffer), 0, reinterpret_cast<sockaddr*>(&from), &fromLength);
+            camel::platform::Endpoint from;
+            const int length = camel::platform::receiveFrom(discovery_, buffer, sizeof(buffer), from);
             if (length <= 0) {
                 if (stopping_) return;
                 continue;
@@ -494,11 +495,12 @@ private:
             const std::string reply =
                 std::format(R"(<?xml version="1.0" encoding="utf-8"?><discover name="{}" result="{}" version="{}">{}</discover>)",
                             name, ours ? "OK" : "NA", version, ours ? "hqplayer" : "other");
-            sendto(discovery_, reply.data(), int(reply.size()), 0, reinterpret_cast<const sockaddr*>(&from), fromLength);
+            camel::platform::sendTo(discovery_, reply, from);
         }
     }
 
-    SOCKET listener_ = INVALID_SOCKET, discovery_ = INVALID_SOCKET;
+    camel::platform::SocketsInUse sockets_;
+    camel::platform::Socket listener_ = camel::platform::kNoSocket, discovery_ = camel::platform::kNoSocket;
     uint16_t port_ = 0;
     std::atomic<bool> stopping_ = false;
     std::atomic<size_t> accepted_ = 0;
@@ -517,7 +519,7 @@ private:
     std::vector<std::thread> connections_;
     mutable std::mutex mutex_;
     State state_;
-    std::set<SOCKET> open_, subscribed_;
+    std::set<camel::platform::Socket> open_, subscribed_;
     std::set<std::string> drop_;
     std::map<std::string, std::function<std::string(const camel::server::upnp::XmlNode&)>> replies_;
     std::function<void(const std::string&, const camel::server::upnp::XmlNode&, State&)> act_;

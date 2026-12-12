@@ -69,12 +69,11 @@ std::vector<BrowsableFolder> shownFoldersIn(const std::filesystem::path& folder)
 
 bool isBeforeInNameOrder(const std::string& a, const std::string& b) {
     const CFStringRef first = cfText(a), second = cfText(b);
-    const bool before =
-        first && second
-            ? CFStringCompare(first, second,
-                              kCFCompareCaseInsensitive | kCFCompareNonliteral | kCFCompareLocalized | kCFCompareNumerically |
-                                  kCFCompareWidthInsensitive) == kCFCompareLessThan
-            : a < b;
+    const bool before = first && second
+                            ? CFStringCompare(first, second,
+                                              kCFCompareCaseInsensitive | kCFCompareNonliteral | kCFCompareLocalized |
+                                                  kCFCompareNumerically | kCFCompareWidthInsensitive) == kCFCompareLessThan
+                            : a < b;
     if (first) CFRelease(first);
     if (second) CFRelease(second);
     return before;

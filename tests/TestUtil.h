@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <vector>
@@ -18,6 +19,15 @@
 #include "Common/platform/Process.h"
 #include "Engine/decode/IDecoder.h"
 #include "Tools/testaudio/TestAudio.h"
+
+#if !defined(_WIN32)
+// wil's scope_exit, which the Windows tests take from wil itself.
+namespace wil {
+template <typename Exit> std::shared_ptr<void> scope_exit(Exit exit) {
+    return {nullptr, [exit = std::move(exit)](void*) { exit(); }};
+}
+} // namespace wil
+#endif
 
 namespace testutil {
 

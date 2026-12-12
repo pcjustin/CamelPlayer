@@ -4,7 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #include <algorithm>
 #include <filesystem>
@@ -128,11 +132,22 @@ TEST_F(PlatformFolderListing, AJunctionOpenedItselfHasNoListingWithVersions) {
 TEST_F(PlatformBrowsableFolders, OnlyShownFoldersAreListed) {
     for (const auto* name : {L"Disc 10", L"Disc 2", L"\u97F3\u6A02", L"hidden"}) fs::create_directories(folder() / name);
     write(folder() / "file", "x");
+#if defined(_WIN32)
     ASSERT_TRUE(SetFileAttributesW((folder() / "hidden").c_str(), FILE_ATTRIBUTE_HIDDEN));
+#else
+    ASSERT_EQ(chflags((folder() / "hidden").c_str(), UF_HIDDEN), 0);
+#endif
     auto found = platform::shownFoldersIn(folder());
     std::ranges::sort(found, platform::isBeforeInNameOrder, &platform::BrowsableFolder::name);
+#if defined(_WIN32)
     EXPECT_EQ(namesOf(found), (std::vector<std::string>{"Disc 2", "Disc 10", "\xE9\x9F\xB3\xE6\xA8\x82"}));
     EXPECT_EQ(found.front().path, folder() / "Disc 2");
+#else
+    auto names = namesOf(found);
+    EXPECT_EQ(std::erase(names, "\xE9\x9F\xB3\xE6\xA8\x82"), 1U);
+    ASSERT_EQ(names, (std::vector<std::string>{"Disc 2", "Disc 10"}));
+    EXPECT_EQ(std::ranges::find(found, "Disc 2", &platform::BrowsableFolder::name)->path, folder() / "Disc 2");
+#endif
     EXPECT_THROW(platform::shownFoldersIn(folder() / "none"), std::runtime_error);
 }
 
@@ -143,9 +158,11 @@ TEST_F(PlatformBrowsableFolders, TheDrivesIncludeTheOneTheTestsRunOn) {
     EXPECT_NE(here->name.find(camel::utf8Of(folder().root_name())), std::string::npos);
 }
 
+#if defined(_WIN32)
 TEST(PlatformComputerNames, OnlyAComputerAloneNamesOne) {
     EXPECT_TRUE(platform::namesComputer(LR"(\\server)"));
     EXPECT_FALSE(platform::namesComputer(LR"(\\server\share)"));
     EXPECT_FALSE(platform::namesComputer(LR"(\\)"));
     EXPECT_FALSE(platform::namesComputer(LR"(C:\)"));
 }
+#endif

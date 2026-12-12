@@ -15,7 +15,9 @@
 #include <thread>
 #include <vector>
 
+#if defined(_WIN32)
 #include <wil/resource.h>
+#endif
 
 #include "Common/DecoderRegistry.h"
 #include "Common/platform/Paths.h"

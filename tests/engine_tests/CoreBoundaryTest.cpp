@@ -6,6 +6,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdlib>
 #include <set>
 #include <thread>
 #include <vector>
@@ -18,12 +19,16 @@
 #include "Engine/decode/FlacStreamInfo.h"
 #include "Engine/FormatRule.h"
 #include "Engine/SamplePacker.h"
+#if defined(_WIN32)
 #include "OutputBridge/WaveFormat.h"
+#endif
 #include "Engine/verify/FlacMd5.h"
 #include "Common/settings/EqText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Md5.h"
+#if defined(_WIN32)
 #include "Common/platform/win/WideText.h"
+#endif
 #include <nlohmann/json.hpp>
 #include "TestUtil.h"
 
@@ -31,6 +36,11 @@ using namespace camel;
 using namespace camel::audio;
 
 namespace {
+
+#if !defined(_WIN32)
+// RegisterHotKey's codes, which the settings keep on every system.
+constexpr uint32_t MOD_ALT = 1, MOD_SHIFT = 4, MOD_WIN = 8, VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_HOME = 0x24;
+#endif
 
 std::filesystem::path caseFile(const char* suffix) {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
@@ -150,6 +160,7 @@ TEST(FormatRuleBoundary, PreservesRateAndStopsAtFirstSupportedContainer) {
     EXPECT_TRUE(widened->widen);
 }
 
+#if defined(_WIN32)
 TEST(WaveFormat, IntegerAndFloatingPointLayouts) {
     for (auto type : {SampleType::Int16, SampleType::Int24, SampleType::Int24In32, SampleType::Int32, SampleType::Float32}) {
         const auto wave = makeWaveFormat({96000, 2, type});
@@ -166,6 +177,7 @@ TEST(WaveFormat, IntegerAndFloatingPointLayouts) {
                                 type == SampleType::Float32 ? KSDATAFORMAT_SUBTYPE_IEEE_FLOAT : KSDATAFORMAT_SUBTYPE_PCM));
     }
 }
+#endif
 
 TEST(SettingsBoundary, UnknownIdsDoNotOverwriteOutputs) {
     Backend backend = Backend::Ks;
@@ -411,6 +423,7 @@ TEST(SettingsBoundary, TrackColumnsAreThreeTwoTwoUntilDraggedAndRefuseNonsense) 
 
 // A data folder named by CAMELPLAYER_DATA is used however long its name; past 260 characters it was passed over for the
 // user's own folder, and a measurement then ran on the user's library.
+#if defined(_WIN32)
 TEST(SettingsBoundary, ALongDataFolderNameIsUsed) {
     std::wstring folder = L"\\\\?\\" + (testutil::tempDir() / L"long-data").wstring();
     while (folder.size() < 300) folder += L"\\a-folder-name-long-enough";
@@ -421,6 +434,7 @@ TEST(SettingsBoundary, ALongDataFolderNameIsUsed) {
     std::error_code ec;
     std::filesystem::remove_all(L"\\\\?\\" + (testutil::tempDir() / L"long-data").wstring(), ec);
 }
+#endif
 
 // A tool reads the settings beside a player that may be running: it never rewrites an old schema nor puts a file it
 // cannot read aside, and without a data folder there is no settings file, not one in the working directory.
@@ -440,9 +454,15 @@ TEST(SettingsBoundary, AToolReadsTheSettingsWithoutWritingThem) {
     EXPECT_TRUE(std::filesystem::exists(corrupt));
     EXPECT_FALSE(std::filesystem::exists(std::filesystem::path(corrupt).concat(L".bad")));
 
+#if defined(_WIN32)
     ASSERT_TRUE(SetEnvironmentVariableW(L"CAMELPLAYER_DATA", L"C:\\camel|player-cannot-be-made"));
     const auto path = settingsPath();
     SetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr);
+#else
+    ASSERT_EQ(setenv("CAMELPLAYER_DATA", (old / "cannot-be-made").c_str(), 1), 0);
+    const auto path = settingsPath();
+    unsetenv("CAMELPLAYER_DATA");
+#endif
     EXPECT_TRUE(path.empty()) << path.string();
 }
 
@@ -779,6 +799,7 @@ TEST(SettingsBoundary, AllFieldsAndModesSurvivePersistence) {
 
 // A program that opens settings.json for a moment without letting it be deleted, as a virus scanner or the search
 // indexer can, holds up the save rather than failing it.
+#if defined(_WIN32)
 TEST(SettingsBoundary, ASettingsFileHeldForAMomentIsStillReplaced) {
     const auto file = caseFile(".json");
     Settings settings;
@@ -797,6 +818,7 @@ TEST(SettingsBoundary, ASettingsFileHeldForAMomentIsStillReplaced) {
     EXPECT_FALSE(std::filesystem::exists(std::filesystem::path(file).concat(L".tmp")));
     std::filesystem::remove(file);
 }
+#endif
 
 TEST(SettingsBoundary, OutputParametersDefaultAndRejectInvalidValues) {
     const Settings defaults;
@@ -979,6 +1001,7 @@ TEST(FlacMd5, SignedPcmMatchesIndependentLittleEndianBytes) {
     }
 }
 
+#if defined(_WIN32)
 TEST(Text, UnicodeAndEmbeddedNullRoundTrip) {
     const std::wstring wide = L"Camel \u97F3\u6A02 \U0001F42A";
     EXPECT_EQ(toWide(toUtf8(wide)), wide);
@@ -994,5 +1017,6 @@ TEST(Text, LongPathsNormalizeRelativeDriveAndUncPaths) {
     EXPECT_EQ(longPath(L"\\\\?\\C:\\album.flac"), L"\\\\?\\C:\\album.flac");
     EXPECT_EQ(longPath(L"album.flac"), L"\\\\?\\" + (std::filesystem::current_path() / L"album.flac").wstring());
 }
+#endif
 
 } // namespace

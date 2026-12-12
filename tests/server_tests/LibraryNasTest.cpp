@@ -3,9 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include <gtest/gtest.h>
+#if defined(_WIN32)
 #include <wil/resource.h>
 #include <winnetwk.h>
+#endif
 
+#include <chrono>
+#include <ctime>
 #include <fstream>
 #include <future>
 #include <map>
@@ -15,7 +19,11 @@
 #include <optional>
 #include <ranges>
 #include <thread>
+#if defined(_WIN32)
 #include <psapi.h>
+#else
+#include <sys/sysctl.h>
+#endif
 
 #include <nlohmann/json.hpp>
 #include <taglib/flacfile.h>
@@ -23,8 +31,10 @@
 #include <taglib/tfilestream.h>
 #include <taglib/tpropertymap.h>
 
+#include "Common/platform/Environment.h"
 #include "Common/platform/FolderListing.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Threads.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryIdentity.h"
 #include "Server/Playback/LocalServer.h"
@@ -37,29 +47,43 @@ namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 using Json = nlohmann::json;
 
+#if defined(_WIN32)
 #pragma comment(lib, "psapi.lib")
+#endif
 
 namespace {
 
 fs::path nasRoot() {
+#if defined(_WIN32)
     wchar_t root[32768]{};
     const DWORD length = GetEnvironmentVariableW(L"CAMEL_NAS_ROOT", root, DWORD(std::size(root)));
     if (!length || length >= std::size(root)) throw std::runtime_error("set CAMEL_NAS_ROOT to an authorized NAS share");
     fs::path path(root);
+#else
+    const auto path = camel::platform::environmentPath("CAMEL_NAS_ROOT");
+    if (path.empty()) throw std::runtime_error("set CAMEL_NAS_ROOT to an authorized NAS share");
+#endif
     if (!path.is_absolute() || !isNetworkPath(path)) throw std::runtime_error("CAMEL_NAS_ROOT must be a network path");
     return path;
 }
 
 fs::path nasIndex() {
+#if defined(_WIN32)
     wchar_t path[32768]{};
     const DWORD length = GetEnvironmentVariableW(L"CAMEL_NAS_INDEX", path, DWORD(std::size(path)));
     if (!length || length >= std::size(path)) throw std::runtime_error("set CAMEL_NAS_INDEX to an existing local library index");
     return fs::path(path);
+#else
+    const auto path = camel::platform::environmentPath("CAMEL_NAS_INDEX");
+    if (path.empty()) throw std::runtime_error("set CAMEL_NAS_INDEX to an existing local library index");
+    return path;
+#endif
 }
 
 fs::path localRun(const char* name) {
     const auto path = testutil::tempDir() / "nas-library" /
-                      (std::string(name) + "-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+                      (std::string(name) + "-" + std::to_string(camel::platform::processId()) + "-" +
+                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(path);
     return path;
 }
@@ -78,6 +102,7 @@ uint64_t fileBytes(const fs::path& path) {
     return bytes;
 }
 
+#if defined(_WIN32)
 uint64_t cpuTicks(FILETIME kernel, FILETIME user) {
     auto ticks = [](FILETIME value) {
         ULARGE_INTEGER result{};
@@ -103,6 +128,25 @@ Json machine() {
             {"physical_memory_bytes", memory.ullTotalPhys},
             {"available_memory_bytes", memory.ullAvailPhys}};
 }
+#else
+double processCpuSeconds() {
+    return double(std::clock()) / CLOCKS_PER_SEC;
+}
+
+Json machine() {
+    uint64_t physicalMemory = 0;
+    size_t length = sizeof(physicalMemory);
+    sysctlbyname("hw.memsize", &physicalMemory, &length, nullptr, 0);
+#ifdef _DEBUG
+    constexpr const char* configuration = "Debug";
+#else
+    constexpr const char* configuration = "Release";
+#endif
+    return {{"build_configuration", configuration},
+            {"processor_count", std::thread::hardware_concurrency()},
+            {"physical_memory_bytes", physicalMemory}};
+}
+#endif
 
 bool waitFor(const std::function<bool()>& check) {
     const auto end = Clock::now() + std::chrono::seconds(120);
@@ -116,10 +160,14 @@ bool waitFor(const std::function<bool()>& check) {
 Json scan(LibraryStore& store, LibraryScanner& scanner, int64_t root, const char* phase) {
     const auto start = Clock::now();
     const auto generation = count(store, "SELECT COALESCE(MAX(last_seen),0) FROM files");
+#if defined(_WIN32)
     FILETIME creation{}, exit{}, kernelStart{}, userStart{};
     GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernelStart, &userStart);
     IO_COUNTERS ioStart{};
     GetProcessIoCounters(GetCurrentProcess(), &ioStart);
+#else
+    const double cpuStart = processCpuSeconds();
+#endif
     auto job = std::async(std::launch::async, [&] { return scanner.scan(root); });
     std::optional<double> firstBatchSeconds;
     int64_t firstBatchFiles = 0;
@@ -139,6 +187,7 @@ Json scan(LibraryStore& store, LibraryScanner& scanner, int64_t root, const char
         }
     }
     const auto result = job.get();
+#if defined(_WIN32)
     FILETIME kernelEnd{}, userEnd{};
     GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernelEnd, &userEnd);
     IO_COUNTERS ioEnd{};
@@ -146,6 +195,10 @@ Json scan(LibraryStore& store, LibraryScanner& scanner, int64_t root, const char
     PROCESS_MEMORY_COUNTERS_EX memory{};
     memory.cb = sizeof(memory);
     GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory));
+#else
+    const double cpuSeconds = processCpuSeconds() - cpuStart;
+    const auto memory = camel::platform::processMemory();
+#endif
     Json diagnostics = Json::array();
     for (size_t i = 0; i < std::min<size_t>(result.diagnostics.size(), 20); ++i) diagnostics.push_back(result.diagnostics[i]);
     Json out{{"complete", result.complete},
@@ -159,11 +212,17 @@ Json scan(LibraryStore& store, LibraryScanner& scanner, int64_t root, const char
              {"first_batch_seconds", firstBatchSeconds ? Json(*firstBatchSeconds) : Json(nullptr)},
              {"first_batch_files", firstBatchFiles},
              {"seconds", std::chrono::duration<double>(Clock::now() - start).count()},
+#if defined(_WIN32)
              {"process_cpu_seconds", double(cpuTicks(kernelEnd, userEnd) - cpuTicks(kernelStart, userStart)) / 1e7},
              {"process_working_set_bytes", memory.WorkingSetSize},
              {"process_peak_working_set_bytes", memory.PeakWorkingSetSize},
              {"process_read_bytes", ioEnd.ReadTransferCount - ioStart.ReadTransferCount},
              {"process_read_operations", ioEnd.ReadOperationCount - ioStart.ReadOperationCount},
+#else
+             {"process_cpu_seconds", cpuSeconds},
+             {"process_working_set_bytes", memory.workingSet},
+             {"process_peak_working_set_bytes", memory.peakWorkingSet},
+#endif
              {"database_bytes", fileBytes(store.path())},
              {"cache_condition", std::string(phase).find("full") != std::string::npos
                                      ? "fresh local index; Windows and NAS server caches were not flushed"
@@ -174,8 +233,12 @@ Json scan(LibraryStore& store, LibraryScanner& scanner, int64_t root, const char
 
 Json fingerprint(LibraryStore& store, LibraryScanner& scanner, int64_t root) {
     const auto start = Clock::now();
+#if defined(_WIN32)
     FILETIME creation{}, exit{}, kernelStart{}, userStart{};
     GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernelStart, &userStart);
+#else
+    const double cpuStart = processCpuSeconds();
+#endif
     auto job = std::async(std::launch::async, [&] { return scanner.fingerprint(root); });
     const auto reportPath = store.path().parent_path() / "fingerprint-report.json";
     auto snapshot = [&](const char* status, const FingerprintReport* result) {
@@ -185,11 +248,16 @@ Json fingerprint(LibraryStore& store, LibraryScanner& scanner, int64_t root) {
                                "FROM files WHERE root_id=? AND available=1 AND identity_state<>2");
         rows.bind(1, root);
         rows.step();
+#if defined(_WIN32)
         FILETIME kernel{}, user{};
         GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user);
         PROCESS_MEMORY_COUNTERS_EX memory{};
         memory.cb = sizeof(memory);
         GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory));
+#else
+        const double cpuSeconds = processCpuSeconds() - cpuStart;
+        const auto memory = camel::platform::processMemory();
+#endif
         Json diagnostics = Json::array();
         if (result)
             for (size_t i = 0; i < std::min<size_t>(result->diagnostics.size(), 20); ++i)
@@ -206,8 +274,13 @@ Json fingerprint(LibraryStore& store, LibraryScanner& scanner, int64_t root) {
                  {"diagnostic_count", result ? result->diagnostics.size() : 0},
                  {"diagnostics_sample", diagnostics},
                  {"seconds", std::chrono::duration<double>(Clock::now() - start).count()},
+#if defined(_WIN32)
                  {"process_cpu_seconds", double(cpuTicks(kernel, user) - cpuTicks(kernelStart, userStart)) / 1e7},
                  {"process_working_set_bytes", memory.WorkingSetSize},
+#else
+                 {"process_cpu_seconds", cpuSeconds},
+                 {"process_working_set_bytes", memory.workingSet},
+#endif
                  {"database_bytes", fileBytes(store.path())},
                  {"cache_condition", "same process and SMB session after full and incremental scans"}};
         std::ofstream(reportPath) << out.dump(2);
@@ -225,8 +298,8 @@ Json fingerprint(LibraryStore& store, LibraryScanner& scanner, int64_t root) {
 
 TEST(LibraryNas, DISABLED_UniqueFingerprintsPreserveMoveHistory) {
     const auto root = nasRoot();
-    const auto fixture = root / (L".camelplayer-nas-test-identity-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                                 std::to_wstring(GetTickCount64()));
+    const auto fixture = root / (L".camelplayer-nas-test-identity-" + std::to_wstring(camel::platform::processId()) + L"-" +
+                                 std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
     ASSERT_TRUE(fs::create_directory(fixture));
     const auto old = fixture / "old.flac", renamed = fixture / "renamed.flac", copy = fixture / "copy.flac";
     const auto one = fixture / "one.flac", two = fixture / "two.flac";
@@ -342,11 +415,15 @@ TEST(LibraryNas, DISABLED_ProfileDirectoryStages) {
     std::vector<fs::path> folders;
     while (rows.step()) folders.push_back(camel::pathFromUtf8(rows.text(0)));
     ASSERT_FALSE(folders.empty());
+#if defined(_WIN32)
     const auto threadCpu = [] {
         FILETIME creation{}, exit{}, kernel{}, user{};
         GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user);
         return double(cpuTicks(kernel, user)) / 1e7;
     };
+#else
+    const auto threadCpu = [] { return camel::platform::threadCpuMilliseconds() / 1000; };
+#endif
     Json stages = Json::object();
     const auto measure = [&](const char* stage, const auto& operation) {
         const auto start = Clock::now();
@@ -359,6 +436,7 @@ TEST(LibraryNas, DISABLED_ProfileDirectoryStages) {
         std::cout << stage << ": " << stages[stage].dump() << '\n' << std::flush;
     };
     measure("canonical", [](const fs::path& folder) { return size_t(!canonicalLibraryPath(folder).empty()); });
+#if defined(_WIN32)
     measure("find_first_file", [](const fs::path& folder) {
         WIN32_FIND_DATAW data{};
         size_t entries = 0;
@@ -369,6 +447,7 @@ TEST(LibraryNas, DISABLED_ProfileDirectoryStages) {
             while (FindNextFileW(find.get(), &data));
         return entries;
     });
+#endif
     measure("single_handle_listing", [](const fs::path& folder) {
         const camel::platform::FileHandle directory(folder, camel::platform::OpenFor::Listing);
         if (!directory.finalPath()) return size_t(0);
@@ -462,13 +541,17 @@ TEST(LibraryNas, DISABLED_ProfileMp3MetadataLengthPaths) {
         auto& selected = declared ? declaredCount : scannedCount;
         if (selected >= 2) continue;
         std::cout << "MP3 profile: " << rows.text(0) << ", declared=" << declared << '\n' << std::flush;
+#if defined(_WIN32)
         IO_COUNTERS before{}, after{};
         GetProcessIoCounters(GetCurrentProcess(), &before);
+#endif
         const auto start = Clock::now();
         bool estimated = false;
         const auto info = camel::audio::probeMp3Info(path, estimated);
         const auto seconds = std::chrono::duration<double>(Clock::now() - start).count();
+#if defined(_WIN32)
         GetProcessIoCounters(GetCurrentProcess(), &after);
+#endif
         EXPECT_EQ(estimated, !declared);
         const auto exact = [&] { // playback learns the exact length by the end of the file
             auto decoder = camel::audio::openDecoder(camel::audio::DecoderKind::Mpg123, path);
@@ -482,8 +565,11 @@ TEST(LibraryNas, DISABLED_ProfileMp3MetadataLengthPaths) {
                            {"seconds", seconds},
                            {"frames", info.totalFrames},
                            {"exact_frames", exact},
+#if defined(_WIN32)
                            {"read_bytes", after.ReadTransferCount - before.ReadTransferCount},
-                           {"read_operations", after.ReadOperationCount - before.ReadOperationCount}});
+                           {"read_operations", after.ReadOperationCount - before.ReadOperationCount}
+#endif
+        });
         std::cout << samples.back().dump() << '\n' << std::flush;
         std::ofstream(store.path().parent_path() / "mp3-profile.json") << samples.dump(2);
         ++selected;
@@ -513,7 +599,13 @@ TEST(LibraryNas, DISABLED_LocalSsdFirstFullScanOfOneHundredThousandTracks) {
     for (int64_t i = 0; i < trackCount; ++i) {
         const auto source = sources / (std::to_string(i / linksPerSource) + ".flac");
         const auto destination = music / (std::to_string(i) + ".flac");
+#if defined(_WIN32)
         ASSERT_TRUE(CreateHardLinkW(destination.c_str(), source.c_str(), nullptr)) << GetLastError();
+#else
+        std::error_code error;
+        fs::create_hard_link(source, destination, error);
+        ASSERT_FALSE(error) << error.message();
+#endif
     }
     const double setupSeconds = std::chrono::duration<double>(Clock::now() - setupStart).count();
 
@@ -538,6 +630,7 @@ TEST(LibraryNas, DISABLED_LocalSsdFirstFullScanOfOneHundredThousandTracks) {
     std::cout << "Local 100k scan report: " << camel::utf8Of(local) << '\n' << std::flush;
 }
 
+#if defined(_WIN32)
 TEST(LibraryNas, DISABLED_MappedDriveAndExtendedPathsUseTheSameShareKey) {
     const auto share = nasRoot();
     const auto drives = GetLogicalDrives();
@@ -570,12 +663,13 @@ TEST(LibraryNas, DISABLED_MappedDriveAndExtendedPathsUseTheSameShareKey) {
     auto size = DWORD(std::size(result));
     EXPECT_EQ(WNetGetConnectionW(device.c_str(), result, &size), ERROR_NOT_CONNECTED);
 }
+#endif
 
 // The passive device takes nothing, so the engine stays ahead and fingerprints of the same share go on meanwhile.
 TEST(LibraryNas, DISABLED_ServerPlaybackOnNasLetsFingerprintsGoOnWhileAhead) {
     const auto share = nasRoot();
-    const auto fixture = share / (L".camelplayer-nas-test-playback-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                                  std::to_wstring(GetTickCount64()));
+    const auto fixture = share / (L".camelplayer-nas-test-playback-" + std::to_wstring(camel::platform::processId()) + L"-" +
+                                  std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
     ASSERT_EQ(fixture.parent_path(), share);
     ASSERT_TRUE(fs::create_directory(fixture));
     auto cleanup = wil::scope_exit([&] {
@@ -636,8 +730,8 @@ TEST(LibraryNas, DISABLED_ServerPlaybackOnNasLetsFingerprintsGoOnWhileAhead) {
 // to is scanned again. Reports that scan's time against a scan of the whole fixture, which the monitor ran before.
 TEST(LibraryNas, DISABLED_AFingerprintPutOffScansOnlyItsFolderAgain) {
     const auto share = nasRoot();
-    const auto fixture = share / (L".camelplayer-nas-test-put-off-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                                  std::to_wstring(GetTickCount64()));
+    const auto fixture = share / (L".camelplayer-nas-test-put-off-" + std::to_wstring(camel::platform::processId()) + L"-" +
+                                  std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
     ASSERT_EQ(fixture.parent_path(), share);
     ASSERT_TRUE(fs::create_directory(fixture));
     auto cleanup = wil::scope_exit([&] {
@@ -670,7 +764,11 @@ TEST(LibraryNas, DISABLED_AFingerprintPutOffScansOnlyItsFolderAgain) {
     options.watchChanges = false;
     options.playback = [&] { return playing ? PlaybackReads{{fixture / "playing.flac"}, true} : PlaybackReads{}; };
     const auto moved = [&] {
+#if defined(_WIN32)
         return count(store, "SELECT COUNT(*) FROM files WHERE available=1 AND path LIKE '%album 1\\moved.lrc'") == 1;
+#else
+        return count(store, "SELECT COUNT(*) FROM files WHERE available=1 AND path LIKE '%album 1/moved.lrc'") == 1;
+#endif
     };
     const auto started = Clock::now();
     LibraryMonitor monitor(store, options);
@@ -691,8 +789,8 @@ TEST(LibraryNas, DISABLED_AFingerprintPutOffScansOnlyItsFolderAgain) {
 
 TEST(LibraryNas, DISABLED_PhysicalCrossVolumeMovesPreserveOnlyVerifiedHistory) {
     const auto share = nasRoot();
-    const auto remote = share / (L".camelplayer-nas-test-cross-volume-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                                 std::to_wstring(GetTickCount64()));
+    const auto remote = share / (L".camelplayer-nas-test-cross-volume-" + std::to_wstring(camel::platform::processId()) + L"-" +
+                                 std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
     ASSERT_EQ(remote.parent_path(), share);
     ASSERT_TRUE(fs::create_directory(remote));
     const auto local = localRun("cross-volume");
@@ -800,7 +898,8 @@ TEST(LibraryNas, DISABLED_PhysicalCrossVolumeMovesPreserveOnlyVerifiedHistory) {
 // only inside the share's _camelplayer-test folder, which the owner allowed.
 TEST(LibraryNas, DISABLED_AnEditInPlaceIsFollowedOnceTheNasMissedOne) {
     const auto root = nasRoot() / L"_camelplayer-test" /
-                      (L"missed-edits-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+                      (L"missed-edits-" + std::to_wstring(camel::platform::processId()) + L"-" +
+                       std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
     ASSERT_FALSE(fs::exists(root));
     fs::create_directories(root);
     auto cleanup = wil::scope_exit([&] {
@@ -846,10 +945,11 @@ TEST(LibraryNas, DISABLED_AnEditInPlaceIsFollowedOnceTheNasMissedOne) {
               << std::flush;
 }
 
+#if defined(_WIN32)
 TEST(LibraryNas, DISABLED_IsolatedChangesOverflowAndReconnection) {
     const auto share = nasRoot();
-    const auto name =
-        L".camelplayer-nas-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+    const auto name = L".camelplayer-nas-test-" + std::to_wstring(camel::platform::processId()) + L"-" +
+                      std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count());
     const auto root = share / name;
     const auto offline = share / (name + L"-offline");
     ASSERT_EQ(root.parent_path(), share);
@@ -949,15 +1049,21 @@ TEST(LibraryNas, DISABLED_IsolatedChangesOverflowAndReconnection) {
                                                  {"poll_seconds", 2},       {"passed", !::testing::Test::HasFailure()}}
                                                 .dump(2);
 }
+#endif
 
 // Playback from the NAS while Settings › Rebuild library reads it again (docs/Plan.md §7.7): how long a start, a track
 // change, a seek and the Server's answers take, first idle and then during the rebuild, and the underruns meanwhile.
 // CAMEL_PLAYBACK_DATA names a data folder whose library holds the NAS (library.db and settings.json); a copy is used.
 TEST(LibraryNas, DISABLED_PlaybackDuringARebuildAnswersAsWhenIdle) {
     using namespace std::chrono_literals;
+#if defined(_WIN32)
     wchar_t data[32768]{};
     const DWORD length = GetEnvironmentVariableW(L"CAMEL_PLAYBACK_DATA", data, DWORD(std::size(data)));
     ASSERT_TRUE(length && length < std::size(data)) << "set CAMEL_PLAYBACK_DATA to a data folder with a NAS library";
+#else
+    const auto data = camel::platform::environmentPath("CAMEL_PLAYBACK_DATA");
+    ASSERT_FALSE(data.empty()) << "set CAMEL_PLAYBACK_DATA to a data folder with a NAS library";
+#endif
     const auto local = localRun("playback-rebuild");
     std::cout << "playback results: " << camel::utf8Of(local) << '\n' << std::flush;
     sqlite::Database(fs::path(data) / "library.db", sqlite::Database::Mode::ReadOnly).backupTo(local / "library.db");

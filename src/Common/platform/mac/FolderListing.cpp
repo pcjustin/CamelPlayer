@@ -39,14 +39,14 @@ FolderEntry entryOf(int folder, const dirent& listed, bool withVersion) {
     entry.link = S_ISLNK(info.st_mode);
     entry.onlineOnly = (info.st_flags & SF_DATALESS) != 0;
     struct stat target{};
-    entry.folder = entry.link ? fstatat(folder, listed.d_name, &target, 0) == 0 && S_ISDIR(target.st_mode) : S_ISDIR(info.st_mode);
+    entry.folder =
+        entry.link ? fstatat(folder, listed.d_name, &target, 0) == 0 && S_ISDIR(target.st_mode) : S_ISDIR(info.st_mode);
     if (withVersion && !entry.folder && !entry.link) entry.version = versionOfStat(info);
     return entry;
 }
 
 // Ends with errno 0 once every entry was read.
-template <typename Take>
-bool listEntries(DIR* folder, bool withVersions, Take take) {
+template <typename Take> bool listEntries(DIR* folder, bool withVersions, Take take) {
     for (;;) {
         errno = 0;
         const dirent* listed = readdir(folder);

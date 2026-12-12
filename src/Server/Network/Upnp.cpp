@@ -258,7 +258,8 @@ std::map<std::string, std::string> parseLastChange(std::string_view xml) {
     for (const auto& variable : instance->children) {
         // The DMP-A6 spells the attribute "Channel".
         const bool otherChannel = std::ranges::any_of(variable.attributes, [](const auto& attribute) {
-            return sameTextIgnoringAsciiCase(attribute.first, "channel") && !sameTextIgnoringAsciiCase(attribute.second, "Master");
+            return sameTextIgnoringAsciiCase(attribute.first, "channel") &&
+                   !sameTextIgnoringAsciiCase(attribute.second, "Master");
         });
         if (otherChannel) continue;
         const auto value = variable.attributes.find("val");

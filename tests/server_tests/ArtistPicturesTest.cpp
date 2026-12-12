@@ -3,15 +3,21 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include "FakeHttp.h"
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
+#else
+#include <CoreGraphics/CoreGraphics.h>
+#include <ImageIO/ImageIO.h>
+#endif
 
 #include <taglib/flacfile.h>
 #include <taglib/tpropertymap.h>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -58,6 +64,7 @@ struct Decoded {
     uint32_t centre = 0; // 0xRRGGBB
 };
 
+#if defined(_WIN32)
 Decoded decode(const std::vector<uint8_t>& image) {
     using Microsoft::WRL::ComPtr;
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -82,6 +89,32 @@ Decoded decode(const std::vector<uint8_t>& image) {
     out.centre = uint32_t(bgr[2]) << 16 | uint32_t(bgr[1]) << 8 | bgr[0];
     return out;
 }
+#else
+Decoded decode(const std::vector<uint8_t>& image) {
+    Decoded out;
+    CFDataRef data = CFDataCreate(nullptr, image.data(), CFIndex(image.size()));
+    CGImageSourceRef source = CGImageSourceCreateWithData(data, nullptr);
+    CGImageRef picture = source ? CGImageSourceCreateImageAtIndex(source, 0, nullptr) : nullptr;
+    EXPECT_NE(picture, nullptr);
+    if (picture) {
+        out.width = unsigned(CGImageGetWidth(picture));
+        out.height = unsigned(CGImageGetHeight(picture));
+        std::vector<uint8_t> rgba(size_t(out.width) * out.height * 4);
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef context =
+            CGBitmapContextCreate(rgba.data(), out.width, out.height, 8, size_t(out.width) * 4, space, kCGImageAlphaNoneSkipLast);
+        CGContextDrawImage(context, CGRectMake(0, 0, out.width, out.height), picture);
+        const uint8_t* centre = &rgba[(size_t(out.height / 2) * out.width + out.width / 2) * 4];
+        out.centre = uint32_t(centre[0]) << 16 | uint32_t(centre[1]) << 8 | centre[2];
+        CGContextRelease(context);
+        CGColorSpaceRelease(space);
+        CGImageRelease(picture);
+    }
+    if (source) CFRelease(source);
+    CFRelease(data);
+    return out;
+}
+#endif
 
 bool similar(uint32_t color, uint32_t expected) {
     for (int shift : {0, 8, 16})
@@ -106,7 +139,8 @@ protected:
     void SetUp() override {
         dir = testutil::tempDir() / "artist-pictures" /
               (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-               std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+               std::to_string(camel::platform::processId()) + "-" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir);
         store = std::make_unique<LibraryStore>(dir / "data");
         services.musicbrainz = services.wikidata = services.commons = web.base();

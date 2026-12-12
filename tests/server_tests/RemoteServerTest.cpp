@@ -3,11 +3,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#else
+#include <sys/socket.h>
+#endif
 
 #include <taglib/flacfile.h>
+#if defined(_WIN32)
 #include <wil/resource.h>
+#endif
 
 #include <array>
 #include <atomic>
@@ -50,7 +56,8 @@ protected:
     void SetUp() override {
         dir = testutil::tempDir() / "remote-server" /
               (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-               std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+               std::to_string(camel::platform::processId()) + "-" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir / "music");
         std::filesystem::create_directories(dir / "data");
         for (const auto& [artist, album] : {std::pair{"Amy", "First"}, {"Amy", "Second"}, {"Bea", "Third"}}) {
@@ -131,12 +138,11 @@ protected:
 
 // The client side of a WebSocket to `port`, past the handshake, to send what RemoteServer never would.
 std::unique_ptr<remote::Connection> rawConnection(uint16_t port, const std::string& token) {
-    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    const camel::platform::Socket s = camel::platform::openTcp();
     EXPECT_EQ(camel::platform::connectWithin(s, camel::platform::Endpoint{camel::platform::kLoopbackAddress, port},
                                              std::chrono::seconds(2)),
               camel::platform::Reach::Connected);
-    u_long blocking = 0;
-    ioctlsocket(s, FIONBIO, &blocking);
+    camel::platform::setBlocking(s, true);
     remote::sendAll(s, std::string("GET /api HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n") +
                            "Authorization: Bearer " + token + "\r\n\r\n");
@@ -334,6 +340,7 @@ TEST_F(RemoteServerTest, ACoverChangedInTheLibraryIsAskedForAgain) {
 
 // A cover another asker is writing at the same moment, as when an album row and the player bar show the same album, is
 // still in its file for this one: the player bar of a Control point just paired stayed without its cover.
+#if defined(_WIN32)
 TEST_F(RemoteServerTest, ACoverAnotherAskerIsWritingAtOnceIsStillInItsFile) {
     coverFolder(*remote, *local, dir / "music", 0x40);
     const auto track = local->browseTracks(0, 1, std::nullopt).tracks.at(0).path;
@@ -351,6 +358,7 @@ TEST_F(RemoteServerTest, ACoverAnotherAskerIsWritingAtOnceIsStillInItsFile) {
     EXPECT_FALSE(ec) << ec.message();
     EXPECT_GT(size, 0u);
 }
+#endif
 
 // Several asking at once for one cover each read it as soon as they have its file, as the window does: a read while
 // another asker still held the file it had just put in place found nothing, and so did the player bar now and then.
@@ -424,23 +432,18 @@ TEST_F(RemoteServerTest, ALostConnectionFailsTheCallsUnderWay) {
 }
 
 TEST_F(RemoteServerTest, APortAnotherProgramHoldsMovesToTheNext) {
-    const SOCKET held = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_ANY);
-    ASSERT_EQ(bind(held, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-    ASSERT_EQ(listen(held, 1), 0);
-    int length = sizeof(address);
-    getsockname(held, reinterpret_cast<sockaddr*>(&address), &length);
+    const camel::platform::Socket held = camel::platform::openTcp();
+    ASSERT_FALSE(camel::platform::bindTo(held, {camel::platform::kAnyAddress, 0}));
+    ASSERT_TRUE(camel::platform::listenAt(held, 1));
     ApiServer::Options options;
-    options.port = ntohs(address.sin_port);
+    options.port = camel::platform::boundTo(held).value_or(camel::platform::Endpoint{}).port;
     options.portsToTry = 5;
     ApiServer next(*local, options);
     EXPECT_GT(next.port(), options.port);
     EXPECT_LE(next.port(), options.port + 4);
     options.portsToTry = 1;
     EXPECT_THROW(ApiServer(*local, options), std::runtime_error);
-    closesocket(held);
+    camel::platform::closeSocket(held);
 }
 
 // A 0.6.1 Server says nothing of reversing albums, so a Control point keeps that Server's order; a 0.6.1 Control point's
@@ -509,16 +512,15 @@ TEST_F(RemoteServerTest, MalformedMessagesAreRefusedWithoutHarm) {
 // TC-R02: without a paired device's token nothing is served, covers and uploads included; only pairing goes without.
 TEST_F(RemoteServerTest, NothingIsServedBeforePairing) {
     EXPECT_THROW(connect("0123456789abcdef"), NotPaired);
-    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    const camel::platform::Socket s = camel::platform::openTcp();
     ASSERT_EQ(camel::platform::connectWithin(s, camel::platform::Endpoint{camel::platform::kLoopbackAddress, api->port()},
                                              std::chrono::seconds(2)),
               camel::platform::Reach::Connected);
-    u_long blocking = 0;
-    ioctlsocket(s, FIONBIO, &blocking);
+    camel::platform::setBlocking(s, true);
     remote::sendAll(s, "GET /artwork?kind=artist&name=Amy HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
     std::string rest;
     const auto head = remote::readHead(s, rest, 16384, std::chrono::seconds(2));
-    closesocket(s);
+    camel::platform::closeSocket(s);
     ASSERT_TRUE(head);
     EXPECT_TRUE(head->starts_with("HTTP/1.1 401")) << *head;
     // A later device needs a code, which the paired one is shown.
@@ -700,24 +702,27 @@ TEST_F(RemoteServerTest, ALibraryRebuildNamesTheControlPointThatAskedForIt) {
 
 namespace {
 
-SOCKET connectTo(uint16_t port, int receiveBuffer = 0) {
-    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+camel::platform::Socket connectTo(uint16_t port, int receiveBuffer = 0) {
+    const camel::platform::Socket s = camel::platform::openTcp();
+#if defined(_WIN32)
     if (receiveBuffer) setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&receiveBuffer), sizeof(receiveBuffer));
+#else
+    if (receiveBuffer) setsockopt(int(s), SOL_SOCKET, SO_RCVBUF, &receiveBuffer, sizeof(receiveBuffer));
+#endif
     EXPECT_EQ(camel::platform::connectWithin(s, camel::platform::Endpoint{camel::platform::kLoopbackAddress, port},
                                              std::chrono::seconds(2)),
               camel::platform::Reach::Connected);
-    u_long blocking = 0;
-    ioctlsocket(s, FIONBIO, &blocking);
+    camel::platform::setBlocking(s, true);
     return s;
 }
 
 // The head of the Server's answer to `request`, or nothing when it closed the connection without one.
 std::optional<std::string> answerTo(uint16_t port, const std::string& request) {
-    const SOCKET s = connectTo(port);
+    const camel::platform::Socket s = connectTo(port);
     remote::sendAll(s, request);
     std::string rest;
     auto head = remote::readHead(s, rest, 16384, std::chrono::seconds(5));
-    closesocket(s);
+    camel::platform::closeSocket(s);
     return head;
 }
 
@@ -780,21 +785,19 @@ TEST_F(RemoteServerTest, AnImportedPlaylistsUploadIsRemoved) {
 // Connections that never send a request are few at a time: those past the limit close at once, rather than each
 // holding a thread for ten seconds, and paired devices still connect (CR3-R02-02).
 TEST_F(RemoteServerTest, ConnectionsThatSayNothingAreLimited) {
-    std::vector<SOCKET> idle;
+    std::vector<camel::platform::Socket> idle;
     idle.reserve(100);
     for (int i = 0; i < 100; ++i) idle.push_back(connectTo(api->port()));
     std::this_thread::sleep_for(std::chrono::seconds(1));
     size_t closed = 0;
-    for (const SOCKET s : idle) {
-        fd_set readable;
-        FD_ZERO(&readable);
-        FD_SET(s, &readable);
-        timeval none{0, 0};
+    for (const camel::platform::Socket s : idle) {
         char byte = 0;
-        if (select(0, &readable, nullptr, nullptr, &none) == 1 && recv(s, &byte, 1, 0) <= 0) ++closed;
+        if (camel::platform::readableWithin(s, std::chrono::microseconds::zero()) &&
+            camel::platform::receiveSome(s, &byte, 1) <= 0)
+            ++closed;
     }
     EXPECT_GE(closed, 60U) << "idle connections the Server closed at once";
-    for (const SOCKET s : idle) closesocket(s);
+    for (const camel::platform::Socket s : idle) camel::platform::closeSocket(s);
     EXPECT_TRUE(connect()->connected());
     EXPECT_TRUE(remote->connected());
 }
@@ -802,7 +805,7 @@ TEST_F(RemoteServerTest, ConnectionsThatSayNothingAreLimited) {
 // A pairing notice to a Control point that stopped reading holds up neither the Server's commands nor its other
 // connections: the notice is not sent under the lock the Server's events take (CR3-R02-01).
 TEST_F(RemoteServerTest, APairingNoticeToAControlPointThatStoppedReadingHoldsUpNoCommand) {
-    const SOCKET stalled = connectTo(api->port(), 1024);
+    const camel::platform::Socket stalled = connectTo(api->port(), 1024);
     remote::sendAll(stalled, "GET /api HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                              "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
                              "Authorization: Bearer " +
@@ -837,7 +840,7 @@ TEST_F(RemoteServerTest, APairingNoticeToAControlPointThatStoppedReadingHoldsUpN
         local->waitIdle();
     });
     const bool done = command.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
-    closesocket(stalled);
+    camel::platform::closeSocket(stalled);
     command.get();
     pairing.get();
     EXPECT_TRUE(done) << "a command waited on the notice";

@@ -857,7 +857,8 @@ private:
         const auto readFirst = std::from_chars(lowered.data() + at + 15, textEnd, first);
         if (readFirst.ec != std::errc{}) return false;
         start = first;
-        if (readFirst.ptr != textEnd && *readFirst.ptr == '-' && std::from_chars(readFirst.ptr + 1, textEnd, last).ec == std::errc{})
+        if (readFirst.ptr != textEnd && *readFirst.ptr == '-' &&
+            std::from_chars(readFirst.ptr + 1, textEnd, last).ec == std::errc{})
             end = last;
         return true;
     }

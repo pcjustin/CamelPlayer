@@ -3,8 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include <gtest/gtest.h>
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 
@@ -69,10 +72,16 @@ TEST(DataMove, CopiesTheWholeFolderAndLeavesTheOriginal) {
 TEST(DataMove, ACopyThatFailsIsRemovedAgain) {
     DataFixture f(L"data-move-fails");
     const auto to = f.dir / L"chosen";
+#if defined(_WIN32)
     const HANDLE held = CreateFileW((f.data / L"library.db").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     ASSERT_NE(held, INVALID_HANDLE_VALUE);
     const auto failure = camel::copyData(f.data, to);
     CloseHandle(held);
+#else
+    fs::permissions(f.data / L"library.db", fs::perms::none);
+    const auto failure = camel::copyData(f.data, to);
+    fs::permissions(f.data / L"library.db", fs::perms::owner_read | fs::perms::owner_write);
+#endif
     ASSERT_TRUE(failure);
     EXPECT_NE(failure->find("library.db"), std::string::npos) << *failure;
     EXPECT_FALSE(fs::exists(to));
@@ -94,7 +103,7 @@ TEST(DataMove, RefusesAFolderThatCannotTakeTheData) {
     DataFixture f(L"data-move-refusals");
     using camel::DataMoveRefusal;
     EXPECT_EQ(camel::refusalToMoveData(f.data, f.data), DataMoveRefusal::Same);
-    EXPECT_EQ(camel::refusalToMoveData(f.data, fs::path(f.data.wstring() + L"\\")), DataMoveRefusal::Same);
+    EXPECT_EQ(camel::refusalToMoveData(f.data, f.data / L""), DataMoveRefusal::Same);
     EXPECT_EQ(camel::refusalToMoveData(f.data, f.dir / L"DATA"), DataMoveRefusal::Same) << "Windows ignores the case";
     EXPECT_EQ(camel::refusalToMoveData(f.data, f.data / L"thumbs" / L"new"), DataMoveRefusal::Inside);
     EXPECT_EQ(camel::refusalToMoveData(f.data / L"thumbs", f.dir), DataMoveRefusal::Inside);
@@ -102,7 +111,11 @@ TEST(DataMove, RefusesAFolderThatCannotTakeTheData) {
     EXPECT_EQ(camel::refusalToMoveData(f.data, f.dir / L"other"), DataMoveRefusal::NotEmpty);
     writeText(f.dir / L"a-file", "file");
     EXPECT_EQ(camel::refusalToMoveData(f.data, f.dir / L"a-file" / L"under"), DataMoveRefusal::NotWritable);
+#if defined(_WIN32)
     EXPECT_EQ(camel::refusalToMoveData(f.data, L"Q:\\no such drive\\CamelData"), DataMoveRefusal::NotWritable);
+#else
+    EXPECT_EQ(camel::refusalToMoveData(f.data, L"/no such folder/CamelData"), DataMoveRefusal::NotWritable);
+#endif
 }
 
 // The move is left for the next start in the data folder; one that cannot be written says so rather than restarting for
@@ -113,12 +126,19 @@ TEST(DataMove, TheMoveLeftForTheNextStartIsCheckedAsWritten) {
     EXPECT_TRUE(camel::leaveMovePending(f.data, L"D:\\Camel Data"));
     EXPECT_EQ(readText(f.data / camel::kMovePending), "D:\\Camel Data");
     EXPECT_FALSE(camel::leaveMovePending(f.dir / L"gone", L"D:\\Camel Data"));
+#if defined(_WIN32)
     const HANDLE held = CreateFileW((f.data / camel::kMovePending).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     ASSERT_NE(held, INVALID_HANDLE_VALUE);
     EXPECT_FALSE(camel::leaveMovePending(f.data, L"E:\\Other")) << "held by another program";
     CloseHandle(held);
+#else
+    fs::permissions(f.data / camel::kMovePending, fs::perms::owner_read);
+    EXPECT_FALSE(camel::leaveMovePending(f.data, L"E:\\Other")) << "not writable";
+    fs::permissions(f.data / camel::kMovePending, fs::perms::owner_read | fs::perms::owner_write);
+#endif
 }
 
+#if defined(_WIN32)
 // SQLite's write-ahead log, which the library uses, does not work over a network filesystem (CR3-R06-04).
 TEST(DataMove, RefusesAFolderOnANetworkShare) {
     DataFixture f(L"data-move-network");
@@ -127,6 +147,7 @@ TEST(DataMove, RefusesAFolderOnANetworkShare) {
     EXPECT_EQ(camel::refusalToMoveData(f.data, L"\\\\nas\\music\\CamelData\\"), camel::DataMoveRefusal::Network)
         << "a folder holding data there is refused too";
 }
+#endif
 
 TEST(DataMove, AcceptsANewOrEmptyFolderAndLeavesNoTrace) {
     DataFixture f(L"data-move-accepts");
@@ -148,22 +169,34 @@ TEST(DataMove, AFolderHoldingDataIsTakenAsItIs) {
 
 // The choice is kept under a key of the test's own (CAMELPLAYER_KEY), never the user's.
 TEST(DataMove, TheChosenFolderIsKeptAndTheDefaultIsNoChoice) {
+#if defined(_WIN32)
     const wchar_t* key = L"Software\\CamelPlayerTests\\DataMove";
     ASSERT_TRUE(SetEnvironmentVariableW(L"CAMELPLAYER_KEY", key));
+#else
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.DataMove", 1), 0);
+#endif
     EXPECT_TRUE(camel::chooseDataFolder(L"D:\\Camel Data"));
     EXPECT_EQ(camel::chosenDataFolder(), fs::path(L"D:\\Camel Data"));
-    EXPECT_TRUE(camel::chooseDataFolder(fs::path(camel::defaultDataFolder().wstring() + L"\\")));
+    EXPECT_TRUE(camel::chooseDataFolder(camel::defaultDataFolder() / L""));
     EXPECT_TRUE(camel::chosenDataFolder().empty());
     EXPECT_TRUE(camel::chooseDataFolder({}));
+#if defined(_WIN32)
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\CamelPlayerTests");
     SetEnvironmentVariableW(L"CAMELPLAYER_KEY", nullptr);
+#else
+    unsetenv("CAMELPLAYER_KEY");
+#endif
 }
 
 // The moved folder's drive taken away while CamelPlayer runs: the data folder is still that one, which cannot be written,
 // never an empty path that would put the files in the working directory (CR3-R06-03). A start without it waits for it.
 TEST(DataMove, AChosenFolderGoneWhileRunningIsStillTheDataFolder) {
+#if defined(_WIN32)
     const wchar_t* key = L"Software\\CamelPlayerTests\\DataGone";
     ASSERT_TRUE(SetEnvironmentVariableW(L"CAMELPLAYER_KEY", key));
+#else
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.DataGone", 1), 0);
+#endif
     const auto chosen = testutil::tempDir() / L"data-gone" / L"CamelData";
     fs::remove_all(chosen.parent_path());
     fs::create_directories(chosen);
@@ -173,6 +206,10 @@ TEST(DataMove, AChosenFolderGoneWhileRunningIsStillTheDataFolder) {
     EXPECT_EQ(camel::dataDirectory(), chosen);
     EXPECT_EQ(camel::settingsPath(), chosen / L"settings.json");
     EXPECT_FALSE(fs::exists(chosen)) << "never made again";
+#if defined(_WIN32)
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\CamelPlayerTests");
     SetEnvironmentVariableW(L"CAMELPLAYER_KEY", nullptr);
+#else
+    unsetenv("CAMELPLAYER_KEY");
+#endif
 }

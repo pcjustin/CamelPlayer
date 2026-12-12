@@ -5,7 +5,9 @@
 // A source read slower than it plays is buffered before it plays: how long, and which sources are measured.
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -45,6 +47,7 @@ TEST(SlowSource, ASlowerSourceWaitsLonger) {
 }
 
 TEST(SlowSource, OnlyNetworkPathsAreMeasured) {
+#if defined(_WIN32)
     EXPECT_TRUE(onNetworkShare(L"\\\\tachikoma\\music\\a.dsf"));
     EXPECT_TRUE(onNetworkShare(L"\\\\?\\UNC\\tachikoma\\music\\a.dsf"));
     EXPECT_TRUE(onNetworkShare(L"\\\\?\\unc\\tachikoma\\music\\a.dsf"));
@@ -52,6 +55,9 @@ TEST(SlowSource, OnlyNetworkPathsAreMeasured) {
     ASSERT_TRUE(GetTempPathW(MAX_PATH, temp));
     EXPECT_FALSE(onNetworkShare(std::wstring(temp) + L"a.dsf"));
     EXPECT_FALSE(onNetworkShare(L"\\\\?\\" + std::wstring(temp) + L"a.dsf"));
+#else
+    EXPECT_FALSE(onNetworkShare(std::filesystem::temp_directory_path() / "a.dsf"));
+#endif
     EXPECT_FALSE(onNetworkShare(L"a.dsf"));
 }
 

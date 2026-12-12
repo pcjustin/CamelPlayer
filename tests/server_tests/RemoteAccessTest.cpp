@@ -25,7 +25,8 @@ protected:
     void SetUp() override {
         dir = testutil::tempDir() / "remote-access" /
               (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-               std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+               std::to_string(camel::platform::processId()) + "-" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir / "data");
     }
 
@@ -129,8 +130,8 @@ TEST_F(RemoteAccessTest, PairedDevicesAreKeptWhileControlIsOff) {
 }
 
 TEST(ServerIdTest, AServerKeepsItsIdInItsDataFolder) {
-    const auto dir =
-        testutil::tempDir() / ("server-id-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+    const auto dir = testutil::tempDir() / ("server-id-" + std::to_string(camel::platform::processId()) + "-" +
+                                            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const auto first = serverIdIn(dir / "a");
     EXPECT_EQ(first.size(), 32U);
     EXPECT_EQ(first.find_first_not_of("0123456789abcdef"), std::string::npos);

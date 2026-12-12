@@ -80,10 +80,14 @@ Spawned spawn(const char* program, const std::string& commandLine, int output, i
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    if (output >= 0) posix_spawn_file_actions_adddup2(&actions, output, STDOUT_FILENO);
-    else posix_spawn_file_actions_addinherit_np(&actions, STDOUT_FILENO);
-    if (errors >= 0) posix_spawn_file_actions_adddup2(&actions, errors, STDERR_FILENO);
-    else posix_spawn_file_actions_addinherit_np(&actions, STDERR_FILENO);
+    if (output >= 0)
+        posix_spawn_file_actions_adddup2(&actions, output, STDOUT_FILENO);
+    else
+        posix_spawn_file_actions_addinherit_np(&actions, STDOUT_FILENO);
+    if (errors >= 0)
+        posix_spawn_file_actions_adddup2(&actions, errors, STDERR_FILENO);
+    else
+        posix_spawn_file_actions_addinherit_np(&actions, STDERR_FILENO);
     if (folder) posix_spawn_file_actions_addchdir_np(&actions, folder);
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
@@ -140,7 +144,8 @@ std::optional<FinishedProgram> runForItsOutput(const std::string& commandLine) {
     while (const size_t got = readSome(pipe->read, chunk, sizeof(chunk))) finished.output.append(chunk, got);
     close(pipe->read);
     int status = 0;
-    while (waitpid(child.pid, &status, 0) < 0 && errno == EINTR) {}
+    while (waitpid(child.pid, &status, 0) < 0 && errno == EINTR) {
+    }
     finished.exitCode = WIFEXITED(status) ? uint32_t(WEXITSTATUS(status)) : uint32_t(128 + WTERMSIG(status));
     return finished;
 }
@@ -185,7 +190,8 @@ void HelperProcess::end() {
     if (std::exchange(handles_->killed, true)) return;
     kill(-handles_->process, SIGKILL);
     if (!std::exchange(handles_->reaped, true))
-        while (waitpid(handles_->process, nullptr, 0) < 0 && errno == EINTR) {}
+        while (waitpid(handles_->process, nullptr, 0) < 0 && errno == EINTR) {
+        }
 }
 
 } // namespace camel::platform

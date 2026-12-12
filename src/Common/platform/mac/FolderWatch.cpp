@@ -44,8 +44,8 @@ struct Gathered {
     bool overflowed = false, lost = false, pending = false;
 
     void tell(size_t count, const char* const* paths, const FSEventStreamEventFlags* flags) {
-        constexpr FSEventStreamEventFlags kMissed = kFSEventStreamEventFlagMustScanSubDirs |
-                                                    kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped;
+        constexpr FSEventStreamEventFlags kMissed =
+            kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped;
         std::scoped_lock lock(mutex);
         for (size_t i = 0; i < count; i++) {
             if (flags[i] & kFSEventStreamEventFlagRootChanged) lost = true;

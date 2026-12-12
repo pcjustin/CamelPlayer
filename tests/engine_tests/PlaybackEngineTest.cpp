@@ -11,12 +11,12 @@
 #include <thread>
 #include <mutex>
 #include <vector>
-#include <wil/resource.h>
 
 #include "Engine/PlaybackEngine.h"
 #include "Engine/decode/IDecoder.h"
 #include "Common/DecoderRegistry.h"
 #include "Common/util/Log.h"
+#include "Common/util/ScopeExit.h"
 #include "TestUtil.h"
 
 using namespace camel;
@@ -967,7 +967,7 @@ TEST_F(EngineStateTest, LostSourcePausesWithoutEndingTheTrackAndRetriesAtTheSave
     std::filesystem::copy_file(testutil::testFile("16-44.1k"), file, std::filesystem::copy_options::overwrite_existing);
     const auto info = openDecoder(DecoderKind::Sndfile, file)->info();
     const auto original = decoderRegistry().find("sndfile")->open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    const ScopeExit restore([&] { decoderRegistry().setOpener("sndfile", original); });
     auto interrupt = std::make_shared<std::atomic<bool>>(false);
     class Source final : public IDecoder {
     public:
@@ -1032,6 +1032,7 @@ TEST_F(EngineStateTest, LostSourcePausesWithoutEndingTheTrackAndRetriesAtTheSave
 
 // A file played again is measured again, as the link it is read over may have changed since; only a seek in the play
 // that measured it keeps that rate.
+#if defined(_WIN32)
 TEST_F(EngineStateTest, AShareFilePlayedAgainIsMeasuredAgain) {
     const testaudio::GenSpec spec{"share-measured", 192000, 24, 2, 3.0};
     const auto local = std::filesystem::absolute(testutil::tempDir() / "share-measured.wav");
@@ -1045,7 +1046,7 @@ TEST_F(EngineStateTest, AShareFilePlayedAgainIsMeasuredAgain) {
     const auto directory = testutil::tempDir() / "measure-log";
     std::filesystem::remove_all(directory);
     log::init(directory, "measure");
-    auto restoreLog = wil::scope_exit([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
+    const ScopeExit restoreLog([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
     for (int play = 0; play < 2; ++play) {
         engine->openAndPlay(shared);
         engine->waitIdle();
@@ -1061,6 +1062,7 @@ TEST_F(EngineStateTest, AShareFilePlayedAgainIsMeasuredAgain) {
     }
     EXPECT_EQ(measured, 2u);
 }
+#endif
 
 // A share that stops answering holds reads rather than failing them; the device then underruns on every render until
 // it answers again, a minute on the owner's NAS (OP-R21), which logged a line every 60 ms.
@@ -1068,13 +1070,13 @@ TEST_F(EngineStateTest, AStalledSourceLogsItsUnderrunsAtMostOnceASecond) {
     const auto directory = testutil::tempDir() / "underrun-log";
     std::filesystem::remove_all(directory);
     log::init(directory, "underruns");
-    auto restoreLog = wil::scope_exit([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
+    const ScopeExit restoreLog([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
     const auto file = testutil::testFile("16-44.1k");
     const auto info = openDecoder(DecoderKind::Sndfile, file)->info();
     const auto original = decoderRegistry().find("sndfile")->open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    const ScopeExit restore([&] { decoderRegistry().setOpener("sndfile", original); });
     auto stalled = std::make_shared<std::atomic<bool>>(false);
-    auto release = wil::scope_exit([&] {
+    const ScopeExit release([&] {
         stalled->store(false);
         engine.reset();
     });

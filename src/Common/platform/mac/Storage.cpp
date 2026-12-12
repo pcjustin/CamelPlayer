@@ -54,17 +54,17 @@ bool hasSeekPenalty(const std::filesystem::path& path) {
     const io_service_t media =
         IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, std::string(device).c_str()));
     if (!media) return false;
-    const CFTypeRef found = IORegistryEntrySearchCFProperty(media, kIOServicePlane, CFSTR(kIOPropertyDeviceCharacteristicsKey),
-                                                            kCFAllocatorDefault,
-                                                            kIORegistryIterateRecursively | kIORegistryIterateParents);
+    const CFTypeRef found =
+        IORegistryEntrySearchCFProperty(media, kIOServicePlane, CFSTR(kIOPropertyDeviceCharacteristicsKey), kCFAllocatorDefault,
+                                        kIORegistryIterateRecursively | kIORegistryIterateParents);
     IOObjectRelease(media);
     if (!found) return false;
     bool rotational = false;
     if (CFGetTypeID(found) == CFDictionaryGetTypeID()) {
         const auto medium = CFDictionaryGetValue(static_cast<CFDictionaryRef>(found), CFSTR(kIOPropertyMediumTypeKey));
-        rotational = medium && CFGetTypeID(medium) == CFStringGetTypeID() &&
-                     CFStringCompare(static_cast<CFStringRef>(medium), CFSTR(kIOPropertyMediumTypeRotationalKey), 0) ==
-                         kCFCompareEqualTo;
+        rotational =
+            medium && CFGetTypeID(medium) == CFStringGetTypeID() &&
+            CFStringCompare(static_cast<CFStringRef>(medium), CFSTR(kIOPropertyMediumTypeRotationalKey), 0) == kCFCompareEqualTo;
     }
     CFRelease(found);
     return rotational;
@@ -105,7 +105,7 @@ std::optional<double> uncachedBytesPerSecond(const std::filesystem::path& file, 
     if (opened < 0) return std::nullopt;
     fcntl(opened, F_NOCACHE, 1);
     const std::unique_ptr<void, decltype(&std::free)> buffer(std::aligned_alloc(kMultipleOfEverySectorSize, kReadAtOnce),
-                                                            std::free);
+                                                             std::free);
     uint64_t read = 0;
     const auto start = std::chrono::steady_clock::now();
     if (buffer) {

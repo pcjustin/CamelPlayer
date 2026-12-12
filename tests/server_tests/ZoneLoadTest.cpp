@@ -8,19 +8,28 @@
 // files to play, separated by '|', and CAMEL_ZONE_LOAD_SCAN to the NAS folder to scan.
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <psapi.h>
 #include <tlhelp32.h>
+#else
+#include <libproc.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <thread>
 
 #include <nlohmann/json.hpp>
 
+#include "Common/platform/Environment.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Process.h"
 #include "Engine/SlowSource.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
@@ -33,11 +42,19 @@ using namespace std::chrono_literals;
 
 namespace {
 
+#if defined(_WIN32)
 std::wstring environment(const wchar_t* name) {
     wchar_t value[32768]{};
     const DWORD length = GetEnvironmentVariableW(name, value, DWORD(std::size(value)));
     return length && length < std::size(value) ? std::wstring(value, length) : std::wstring();
 }
+#else
+std::wstring environment(const wchar_t* name) {
+    std::string narrow;
+    for (; *name; ++name) narrow += char(*name);
+    return camel::platform::environmentPath(narrow.c_str()).wstring();
+}
+#endif
 
 std::vector<std::filesystem::path> split(const std::wstring& list) {
     std::vector<std::filesystem::path> paths;
@@ -53,9 +70,11 @@ std::string device(size_t number) {
     return "load-" + std::to_string(number);
 }
 
+#if defined(_WIN32)
 double seconds(FILETIME time) {
     return double(uint64_t(time.dwHighDateTime) << 32 | time.dwLowDateTime) / 1e7;
 }
+#endif
 
 struct Sample {
     double cpu = 0;          // seconds of CPU time used by the process
@@ -65,6 +84,7 @@ struct Sample {
     size_t threads = 0;
 };
 
+#if defined(_WIN32)
 Sample sample() {
     Sample s;
     FILETIME created, exited, kernel, user;
@@ -86,6 +106,22 @@ Sample sample() {
     CloseHandle(snapshot);
     return s;
 }
+#else
+Sample sample() {
+    Sample s;
+    s.cpu = double(std::clock()) / CLOCKS_PER_SEC;
+    proc_taskinfo task{};
+    proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &task, sizeof task);
+    s.threads = size_t(task.pti_threadnum);
+    const auto memory = camel::platform::processMemory();
+    s.workingSet = double(memory.workingSet) / 1e6;
+    s.privateBytes = double(memory.privateBytes) / 1e6;
+    rusage_info_v2 io{};
+    proc_pid_rusage(getpid(), RUSAGE_INFO_V2, reinterpret_cast<rusage_info_t*>(&io));
+    s.readBytes = double(io.ri_diskio_bytesread);
+    return s;
+}
+#endif
 
 } // namespace
 
@@ -94,7 +130,7 @@ TEST(ZoneLoad, DISABLED_SixZonesWithAScanMeanwhile) {
     const std::filesystem::path scanned = environment(L"CAMEL_ZONE_LOAD_SCAN");
     ASSERT_EQ(shared.size(), 3U) << "set CAMEL_ZONE_LOAD_FILES to three NAS files";
     ASSERT_FALSE(scanned.empty()) << "set CAMEL_ZONE_LOAD_SCAN to a NAS folder";
-    const auto dir = testutil::tempDir() / ("zone-load-" + std::to_string(GetCurrentProcessId()));
+    const auto dir = testutil::tempDir() / ("zone-load-" + std::to_string(camel::platform::processId()));
     std::filesystem::create_directories(dir / "data");
     // Local tracks, the third upsampled, as a zone with a DAC of its own would be.
     const std::vector<std::filesystem::path> local = {
@@ -122,7 +158,11 @@ TEST(ZoneLoad, DISABLED_SixZonesWithAScanMeanwhile) {
     {
         LocalServer server(fromJson(toJson(settings)), dir / "data" / "settings.json", [](const Settings&) {
             CaptureOptions options;
+#if defined(_WIN32)
             options.file = L"NUL";
+#else
+            options.file = "/dev/null";
+#endif
             options.realtime = true;
             return createCaptureOutput(options);
         });

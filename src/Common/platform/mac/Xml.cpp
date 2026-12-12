@@ -23,7 +23,8 @@ std::string textOf(const xmlChar* value) {
 
 std::optional<XmlNode> parseXml(std::string_view xml) {
     const std::unique_ptr<xmlTextReader, decltype(&xmlFreeTextReader)> reader(
-        xmlReaderForMemory(xml.data(), int(xml.size()), nullptr, nullptr, XML_PARSE_NONET | XML_PARSE_NOERROR | XML_PARSE_NOWARNING),
+        xmlReaderForMemory(xml.data(), int(xml.size()), nullptr, nullptr,
+                           XML_PARSE_NONET | XML_PARSE_NOERROR | XML_PARSE_NOWARNING),
         xmlFreeTextReader);
     if (!reader) return std::nullopt;
     XmlNode root;
@@ -39,7 +40,8 @@ std::optional<XmlNode> parseXml(std::string_view xml) {
             const bool empty = xmlTextReaderIsEmptyElement(reader.get()) == 1;
             for (int more = xmlTextReaderMoveToFirstAttribute(reader.get()); more == 1;
                  more = xmlTextReaderMoveToNextAttribute(reader.get()))
-                node.attributes[textOf(xmlTextReaderConstLocalName(reader.get()))] = textOf(xmlTextReaderConstValue(reader.get()));
+                node.attributes[textOf(xmlTextReaderConstLocalName(reader.get()))] =
+                    textOf(xmlTextReaderConstValue(reader.get()));
             open.back()->children.push_back(std::move(node));
             if (!empty) open.push_back(&open.back()->children.back());
         } else if (type == XML_READER_TYPE_END_ELEMENT) {

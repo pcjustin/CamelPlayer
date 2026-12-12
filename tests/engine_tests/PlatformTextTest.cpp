@@ -4,7 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include <cstdlib>
+#endif
 
 #include <cctype>
 #include <cstdio>
@@ -73,7 +77,11 @@ TEST(PlatformXml, DamagedAndDeeplyNestedTextIsRefused) {
 
 TEST(PlatformSystemInfo, TheSystemAndTheComputerAreNamed) {
     const auto system = platform::systemDescription();
+#if defined(_WIN32)
     EXPECT_TRUE(system.starts_with("Windows 1")) << system;
+#else
+    EXPECT_TRUE(system.starts_with("macOS ")) << system;
+#endif
     const auto build = system.find(", build ");
     ASSERT_NE(build, std::string::npos) << system;
     EXPECT_TRUE(std::isdigit(static_cast<unsigned char>(system[build + 8]))) << system;
@@ -82,17 +90,29 @@ TEST(PlatformSystemInfo, TheSystemAndTheComputerAreNamed) {
 }
 
 TEST(PlatformConsole, ArgumentsComeInUtf8AsTheProgramWasGivenThem) {
+#if defined(_WIN32)
     if (GetEnvironmentVariableW(L"CAMELPLAYER_ARGUMENTS_TEST_CHILD", nullptr, 0)) {
+#else
+    if (getenv("CAMELPLAYER_ARGUMENTS_TEST_CHILD")) {
+#endif
         for (const auto& argument : platform::programArguments()) std::printf("[%s]", argument.c_str());
         std::printf("[end]");
         std::fflush(stdout);
         return;
     }
+#if defined(_WIN32)
     ASSERT_TRUE(SetEnvironmentVariableW(L"CAMELPLAYER_ARGUMENTS_TEST_CHILD", L"1"));
+#else
+    ASSERT_EQ(setenv("CAMELPLAYER_ARGUMENTS_TEST_CHILD", "1", 1), 0);
+#endif
     const auto finished = platform::runForItsOutput(
         "\"" + camel::utf8Of(platform::programPath()) +
         "\" --gtest_filter=PlatformConsole.ArgumentsComeInUtf8AsTheProgramWasGivenThem \"two words\" *.cpp \xE9\x9F\xB3");
+#if defined(_WIN32)
     SetEnvironmentVariableW(L"CAMELPLAYER_ARGUMENTS_TEST_CHILD", nullptr);
+#else
+    unsetenv("CAMELPLAYER_ARGUMENTS_TEST_CHILD");
+#endif
     ASSERT_TRUE(finished);
     EXPECT_EQ(finished->exitCode, 0u);
     EXPECT_NE(finished->output.find("[two words][*.cpp][\xE9\x9F\xB3][end]"), std::string::npos) << finished->output;

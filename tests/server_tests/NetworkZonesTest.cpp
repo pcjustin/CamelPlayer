@@ -493,8 +493,8 @@ TEST_F(AirPlayZonesTest, AQueueMovesOntoAGroupAndFromIt) {
 // group.
 TEST_F(AirPlayZonesTest, AControlPointFollowsTheGroupItsZoneJoined) {
     auto server = serverFor(threeAlone());
-    const auto dir = testutil::tempDir() /
-                     ("airplay-group-point-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+    const auto dir = testutil::tempDir() / ("airplay-group-point-" + std::to_string(camel::platform::processId()) + "-" +
+                                            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(dir);
     ApiServer::Options options;
     options.port = 0;

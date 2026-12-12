@@ -4,7 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include <cstdlib>
+#endif
 
 #include <chrono>
 #include <filesystem>
@@ -27,8 +31,13 @@ constexpr char kVariable[] = "CAMELPLAYER_PLATFORM_TEST";
 
 class EnvironmentTest : public ::testing::Test {
 protected:
+#if defined(_WIN32)
     ~EnvironmentTest() override { SetEnvironmentVariableW(L"CAMELPLAYER_PLATFORM_TEST", nullptr); }
     static void set(const wchar_t* value) { ASSERT_TRUE(SetEnvironmentVariableW(L"CAMELPLAYER_PLATFORM_TEST", value)); }
+#else
+    ~EnvironmentTest() override { unsetenv(kVariable); }
+    static void set(const wchar_t* value) { ASSERT_EQ(setenv(kVariable, fs::path(value).string().c_str(), 1), 0); }
+#endif
 };
 
 } // namespace
@@ -86,9 +95,15 @@ TEST(PlatformFolders, TheTemporaryFolderIsThere) {
 }
 
 TEST(PlatformFolders, FoldersAreTheSameWhateverTheCaseAndAClosingSeparator) {
+#if defined(_WIN32)
     EXPECT_TRUE(camel::sameFolder(L"C:\\Camel Data", L"c:\\camel data\\"));
     EXPECT_TRUE(camel::sameFolder(L"C:\\Camel Data\\Old\\..", L"C:/Camel Data"));
     EXPECT_FALSE(camel::sameFolder(L"C:\\Camel Data", L"C:\\Camel Data 2"));
+#else
+    EXPECT_TRUE(camel::sameFolder("/Camel Data", "/camel data/"));
+    EXPECT_TRUE(camel::sameFolder("/Camel Data/Old/..", "/Camel Data"));
+    EXPECT_FALSE(camel::sameFolder("/Camel Data", "/Camel Data 2"));
+#endif
 }
 
 TEST(PlatformFolders, AFolderTheUserMayWriteInNeedsNoAdministratorAndIsLeftAsItWas) {

@@ -13,8 +13,13 @@ LocalTime localTime() {
     clock_gettime(CLOCK_REALTIME, &now);
     tm t{};
     localtime_r(&now.tv_sec, &t);
-    return {unsigned(t.tm_year + 1900), unsigned(t.tm_mon + 1), unsigned(t.tm_mday), unsigned(t.tm_hour),
-            unsigned(t.tm_min),         unsigned(t.tm_sec),     unsigned(now.tv_nsec / 1'000'000)};
+    return {unsigned(t.tm_year + 1900),
+            unsigned(t.tm_mon + 1),
+            unsigned(t.tm_mday),
+            unsigned(t.tm_hour),
+            unsigned(t.tm_min),
+            unsigned(t.tm_sec),
+            unsigned(now.tv_nsec / 1'000'000)};
 }
 
 int32_t utcOffsetMinutes() {

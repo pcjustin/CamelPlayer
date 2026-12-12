@@ -44,8 +44,7 @@ void raiseThreadPriority(RaisedPriority priority) {
     pthread_set_qos_class_self_np(priority == RaisedPriority::Highest ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_USER_INITIATED, 0);
 }
 
-BackgroundMode::BackgroundMode(Ends ends)
-    : ends_(beganBackground() || ends == Ends::Always) {}
+BackgroundMode::BackgroundMode(Ends ends) : ends_(beganBackground() || ends == Ends::Always) {}
 
 BackgroundMode::~BackgroundMode() {
     if (ends_ && qos_class_self() == QOS_CLASS_BACKGROUND) pthread_set_qos_class_self_np(g_classBeforeBackground, 0);

@@ -4,8 +4,15 @@
 
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <objbase.h>
+#else
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/pwr_mgt/IOPMLib.h>
+#include <pthread.h>
+#include <unistd.h>
+#endif
 
 #include <chrono>
 #include <thread>
@@ -21,6 +28,7 @@ template <class Work> void onAThreadOfItsOwn(Work work) {
     std::thread(work).join();
 }
 
+#if defined(_WIN32)
 bool inBackgroundMode() {
     const bool began = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) != FALSE;
     if (began) SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
@@ -32,15 +40,45 @@ bool componentsReady() {
     APTTYPEQUALIFIER qualifier{};
     return SUCCEEDED(CoGetApartmentType(&type, &qualifier)) && qualifier != APTTYPEQUALIFIER_IMPLICIT_MTA;
 }
+#else
+bool inBackgroundMode() {
+    return qos_class_self() == QOS_CLASS_BACKGROUND;
+}
+
+bool keptAwake() {
+    CFDictionaryRef byProcess = nullptr;
+    if (IOPMCopyAssertionsByProcess(&byProcess) != kIOReturnSuccess || !byProcess) return false;
+    const int pid = getpid();
+    const CFNumberRef key = CFNumberCreate(nullptr, kCFNumberIntType, &pid);
+    bool kept = false;
+    if (const auto assertions = static_cast<CFArrayRef>(CFDictionaryGetValue(byProcess, key)))
+        for (CFIndex i = 0; i < CFArrayGetCount(assertions); i++) {
+            const auto assertion = static_cast<CFDictionaryRef>(CFArrayGetValueAtIndex(assertions, i));
+            const auto type = CFDictionaryGetValue(assertion, kIOPMAssertionTypeKey);
+            kept = kept || (type && CFEqual(type, kIOPMAssertionTypePreventUserIdleSystemSleep));
+        }
+    CFRelease(key);
+    CFRelease(byProcess);
+    return kept;
+}
+#endif
 
 } // namespace
 
 TEST(PlatformThreadPriority, AThreadIsRaisedAboveTheOthers) {
     onAThreadOfItsOwn([] {
         platform::raiseThreadPriority(platform::RaisedPriority::AboveNormal);
+#if defined(_WIN32)
         EXPECT_EQ(GetThreadPriority(GetCurrentThread()), THREAD_PRIORITY_ABOVE_NORMAL);
+#else
+        EXPECT_EQ(qos_class_self(), QOS_CLASS_USER_INITIATED);
+#endif
         platform::raiseThreadPriority(platform::RaisedPriority::Highest);
+#if defined(_WIN32)
         EXPECT_EQ(GetThreadPriority(GetCurrentThread()), THREAD_PRIORITY_HIGHEST);
+#else
+        EXPECT_EQ(qos_class_self(), QOS_CLASS_USER_INTERACTIVE);
+#endif
     });
 }
 
@@ -76,6 +114,7 @@ TEST(PlatformBackgroundMode, AnInnerScopeThatAlwaysEndsItEndsTheOuterOneToo) {
     });
 }
 
+#if defined(_WIN32)
 TEST(PlatformSystemComponents, TheyAreReadyInTheirScopeAlone) {
     onAThreadOfItsOwn([] {
         EXPECT_FALSE(componentsReady());
@@ -102,6 +141,7 @@ TEST(PlatformSystemComponents, AThreadSetUpOtherwiseKeepsItsSetting) {
         CoUninitialize();
     });
 }
+#endif
 
 TEST(PlatformThreadTime, WorkCountsAndSleepDoesNot) {
     onAThreadOfItsOwn([] {
@@ -127,7 +167,11 @@ TEST(PlatformSleep, AWaitLastsAboutTheTimeAsked) {
 
 TEST(PlatformPower, TheSystemIsKeptAwakeUntilLetGo) {
     onAThreadOfItsOwn([] {
+#if defined(_WIN32)
         const auto kept = [] { return (SetThreadExecutionState(ES_CONTINUOUS) & ES_SYSTEM_REQUIRED) != 0; };
+#else
+        const auto kept = keptAwake;
+#endif
         platform::keepSystemAwakeFromThisThread(true);
         EXPECT_TRUE(kept());
         platform::keepSystemAwakeFromThisThread(true);

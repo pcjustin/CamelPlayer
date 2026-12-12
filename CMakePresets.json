@@ -60,6 +60,7 @@
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "VCPKG_INSTALLED_DIR": "${sourceDir}/vcpkg_installed",
         "VCPKG_INSTALL_OPTIONS": "--clean-buildtrees-after-build;--allow-unsupported",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/third_party/vcpkg-triplets",
         "VCPKG_TARGET_TRIPLET": "arm64-osx"
       }
     },

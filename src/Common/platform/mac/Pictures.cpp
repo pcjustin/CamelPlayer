@@ -17,8 +17,7 @@ namespace {
 // What WIC writes when no quality is asked for.
 constexpr double kJpegQuality = 0.9;
 
-template <typename Ref>
-struct Owned {
+template <typename Ref> struct Owned {
     explicit Owned(Ref ref) : ref(ref) {
         if (!ref) throw std::runtime_error("artwork image operation failed");
     }
@@ -90,8 +89,8 @@ std::vector<uint8_t> Picture::jpegScaledTo(PictureSize size, const std::optional
     const CGColorSpaceRef own = CGImageGetColorSpace(shown);
     const Owned sRgb(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
     const CGColorSpaceRef space = own && CGColorSpaceGetModel(own) == kCGColorSpaceModelRGB ? own : sRgb.ref;
-    const Owned context(CGBitmapContextCreate(nullptr, size.width, size.height, 8, 0, space,
-                                              CGBitmapInfo(kCGImageAlphaNoneSkipLast)));
+    const Owned context(
+        CGBitmapContextCreate(nullptr, size.width, size.height, 8, 0, space, CGBitmapInfo(kCGImageAlphaNoneSkipLast)));
     CGContextSetInterpolationQuality(context.ref, kCGInterpolationHigh);
     CGContextDrawImage(context.ref, CGRectMake(0, 0, size.width, size.height), shown);
     const Owned scaled(CGBitmapContextCreateImage(context.ref));

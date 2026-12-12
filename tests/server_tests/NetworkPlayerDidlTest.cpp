@@ -8,8 +8,8 @@
 #include <iostream>
 #include <thread>
 
+#include "Common/platform/Environment.h"
 #include "Common/platform/Paths.h"
-#include "Common/platform/win/WideText.h"
 #include "DsdFixture.h"
 #include "Server/Playback/LocalServer.h"
 #include "TestUtil.h"
@@ -43,9 +43,7 @@ std::filesystem::path quietDsd(uint32_t rate) {
 } // namespace
 
 TEST(NetworkPlayerDidl, DISABLED_APlayerPlaysWithTheFormatInItsDidl) {
-    wchar_t part[64] = {};
-    GetEnvironmentVariableW(L"CAMEL_DIDL_PLAYER", part, 64);
-    const std::string name = toUtf8(part);
+    const std::string name = camel::platform::environmentText("CAMEL_DIDL_PLAYER").value_or("");
     if (name.empty()) GTEST_SKIP() << "set CAMEL_DIDL_PLAYER to part of a player's name";
     Settings settings;
     settings.autoplay = false;

@@ -165,7 +165,14 @@ target_compile_definitions(camelcli PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
 target_link_libraries(camelcli PRIVATE FLAC::FLAC)
 
 file(GLOB_RECURSE tests_sources CONFIGURE_DEPENDS tests/*.cpp tests/*.c)
-camel_program(tests tests ${tests_sources} src/Updater/Install.cpp src/Tools/testaudio/TestAudio.cpp)
+if(APPLE)
+    # Of Windows alone: ASIO, WASAPI and Kernel Streaming devices, the taskbar, start-up at sign-in, the WinUI window,
+    # PE hardening and the zip updater's install step.
+    list(FILTER tests_sources EXCLUDE REGEX "/(AsioCallbacks|OutputBoundary|HardwarePlayback|TaskbarIcon|StartWithWindows|BuildHardening|WindowPlace|ZoneHardware)Test\\.cpp$")
+else()
+    list(APPEND tests_sources src/Updater/Install.cpp)
+endif()
+camel_program(tests tests ${tests_sources} src/Tools/testaudio/TestAudio.cpp)
 target_compile_definitions(tests PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
 target_include_directories(tests PRIVATE tests)
 target_link_libraries(tests PRIVATE GTest::gtest_main FLAC::FLAC mp3lame::mp3lame)
