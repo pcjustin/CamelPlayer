@@ -71,7 +71,7 @@ function Test-Locks {
             -replace '(?i)\s/(Fo|Fd)("[^"]*"|\S*)', '' -replace '\s[/-](c|FS|MP\d*|ZI|Zi)(?=\s|$)', ''
         Set-Content (Join-Path $work 'options.rsp') $options -Encoding ASCII
         Set-Content (Join-Path $work 'analyze.cmd') @"
-@call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul
+@call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
 @cd /d "$($entry.directory)"
 @cl /nologo @"$work\options.rsp" /analyze /analyze:plugin EspXEngine.dll /analyze:ruleset "$rules" /c "$path" /Fo"$work\out.obj" 2>&1
 "@ -Encoding ASCII
