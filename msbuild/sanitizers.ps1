@@ -24,11 +24,9 @@ $fuzzSeconds = 600
 $lockAnnotated = 'src\Engine\PlaybackEngine.cpp', 'src\Server\Playback\LocalServer.cpp',
                  'src\Server\Network\NetworkOutput.cpp', 'src\Server\Network\AirPlayOutput.cpp'
 
-function Invoke-Build([string] $Project, [string[]] $Properties) {
-    $log = Join-Path $logs "sanitizers-$($Properties[-1] -replace '\W', '').log"
-    & $MSBuild (Join-Path $root $Project) -nologo -v:m -m:1 '-p:CL_MPCount=1' '-p:Configuration=Release' `
-        '-p:Platform=x64' $Properties "-flp:logfile=$log;verbosity=normal"
-    if ($LASTEXITCODE) { throw "$Project did not build, see $log" }
+function Invoke-Build([string] $Tree, [string] $Target) {
+    Invoke-CMake '--preset', $Tree
+    Invoke-CMake '--build', "build/obj/$Tree", '--target', $Target, '--parallel', '1'
 }
 
 function Copy-AsanRuntime([string] $To) {
@@ -45,20 +43,21 @@ function Invoke-Logged([string] $Name, [string] $Program, [string[]] $Arguments,
 }
 
 function Test-Asan {
-    Invoke-Build 'tests\tests.vcxproj' '-p:CamelAsan=true'
+    Invoke-Build 'Asan' 'tests'
     Copy-AsanRuntime 'build\Asan\tests'
     & (Join-Path $root 'build\Asan\tests\tests.exe') --gtest_brief=1
     if ($LASTEXITCODE) { throw "the suite under ASan failed ($LASTEXITCODE)" }
 }
 
 function Test-Ubsan {
-    Invoke-Build 'tests\tests.vcxproj' '-p:CamelUbsan=true'
+    Invoke-Build 'Ubsan' 'tests'
     $env:UBSAN_OPTIONS = 'halt_on_error=1:print_stacktrace=1'
     & (Join-Path $root 'build\Ubsan\tests\tests.exe') --gtest_brief=1
     if ($LASTEXITCODE) { throw "the suite under UBSan failed ($LASTEXITCODE)" }
 }
 
 function Test-Locks {
+    Invoke-CMake '--preset', 'Release'
     & (Join-Path $PSScriptRoot 'compile-commands.ps1') -MSBuild $MSBuild
     $commands = Get-Content (Join-Path $root 'build\compile_commands.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $rules = Join-Path $vs 'Team Tools\Static Analysis Tools\Rule Sets\ConcurrencyCheckRules.ruleset'
@@ -68,8 +67,8 @@ function Test-Locks {
         $path = Join-Path $root $file
         $entry = $commands | Where-Object { $_.file -eq $path } | Select-Object -First 1
         if (-not $entry) { throw "$file is not in the compile database" }
-        $options = $entry.command.Replace("`"$path`"", '') -replace '^clang-cl\.exe ', '' `
-            -replace '(?i)\s/(Fo|Fd)("[^"]*"|\S*)', '' -replace '\s/(c|FS|MP\d*|ZI|Zi)(?=\s|$)', ''
+        $options = $entry.command -replace "`"?$([regex]::Escape($path))`"?", '' -replace '^clang-cl\.exe ', '' `
+            -replace '(?i)\s/(Fo|Fd)("[^"]*"|\S*)', '' -replace '\s[/-](c|FS|MP\d*|ZI|Zi)(?=\s|$)', ''
         Set-Content (Join-Path $work 'options.rsp') $options -Encoding ASCII
         Set-Content (Join-Path $work 'analyze.cmd') @"
 @call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul
@@ -102,7 +101,7 @@ function Test-CargoFuzz {
 }
 
 function Test-CppFuzz([string] $Target, [string] $Seeds) {
-    Invoke-Build 'src\Tools\fuzz\fuzz.vcxproj' @('-p:CamelFuzz=true', "-p:CamelFuzzTarget=$Target")
+    Invoke-Build 'Fuzz' $Target
     Copy-AsanRuntime 'build\Fuzz\fuzz'
     $corpus = Join-Path $root "build\Fuzz\corpus\$Target"
     New-Item -ItemType Directory -Force $corpus | Out-Null

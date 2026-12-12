@@ -48,10 +48,12 @@ if ($Asan -or $Ubsan -or $Sanitizers) {
 }
 
 New-Item -ItemType Directory -Force (Join-Path $root 'build\logs') | Out-Null
-$log =Join-Path $root "build\logs\build-$Configuration.log"
+Invoke-CMake '--preset', $Configuration
+Invoke-CMake '--build', "build/obj/$Configuration"
+$log = Join-Path $root "build\logs\build-$Configuration.log"
 & $msbuild (Join-Path $root 'CamelPlayer.slnx') -restore '-p:RestorePackagesConfig=true' -m -nologo -v:m `
     "-p:Configuration=$Configuration" '-p:Platform=x64' "-flp:logfile=$log;verbosity=normal"
-if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE), see $log" }
+if ($LASTEXITCODE) { throw "the app did not build ($LASTEXITCODE), see $log" }
 & (Join-Path $root 'msbuild\check-licenses.ps1')
 & (Join-Path $root 'msbuild\check-platform.ps1')
 & (Join-Path $root 'msbuild\compile-commands.ps1') -MSBuild $msbuild -Configuration $Configuration

@@ -15,6 +15,14 @@ function Get-MSBuild {
         Select-Object -First 1
 }
 
+function Invoke-CMake([string[]] $Arguments) {
+    $vcvars = Join-Path (Get-VisualStudio) 'VC\Auxiliary\Build\vcvars64.bat'
+    Push-Location (Split-Path $PSScriptRoot)
+    try { & cmd.exe /d /c "`"$vcvars`" 10.0.26100.0 >nul 2>nul && cmake $($Arguments -join ' ') 2>&1" | Out-Host }
+    finally { Pop-Location }
+    if ($LASTEXITCODE) { throw "cmake $($Arguments -join ' ') failed ($LASTEXITCODE)" }
+}
+
 # The x64 C and C++ runtime folder of the newest Redist version, ordered by number: as text, 14.9 would follow 14.10.
 function Get-VCRuntime {
     $crt = Get-ChildItem (Join-Path (Get-VisualStudio) 'VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT') -Directory |

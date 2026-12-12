@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include "Server/Library/LibraryText.h"
 
-#define Opencc_BUILT_AS_STATIC
 #include <opencc/SimpleConverter.hpp>
 #include <unicode/uchar.h>
 #include <unicode/ucol.h>

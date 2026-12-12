@@ -1,0 +1,50 @@
+{
+  "version": 8,
+  "configurePresets": [
+    {
+      "name": "windows",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/obj/${presetName}",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "CAMEL_TREE": "${presetName}",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl",
+        "CMAKE_C_FLAGS": "",
+        "CMAKE_CXX_FLAGS": "/EHsc",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/vcpkg_installed",
+        "VCPKG_INSTALL_OPTIONS": "--clean-buildtrees-after-build",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md"
+      }
+    },
+    { "name": "Release", "inherits": "windows" },
+    {
+      "name": "Debug",
+      "inherits": "windows",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "Asan",
+      "inherits": "windows",
+      "cacheVariables": { "CAMEL_SANITIZER": "address" }
+    },
+    {
+      "name": "Fuzz",
+      "inherits": "windows",
+      "cacheVariables": { "CAMEL_SANITIZER": "fuzzer" }
+    },
+    {
+      "name": "Ubsan",
+      "inherits": "windows",
+      "cacheVariables": {
+        "CAMEL_SANITIZER": "undefined",
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl",
+        "CMAKE_LINKER_TYPE": "MSVC"
+      }
+    }
+  ]
+}

@@ -1,0 +1,150 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+cmake_minimum_required(VERSION 3.29)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS VERSION)
+file(STRINGS VERSION CAMEL_VERSION LIMIT_COUNT 1)
+project(CamelPlayer VERSION ${CAMEL_VERSION} LANGUAGES C CXX)
+
+set(CAMEL_TREE "${CMAKE_BUILD_TYPE}" CACHE STRING "Folder of build/ that receives the libraries and programs")
+set(CAMEL_SANITIZER "" CACHE STRING "Empty, address, undefined or fuzzer")
+set_property(CACHE CAMEL_SANITIZER PROPERTY STRINGS "" address undefined fuzzer)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT ProgramDatabase)
+
+include_directories(src)
+add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 _UNICODE UNICODE)
+add_compile_options(/permissive- /sdl /utf-8 /Zc:__cplusplus /Zc:inline /FC /diagnostics:column
+    /external:anglebrackets /external:W0)
+add_link_options(/DEBUG /MANIFEST:EMBED)
+add_link_options($<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
+
+if(CAMEL_SANITIZER STREQUAL "undefined")
+    add_compile_options(/w -fsanitize=undefined)
+    cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH clang_bin)
+    string(REGEX MATCH "^[0-9]+" clang_major "${CMAKE_CXX_COMPILER_VERSION}")
+    add_link_options("/LIBPATH:${clang_bin}/../lib/clang/${clang_major}/lib/windows"
+        /NODEFAULTLIB:libcmt.lib /NODEFAULTLIB:clang_rt.ubsan_standalone_cxx-x86_64.lib)
+    link_libraries(clang_rt.ubsan_standalone-x86_64.lib)
+else()
+    add_compile_options(/W4)
+endif()
+if(CAMEL_SANITIZER MATCHES "^(address|fuzzer)$")
+    add_compile_options(/fsanitize=address)
+    add_compile_definitions(_DISABLE_STRING_ANNOTATION _DISABLE_VECTOR_ANNOTATION _DISABLE_OPTIONAL_ANNOTATION)
+endif()
+if(CAMEL_SANITIZER STREQUAL "fuzzer")
+    add_compile_options(/fsanitize=fuzzer)
+endif()
+if(NOT CAMEL_SANITIZER)
+    add_compile_options($<$<CONFIG:Release>:/guard:cf>)
+    add_link_options($<$<CONFIG:Release>:/guard:cf>)
+endif()
+
+find_package(FLAC CONFIG REQUIRED)
+find_package(GTest CONFIG REQUIRED)
+find_package(ICU REQUIRED COMPONENTS i18n uc data)
+find_package(mp3lame CONFIG REQUIRED)
+find_package(mpg123 CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+find_package(OpenCC CONFIG REQUIRED)
+find_package(SndFile CONFIG REQUIRED)
+find_package(taglib CONFIG REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(WebP CONFIG REQUIRED)
+find_package(wil CONFIG REQUIRED)
+find_library(DSDNEXUS_LIBRARY dsdnexus REQUIRED)
+find_library(EBUR128_LIBRARY ebur128 REQUIRED)
+find_library(SOXR_LIBRARY soxr REQUIRED)
+
+find_program(CARGO cargo HINTS "$ENV{USERPROFILE}/.cargo/bin" REQUIRED)
+set(cargo_target "${PROJECT_SOURCE_DIR}/build/cargo")
+set(engine_library "${cargo_target}/release/camel_audio_engine.lib")
+add_custom_target(rust_engine
+    COMMAND "${CMAKE_COMMAND}" -E env "CARGO_TARGET_DIR=${cargo_target}" "${CARGO}" build --release --locked
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/rust/audio_engine"
+    BYPRODUCTS "${engine_library}"
+    USES_TERMINAL VERBATIM)
+add_library(camel_audio_engine STATIC IMPORTED)
+set_target_properties(camel_audio_engine PROPERTIES IMPORTED_LOCATION "${engine_library}")
+target_link_libraries(camel_audio_engine INTERFACE "${SOXR_LIBRARY}"
+    ws2_32 userenv ntdll bcrypt advapi32 ole32 oleaut32 $<$<CONFIG:Debug>:-NODEFAULTLIB:msvcrt.lib>)
+add_dependencies(camel_audio_engine rust_engine)
+
+function(camel_output target folder)
+    set(directory "${PROJECT_SOURCE_DIR}/build/${CAMEL_TREE}/${folder}")
+    set_target_properties(${target} PROPERTIES
+        ARCHIVE_OUTPUT_DIRECTORY "${directory}"
+        PDB_OUTPUT_DIRECTORY "${directory}"
+        RUNTIME_OUTPUT_DIRECTORY "${directory}")
+endfunction()
+
+function(camel_library target)
+    file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/${target}/*.cpp")
+    add_library(${target} STATIC ${sources})
+    target_compile_definitions(${target} PRIVATE CAMEL_CORE)
+    camel_output(${target} ${target})
+    set_target_properties(${target} PROPERTIES
+        COMPILE_PDB_NAME ${target}
+        COMPILE_PDB_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/build/${CAMEL_TREE}/${target}")
+endfunction()
+
+camel_library(Common)
+target_link_libraries(Common PUBLIC nlohmann_json::nlohmann_json WIL::WIL
+    windowscodecs ws2_32 bcrypt advapi32 ole32 oleaut32 uuid secur32 ncrypt crypt32 shlwapi winhttp)
+
+camel_library(OutputBridge)
+target_link_libraries(OutputBridge PUBLIC Common avrt winmm setupapi cfgmgr32 mfuuid strmiids)
+
+camel_library(Engine)
+target_include_directories(Engine PRIVATE rust/symphonia_ffi rust/audio_engine)
+target_link_libraries(Engine PUBLIC OutputBridge camel_audio_engine
+    MPG123::libmpg123 SndFile::sndfile "${DSDNEXUS_LIBRARY}" "${SOXR_LIBRARY}")
+
+camel_library(Server)
+target_compile_definitions(Server PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
+target_link_libraries(Server PUBLIC Engine
+    ICU::i18n ICU::uc ICU::data OpenCC::OpenCC TagLib::tag unofficial::sqlite3::sqlite3 WebP::webp "${EBUR128_LIBRARY}")
+
+function(camel_program target folder)
+    add_executable(${target} ${ARGN})
+    target_link_libraries(${target} PRIVATE Server)
+    camel_output(${target} ${folder})
+    set(opencc "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/opencc")
+    file(GLOB dictionaries CONFIGURE_DEPENDS "${opencc}/*.json" "${opencc}/*.ocd2")
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/opencc"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${dictionaries} "$<TARGET_FILE_DIR:${target}>/opencc"
+        VERBATIM)
+endfunction()
+
+if(CAMEL_SANITIZER STREQUAL "fuzzer")
+    foreach(name probe network zip)
+        camel_program(${name} fuzz src/Tools/fuzz/${name}.cpp)
+    endforeach()
+    return()
+endif()
+
+file(GLOB camelcli_sources CONFIGURE_DEPENDS src/Tools/camelcli/*.cpp)
+camel_program(camelcli camelcli ${camelcli_sources} src/Tools/testaudio/TestAudio.cpp)
+target_compile_definitions(camelcli PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
+target_link_libraries(camelcli PRIVATE FLAC::FLAC)
+
+file(GLOB_RECURSE tests_sources CONFIGURE_DEPENDS tests/*.cpp tests/*.c)
+camel_program(tests tests ${tests_sources} src/Updater/Install.cpp src/Tools/testaudio/TestAudio.cpp)
+target_compile_definitions(tests PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
+target_include_directories(tests PRIVATE tests)
+target_link_libraries(tests PRIVATE GTest::gtest_main FLAC::FLAC mp3lame::mp3lame)
+
+add_executable(Updater WIN32 src/Updater/Install.cpp src/Updater/main.cpp src/Common/platform/win/Folders.cpp)
+set_target_properties(Updater PROPERTIES
+    OUTPUT_NAME CamelUpdater
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(Updater PRIVATE shell32 shlwapi ole32 oleaut32)
+target_link_options(Updater PRIVATE /DEPENDENTLOADFLAG:0x800)
+camel_output(Updater Updater)

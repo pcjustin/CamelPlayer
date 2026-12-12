@@ -4,7 +4,6 @@
 
 #include "Tools/testaudio/TestAudio.h"
 
-#define FLAC__NO_DLL
 #include <FLAC/stream_decoder.h>
 #include <FLAC/stream_encoder.h>
 

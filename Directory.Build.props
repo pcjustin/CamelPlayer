@@ -4,27 +4,18 @@
     file, You can obtain one at https://mozilla.org/MPL/2.0/.
 -->
 <Project>
-  <!-- Shared by every project in the repo. C++ compile/link settings live in msbuild\CamelPlayer.Cpp.props,
-       which each vcxproj imports after Microsoft.Cpp.props so its defaults do not override them. -->
   <PropertyGroup>
     <CamelRoot>$(MSBuildThisFileDirectory)</CamelRoot>
     <PlatformToolset>v145</PlatformToolset>
-    <PlatformToolset Condition="'$(CamelUbsan)' == 'true'">ClangCL</PlatformToolset>
     <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
     <WindowsTargetPlatformMinVersion>10.0.17763.0</WindowsTargetPlatformMinVersion>
     <CharacterSet>Unicode</CharacterSet>
-    <!-- build.ps1 -Asan: a tree of its own, so ordinary builds and the package never meet it. -->
-    <CamelBuildName>$(Configuration)</CamelBuildName>
-    <CamelBuildName Condition="'$(CamelAsan)' == 'true'">Asan</CamelBuildName>
-    <CamelBuildName Condition="'$(CamelFuzz)' == 'true'">Fuzz</CamelBuildName>
-    <CamelBuildName Condition="'$(CamelUbsan)' == 'true'">Ubsan</CamelBuildName>
-    <OutDir>$(CamelRoot)build\$(CamelBuildName)\$(MSBuildProjectName)\</OutDir>
-    <IntDir>$(CamelRoot)build\obj\$(CamelBuildName)\$(MSBuildProjectName)\</IntDir>
+    <OutDir>$(CamelRoot)build\$(Configuration)\$(MSBuildProjectName)\</OutDir>
+    <IntDir>$(CamelRoot)build\obj\$(Configuration)\$(MSBuildProjectName)\</IntDir>
     <!-- major.minor.patch of the next or current release; GitHub tags are made from it -->
     <CamelVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</CamelVersion>
   </PropertyGroup>
 
-  <!-- vcpkg manifest mode with the VS-bundled vcpkg (docs/Plan.md §15.1, §15.4 item 6) -->
   <PropertyGroup>
     <VcpkgEnableManifest>true</VcpkgEnableManifest>
     <VcpkgManifestRoot>$(CamelRoot)</VcpkgManifestRoot>
@@ -32,7 +23,7 @@
     <VcpkgUseStatic>true</VcpkgUseStatic>
     <VcpkgUseMD>true</VcpkgUseMD>
     <VcpkgInstalledDir>$(CamelRoot)vcpkg_installed\</VcpkgInstalledDir>
-    <VcpkgAdditionalInstallOptions>--clean-buildtrees-after-build</VcpkgAdditionalInstallOptions>
+    <VcpkgManifestInstall>false</VcpkgManifestInstall>
     <CamelVcpkgMsbuild>$(VsInstallRoot)\VC\vcpkg\scripts\buildsystems\msbuild\</CamelVcpkgMsbuild>
   </PropertyGroup>
   <Import Project="$(CamelVcpkgMsbuild)vcpkg.props" Condition="'$(VcpkgPropsImported)' != 'true' and Exists('$(CamelVcpkgMsbuild)vcpkg.props')" />

@@ -8,6 +8,10 @@ It is built with C++20, WinUI 3 and Rust, and is a separate project from the ear
 
 **Download:** a portable zip from [GitHub Releases](https://github.com/pcjustin/CamelPlayer/releases), no installer needed. **Read:** the [user guide](guide/UserGuide.md) ([繁體中文](guide/UserGuide.zh-TW.md)), also inside the zip, and [what changed](CHANGELOG.md).
 
+## Support
+
+If you enjoy CamelPlayer, [buy me a bubble tea](https://juscla.bobaboba.me) to support its development.
+
 ## Screenshots
 
 The screenshots show a demo library with made-up albums, covers and lyrics, and outputs given made-up names.
@@ -175,7 +179,7 @@ The system-wide hotkeys work in every program: Alt+Home plays or pauses and Alt+
 Requirements:
 
 - Windows x64; the application targets Windows 10 version 1809 or later.
-- Visual Studio 2026 with the Desktop development with C++ workload and Windows SDK 10.0.26100.0. The C++ WinUI app development tools component is not required.
+- Visual Studio 2026 with the Desktop development with C++ workload, its C++ CMake tools for Windows and vcpkg package manager included, and Windows SDK 10.0.26100.0. The C++ WinUI app development tools component is not required.
 - Rust stable with the `x86_64-pc-windows-msvc` target.
 - Internet access for the first vcpkg, NuGet and Cargo restore, and at least 25 GB of free disk space. The first restore builds the native libraries, later builds use caches.
 
@@ -190,7 +194,14 @@ Run from the repository root:
 
 The executables are written to `build/<Configuration>/App/CamelPlayer.exe`, `build/<Configuration>/camelcli/camelcli.exe` and `build/<Configuration>/tests/tests.exe`. A Release build packages `dist/CamelPlayer-<version>-win-x64.zip` with the third-party source and symbol archives and `CamelPlayer-<version>-SHA256SUMS.txt` beside it.
 
-The Rust Engine is a project of its own, `rust/audio_engine/audio_engine.vcxproj`, which runs Cargo and writes `build/cargo/release/camel_audio_engine.lib`. Its C ABI is exported by that library, which the Symphonia bridge (`rust/symphonia_ffi`, a Rust library with its own project) joins, because two Rust static libraries in one program would each carry the Rust standard library. The Engine, CamelPlayer.exe, camelcli and tests all depend on that project, so building any of them picks up a change to the Rust code.
+CMake builds everything but the app: `CMakeLists.txt` holds the static libraries, the Rust Engine, `camelcli`, the updater and the tests, and `CMakePresets.json` one preset for each tree under `build/` (`Release`, `Debug`, `Asan`, `Ubsan`, `Fuzz`). It also restores the vcpkg libraries. The WinUI app, `src/ControlPoint/App.vcxproj`, is the one MSBuild project, which links what CMake built, so run `build.cmd` once before opening `CamelPlayer.slnx`. From a Visual Studio x64 developer prompt one target builds alone:
+
+```powershell
+cmake --preset Release
+cmake --build build/obj/Release --target tests
+```
+
+The Rust Engine is written to `build/cargo/release/camel_audio_engine.lib`. Its C ABI is exported by that library, which the Symphonia bridge (`rust/symphonia_ffi`) joins, because two Rust static libraries in one program would each carry the Rust standard library. Every CMake program depends on it, so building any of them picks up a change to the Rust code.
 
 The version comes from the `VERSION` file; the build puts it in the executable's file properties, Settings › About and `camelcli --version`. Change it before tagging a release on GitHub (tag `v` followed by the version).
 
@@ -198,7 +209,7 @@ Each build also writes `build/compile_commands.json`, so clangd (for example in 
 
 ## Testing
 
-`.\build.cmd -Test` runs the tests of every Rust crate (`cargo test --workspace` in `rust/`: the Engine, the DTS decoder and the Symphonia bridge) and the ordinary C++ tests. `.\build.cmd -Sanitizers` runs the checks every release needs, each in a build of its own that never reaches the package: the C++ suite under MSVC AddressSanitizer and under clang-cl's UndefinedBehaviorSanitizer, `/analyze` on the annotated locks, Loom on the Engine's ring, Miri on its `unsafe` code, and ten minutes each of fuzzing on the DTS frame reader, the format probe and the UPnP, SSDP, mDNS and RTSP messages. It needs Visual Studio's "C++ Clang Compiler for Windows" and "MSBuild support for LLVM (clang-cl) toolset" components, and the nightly Rust toolchain with Miri and `cargo-fuzz`. The shipped program stays built by MSVC. `.\build.cmd -Asan` and `.\build.cmd -Ubsan` run those two suites alone. Windows has no ThreadSanitizer, so no tool here finds every race in the C++ code.
+`.\build.cmd -Test` runs the tests of every Rust crate (`cargo test --workspace` in `rust/`: the Engine, the DTS decoder and the Symphonia bridge) and the ordinary C++ tests. `.\build.cmd -Sanitizers` runs the checks every release needs, each in a build of its own that never reaches the package: the C++ suite under MSVC AddressSanitizer and under clang-cl's UndefinedBehaviorSanitizer, `/analyze` on the annotated locks, Loom on the Engine's ring, Miri on its `unsafe` code, and ten minutes each of fuzzing on the DTS frame reader, the format probe and the UPnP, SSDP, mDNS and RTSP messages. It needs Visual Studio's "C++ Clang Compiler for Windows" component and the nightly Rust toolchain with Miri and `cargo-fuzz`. The shipped program stays built by MSVC. `.\build.cmd -Asan` and `.\build.cmd -Ubsan` run those two suites alone. Windows has no ThreadSanitizer, so no tool here finds every race in the C++ code.
 
 The disabled tests play audio on named devices, scan a NAS or read the network players on your network, and need local files under `testdata/` that are not distributed. Lower the volume, then run the hardware tests explicitly after building:
 
@@ -256,3 +267,4 @@ Local planning documents, development probes, private test music, downloaded pac
 CamelPlayer is licensed under the [Mozilla Public License 2.0](LICENSE). Versions published before the change to MPL-2.0 remain available under the GNU GPL version 3. Third-party components keep their own licenses; the root license does not relicense Microsoft binaries or replace LGPL, MPL, MIT, BSD or other notices. MPL-2.0 allows CamelPlayer to be combined with the Microsoft-licensed Windows App SDK and WinUI binaries, and no Steinberg ASIO SDK code remains, so no third-party GPL code blocks a binary release. Before every release, every dependency's version and license in the notices is checked against the inventory.
 
 A binary release must come with access to the exact corresponding source, dependency changes and build information, and all required notices. Packaging also builds `CamelPlayer-<version>-win-x64-third-party-source.zip` with the exact sources of the LGPL and MPL libraries linked into the program, and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) explains how to rebuild against a modified one. `msbuild/check-licenses.ps1`, run by the build and packaging scripts, fails on a file without the MPL-2.0 header or a dependency missing from the notices. Packaging prepares the files; it does not establish permission to redistribute or publish a release.
+
