@@ -1217,12 +1217,12 @@ TEST_F(AirPlayStreamingTest, ADspChangeKeepsTheStreamGoing) {
 }
 
 TEST_F(AirPlayStreamingTest, OtherFormatsGoThroughTheConversionRule) {
-    const auto file = testutil::generatedFile({"airplay-convert", 48000, 24, 2, 0.5});
+    const auto file = testutil::generatedFile({"airplay-convert-4s", 48000, 24, 2, 4.0});
     auto server = serverFor();
     server->submit(queue({file}));
     EXPECT_TRUE(waitFor([&] { return rtsp_.packetCount() > 10; })) << server->snapshot().playback.errorDetail;
     EXPECT_FALSE(server->snapshot().playback.bitPerfect());
-    EXPECT_EQ(server->snapshot().playback.activeBackend, Backend::AirPlay);
+    EXPECT_EQ(server->snapshot().playback.activeBackend, Backend::AirPlay) << server->snapshot().playback.errorDetail;
     server->shutdown();
 }
 
