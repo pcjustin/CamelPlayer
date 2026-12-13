@@ -1122,6 +1122,8 @@ TEST_F(LibraryScannerTest, SlowFileDoesNotBlockPublishingOtherFilesInTheSameDire
     writeWav(folder / "slow.wav", makeSignal({"short", 44100, 16, 2, 0.1}), 44100, 16, 2);
     for (int i = 0; i < 600; ++i) std::ofstream(folder / (std::to_string(i) + ".lrc")) << "lyrics";
     LibraryStore store(dir / "db");
+    // Several workers: Low's one would wait on the slow file wherever the folder lists it.
+    store.setScanSpeed(camel::ScanSpeed::High);
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(dir / "music");
     auto job = std::async(std::launch::async, [&] { return scanner.scan(root); });

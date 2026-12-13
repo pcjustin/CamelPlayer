@@ -120,7 +120,7 @@ if(WIN32)
         windowscodecs ws2_32 bcrypt advapi32 ole32 oleaut32 uuid secur32 ncrypt crypt32 shlwapi winhttp)
 else()
     target_link_libraries(Common PUBLIC ICU::uc ICU::data xml2 curl "-framework CoreFoundation" "-framework CoreServices"
-        "-framework Security" "-framework ImageIO" "-framework CoreGraphics" "-framework IOKit"
+        "-framework ImageIO" "-framework CoreGraphics" "-framework IOKit"
         "-framework SystemConfiguration")
 endif()
 
