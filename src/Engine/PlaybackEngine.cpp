@@ -2023,7 +2023,12 @@ private:
 
 PlaybackEngine::PlaybackEngine(const Settings& s, OutputFactory f, DeviceWatcherFactory w)
     : impl_(std::make_unique<Impl>(s, std::move(f), std::move(w))) {}
-PlaybackEngine::~PlaybackEngine() = default;
+// The Impl's destructor runs the commands still queued, whose listener may call back through this object, so impl_ stays
+// set until it ends: std::unique_ptr's own destructor may clear it first, as libc++'s does.
+PlaybackEngine::~PlaybackEngine() {
+    impl_.get_deleter()(impl_.get());
+    static_cast<void>(impl_.release());
+}
 
 void PlaybackEngine::openAndPlay(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb,
                                  bool afterEnd) {
