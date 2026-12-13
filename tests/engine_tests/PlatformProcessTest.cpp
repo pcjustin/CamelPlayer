@@ -4,8 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#endif
+
 #include <chrono>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -23,10 +28,20 @@ TEST(PlatformMemory, MemoryInUseCountsWhatTheProcessTakes) {
     EXPECT_GT(before.privateBytes, 0u);
     EXPECT_GT(before.workingSet, 0u);
     EXPECT_GE(before.peakWorkingSet, before.workingSet);
+#if defined(_WIN32)
     const std::vector<std::byte> taken(kBytes, std::byte{1});
     const auto with = platform::processMemory();
     EXPECT_GE(with.privateBytes, before.privateBytes + kBytes / 2);
     EXPECT_EQ(taken.back(), std::byte{1});
+#else
+    // The Mac's malloc keeps freed large blocks, still counted, and hands them out again: fresh pages are mapped instead.
+    void* const taken = mmap(nullptr, kBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    ASSERT_NE(taken, MAP_FAILED);
+    std::memset(taken, 1, kBytes);
+    const auto with = platform::processMemory();
+    EXPECT_GE(with.privateBytes, before.privateBytes + kBytes / 2);
+    munmap(taken, kBytes);
+#endif
 }
 
 TEST(PlatformCrashReports, AReportOfTheRunningProcessIsWrittenInTheFolderNamed) {
