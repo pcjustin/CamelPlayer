@@ -6,13 +6,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <fstream>
 #include <iterator>
 #include <mutex>
 #include <thread>
 
+#if defined(_WIN32)
 #include <wil/resource.h>
+#endif
 
 #include "ControlPoint/CommandSubmit.h"
 #include "Server/Playback/LocalServer.h"
@@ -128,7 +131,8 @@ public:
 private:
     void connect() {
         dir_ = testutil::tempDir() / "server-remote" /
-               (folderName() + "-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+               (folderName() + "-" + std::to_string(camel::platform::processId()) + "-" +
+                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir_);
         ApiServer::Options served;
         served.port = 0;
@@ -854,7 +858,8 @@ protected:
 
     std::filesystem::path setUp(const std::vector<std::filesystem::path>& files) {
         dir = testutil::tempDir() / "server-play" /
-              (folderName() + "-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+              (folderName() + "-" + std::to_string(camel::platform::processId()) + "-" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir / "music");
         for (const auto& file : files) std::filesystem::copy_file(file, dir / "music" / file.filename());
         store = std::make_unique<LibraryStore>(dir / "db");
@@ -1069,9 +1074,13 @@ TEST_P(LibraryPlaybackTest, TheQueueRestoresPausedAtItsPositionWithoutOpeningThe
     server.reset();
     // The restore reads only the library database: the current file need not even open. It is held shut rather than
     // renamed, since the restarted Server's scan would take a rename for a move and the entry would follow it.
+#if defined(_WIN32)
     wil::unique_hfile held(
         CreateFileW((music / b.filename()).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     ASSERT_TRUE(held);
+#else
+    std::filesystem::permissions(music / b.filename(), std::filesystem::perms::none);
+#endif
     server = std::make_unique<LocalServer>(withoutAutoplay(), dir / "db" / "settings.json",
                                            [&](const Settings&) { return createCaptureOutput(options); });
     api().waitIdle();
@@ -1091,7 +1100,11 @@ TEST_P(LibraryPlaybackTest, TheQueueRestoresPausedAtItsPositionWithoutOpeningThe
     EXPECT_EQ(s.playback.source->sampleRate, 48000u);
     EXPECT_FALSE(s.playback.output);
     EXPECT_FALSE(s.playback.error);
+#if defined(_WIN32)
     held.reset();
+#else
+    std::filesystem::permissions(music / b.filename(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+#endif
     seek.frame = 24000;
     EXPECT_EQ(send(seek).playback.position, 24000u);
     send(command(CommandKind::Play));

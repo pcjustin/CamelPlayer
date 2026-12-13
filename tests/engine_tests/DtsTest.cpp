@@ -6,9 +6,9 @@
 // it, but only with "convert when unsupported"; played as PCM it would be loud noise.
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
-// windows.h comes first
-#include <psapi.h>
+#endif
 
 #include <algorithm>
 #include <bit>
@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "Common/platform/Process.h"
 #include "DtsFixture.h"
 #include "Engine/PlaybackEngine.h"
 #include "Engine/SamplePacker.h"
@@ -133,10 +134,7 @@ int32_t worstDownmixDifference(const std::vector<int32_t>& samples, const std::v
 }
 
 int64_t privateBytes() {
-    PROCESS_MEMORY_COUNTERS_EX memory{};
-    memory.cb = sizeof(memory);
-    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory));
-    return int64_t(memory.PrivateUsage);
+    return int64_t(camel::platform::processMemory().privateBytes);
 }
 
 } // namespace
@@ -228,6 +226,7 @@ TEST(Dts, AnUndecodableSecondFrameDoesNotRefuseTheTrack) {
 
 // A WAVE file that looks like DTS at its start, but whose frames all fail to decode, is refused after a bounded read: a
 // rip of an hour holds hundreds of megabytes, which may be on a NAS.
+#if defined(_WIN32)
 TEST(Dts, AWaveWithNoFrameThatDecodesIsRefusedWithoutReadingItWhole) {
     std::ifstream in(dtsPath(), std::ios::binary);
     std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -262,6 +261,7 @@ TEST(Dts, AWaveWithNoFrameThatDecodesIsRefusedWithoutReadingItWhole) {
     EXPECT_LT(after.ReadTransferCount - before.ReadTransferCount, uint64_t{32} << 20) << "bytes read";
     std::filesystem::remove(path);
 }
+#endif
 
 TEST(Dts, ProbeFindsDtsInsideWave) {
     EXPECT_EQ(probeFormat(dtsPath()), AudioFormat::Dts);

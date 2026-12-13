@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 // windows.h comes first
 #include <gtest/gtest.h>
 
@@ -252,24 +254,46 @@ TEST(Settings, AFileThatCannotBeOpenedIsNotTakenForMissing) {
     Settings saved;
     saved.backend = Backend::Asio;
     saveSettings(saved, p);
+#if defined(_WIN32)
     const auto hold = [&] { return CreateFileW(p.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr); };
+#else
+    const auto refuse = [&](std::filesystem::perm_options change) {
+        std::filesystem::permissions(p, std::filesystem::perms::owner_read, change);
+    };
+#endif
     auto recovery = SettingsRecovery::Reset;
     {
+#if defined(_WIN32)
         const HANDLE held = hold();
         ASSERT_NE(held, INVALID_HANDLE_VALUE);
+#else
+        refuse(std::filesystem::perm_options::remove);
+#endif
         EXPECT_THROW(openSettings(p, recovery), SettingsUnavailableError);
         EXPECT_THROW(loadSettings(p), SettingsUnavailableError);
+#if defined(_WIN32)
         CloseHandle(held);
+#else
+        refuse(std::filesystem::perm_options::add);
+#endif
     }
     EXPECT_FALSE(std::filesystem::exists(bad));
     EXPECT_EQ(loadSettings(p).backend, Backend::Asio) << "the file is as it was";
 
+#if defined(_WIN32)
     const HANDLE held = hold();
     ASSERT_NE(held, INVALID_HANDLE_VALUE);
     std::jthread release([held] {
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
         CloseHandle(held);
     });
+#else
+    refuse(std::filesystem::perm_options::remove);
+    std::jthread release([&refuse] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        refuse(std::filesystem::perm_options::add);
+    });
+#endif
     EXPECT_EQ(openSettings(p, recovery).backend, Backend::Asio) << "a moment's hold is waited for";
     EXPECT_EQ(recovery, SettingsRecovery::None);
     release.join();
@@ -278,6 +302,7 @@ TEST(Settings, AFileThatCannotBeOpenedIsNotTakenForMissing) {
 
 // A file that opens but cannot be read, under another program's lock, is not corrupt: it is left as it is, as a file
 // that cannot be opened is.
+#if defined(_WIN32)
 TEST(Settings, AFileThatCannotBeReadIsNotTakenForCorrupt) {
     const auto p = testutil::tempDir() / L"settings-locked.json";
     const auto lastGood = std::filesystem::path(p).concat(L".last-good");
@@ -301,6 +326,7 @@ TEST(Settings, AFileThatCannotBeReadIsNotTakenForCorrupt) {
     EXPECT_EQ(loadSettings(p).backend, Backend::Asio) << "the file is as it was";
     for (const auto& f : {p, lastGood, bad}) std::filesystem::remove(f);
 }
+#endif
 
 TEST(Settings, OpeningKeepsALastGoodCopyThatReplacesACorruptFile) {
     const auto p = testutil::tempDir() / L"settings-open.json";

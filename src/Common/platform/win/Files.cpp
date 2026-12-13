@@ -6,6 +6,7 @@
 
 #include <windows.h>
 #include <wil/resource.h>
+#include <share.h>
 
 #include <algorithm>
 #include <array>
@@ -82,6 +83,10 @@ std::FILE* openToRead(const std::filesystem::path& file) {
 std::FILE* openToWriteAnew(const std::filesystem::path& file) {
     std::FILE* opened = nullptr;
     return _wfopen_s(&opened, file.c_str(), L"w+b") == 0 ? opened : nullptr;
+}
+
+std::FILE* openToWriteAnewWhileOthersRead(const std::filesystem::path& file) {
+    return _wfsopen(file.c_str(), L"wb", _SH_DENYWR);
 }
 
 bool seekIn(std::FILE* file, int64_t offset, int origin) {

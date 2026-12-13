@@ -2005,7 +2005,7 @@ private:
         auto roots = reader.prepare("SELECT path FROM roots WHERE removed IS NOT NULL");
         while (roots.step()) {
             auto path = roots.text(0);
-            if (!path.ends_with('\\')) path.push_back('\\');
+            if (!path.ends_with(CAMEL_LIBRARY_SEPARATOR)) path += CAMEL_LIBRARY_SEPARATOR;
             removed.push_back(std::move(path));
         }
         // A large queue reads the unavailable files once instead of asking about each entry, which kept the worker busy
@@ -2770,7 +2770,7 @@ private:
                 auto client = codeShown_.first == id && codeShown_.second && !codeShown_.second->closed()
                                   ? std::move(codeShown_.second)
                                   : std::make_unique<airplay::RtspClient>(receiver->address, receiver->port, kPairingTimeoutMs);
-                codeShown_ = {};
+                codeShown_ = {std::string(), nullptr};
                 airplay::PairedReceiver keys;
                 outcome = client->pairSetup(code, airplayPairings_->identity(), keys);
                 if (outcome == airplay::PairOutcome::Paired) credentials.keys = keys;

@@ -33,14 +33,24 @@ protected:
         return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
     static bool makeJunction(const std::filesystem::path& link, const std::filesystem::path& target) {
+#if defined(_WIN32)
         const auto command = L"cmd /c mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\" >nul";
         return _wsystem(command.c_str()) == 0;
+#else
+        std::error_code error;
+        std::filesystem::create_directory_symlink(target, link, error);
+        return !error;
+#endif
     }
 
 private:
     void remove() const {
         std::error_code error;
+#if defined(_WIN32)
         std::filesystem::remove_all(LR"(\\?\)" + folder_.wstring(), error);
+#else
+        std::filesystem::remove_all(folder_, error);
+#endif
     }
 
     std::filesystem::path folder_;

@@ -25,7 +25,7 @@ namespace {
 class LibraryHealthTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        dir = fs::temp_directory_path() / ("camel_library_health_" + std::to_string(GetCurrentProcessId()) + "_" +
+        dir = fs::temp_directory_path() / ("camel_library_health_" + std::to_string(camel::platform::processId()) + "_" +
                                            ::testing::UnitTest::GetInstance()->current_test_info()->name());
         fs::remove_all(dir);
         add("music/gaps/1.flac", "Gaps", "Ann", "1", "One");

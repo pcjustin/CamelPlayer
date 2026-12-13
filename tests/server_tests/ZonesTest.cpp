@@ -6,9 +6,14 @@
 // the others as they were.
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <powerbase.h>
 #pragma comment(lib, "powrprof.lib")
+#else
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/pwr_mgt/IOPMLib.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -99,7 +104,7 @@ protected:
     void start(size_t count, const std::function<void(Settings&)>& change = {}, bool saved = false) {
         dir = testutil::tempDir() / "zones" /
               (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-               std::to_string(GetCurrentProcessId()));
+               std::to_string(camel::platform::processId()));
         std::filesystem::remove_all(dir);
         std::filesystem::create_directories(dir / "data");
         settingsFile = saved ? dir / "data" / "settings.json" : std::filesystem::path{};
@@ -1324,11 +1329,23 @@ TEST_F(ZonesTest, ATransferOntoADeviceAnotherZoneHoldsIsRefused) {
 namespace {
 
 // Whether some program keeps Windows from sleeping now.
+#if defined(_WIN32)
 bool systemKeptAwake() {
     EXECUTION_STATE state = 0;
     CallNtPowerInformation(SystemExecutionState, nullptr, 0, &state, sizeof(state));
     return (state & ES_SYSTEM_REQUIRED) != 0;
 }
+#else
+bool systemKeptAwake() {
+    CFDictionaryRef status = nullptr;
+    if (IOPMCopyAssertionsStatus(&status) != kIOReturnSuccess) return false;
+    int count = 0;
+    if (const auto held = static_cast<CFNumberRef>(CFDictionaryGetValue(status, kIOPMAssertionTypePreventUserIdleSystemSleep)))
+        CFNumberGetValue(held, kCFNumberIntType, &count);
+    CFRelease(status);
+    return count > 0;
+}
+#endif
 
 } // namespace
 

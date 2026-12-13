@@ -5,8 +5,14 @@
 // A UPnP AV or OpenHome renderer on 127.0.0.1: answers SSDP searches and description, SOAP and GENA requests, and sends
 // events to whoever subscribed. It can move to another port, say goodbye or disappear (docs/Plan.md §5.10).
 #pragma once
+#if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -23,6 +29,8 @@
 #include <utility>
 #include <vector>
 
+#include "Common/platform/Sockets.h"
+
 namespace testutil {
 
 enum class RendererKind { UpnpAv, OpenHome };
@@ -31,23 +39,15 @@ class FakeRenderer {
 public:
     explicit FakeRenderer(RendererKind kind, std::string udn = "uuid:fake-renderer", std::string name = "Fake Player")
         : kind_(kind), udn_(std::move(udn)), name_(std::move(name)) {
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
         openHttp();
-        udp_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in address = loopback();
-        if (::bind(udp_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
+        udp_ = camel::platform::openUdp();
+        if (camel::platform::bindTo(udp_, {camel::platform::kLoopbackAddress, 0}))
             throw std::runtime_error("the fake cannot bind");
-        int length = sizeof(address);
-        getsockname(udp_, reinterpret_cast<sockaddr*>(&address), &length);
-        ssdpPort_ = ntohs(address.sin_port);
+        ssdpPort_ = camel::platform::boundTo(udp_).value_or(camel::platform::Endpoint{}).port;
         httpThread_ = std::thread([this] { serveHttp(); });
         udpThread_ = std::thread([this] { serveSsdp(); });
     }
-    ~FakeRenderer() {
-        disappear();
-        WSACleanup();
-    }
+    ~FakeRenderer() { disappear(); }
     FakeRenderer(const FakeRenderer&) = delete;
     FakeRenderer& operator=(const FakeRenderer&) = delete;
 
@@ -149,15 +149,13 @@ public:
         const std::string text = std::string("NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nNT: ") + searchTarget() +
                                  "\r\nNTS: " + subtype + "\r\nUSN: " + udn_ + "::" + searchTarget() +
                                  "\r\nLOCATION: " + location() + "\r\nCACHE-CONTROL: max-age=1800\r\n\r\n";
-        sockaddr_in target = loopback();
-        target.sin_port = htons(notifyPort);
-        sendto(udp_, text.data(), int(text.size()), 0, reinterpret_cast<sockaddr*>(&target), sizeof(target));
+        camel::platform::sendTo(udp_, text, {camel::platform::kLoopbackAddress, notifyPort});
     }
 
     void disappear() {
         if (gone_.exchange(true)) return;
-        closesocket(http_);
-        closesocket(udp_);
+        camel::platform::closeSocket(http_);
+        camel::platform::closeSocket(udp_);
         httpThread_.join();
         udpThread_.join();
         stopFetch();
@@ -247,15 +245,22 @@ public:
     // Connects to the host and port of `url` and resets the connection before sending anything, as a port probe can.
     static void resetConnectionTo(const std::string& url) {
         const auto hostStart = url.find("://") + 3, colon = url.find(':', hostStart), slash = url.find('/', colon);
-        const SOCKET probe = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        const camel::platform::Socket probe = camel::platform::openTcp();
         sockaddr_in target = loopback();
         target.sin_port = htons(uint16_t(std::strtol(url.substr(colon + 1, slash - colon - 1).c_str(), nullptr, 10)));
         inet_pton(AF_INET, url.substr(hostStart, colon - hostStart).c_str(), &target.sin_addr);
+#if defined(_WIN32)
         if (connect(probe, reinterpret_cast<sockaddr*>(&target), sizeof(target)) == 0) {
             const linger reset{1, 0};
             setsockopt(probe, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&reset), sizeof(reset));
         }
-        closesocket(probe);
+#else
+        if (connect(int(probe), reinterpret_cast<sockaddr*>(&target), sizeof(target)) == 0) {
+            const linger reset{1, 0};
+            setsockopt(int(probe), SOL_SOCKET, SO_LINGER, &reset, sizeof(reset));
+        }
+#endif
+        camel::platform::closeSocket(probe);
     }
     int searches() const { return searches_; }
 
@@ -292,23 +297,19 @@ private:
     }
 
     void openHttp() {
-        http_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        sockaddr_in address = loopback();
-        if (::bind(http_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
+        http_ = camel::platform::openTcp();
+        if (camel::platform::bindTo(http_, {camel::platform::kLoopbackAddress, 0}))
             throw std::runtime_error("the fake cannot bind");
-        int length = sizeof(address);
-        getsockname(http_, reinterpret_cast<sockaddr*>(&address), &length);
-        httpPort_ = ntohs(address.sin_port);
-        listen(http_, 16);
+        httpPort_ = camel::platform::boundTo(http_).value_or(camel::platform::Endpoint{}).port;
+        camel::platform::listenAt(http_, 16);
     }
 
     void serveSsdp() {
         for (;;) {
             char buffer[2048];
-            sockaddr_in from{};
-            int length = sizeof(from);
-            const int read = recvfrom(udp_, buffer, sizeof(buffer), 0, reinterpret_cast<sockaddr*>(&from), &length);
-            if (read == SOCKET_ERROR || read == 0) {
+            camel::platform::Endpoint from;
+            const int read = camel::platform::receiveFrom(udp_, buffer, sizeof(buffer), from);
+            if (read <= 0) {
                 if (gone_) return;
                 continue;
             }
@@ -325,20 +326,20 @@ private:
                 if (location.empty()) continue;
                 const std::string reply = std::string("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nST: ") + searchTarget() +
                                           "\r\nUSN: " + udn_ + "::" + searchTarget() + "\r\nLOCATION: " + location + "\r\n\r\n";
-                sendto(udp_, reply.data(), int(reply.size()), 0, reinterpret_cast<sockaddr*>(&from), sizeof(from));
+                camel::platform::sendTo(udp_, reply, from);
             }
         }
     }
 
     void serveHttp() {
         for (;;) {
-            const SOCKET client = accept(http_, nullptr, nullptr);
-            if (std::cmp_equal(client, INVALID_SOCKET)) return;
+            const camel::platform::Socket client = camel::platform::acceptFrom(http_);
+            if (client == camel::platform::kNoSocket) return;
             std::string request;
             char buffer[8192];
             size_t headEnd = std::string::npos, total = 0;
             for (;;) {
-                const int read = recv(client, buffer, sizeof(buffer), 0);
+                const int read = camel::platform::receiveSome(client, buffer, sizeof(buffer));
                 if (read <= 0) break;
                 request.append(buffer, size_t(read));
                 if (headEnd == std::string::npos) {
@@ -354,12 +355,12 @@ private:
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
             const std::string reply = answer(request, headEnd);
             for (size_t sent = 0; sent < reply.size();) {
-                const int n = ::send(client, reply.data() + sent, int(reply.size() - sent), 0);
+                const int n = camel::platform::sendSome(client, std::string_view(reply).substr(sent));
                 if (n <= 0) break;
                 sent += size_t(n);
             }
-            shutdown(client, SD_SEND);
-            closesocket(client);
+            camel::platform::endSending(client);
+            camel::platform::closeSocket(client);
             applyTransport();
         }
     }
@@ -463,8 +464,8 @@ private:
 
     void joinFetch() {
         fetchStop_ = true;
-        const SOCKET open = fetchSocket_.exchange(INVALID_SOCKET);
-        if (!std::cmp_equal(open, INVALID_SOCKET)) closesocket(open);
+        const camel::platform::Socket open = fetchSocket_.exchange(camel::platform::kNoSocket);
+        if (open != camel::platform::kNoSocket) camel::platform::closeSocket(open);
         if (fetchThread_.joinable()) fetchThread_.join();
     }
 
@@ -516,16 +517,20 @@ private:
 
     bool fetch(const std::string& uri) {
         const auto hostStart = uri.find("://") + 3, colon = uri.find(':', hostStart), slash = uri.find('/', colon);
-        const SOCKET in = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        const camel::platform::Socket in = camel::platform::openTcp();
         fetchSocket_ = in;
         sockaddr_in target = loopback();
         target.sin_port = htons(uint16_t(std::strtol(uri.substr(colon + 1, slash - colon - 1).c_str(), nullptr, 10)));
         inet_pton(AF_INET, uri.substr(hostStart, colon - hostStart).c_str(), &target.sin_addr);
+#if defined(_WIN32)
         if (connect(in, reinterpret_cast<sockaddr*>(&target), sizeof(target)) != 0) return false;
+#else
+        if (connect(int(in), reinterpret_cast<sockaddr*>(&target), sizeof(target)) != 0) return false;
+#endif
         const std::string request = "GET " + uri.substr(slash) +
                                     " HTTP/1.1\r\nHost: " + uri.substr(hostStart, slash - hostStart) +
                                     "\r\nConnection: close\r\n\r\n";
-        ::send(in, request.data(), int(request.size()), 0);
+        camel::platform::sendSome(in, request);
         std::string data;
         char buffer[32768];
         size_t headEnd = std::string::npos;
@@ -536,7 +541,7 @@ private:
             return played_.empty() ? 0 : nextTrackFill_.load();
         }();
         for (;;) {
-            const int read = recv(in, buffer, sizeof(buffer), 0);
+            const int read = camel::platform::receiveSome(in, buffer, sizeof(buffer));
             if (read <= 0) break;
             data.append(buffer, size_t(read));
             if (headEnd == std::string::npos) {
@@ -570,7 +575,7 @@ private:
             }
             if (fetchStop_) break;
         }
-        if (fetchSocket_.exchange(INVALID_SOCKET) != INVALID_SOCKET) closesocket(in);
+        if (fetchSocket_.exchange(camel::platform::kNoSocket) != camel::platform::kNoSocket) camel::platform::closeSocket(in);
         if (headEnd == std::string::npos) return false;
         std::scoped_lock lock(mutex_);
         received_[uri] = data.substr(headEnd + 4);
@@ -696,17 +701,17 @@ private:
             source = eventSource_;
         }
         const auto hostStart = callback.find("://") + 3, colon = callback.find(':', hostStart), slash = callback.find('/', colon);
-        const SOCKET out = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (!source.empty()) {
-            sockaddr_in from{};
-            from.sin_family = AF_INET;
-            inet_pton(AF_INET, source.c_str(), &from.sin_addr);
-            bind(out, reinterpret_cast<sockaddr*>(&from), sizeof(from));
-        }
+        const camel::platform::Socket out = camel::platform::openTcp();
+        if (!source.empty())
+            camel::platform::bindTo(out, {camel::platform::ipv4FromText(source).value_or(camel::platform::kAnyAddress), 0});
         sockaddr_in target = loopback();
         target.sin_port = htons(uint16_t(std::strtol(callback.substr(colon + 1, slash - colon - 1).c_str(), nullptr, 10)));
         inet_pton(AF_INET, callback.substr(hostStart, colon - hostStart).c_str(), &target.sin_addr);
+#if defined(_WIN32)
         if (connect(out, reinterpret_cast<sockaddr*>(&target), sizeof(target)) == 0) {
+#else
+        if (connect(int(out), reinterpret_cast<sockaddr*>(&target), sizeof(target)) == 0) {
+#endif
             const std::string body = R"(<?xml version="1.0"?><e:propertyset xmlns:e="urn:schemas-upnp-org:event-1-0">)" +
                                      properties + "</e:propertyset>";
             const bool chunked = chunkEvents_;
@@ -724,17 +729,17 @@ private:
                 const std::string_view whole = body;
                 const std::string first = head + chunk(whole.substr(0, whole.size() / 2));
                 const std::string second = chunk(whole.substr(whole.size() / 2)) + "0\r\n\r\n";
-                ::send(out, first.data(), int(first.size()), 0);
+                camel::platform::sendSome(out, first);
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                ::send(out, second.data(), int(second.size()), 0);
+                camel::platform::sendSome(out, second);
             } else {
                 const std::string text = head + body;
-                ::send(out, text.data(), int(text.size()), 0);
+                camel::platform::sendSome(out, text);
             }
             char reply[256];
-            recv(out, reply, sizeof(reply), 0);
+            camel::platform::receiveSome(out, reply, sizeof(reply));
         }
-        closesocket(out);
+        camel::platform::closeSocket(out);
     }
 
     struct Subscriber {
@@ -742,9 +747,10 @@ private:
         int sequence = 0;
     };
 
+    camel::platform::SocketsInUse sockets_;
     RendererKind kind_;
     std::string udn_, name_;
-    SOCKET http_ = INVALID_SOCKET, udp_ = INVALID_SOCKET;
+    camel::platform::Socket http_ = camel::platform::kNoSocket, udp_ = camel::platform::kNoSocket;
     uint16_t httpPort_ = 0, ssdpPort_ = 0;
     std::thread httpThread_, udpThread_;
     std::atomic<bool> gone_ = false, quiet_ = false, refuseSoap_ = false, noNext_ = false, noPosition_ = false,
@@ -758,7 +764,7 @@ private:
     std::atomic<uint64_t> nextTrackFill_ = 0;
     std::atomic<uint64_t> fetchLimit_ = 0;
     std::atomic<int> startMs_ = 0;
-    std::atomic<SOCKET> fetchSocket_ = INVALID_SOCKET;
+    std::atomic<camel::platform::Socket> fetchSocket_ = camel::platform::kNoSocket;
     std::mutex fetchControl_; // the HTTP thread and the test both start and stop the fetch
     std::thread fetchThread_;
     std::string sink_ = "http-get:*:audio/wav:*,http-get:*:audio/L16:*", currentUri_, nextUri_, metadata_, fetchHeaders_;

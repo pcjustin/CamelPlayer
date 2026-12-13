@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Server/Network/Upnp.h"
+#include "Common/util/AsciiCase.h"
 
 #include <algorithm>
 #include <charconv>
@@ -257,7 +258,8 @@ std::map<std::string, std::string> parseLastChange(std::string_view xml) {
     for (const auto& variable : instance->children) {
         // The DMP-A6 spells the attribute "Channel".
         const bool otherChannel = std::ranges::any_of(variable.attributes, [](const auto& attribute) {
-            return _stricmp(attribute.first.c_str(), "channel") == 0 && _stricmp(attribute.second.c_str(), "Master") != 0;
+            return sameTextIgnoringAsciiCase(attribute.first, "channel") &&
+                   !sameTextIgnoringAsciiCase(attribute.second, "Master");
         });
         if (otherChannel) continue;
         const auto value = variable.attributes.find("val");
@@ -363,10 +365,16 @@ Listener listenOn(const std::string& local) {
 
 std::optional<uint64_t> parseDuration(std::string_view text) {
     unsigned hours = 0, minutes = 0, seconds = 0, fraction = 0;
-    int consumed = 0;
     const std::string copy(trim(text));
-    if (sscanf_s(copy.c_str(), "%u:%u:%u%n", &hours, &minutes, &seconds, &consumed) != 3) return std::nullopt;
-    const std::string_view rest = std::string_view(copy).substr(size_t(consumed));
+    const char* at = copy.data();
+    const char* const end = copy.data() + copy.size();
+    for (unsigned* part : {&hours, &minutes, &seconds}) {
+        if (part != &hours && (at == end || *at++ != ':')) return std::nullopt;
+        const auto read = std::from_chars(at, end, *part);
+        if (read.ec != std::errc{}) return std::nullopt;
+        at = read.ptr;
+    }
+    const std::string_view rest(at, size_t(end - at));
     if (rest.starts_with('.')) {
         const auto digits = rest.substr(1, 3);
         std::from_chars(digits.data(), digits.data() + digits.size(), fraction);

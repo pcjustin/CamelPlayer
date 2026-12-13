@@ -883,7 +883,7 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
         const Path child = path / item.name;
         if (item.onlineOnly) {
             ++out.onlineOnly;
-            out.keptOnline.push_back(key(child) + (item.folder ? "\\" : ""));
+            out.keptOnline.push_back(key(child) + (item.folder ? CAMEL_LIBRARY_SEPARATOR : ""));
             return;
         }
         if (item.folder) {
@@ -1368,7 +1368,8 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     if (partial) {
         for (const auto& folder : subtrees) {
             const auto below = key(folder);
-            auto files = reader.prepare(fileRows + " AND path>?||'\\' AND path<?||']'");
+            auto files = reader.prepare(fileRows + " AND path>?||'" CAMEL_LIBRARY_SEPARATOR
+                                                   "' AND path<?||'" CAMEL_LIBRARY_PAST_SEPARATOR "'");
             files.bind(1, root).bind(2, below).bind(3, below);
             load(files);
         }
@@ -1618,7 +1619,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
         auto listing = ready->get();
         active.erase(ready);
         complete = complete && listing.complete;
-        if (listing.refused) refused.push_back(key(listing.path) + "\\");
+        if (listing.refused) refused.push_back(key(listing.path) + CAMEL_LIBRARY_SEPARATOR);
         if (listing.deferred) report.deferred.push_back(listing.path);
         if (!listing.error.empty()) {
             report.diagnostics.push_back(listing.error);
@@ -1629,7 +1630,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
             report.linksPassedOver += listing.links;
             report.onlineOnlyPassedOver += listing.onlineOnly;
             for (auto& kept : listing.keptOnline)
-                if (kept.ends_with('\\'))
+                if (kept.ends_with(CAMEL_LIBRARY_SEPARATOR))
                     refused.push_back(std::move(kept));
                 else
                     keptOnline.insert(std::move(kept));
@@ -1737,8 +1738,9 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                 // A path range over the unique files.path index selects a subtree without a LIKE pattern.
                 for (const auto& folder : subtrees) {
                     const auto below = key(folder);
-                    auto listed = db.prepare("SELECT id,path FROM files WHERE root_id=? AND available=1 AND path>?||'\\' AND "
-                                             "path<?||']'");
+                    auto listed = db.prepare(
+                        "SELECT id,path FROM files WHERE root_id=? AND available=1 AND path>?||'" CAMEL_LIBRARY_SEPARATOR
+                        "' AND path<?||'" CAMEL_LIBRARY_PAST_SEPARATOR "'");
                     listed.bind(1, root).bind(2, below).bind(3, below);
                     markMissing(listed);
                 }
@@ -1792,8 +1794,9 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                 // whole root's took 15 to 25 s on a library of 86,541 files, with the writer held.
                 if (partial && !rebuildOwed && !report.moved) {
                     std::set<int64_t> scanned;
-                    auto folders = db.prepare("SELECT id FROM folders WHERE root_id=?1 AND (path=?2 OR (path>?2||'\\' AND "
-                                              "path<?2||']'))");
+                    auto folders =
+                        db.prepare("SELECT id FROM folders WHERE root_id=?1 AND (path=?2 OR (path>?2||'" CAMEL_LIBRARY_SEPARATOR
+                                   "' AND path<?2||'" CAMEL_LIBRARY_PAST_SEPARATOR "'))");
                     for (const auto& folder : subtrees) {
                         folders.reset();
                         folders.bind(1, root).bind(2, key(folder));

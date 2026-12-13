@@ -6,8 +6,6 @@
 // Server and the Server API, one turning into a Control point of the other and back.
 #include <gtest/gtest.h>
 
-#include <winsock2.h>
-
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -52,18 +50,12 @@ bool within(const std::function<bool()>& done, std::chrono::milliseconds time = 
 
 // A port free now, so that a computer serves on the same one each time it opens, as on 9440.
 uint16_t freePort() {
-    WSADATA wsa{};
-    WSAStartup(MAKEWORD(2, 2), &wsa);
-    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    int length = sizeof(address);
-    const bool bound = bind(s, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0 &&
-                       getsockname(s, reinterpret_cast<sockaddr*>(&address), &length) == 0;
-    closesocket(s);
-    WSACleanup();
-    return bound ? ntohs(address.sin_port) : 0;
+    const camel::platform::SocketsInUse sockets;
+    const camel::platform::Socket s = camel::platform::openTcp();
+    const auto bound =
+        camel::platform::bindTo(s, {camel::platform::kLoopbackAddress, 0}) ? std::nullopt : camel::platform::boundTo(s);
+    camel::platform::closeSocket(s);
+    return bound ? bound->port : 0;
 }
 
 std::string codeOf(const std::function<void()>& pairing) {
@@ -144,7 +136,8 @@ protected:
     void SetUp() override {
         dir = testutil::tempDir() / "switching-roles" /
               (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-               std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+               std::to_string(camel::platform::processId()) + "-" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         for (auto* computer : {&a, &b}) {
             computer->name = computer == &a ? "Study PC" : "Living room";
             computer->data = dir / computer->name;
@@ -318,24 +311,22 @@ namespace {
 // The status line of the Server's answer to a pairing request with `body`, as a computer on the LAN would send it; the
 // answer's body in `reply`.
 std::string pairedBy(uint16_t port, const std::string& body, std::string* reply = nullptr) {
-    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    const camel::platform::Socket s = camel::platform::openTcp();
     if (camel::platform::connectWithin(s, camel::platform::Endpoint{camel::platform::kLoopbackAddress, port}, 2s) !=
         camel::platform::Reach::Connected)
         return {};
-    u_long blocking = 0;
-    ioctlsocket(s, FIONBIO, &blocking);
+    camel::platform::setBlocking(s, true);
     remote::sendAll(s, "POST /pair HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: " +
                            std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
     std::string rest;
     const auto head = remote::readHead(s, rest, 16384, 5s);
     if (reply && head) {
-        const DWORD wait = 5000;
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait), sizeof(wait));
+        camel::platform::setReceiveTimeout(s, std::chrono::milliseconds(5000));
         char buffer[4096];
-        for (int n = 0; (n = recv(s, buffer, sizeof(buffer), 0)) > 0;) rest.append(buffer, size_t(n));
+        for (int n = 0; (n = camel::platform::receiveSome(s, buffer, sizeof(buffer))) > 0;) rest.append(buffer, size_t(n));
         *reply = rest;
     }
-    closesocket(s);
+    camel::platform::closeSocket(s);
     return head ? head->substr(0, head->find("\r\n")) : std::string();
 }
 

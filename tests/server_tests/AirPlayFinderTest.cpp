@@ -105,17 +105,11 @@ TEST(AirPlayFinderGroup, AReceiverThatAnswersOnlyTheGroupIsFound) {
     // A port no other test or responder uses, found free.
     uint16_t port = 0;
     {
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
-        const SOCKET probe = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        ASSERT_EQ(bind(probe, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-        int length = sizeof(address);
-        getsockname(probe, reinterpret_cast<sockaddr*>(&address), &length);
-        port = ntohs(address.sin_port);
-        closesocket(probe);
-        WSACleanup();
+        const camel::platform::SocketsInUse sockets;
+        const camel::platform::Socket probe = camel::platform::openUdp();
+        ASSERT_FALSE(camel::platform::bindTo(probe, {}));
+        port = camel::platform::boundTo(probe).value_or(camel::platform::Endpoint{}).port;
+        camel::platform::closeSocket(probe);
     }
     const std::string group = "239.255.53.53";
     FakeRtsp rtsp;
@@ -609,20 +603,13 @@ TEST_F(AirPlayFinderTest, OneReceiverHasNoSpeakersListed) {
 }
 
 TEST(RtspClientTest, AReceiverThatDoesNotAnswerThrows) {
-    WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
-    const SOCKET closed = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    ASSERT_EQ(::bind(closed, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-    int length = sizeof(address);
-    getsockname(closed, reinterpret_cast<sockaddr*>(&address), &length);
-    const uint16_t port = ntohs(address.sin_port);
-    closesocket(closed);
+    const camel::platform::SocketsInUse sockets;
+    const camel::platform::Socket closed = camel::platform::openTcp();
+    ASSERT_FALSE(camel::platform::bindTo(closed, {camel::platform::kLoopbackAddress, 0}));
+    const uint16_t port = camel::platform::boundTo(closed).value_or(camel::platform::Endpoint{}).port;
+    camel::platform::closeSocket(closed);
     EXPECT_THROW(RtspClient("127.0.0.1", port, 500), std::runtime_error);
     EXPECT_THROW(RtspClient("not an address", port, 500), std::runtime_error);
-    WSACleanup();
 }
 
 // The long wait for a receiver's user to show a code holds for that request alone, also when it fails.
@@ -1092,6 +1079,7 @@ TEST(AirPlayPairingServerTest, AReceiverThatForgotThePairingAsksForItsCodeAgain)
 
 // A pairings file that cannot be read is never written over: held by another program, it stays for the next start and
 // this session's pairings are kept in memory; damaged, it is kept aside as .bad and a new one is begun.
+#if defined(_WIN32)
 TEST(AirPlayPairingsTest, AFileThatCannotBeReadIsNotWrittenOver) {
     const auto file = testutil::tempDir() / L"airplay-pairings-kept.dat";
     const auto bad = std::filesystem::path(file).concat(L".bad");
@@ -1123,6 +1111,7 @@ TEST(AirPlayPairingsTest, AFileThatCannotBeReadIsNotWrittenOver) {
     EXPECT_EQ(AirPlayPairings(file).find("C0FFEE000006"), (AirPlayCredentials{"new", std::nullopt}));
     for (const auto& f : {file, bad}) std::filesystem::remove(f);
 }
+#endif
 
 TEST(AirPlayPairingsTest, PairingsSurviveInTheirProtectedFile) {
     const auto file = testutil::tempDir() / L"airplay-pairings.dat";

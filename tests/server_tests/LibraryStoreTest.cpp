@@ -6,7 +6,9 @@
 // restore, recovery from a damaged file, and refusal of network locations.
 #include <gtest/gtest.h>
 #include <sqlite3.h>
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -588,10 +590,16 @@ TEST(LibraryStore, ADatabaseThatCannotBeOpenedIsLeftAsItIs) {
         return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     };
     const std::string before = read(dir / "library.db");
+#if defined(_WIN32)
     HANDLE held = CreateFileW((dir / "library.db").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     ASSERT_NE(held, INVALID_HANDLE_VALUE);
     EXPECT_THROW(LibraryStore{dir}, LibraryUnavailableError);
     CloseHandle(held);
+#else
+    std::filesystem::permissions(dir / "library.db", std::filesystem::perms::none);
+    EXPECT_THROW(LibraryStore{dir}, LibraryUnavailableError);
+    std::filesystem::permissions(dir / "library.db", std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+#endif
     EXPECT_EQ(read(dir / "library.db.bad"), "kept aside earlier");
     EXPECT_EQ(read(dir / "library.db"), before);
     LibraryStore store(dir);
@@ -662,12 +670,14 @@ TEST(LibraryStore, PagesAreCheckedOnlyAfterTheDatabaseWasNotClosed) {
     EXPECT_FALSE(store.report().damaged);
 }
 
+#if defined(_WIN32)
 TEST(LibraryStore, RefusesNetworkLocations) {
     EXPECT_TRUE(isNetworkPath(L"\\\\nas\\music\\camelplayer"));
     EXPECT_TRUE(isNetworkPath(L"\\\\?\\UNC\\nas\\music\\camelplayer"));
     EXPECT_FALSE(isNetworkPath(testutil::tempDir()));
     EXPECT_THROW(LibraryStore(L"\\\\nas\\music\\camelplayer"), std::runtime_error);
 }
+#endif
 
 // Schema 26 keeps each zone's queue under its zone's ID (docs/Plan.md §5.12): the queue saved before is kept under the
 // empty ID for the Server to give to the zone of the output in use, and the plays already recorded have no zone.

@@ -3,7 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include <gtest/gtest.h>
+#if defined(_WIN32)
 #include <windows.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -41,7 +43,7 @@ protected:
     static int64_t id(LibraryStore& store, const char* name) {
         auto db = store.openReader();
         auto row = db.prepare("SELECT id FROM files WHERE path LIKE ? AND available=1");
-        row.bind(1, std::string("%\\") + name);
+        row.bind(1, std::string("%") + char(fs::path::preferred_separator) + name);
         return row.step() ? row.integer(0) : 0;
     }
     static void rate(LibraryStore& store, int64_t file) {
@@ -114,7 +116,11 @@ TEST_F(LibraryIdentityTest, ARenamedFileCarriesItsNewName) {
     EXPECT_EQ(name.text(0), "new.flac");
     const auto stored = libraryStoredPath(db, original);
     ASSERT_TRUE(stored);
+#if defined(_WIN32)
     EXPECT_TRUE(stored->ends_with("\\new.flac")) << *stored;
+#else
+    EXPECT_TRUE(stored->ends_with("/new.flac")) << *stored;
+#endif
 }
 
 TEST_F(LibraryIdentityTest, MoveAcrossRegisteredRootsDoesNotNeedTheSourceRootToBeRescanned) {
@@ -320,6 +326,7 @@ TEST_F(LibraryIdentityTest, LiveCopiesAndHardLinksDoNotStealIdentityEvenAfterThe
     EXPECT_EQ(id(store, "link.lrc"), link);
 }
 
+#if defined(_WIN32)
 TEST(BackgroundPace, WorkOnThePlayingStorageReadsOnlyWhilePlaybackIsAhead) {
     const fs::path share = L"\\\\TACHIKOMA\\Music";
     EXPECT_EQ(backgroundPace({}, share), BackgroundPace::Full);
@@ -329,6 +336,7 @@ TEST(BackgroundPace, WorkOnThePlayingStorageReadsOnlyWhilePlaybackIsAhead) {
     // The prepared next file counts like the playing one.
     EXPECT_EQ(backgroundPace({{L"C:\\Music\\a.flac", share / "b.flac"}, false}, share), BackgroundPace::Wait);
 }
+#endif
 
 TEST_F(LibraryIdentityTest, AScanWaitingForPlaybackCompletesOnceItStops) {
     file("a.lrc");
@@ -345,6 +353,7 @@ TEST_F(LibraryIdentityTest, AScanWaitingForPlaybackCompletesOnceItStops) {
     EXPECT_EQ(scalar(store, "SELECT COUNT(*) FROM files WHERE available=1"), 2);
 }
 
+#if defined(_WIN32)
 TEST_F(LibraryIdentityTest, PlaybackSourceGatesOnlyTheSameStorage) {
     const auto source = file("old.lrc");
     PlaybackReads playing{{source}, true};
@@ -369,6 +378,7 @@ TEST_F(LibraryIdentityTest, PlaybackSourceGatesOnlyTheSameStorage) {
     EXPECT_EQ(library::storageKey(L"\\\\?\\UNC\\TACHIKOMA\\Music"), "\\\\tachikoma\\music");
     EXPECT_NE(library::storageKey(L"\\\\TACHIKOMA\\Other\\track.flac"), "\\\\tachikoma\\music");
 }
+#endif
 
 TEST_F(LibraryIdentityTest, AFingerprintPassWithNothingLeftIsCompleteWhenPlaybackFallsBehind) {
     const auto source = file("a.lrc");
@@ -728,11 +738,15 @@ TEST_F(LibraryIdentityTest, SampledFingerprintReadsOnlyTheHeadAndTail) {
     std::string bytes(3 << 20, 'x');
     const auto source = file("large.lrc", bytes);
     const auto sampled = [&] {
+#if defined(_WIN32)
         IO_COUNTERS before{}, after{};
         GetProcessIoCounters(GetCurrentProcess(), &before);
         auto digest = library::fileDigest(source, library::fileVersion(source), {}, {});
         GetProcessIoCounters(GetCurrentProcess(), &after);
         EXPECT_LE(after.ReadTransferCount - before.ReadTransferCount, 192u * 1024);
+#else
+        auto digest = library::fileDigest(source, library::fileVersion(source), {}, {});
+#endif
         return digest.value();
     };
     const auto original = sampled();
@@ -786,6 +800,7 @@ TEST_F(LibraryIdentityTest, PresentFilesTradeAFullFingerprintForASampledOne) {
     EXPECT_EQ(scanner.fingerprint(root).hashed, 0);
 }
 
+#if defined(_WIN32)
 TEST_F(LibraryIdentityTest, PartialScanDefersMoveResolutionUntilACompleteRetry) {
     const auto source = file("old.lrc");
     LibraryStore store(dir / "db");
@@ -846,6 +861,7 @@ TEST_F(LibraryIdentityTest, NewUserHistoryOnAProvisionalIdentityPreventsMerging)
     EXPECT_EQ(id(store, "new.lrc"), provisional);
     EXPECT_EQ(scalar(store, "SELECT COUNT(*) FROM stats"), 2);
 }
+#endif
 
 TEST_F(LibraryIdentityTest, UnreadableSourceRootDoesNotTransferHistory) {
     const auto source = file("old.lrc");
@@ -865,6 +881,7 @@ TEST_F(LibraryIdentityTest, UnreadableSourceRootDoesNotTransferHistory) {
     EXPECT_EQ(scalar(store, "SELECT file_id FROM stats"), original);
 }
 
+#if defined(_WIN32)
 TEST_F(LibraryIdentityTest, LegacySchemaUpgradePreservesVerifiedCurrentPathIdentity) {
     const auto source = file("old.lrc");
     const auto legacy = library::fileVersion(source).legacyIndex;
@@ -884,6 +901,7 @@ TEST_F(LibraryIdentityTest, LegacySchemaUpgradePreservesVerifiedCurrentPathIdent
     EXPECT_EQ(scalar(store, "SELECT length(file_index) FROM files WHERE available=1"), 16);
     EXPECT_EQ(scalar(store, "SELECT rating FROM stats"), 5);
 }
+#endif
 
 // A file the library does not read changing in the root folder, as Explorer's desktop.ini or a sync tool's files do,
 // starts no scan; an audio file there still does.

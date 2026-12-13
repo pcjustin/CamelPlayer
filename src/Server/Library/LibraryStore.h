@@ -25,6 +25,15 @@
 #include "Server/Library/Sqlite.h"
 #include "Server/Artwork/ArtworkProvider.h"
 
+// The separator of stored paths and the character after it: the paths of a folder's subtree sort between them.
+#if defined(_WIN32)
+#define CAMEL_LIBRARY_SEPARATOR "\\"
+#define CAMEL_LIBRARY_PAST_SEPARATOR "]"
+#else
+#define CAMEL_LIBRARY_SEPARATOR "/"
+#define CAMEL_LIBRARY_PAST_SEPARATOR "0"
+#endif
+
 namespace camel::server {
 
 class MigrationError : public std::runtime_error {

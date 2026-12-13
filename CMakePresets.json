@@ -45,6 +45,45 @@
         "CMAKE_CXX_COMPILER": "clang-cl",
         "CMAKE_LINKER_TYPE": "MSVC"
       }
+    },
+    {
+      "name": "macos",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/obj/${presetName}",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "CAMEL_TREE": "${presetName}",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "14.0",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/vcpkg_installed",
+        "VCPKG_INSTALL_OPTIONS": "--clean-buildtrees-after-build;--allow-unsupported",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/third_party/vcpkg-triplets",
+        "VCPKG_TARGET_TRIPLET": "arm64-osx"
+      }
+    },
+    { "name": "macos-release", "inherits": "macos" },
+    {
+      "name": "macos-debug",
+      "inherits": "macos",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "macos-asan",
+      "inherits": "macos",
+      "cacheVariables": { "CAMEL_SANITIZER": "address" }
+    },
+    {
+      "name": "macos-ubsan",
+      "inherits": "macos",
+      "cacheVariables": { "CAMEL_SANITIZER": "undefined" }
+    },
+    {
+      "name": "macos-tsan",
+      "inherits": "macos",
+      "cacheVariables": { "CAMEL_SANITIZER": "thread" }
     }
   ]
 }

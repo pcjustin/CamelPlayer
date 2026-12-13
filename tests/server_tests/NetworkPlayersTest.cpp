@@ -15,19 +15,25 @@
 #include <thread>
 
 #include "FakeRenderer.h"
+#include "Common/platform/Process.h"
 #include "Common/platform/Sockets.h"
+#include "Common/platform/TextEncoding.h"
+#if defined(_WIN32)
 #include "Common/platform/win/AdapterAddresses.h"
 #include "Common/platform/win/FirewallRule.h"
+#endif
 #include "Server/Network/PlayerEvents.h"
 #include "Server/Network/PlayerFinder.h"
 #include "Server/Network/PlayerLink.h"
 #include "Server/Network/PlayerVolume.h"
 #include "Server/Support/Http.h"
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <netfw.h>
 #include <psapi.h>
 #pragma comment(lib, "psapi.lib")
+#endif
 
 using namespace camel::server;
 using namespace camel::server::upnp;
@@ -111,7 +117,7 @@ TEST(UpnpMessages, ToldApartByTheServicesAPlayerOffers) {
 TEST(UpnpMessages, ANameThatIsNotUtf8IsMadeValidAsItComesIn) {
     const FakeRenderer latin(RendererKind::UpnpAv, "uuid:latin", "Caf\xE9 Player");
     const auto name = describe(latin).name;
-    EXPECT_GT(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), int(name.size()), nullptr, 0), 0) << name;
+    EXPECT_TRUE(camel::platform::isUtf8(name)) << name;
     EXPECT_TRUE(name.starts_with("Caf"));
     EXPECT_TRUE(name.ends_with(" Player"));
 }
@@ -142,29 +148,22 @@ TEST(UpnpMessages, AControlUrlOnAnotherHostIsNotUsed) {
 
 // Some OpenHome players give https control addresses: a request to one opens with TLS, not with the request in clear.
 TEST(UpnpMessages, AnHttpsControlAddressIsSpokenToOverTls) {
-    WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
-    const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-    ASSERT_EQ(listen(listener, 1), 0);
-    int size = sizeof(address);
-    getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size);
-    std::thread sender([port = ntohs(address.sin_port)] {
+    const camel::platform::SocketsInUse sockets;
+    const camel::platform::Socket listener = camel::platform::openTcp();
+    ASSERT_FALSE(camel::platform::bindTo(listener, {camel::platform::kLoopbackAddress, 0}));
+    ASSERT_TRUE(camel::platform::listenAt(listener, 1));
+    std::thread sender([port = camel::platform::boundTo(listener).value_or(camel::platform::Endpoint{}).port] {
         try {
             http::send("POST", "https://127.0.0.1:" + std::to_string(port) + "/ctl", "", "body", 2000, 4096);
         } catch (const std::exception&) {
         }
     });
-    const SOCKET client = accept(listener, nullptr, nullptr);
+    const camel::platform::Socket client = camel::platform::acceptFrom(listener);
     char first = 0;
-    const int read = recv(client, &first, 1, 0);
-    closesocket(client);
-    closesocket(listener);
+    const int read = camel::platform::receiveSome(client, &first, 1);
+    camel::platform::closeSocket(client);
+    camel::platform::closeSocket(listener);
     sender.join();
-    WSACleanup();
     ASSERT_EQ(read, 1);
     EXPECT_EQ(uint8_t(first), 0x16) << "the request began with '" << first << "', not a TLS handshake";
 }
@@ -173,27 +172,21 @@ TEST(UpnpMessages, AnHttpsControlAddressIsSpokenToOverTls) {
 // such a connection for the next request to the player, even one from another session, and the player closed it unanswered
 // (WinHTTP's 12152): GetMute right after GetVolume failed every few seconds.
 TEST(UpnpMessages, APlayerThatAnswersOneRequestPerConnectionAnswersRequestsInARow) {
-    WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
-    const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-    ASSERT_EQ(listen(listener, 8), 0);
-    int size = sizeof(address);
-    getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size);
+    const camel::platform::SocketsInUse sockets;
+    const camel::platform::Socket listener = camel::platform::openTcp();
+    ASSERT_FALSE(camel::platform::bindTo(listener, {camel::platform::kLoopbackAddress, 0}));
+    ASSERT_TRUE(camel::platform::listenAt(listener, 8));
     std::thread server([listener] {
-        constexpr auto kClosed = INVALID_SOCKET;
+        constexpr auto kClosed = camel::platform::kNoSocket;
         std::vector<std::thread> connections;
-        for (SOCKET client; (client = accept(listener, nullptr, nullptr)) != kClosed;)
+        for (camel::platform::Socket client; (client = camel::platform::acceptFrom(listener)) != kClosed;)
             connections.emplace_back([client] {
-                const DWORD timeout = 3000; // a connection the client keeps is let go
-                setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+                camel::platform::setReceiveTimeout(client,
+                                                   std::chrono::milliseconds(3000)); // a connection the client keeps is let go
                 std::string data;
                 bool answered = false;
                 char buffer[4096];
-                for (int read; (read = recv(client, buffer, sizeof(buffer), 0)) > 0;) {
+                for (int read; (read = camel::platform::receiveSome(client, buffer, sizeof(buffer))) > 0;) {
                     data.append(buffer, size_t(read));
                     const auto end = data.find("\r\n\r\n");
                     if (end == std::string::npos) continue;
@@ -204,15 +197,17 @@ TEST(UpnpMessages, APlayerThatAnswersOneRequestPerConnectionAnswersRequestsInARo
                     if (data.size() < end + 4 + body) continue;
                     if (std::exchange(answered, true)) break; // a second request on the connection is closed unanswered
                     const std::string reply = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
-                    send(client, reply.data(), int(reply.size()), 0);
+                    camel::platform::sendSome(client, reply);
                     data.erase(0, end + 4 + body);
                     if (head.find("connection: close") != std::string::npos) break;
                 }
-                closesocket(client);
+                camel::platform::closeSocket(client);
             });
         for (auto& connection : connections) connection.join();
     });
-    const std::string url = "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port)) + "/ctl";
+    const std::string url =
+        "http://127.0.0.1:" + std::to_string(camel::platform::boundTo(listener).value_or(camel::platform::Endpoint{}).port) +
+        "/ctl";
     for (int request = 0; request < 3; ++request) {
         std::string answer;
         try {
@@ -222,9 +217,8 @@ TEST(UpnpMessages, APlayerThatAnswersOneRequestPerConnectionAnswersRequestsInARo
         }
         EXPECT_EQ(answer, "ok") << "request " << request + 1;
     }
-    closesocket(listener);
+    camel::platform::closeSocket(listener);
     server.join();
-    WSACleanup();
 }
 
 TEST(UpnpMessages, ReadsSearchAnswersAndAnnouncements) {
@@ -243,12 +237,7 @@ TEST(UpnpMessages, ReadsSearchAnswersAndAnnouncements) {
 }
 
 TEST(UpnpMessages, ReadingAMessageKeepsNoCopyOfIt) {
-    const auto privateBytes = [] {
-        PROCESS_MEMORY_COUNTERS_EX memory{};
-        memory.cb = sizeof(memory);
-        GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory));
-        return int64_t(memory.PrivateUsage);
-    };
+    const auto privateBytes = [] { return int64_t(camel::platform::processMemory().privateBytes); };
     const std::string notXml(kMaxMessageBytes, 'x');
     const int64_t before = privateBytes();
     for (int i = 0; i < 1000; ++i) EXPECT_FALSE(parseXml(notXml));
@@ -327,6 +316,7 @@ TEST(UpnpMessages, ReadsTimesAsTheyAreWritten) {
     EXPECT_EQ(formatDuration(3661000), "1:01:01");
 }
 
+#if defined(_WIN32)
 TEST(FirewallTest, TheRuleIsForThisProgramOnPrivateNetworksOnly) {
     const auto arguments = camel::platform::firewallRuleArguments(L"C:\\Program Files\\Camel\\CamelPlayer.exe");
     EXPECT_NE(arguments.find("dir=in"), std::string::npos);
@@ -360,6 +350,7 @@ TEST(FirewallTest, NetshIsStartedFromTheSystemDirectory) {
     EXPECT_EQ(camel::platform::firewallTool(), std::filesystem::path(system, system + length) / L"netsh.exe");
     EXPECT_EQ(GetFileAttributesW(camel::platform::firewallTool().c_str()) & FILE_ATTRIBUTE_DIRECTORY, 0U) << "it is there";
 }
+#endif
 
 TEST(PlayerFollowerTest, FollowsThePlayersOwnPausePlayAndStop) {
     PlayerFollower follower;
@@ -599,12 +590,14 @@ TEST(PlayerFollowerTest, BeforeAnythingIsExpectedNoTrackIsATakeover) {
 }
 
 // More adapters than the first guess has room for, as Hyper-V switches and VPNs add, still give every address.
+#if defined(_WIN32)
 TEST(LocalAddressesTest, AListLongerThanTheFirstGuessIsReadWhole) {
     const auto addresses = camel::platform::localAddresses();
     ASSERT_FALSE(addresses.empty()) << "this machine has no adapter up";
     const auto fromSmall = camel::platform::adapterAddresses(64);
     EXPECT_EQ(fromSmall, addresses);
 }
+#endif
 
 TEST(PlayerFinderTest, FindsAPlayerThroughSsdpAndKnowsItsKind) {
     FakeRenderer renderer(RendererKind::UpnpAv);
@@ -708,16 +701,12 @@ TEST(PlayerFinderTest, ADescriptionWithAnotherUdnIsNotBelieved) {
     FakeRenderer renderer(RendererKind::UpnpAv, "uuid:real");
     renderer.goQuiet();
     PlayerFinder finder(optionsFor(renderer, 60s), {});
-    const SOCKET out = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    sockaddr_in target{};
-    target.sin_family = AF_INET;
-    target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    target.sin_port = htons(finder.notifyPort());
+    const camel::platform::Socket out = camel::platform::openUdp();
     const std::string text = "NOTIFY * HTTP/1.1\r\nNT: urn:schemas-upnp-org:device:MediaRenderer:1\r\nNTS: ssdp:alive\r\nUSN: "
                              "uuid:forged::x\r\nLOCATION: " +
                              renderer.location() + "\r\n\r\n";
-    sendto(out, text.data(), int(text.size()), 0, reinterpret_cast<sockaddr*>(&target), sizeof(target));
-    closesocket(out);
+    camel::platform::sendTo(out, text, {camel::platform::kLoopbackAddress, finder.notifyPort()});
+    camel::platform::closeSocket(out);
     ASSERT_TRUE(waitFor([&] { return !renderer.requests().empty(); }));
     std::this_thread::sleep_for(100ms);
     EXPECT_TRUE(finder.players().empty());
@@ -730,16 +719,12 @@ TEST(PlayerFinderTest, AnAnswerUnderAnotherUdnOfTheSameDescriptionDoesNotHideIt)
     renderer.goQuiet();
     PlayerFinder finder(optionsFor(renderer, 60s), {});
     const auto notify = [&](const std::string& udn) {
-        const SOCKET out = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in target{};
-        target.sin_family = AF_INET;
-        target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        target.sin_port = htons(finder.notifyPort());
+        const camel::platform::Socket out = camel::platform::openUdp();
         const std::string text = "NOTIFY * HTTP/1.1\r\nNT: urn:schemas-upnp-org:device:MediaRenderer:1\r\nNTS: "
                                  "ssdp:alive\r\nUSN: " +
                                  udn + "::x\r\nLOCATION: " + renderer.location() + "\r\n\r\n";
-        sendto(out, text.data(), int(text.size()), 0, reinterpret_cast<sockaddr*>(&target), sizeof(target));
-        closesocket(out);
+        camel::platform::sendTo(out, text, {camel::platform::kLoopbackAddress, finder.notifyPort()});
+        camel::platform::closeSocket(out);
     };
     notify("uuid:root");
     ASSERT_TRUE(waitFor([&] { return !renderer.requests().empty(); }));
@@ -795,6 +780,7 @@ TEST(PlayerLinkTest, FollowsAnEventSentInChunks) {
 }
 
 // A NOTIFY with the subscription's SID from another host on the network is not taken for the player's own.
+#if defined(_WIN32)
 TEST(PlayerLinkTest, AnEventFromAnotherHostIsNotTaken) {
     FakeRenderer renderer(RendererKind::UpnpAv);
     renderer.set("track", "http://camel/a");
@@ -811,6 +797,7 @@ TEST(PlayerLinkTest, AnEventFromAnotherHostIsNotTaken) {
     renderer.emitLastChange(R"(<TransportState val="PAUSED_PLAYBACK"/>)");
     EXPECT_TRUE(events->waitFor(PlayerEventKind::Paused));
 }
+#endif
 
 TEST(PlayerLinkTest, FollowsASeekFromThePlayersRemoteThroughThePoll) {
     FakeRenderer renderer(RendererKind::UpnpAv);

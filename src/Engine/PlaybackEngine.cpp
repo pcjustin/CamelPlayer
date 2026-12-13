@@ -1407,7 +1407,8 @@ private:
                                     src.sampleRate, src.bitsPerSample, src.channels)
                          : snprintf(msg, sizeof msg, "%u Hz / %u-bit / %u ch has no bit-perfect format on this device%s",
                                     src.sampleRate, src.bitsPerSample, src.channels, hint);
-            if (length < 0 || size_t(length) >= sizeof msg) strcpy_s(msg, "No bit-perfect format available on this device");
+            if (length < 0 || size_t(length) >= sizeof msg)
+                snprintf(msg, sizeof msg, "No bit-perfect format available on this device");
             // A driver that takes several formats and starts none, as Chord's ASIO driver does while WASAPI or Kernel
             // Streaming holds its DAC (docs/Task-breakdown.md MZ-R00), is held by something else.
             if (refusedAtStart_ >= 2) {
@@ -2027,40 +2028,41 @@ PlaybackEngine::~PlaybackEngine() = default;
 void PlaybackEngine::openAndPlay(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb,
                                  bool afterEnd) {
     auto fileCopy = std::make_shared<std::filesystem::path>(file);
-    impl_->post([this, fileCopy, decoder, gainDb, afterEnd] { impl_->openAndPlay(*fileCopy, decoder, gainDb, afterEnd); });
+    impl_->post(
+        [impl = impl_.get(), fileCopy, decoder, gainDb, afterEnd] { impl->openAndPlay(*fileCopy, decoder, gainDb, afterEnd); });
 }
 void PlaybackEngine::crossfadeTo(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb) {
     auto fileCopy = std::make_shared<std::filesystem::path>(file);
-    impl_->post([this, fileCopy, decoder, gainDb] { impl_->crossfadeTo(*fileCopy, decoder, gainDb); });
+    impl_->post([impl = impl_.get(), fileCopy, decoder, gainDb] { impl->crossfadeTo(*fileCopy, decoder, gainDb); });
 }
 void PlaybackEngine::load(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb) {
     auto fileCopy = std::make_shared<std::filesystem::path>(file);
-    impl_->post([this, fileCopy, decoder, gainDb] { impl_->load(*fileCopy, decoder, gainDb); });
+    impl_->post([impl = impl_.get(), fileCopy, decoder, gainDb] { impl->load(*fileCopy, decoder, gainDb); });
 }
 void PlaybackEngine::play() {
-    impl_->post([this] { impl_->play(); });
+    impl_->post([impl = impl_.get()] { impl->play(); });
 }
 void PlaybackEngine::pause() {
-    impl_->post([this] { impl_->pause(); });
+    impl_->post([impl = impl_.get()] { impl->pause(); });
 }
 void PlaybackEngine::togglePause() {
-    impl_->post([this] {
+    impl_->post([impl = impl_.get()] {
         // Waiting for the buffer counts as playing: the button that pauses stops the wait.
-        if (const auto s = impl_->snapshot(); s.state == PlayState::Playing || s.bufferingSeconds)
-            impl_->pause();
+        if (const auto s = impl->snapshot(); s.state == PlayState::Playing || s.bufferingSeconds)
+            impl->pause();
         else
-            impl_->play();
+            impl->play();
     });
 }
 void PlaybackEngine::stop() {
-    impl_->post([this] { impl_->stop(); });
+    impl_->post([impl = impl_.get()] { impl->stop(); });
 }
 void PlaybackEngine::seek(uint64_t frame) {
-    impl_->post([this, frame] { impl_->seek(frame); });
+    impl_->post([impl = impl_.get(), frame] { impl->seek(frame); });
 }
 void PlaybackEngine::applySettings(const Settings& s) {
     auto settingsCopy = std::make_shared<Settings>(s);
-    impl_->post([this, settingsCopy] { impl_->applySettings(*settingsCopy); });
+    impl_->post([impl = impl_.get(), settingsCopy] { impl->applySettings(*settingsCopy); });
 }
 bool PlaybackEngine::showControlPanel() {
     return impl_->call<bool>([this] { return impl_->showControlPanel(); });

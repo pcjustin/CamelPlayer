@@ -5,9 +5,6 @@
 // AirPlay receivers on 127.0.0.1: one mDNS responder answering for all of them, and for each an RTSP port that answers
 // what a test says and records what it was asked, with UDP ports that keep what arrives (docs/Plan.md §5.10).
 #pragma once
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -21,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "Common/platform/Sockets.h"
 #include "Server/Network/Pairing.h"
 #include "Server/Network/Plist.h"
 
@@ -56,15 +54,10 @@ inline std::string pcmOfAlac(const std::string& alac) {
 class FakeRtsp {
 public:
     FakeRtsp() {
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
-        listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        sockaddr_in address = loopback();
-        ::bind(listener_, reinterpret_cast<sockaddr*>(&address), sizeof(address));
-        listen(listener_, 8);
-        int length = sizeof(address);
-        getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &length);
-        port_ = ntohs(address.sin_port);
+        listener_ = camel::platform::openTcp();
+        camel::platform::bindTo(listener_, loopback());
+        camel::platform::listenAt(listener_, 8);
+        port_ = camel::platform::boundTo(listener_).value_or(camel::platform::Endpoint{}).port;
         audio_ = boundUdp(audioPort_);
         control_ = boundUdp(controlPort_);
         timing_ = boundUdp(timingPort_);
@@ -74,18 +67,17 @@ public:
         timingThread_ = std::thread([this] { receiveInto(timing_, timingReplies_); });
     }
     ~FakeRtsp() {
-        closesocket(listener_);
+        camel::platform::closeSocket(listener_);
         takeOver();
-        closesocket(audio_);
-        closesocket(control_);
-        closesocket(timing_);
+        camel::platform::closeSocket(audio_);
+        camel::platform::closeSocket(control_);
+        camel::platform::closeSocket(timing_);
         thread_.join();
         audioThread_.join();
         controlThread_.join();
         timingThread_.join();
-        if (events_ != INVALID_SOCKET) closesocket(events_);
-        for (const SOCKET client : eventClients_) closesocket(client);
-        WSACleanup();
+        if (events_ != camel::platform::kNoSocket) camel::platform::closeSocket(events_);
+        for (const camel::platform::Socket client : eventClients_) camel::platform::closeSocket(client);
     }
     FakeRtsp(const FakeRtsp&) = delete;
     FakeRtsp& operator=(const FakeRtsp&) = delete;
@@ -163,27 +155,23 @@ public:
             "\r\nContent-Type: application/x-apple-binary-plist\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" +
             body;
         const std::string sealed = events_channel_->seal(request);
-        return send(eventClients_.back(), sealed.data(), int(sealed.size()), 0) == int(sealed.size());
+        return camel::platform::sendSome(eventClients_.back(), sealed) == int(sealed.size());
     }
     // Sends a reply on the event channel, which the sender does not answer. False before a command opened the channel.
     bool sendEventReply() {
         std::scoped_lock lock(mutex_);
         if (eventClients_.empty() || !events_channel_) return false;
         const std::string sealed = events_channel_->seal("RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: 0\r\n\r\n");
-        return send(eventClients_.back(), sealed.data(), int(sealed.size()), 0) == int(sealed.size());
+        return camel::platform::sendSome(eventClients_.back(), sealed) == int(sealed.size());
     }
     // The sender's answers on the event channel that said 200.
     int eventAnswers() {
         std::scoped_lock lock(mutex_);
         if (eventClients_.empty() || !events_channel_) return 0;
         for (;;) {
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(eventClients_.back(), &readable);
-            const timeval now{0, 0};
-            if (select(0, &readable, nullptr, nullptr, &now) <= 0) break;
+            if (!camel::platform::readableWithin(eventClients_.back(), std::chrono::microseconds::zero())) break;
             char buffer[2048];
-            const int got = recv(eventClients_.back(), buffer, sizeof(buffer), 0);
+            const int got = camel::platform::receiveSome(eventClients_.back(), buffer, sizeof(buffer));
             if (got <= 0) break;
             eventsSealed_.append(buffer, size_t(got));
             if (const auto opened = events_channel_->open(eventsSealed_)) eventsPlain_ += *opened;
@@ -199,47 +187,37 @@ public:
     }
 
     void askTiming(const std::string& request) const {
-        sockaddr_in target = loopback();
-        target.sin_port = htons(senderTiming_ ? senderTiming_.load() : portAfter("timing_port="));
-        sendto(timing_, request.data(), int(request.size()), 0, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+        camel::platform::sendTo(timing_, request, loopback(senderTiming_ ? senderTiming_.load() : portAfter("timing_port=")));
     }
     void askResend(uint16_t sequence, uint16_t count) const {
         std::string request("\x80\xD5\x00\x01", 4);
         request += {char(sequence >> 8), char(sequence & 0xFF), char(count >> 8), char(count & 0xFF)};
-        sockaddr_in target = loopback();
-        target.sin_port = htons(senderControl_ ? senderControl_.load() : portAfter("control_port="));
-        sendto(control_, request.data(), int(request.size()), 0, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+        camel::platform::sendTo(control_, request, loopback(senderControl_ ? senderControl_.load() : portAfter("control_port=")));
     }
 
     // As another machine on the network would, from `address`: the packets that came back to it within `wait`.
     size_t askResendFrom(const char* address, uint16_t sequence, uint16_t count, std::chrono::milliseconds wait) const {
-        const SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in from{};
-        from.sin_family = AF_INET;
-        inet_pton(AF_INET, address, &from.sin_addr);
-        ::bind(udp, reinterpret_cast<sockaddr*>(&from), sizeof(from));
-        const DWORD timeout = 50;
-        setsockopt(udp, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+        const camel::platform::Socket udp = camel::platform::openUdp();
+        camel::platform::bindTo(udp, {camel::platform::ipv4FromText(address).value_or(camel::platform::kAnyAddress), 0});
+        camel::platform::setReceiveTimeout(udp, std::chrono::milliseconds(50));
         std::string request("\x80\xD5\x00\x01", 4);
         request += {char(sequence >> 8), char(sequence & 0xFF), char(count >> 8), char(count & 0xFF)};
-        sockaddr_in target = loopback();
-        target.sin_port = htons(portAfter("control_port="));
-        sendto(udp, request.data(), int(request.size()), 0, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+        camel::platform::sendTo(udp, request, loopback(portAfter("control_port=")));
         size_t answers = 0;
         char buffer[2048];
         const auto until = std::chrono::steady_clock::now() + wait;
         while (std::chrono::steady_clock::now() < until)
-            if (recv(udp, buffer, sizeof(buffer), 0) > 0) ++answers;
-        closesocket(udp);
+            if (camel::platform::receiveSome(udp, buffer, sizeof(buffer)) > 0) ++answers;
+        camel::platform::closeSocket(udp);
         return answers;
     }
 
     // Another sender takes the receiver, which closes the connection.
     void takeOver() {
-        const SOCKET client = client_.exchange(INVALID_SOCKET);
-        if (client != INVALID_SOCKET) {
-            shutdown(client, SD_BOTH);
-            closesocket(client);
+        const camel::platform::Socket client = client_.exchange(camel::platform::kNoSocket);
+        if (client != camel::platform::kNoSocket) {
+            camel::platform::endBothWays(client);
+            camel::platform::closeSocket(client);
         }
     }
     void stopAnswering() { silent_ = true; }
@@ -285,20 +263,12 @@ public:
     }
 
 private:
-    static sockaddr_in loopback() {
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        return address;
-    }
+    static camel::platform::Endpoint loopback(uint16_t port = 0) { return {camel::platform::kLoopbackAddress, port}; }
 
-    static SOCKET boundUdp(uint16_t& port) {
-        const SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in address = loopback();
-        ::bind(udp, reinterpret_cast<sockaddr*>(&address), sizeof(address));
-        int length = sizeof(address);
-        getsockname(udp, reinterpret_cast<sockaddr*>(&address), &length);
-        port = ntohs(address.sin_port);
+    static camel::platform::Socket boundUdp(uint16_t& port) {
+        const camel::platform::Socket udp = camel::platform::openUdp();
+        camel::platform::bindTo(udp, loopback());
+        port = camel::platform::boundTo(udp).value_or(camel::platform::Endpoint{}).port;
         return udp;
     }
 
@@ -313,7 +283,7 @@ private:
     void receiveAudio() {
         char buffer[2048];
         for (;;) {
-            const int got = recv(audio_, buffer, sizeof(buffer), 0);
+            const int got = camel::platform::receiveSome(audio_, buffer, sizeof(buffer));
             if (got <= 0) return;
             const auto byte = [&](int at) { return uint32_t(uint8_t(buffer[at])); };
             FakeRtp packet;
@@ -358,14 +328,11 @@ private:
             answer.set("streams", Plist::array({ports}));
         } else {
             if (const Plist* port = setup->find("timingPort")) senderTiming_ = uint16_t(port->integer);
-            if (events_ == INVALID_SOCKET) {
-                events_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-                sockaddr_in address = loopback();
-                ::bind(events_, reinterpret_cast<sockaddr*>(&address), sizeof(address));
-                listen(events_, 4);
-                int length = sizeof(address);
-                getsockname(events_, reinterpret_cast<sockaddr*>(&address), &length);
-                eventsPort_ = ntohs(address.sin_port);
+            if (events_ == camel::platform::kNoSocket) {
+                events_ = camel::platform::openTcp();
+                camel::platform::bindTo(events_, loopback());
+                camel::platform::listenAt(events_, 4);
+                eventsPort_ = camel::platform::boundTo(events_).value_or(camel::platform::Endpoint{}).port;
             }
             answer.set("eventPort", Plist::of(int64_t{eventsPort_})).set("timingPort", Plist::of(0));
         }
@@ -374,14 +341,10 @@ private:
 
     // Whether the sender connected to the event channel, without taking the connection.
     void watchEvents() {
-        if (events_ == INVALID_SOCKET) return;
-        fd_set readable;
-        FD_ZERO(&readable);
-        FD_SET(events_, &readable);
-        const timeval now{0, 0};
-        if (select(0, &readable, nullptr, nullptr, &now) > 0) {
-            const SOCKET accepted = accept(events_, nullptr, nullptr);
-            if (accepted != INVALID_SOCKET) {
+        if (events_ == camel::platform::kNoSocket) return;
+        if (camel::platform::readableWithin(events_, std::chrono::microseconds::zero())) {
+            const camel::platform::Socket accepted = camel::platform::acceptFrom(events_);
+            if (accepted != camel::platform::kNoSocket) {
                 ++eventsAccepted_;
                 std::scoped_lock lock(mutex_);
                 eventClients_.push_back(accepted);
@@ -389,10 +352,10 @@ private:
         }
     }
 
-    void receiveInto(SOCKET udp, std::vector<std::string>& into) {
+    void receiveInto(camel::platform::Socket udp, std::vector<std::string>& into) {
         char buffer[2048];
         for (;;) {
-            const int got = recv(udp, buffer, sizeof(buffer), 0);
+            const int got = camel::platform::receiveSome(udp, buffer, sizeof(buffer));
             if (got <= 0) return;
             std::scoped_lock lock(mutex_);
             into.emplace_back(buffer, size_t(got));
@@ -401,28 +364,24 @@ private:
 
     // Closes a connection that waits while another is served, as the DMP-A6 does with a second session.
     void dropWaiting() {
-        fd_set readable;
-        FD_ZERO(&readable);
-        FD_SET(listener_, &readable);
-        const timeval now{0, 0};
-        if (select(0, &readable, nullptr, nullptr, &now) <= 0) return;
-        const SOCKET other = accept(listener_, nullptr, nullptr);
-        if (other == INVALID_SOCKET) return;
+        if (!camel::platform::readableWithin(listener_, std::chrono::microseconds::zero())) return;
+        const camel::platform::Socket other = camel::platform::acceptFrom(listener_);
+        if (other == camel::platform::kNoSocket) return;
         ++dropped_;
-        closesocket(other);
+        camel::platform::closeSocket(other);
     }
 
     void serve() {
         std::vector<char> buffer(65536);
         for (;;) {
-            const SOCKET client = accept(listener_, nullptr, nullptr);
-            if (client == INVALID_SOCKET) return;
+            const camel::platform::Socket client = camel::platform::acceptFrom(listener_);
+            if (client == camel::platform::kNoSocket) return;
             client_ = client;
             std::string received, sealed;
             channel_.reset();
             for (;;) {
                 if (dropOthers_) dropWaiting();
-                const int got = recv(client, buffer.data(), int(buffer.size()), 0);
+                const int got = camel::platform::receiveSome(client, buffer.data(), buffer.size());
                 if (got <= 0) break;
                 if (channel_) {
                     sealed.append(buffer.data(), size_t(got));
@@ -435,8 +394,8 @@ private:
                 while (answerOne(client, received)) {
                 }
             }
-            SOCKET expected = client;
-            if (client_.compare_exchange_strong(expected, INVALID_SOCKET)) closesocket(client);
+            camel::platform::Socket expected = client;
+            if (client_.compare_exchange_strong(expected, camel::platform::kNoSocket)) camel::platform::closeSocket(client);
         }
     }
 
@@ -452,7 +411,7 @@ private:
         return !timingReplies().empty();
     }
 
-    bool answerOne(SOCKET client, std::string& received) {
+    bool answerOne(camel::platform::Socket client, std::string& received) {
         const size_t headEnd = received.find("\r\n\r\n");
         if (headEnd == std::string::npos) return false;
         size_t bodyBytes = 0;
@@ -519,12 +478,12 @@ private:
         return true;
     }
 
-    void sendOut(SOCKET client, const std::string& reply) {
+    void sendOut(camel::platform::Socket client, const std::string& reply) {
         const std::string out = channel_ ? channel_->seal(reply) : reply;
-        send(client, out.data(), int(out.size()), 0);
+        camel::platform::sendSome(client, out);
     }
 
-    void sendTlv(SOCKET client, std::string reply, const std::string& answer) {
+    void sendTlv(camel::platform::Socket client, std::string reply, const std::string& answer) {
         reply +=
             "Content-Type: application/octet-stream\r\nContent-Length: " + std::to_string(answer.size()) + "\r\n\r\n" + answer;
         sendOut(client, reply);
@@ -533,7 +492,7 @@ private:
     static std::string nonceOf(const char* name) { return std::string(4, '\0') + name; }
 
     // The receiver's side of pair-setup, transient or with a code, with the code it was given.
-    void pairSetup(SOCKET client, const std::string& reply, const std::string& body) {
+    void pairSetup(camel::platform::Socket client, const std::string& reply, const std::string& body) {
         namespace ap = camel::server::airplay;
         auto items = ap::parseTlv(body);
         std::string pin;
@@ -588,7 +547,7 @@ private:
     }
 
     // The receiver's side of pair-verify, for a sender paired with keys.
-    void pairVerify(SOCKET client, const std::string& reply, const std::string& body) {
+    void pairVerify(camel::platform::Socket client, const std::string& reply, const std::string& body) {
         namespace ap = camel::server::airplay;
         auto items = ap::parseTlv(body);
         if (items[6] == "\x01") {
@@ -621,21 +580,22 @@ private:
 
     static constexpr const char* kAccessoryId = "FA:KE:00:00:00:01";
 
-    SOCKET listener_ = INVALID_SOCKET;
-    SOCKET audio_ = INVALID_SOCKET;
-    SOCKET control_ = INVALID_SOCKET;
-    SOCKET timing_ = INVALID_SOCKET;
-    std::atomic<SOCKET> client_ = INVALID_SOCKET;
+    camel::platform::SocketsInUse sockets_;
+    camel::platform::Socket listener_ = camel::platform::kNoSocket;
+    camel::platform::Socket audio_ = camel::platform::kNoSocket;
+    camel::platform::Socket control_ = camel::platform::kNoSocket;
+    camel::platform::Socket timing_ = camel::platform::kNoSocket;
+    std::atomic<camel::platform::Socket> client_ = camel::platform::kNoSocket;
     std::atomic<bool> silent_ = false, timeBeforeSetup_ = false, dropOthers_ = false;
     std::atomic<int> askUserMs_ = 0, dropped_ = 0;
     std::vector<camel::server::airplay::Plist> setups_;
     std::string shk_;
     int sealed_ = 0, unopened_ = 0;
     std::atomic<uint16_t> senderControl_ = 0, senderTiming_ = 0;
-    SOCKET events_ = INVALID_SOCKET;
+    camel::platform::Socket events_ = camel::platform::kNoSocket;
     uint16_t eventsPort_ = 0;
     std::atomic<int> eventsAccepted_ = 0;
-    std::vector<SOCKET> eventClients_;
+    std::vector<camel::platform::Socket> eventClients_;
     std::string sessionKey_; // the pairing's, which the event channel's keys derive from
     std::optional<camel::server::airplay::SecureChannel> events_channel_;
     std::string eventsSealed_, eventsPlain_;
@@ -673,43 +633,25 @@ struct FakeReceiverRecord {
 class FakeMdns {
 public:
     FakeMdns() {
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
-        udp_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        ::bind(udp_, reinterpret_cast<sockaddr*>(&address), sizeof(address));
-        int length = sizeof(address);
-        getsockname(udp_, reinterpret_cast<sockaddr*>(&address), &length);
-        port_ = ntohs(address.sin_port);
+        udp_ = camel::platform::openUdp();
+        camel::platform::bindTo(udp_, {camel::platform::kLoopbackAddress, 0});
+        port_ = camel::platform::boundTo(udp_).value_or(camel::platform::Endpoint{}).port;
         thread_ = std::thread([this] { serve(); });
     }
     // A responder in `group` on `port` over the loopback interface, as the Chord Poly: it answers only a query from the
     // group's port, and only to the group.
     FakeMdns(const std::string& group, uint16_t port) : group_(group), port_(port) {
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
-        udp_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        const BOOL reuse = TRUE;
-        setsockopt(udp_, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_port = htons(port);
-        ::bind(udp_, reinterpret_cast<sockaddr*>(&address), sizeof(address));
-        ip_mreq membership{};
-        inet_pton(AF_INET, group.c_str(), &membership.imr_multiaddr);
-        membership.imr_interface.s_addr = htonl(INADDR_LOOPBACK);
-        setsockopt(udp_, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&membership), sizeof(membership));
-        in_addr loopback{};
-        loopback.s_addr = htonl(INADDR_LOOPBACK);
-        setsockopt(udp_, IPPROTO_IP, IP_MULTICAST_IF, reinterpret_cast<const char*>(&loopback), sizeof(loopback));
+        udp_ = camel::platform::openUdp();
+        camel::platform::sharePort(udp_);
+        camel::platform::bindTo(udp_, {camel::platform::kAnyAddress, port});
+        camel::platform::joinGroup(udp_, camel::platform::ipv4FromText(group).value_or(camel::platform::kAnyAddress),
+                                   camel::platform::kLoopbackAddress);
+        camel::platform::multicastThrough(udp_, camel::platform::kLoopbackAddress);
         thread_ = std::thread([this] { serve(); });
     }
     ~FakeMdns() {
-        closesocket(udp_);
+        camel::platform::closeSocket(udp_);
         thread_.join();
-        WSACleanup();
     }
     FakeMdns(const FakeMdns&) = delete;
     FakeMdns& operator=(const FakeMdns&) = delete;
@@ -774,9 +716,8 @@ private:
     }
     static std::string srv(uint16_t port, const std::string& host) { return u16(0) + u16(0) + u16(port) + name({host, "local"}); }
     static std::string addressBytes(const std::string& address) {
-        in_addr parsed{};
-        inet_pton(AF_INET, address.c_str(), &parsed);
-        return std::string(reinterpret_cast<const char*>(&parsed), 4);
+        const uint32_t bits = camel::platform::ipv4FromText(address).value_or(camel::platform::kAnyAddress).bits;
+        return {char(bits >> 24), char(bits >> 16 & 0xFF), char(bits >> 8 & 0xFF), char(bits & 0xFF)};
     }
     static void details(Records& out, const FakeReceiverRecord& r, size_t turn) {
         const std::string raop = r.deviceId + "@" + r.name;
@@ -795,9 +736,8 @@ private:
     void serve() {
         for (;;) {
             char buffer[2048];
-            sockaddr_in from{};
-            int length = sizeof(from);
-            const int got = recvfrom(udp_, buffer, sizeof(buffer), 0, reinterpret_cast<sockaddr*>(&from), &length);
+            camel::platform::Endpoint from;
+            const int got = camel::platform::receiveFrom(udp_, buffer, sizeof(buffer), from);
             if (got <= 0) return;
             const std::string query(buffer, size_t(got));
             Records answers;
@@ -814,20 +754,18 @@ private:
             std::string reply = u16(0) + u16(0x8400) + u16(0) + u16(int(answers.size())) + u16(0) + u16(0);
             for (const auto& answer : answers) reply += answer;
             if (group_.empty()) {
-                sendto(udp_, reply.data(), int(reply.size()), 0, reinterpret_cast<sockaddr*>(&from), sizeof(from));
+                camel::platform::sendTo(udp_, reply, from);
                 continue;
             }
             // Its own answers come back through the group; only a question is answered, and only from the group's port.
-            if (ntohs(from.sin_port) != port_ || query.size() < 12 || (uint8_t(query[2]) & 0x80)) continue;
-            sockaddr_in to{};
-            to.sin_family = AF_INET;
-            to.sin_port = htons(port_);
-            inet_pton(AF_INET, group_.c_str(), &to.sin_addr);
-            sendto(udp_, reply.data(), int(reply.size()), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to));
+            if (from.port != port_ || query.size() < 12 || (uint8_t(query[2]) & 0x80)) continue;
+            camel::platform::sendTo(udp_, reply,
+                                    {camel::platform::ipv4FromText(group_).value_or(camel::platform::kAnyAddress), port_});
         }
     }
 
-    SOCKET udp_ = INVALID_SOCKET;
+    camel::platform::SocketsInUse sockets_;
+    camel::platform::Socket udp_ = camel::platform::kNoSocket;
     std::string group_; // empty: answers each query to its own port
     uint16_t port_ = 0;
     std::mutex mutex_;

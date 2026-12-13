@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Server/Network/HQPlayerVolume.h"
+#include "Common/util/DecimalNumber.h"
 
 #include <algorithm>
 #include <atomic>
@@ -28,7 +29,8 @@ constexpr double kSameDb = 0.05;
 double attribute(const upnp::XmlNode& node, const char* name) {
     const auto found = node.attributes.find(name);
     double value = 0.0;
-    if (found != node.attributes.end()) std::from_chars(found->second.data(), found->second.data() + found->second.size(), value);
+    if (found != node.attributes.end())
+        decimalFromChars(found->second.data(), found->second.data() + found->second.size(), value);
     return value;
 }
 

@@ -5,7 +5,14 @@
 // Discord Rich Presence (docs/Plan.md §8.4) against a stand-in Discord pipe, a stand-in cloudflared and a fake web server.
 #include "FakeHttp.h"
 
+#if defined(_WIN32)
+#include <winsock2.h>
 #include <windows.h>
+#else
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
 
 #include <gtest/gtest.h>
 
@@ -22,7 +29,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Common/platform/LocalPipe.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/TextEncoding.h"
 #include "Common/platform/win/WideText.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Integration/CoverTunnel.h"
@@ -51,9 +60,10 @@ bool waitFor(const std::function<bool()>& condition, std::chrono::milliseconds t
 }
 
 std::string pipePrefix(const char* test) {
-    return R"(\\.\pipe\camel-test-discord-)" + std::to_string(GetCurrentProcessId()) + "-" + test + "-";
+    return platform::localPipeName("camel-test-discord-" + std::to_string(platform::processId()) + "-" + test + "-");
 }
 
+#if defined(_WIN32)
 // One Discord session on <prefix>0: READY after the handshake, and an answer to every command with its nonce.
 class FakeDiscord {
 public:
@@ -135,6 +145,88 @@ private:
     std::vector<std::pair<uint32_t, json>> frames_;
     std::thread thread_;
 };
+#else
+// One Discord session on <prefix>0: READY after the handshake, and an answer to every command with its nonce.
+class FakeDiscord {
+public:
+    explicit FakeDiscord(const std::string& prefix) : path_(prefix + "0") {
+        sockaddr_un address{};
+        address.sun_family = AF_UNIX;
+        path_.copy(address.sun_path, sizeof(address.sun_path) - 1);
+        unlink(path_.c_str());
+        listener_ = socket(AF_UNIX, SOCK_STREAM, 0);
+        EXPECT_EQ(bind(listener_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)), 0);
+        listen(listener_, 1);
+        thread_ = std::thread([this] { serve(); });
+    }
+    ~FakeDiscord() {
+        close(listener_);
+        thread_.join();
+        unlink(path_.c_str());
+    }
+    FakeDiscord(const FakeDiscord&) = delete;
+    FakeDiscord& operator=(const FakeDiscord&) = delete;
+
+    std::vector<std::pair<uint32_t, json>> frames() const {
+        std::lock_guard lock(mutex_);
+        return frames_;
+    }
+    // The activities of the SET_ACTIVITY commands so far; null for a cleared one.
+    std::vector<json> activities() const {
+        std::vector<json> result;
+        for (const auto& [op, body] : frames())
+            if (op == 1 && body.value("cmd", "") == "SET_ACTIVITY")
+                result.push_back(body["args"].contains("activity") ? body["args"]["activity"] : json());
+        return result;
+    }
+
+private:
+    void serve() {
+        client_ = accept(listener_, nullptr, nullptr);
+        if (client_ < 0) return;
+        const int on = 1;
+        setsockopt(client_, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+        for (;;) {
+            uint32_t header[2]{};
+            if (!read(reinterpret_cast<char*>(header), sizeof(header))) break;
+            std::string payload(header[1], '\0');
+            if (!read(payload.data(), header[1])) break;
+            const auto body = json::parse(payload, nullptr, false);
+            {
+                std::lock_guard lock(mutex_);
+                frames_.emplace_back(header[0], body);
+            }
+            if (header[0] == 0)
+                reply({{"cmd", "DISPATCH"}, {"evt", "READY"}, {"data", {{"v", 1}}}});
+            else if (header[0] == 1)
+                reply({{"cmd", body["cmd"]}, {"evt", nullptr}, {"nonce", body["nonce"]}, {"data", json::object()}});
+        }
+        close(client_);
+    }
+    bool read(char* data, size_t size) const {
+        while (size > 0) {
+            const auto got = recv(client_, data, size, 0);
+            if (got <= 0) return false;
+            data += got;
+            size -= size_t(got);
+        }
+        return true;
+    }
+    void reply(const json& body) const {
+        const std::string payload = body.dump();
+        uint32_t header[2] = {1, uint32_t(payload.size())};
+        std::string frame(reinterpret_cast<const char*>(header), sizeof(header));
+        frame += payload;
+        send(client_, frame.data(), frame.size(), 0);
+    }
+
+    std::string path_;
+    int listener_ = -1, client_ = -1;
+    mutable std::mutex mutex_;
+    std::vector<std::pair<uint32_t, json>> frames_;
+    std::thread thread_;
+};
+#endif
 
 DiscordClient::Options fastOptions(const char* test) {
     DiscordClient::Options options;
@@ -159,11 +251,13 @@ DiscordActivity sampleActivity() {
     return activity;
 }
 
+#if defined(_WIN32)
 std::filesystem::path systemFile(const wchar_t* name) {
     wchar_t folder[MAX_PATH]{};
     GetSystemDirectoryW(folder, MAX_PATH);
     return std::filesystem::path(folder) / name;
 }
+#endif
 
 } // namespace
 
@@ -171,13 +265,13 @@ TEST(DiscordPresence, TextsStayWithinDiscordsLimits) {
     EXPECT_EQ(discordText(""), "");
     EXPECT_EQ(discordText("A"), "A ");
     EXPECT_EQ(discordText("Ab"), "Ab");
-    EXPECT_EQ(toWide(discordText(std::string(200, 'x'))).size(), 128u);
+    EXPECT_EQ(platform::utf16FromUtf8(discordText(std::string(200, 'x'))).size(), 128u);
     // A character outside the BMP is never cut in half.
     std::string emoji;
     for (int i = 0; i < 70; ++i) emoji += "\xF0\x9F\x8E\xB5";
-    const auto cut = toWide(discordText(emoji));
+    const auto cut = platform::utf16FromUtf8(discordText(emoji));
     EXPECT_EQ(cut.size(), 128u);
-    EXPECT_FALSE(IS_HIGH_SURROGATE(cut.back()));
+    EXPECT_FALSE(cut.back() >= 0xD800 && cut.back() <= 0xDBFF);
 }
 
 TEST(DiscordPresence, ActivityListensWithTheTitleInTheFriendsList) {
@@ -307,6 +401,7 @@ TEST(DiscordPresence, ClientWaitsForDiscordToStart) {
 
 // Covers turned off and on again while the same track plays: its cover is loaded again and shown, rather than the
 // text waiting out the cover's time and going without it.
+#if defined(_WIN32)
 TEST(DiscordPresence, TheCoverComesBackWhenCoversAreTurnedOffAndOn) {
     FakeDiscord discord(pipePrefix("cover-again"));
     const auto cmd = systemFile(L"cmd.exe");
@@ -357,8 +452,10 @@ TEST(DiscordPresence, TheCoverComesBackWhenCoversAreTurnedOffAndOn) {
         std::chrono::seconds(8)));
     EXPECT_EQ(loads, 2);
 }
+#endif
 
 // A Discord that takes the handshake and never answers it does not hold up closing for the handshake's wait.
+#if defined(_WIN32)
 TEST(DiscordPresence, ClosingDoesNotWaitForADiscordThatNeverAnswers) {
     const auto name = toWide(pipePrefix("silent") + "0");
     const HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1,
@@ -385,9 +482,11 @@ TEST(DiscordPresence, ClosingDoesNotWaitForADiscordThatNeverAnswers) {
     CloseHandle(pipe);
     EXPECT_LT(closing, std::chrono::seconds(1));
 }
+#endif
 
 // A Discord that answers and then stops reading its pipe, frozen, leaves a write waiting once the pipe is full: closing
 // does not wait for it, or CamelPlayer would not end.
+#if defined(_WIN32)
 TEST(DiscordPresence, ClosingDoesNotWaitForADiscordThatStoppedReading) {
     const auto name = toWide(pipePrefix("frozen") + "0");
     const HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 64,
@@ -428,20 +527,19 @@ TEST(DiscordPresence, ClosingDoesNotWaitForADiscordThatStoppedReading) {
     closing.join();
     EXPECT_TRUE(quick) << "closing waited for a Discord that stopped reading";
 }
+#endif
 
 // A download stuck waiting for its server ends as soon as it is cancelled, not when WinHTTP gives up on it.
 TEST(CoverTunnel, ADownloadStuckWaitingEndsWhenCancelled) {
+#if defined(_WIN32)
     WSADATA wsa;
     ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa), 0);
-    const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); // takes connections and never answers
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-    ASSERT_EQ(listen(listener, 4), 0);
-    int size = sizeof(address);
-    getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size);
-    const auto url = "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port)) + "/cloudflared.exe";
+#endif
+    const platform::Socket listener = platform::openTcp(); // takes connections and never answers
+    ASSERT_FALSE(platform::bindTo(listener, {platform::kLoopbackAddress, 0}));
+    ASSERT_TRUE(platform::listenAt(listener, 4));
+    const auto url = "http://127.0.0.1:" + std::to_string(platform::boundTo(listener).value_or(platform::Endpoint{}).port) +
+                     "/cloudflared.exe";
     CancellationToken cancel;
     std::thread canceller([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -451,8 +549,10 @@ TEST(CoverTunnel, ADownloadStuckWaitingEndsWhenCancelled) {
     EXPECT_THROW(http::get(url, "application/octet-stream", cancel, 1 << 20), std::runtime_error);
     const auto took = std::chrono::steady_clock::now() - start;
     canceller.join();
-    closesocket(listener);
+    platform::closeSocket(listener);
+#if defined(_WIN32)
     WSACleanup();
+#endif
     EXPECT_LT(took, std::chrono::seconds(2));
 }
 
@@ -463,6 +563,7 @@ TEST(CoverTunnel, FindsTheQuickTunnelInCloudflaredsOutput) {
     EXPECT_FALSE(quickTunnelUrl("POST https://api.trycloudflare.com/tunnel"));
 }
 
+#if defined(_WIN32)
 TEST(CoverTunnel, ServesTheCoverWhilePlayingAndStopsWhenIdle) {
     const auto cmd = systemFile(L"cmd.exe");
     std::atomic<uint16_t> port{0};
@@ -529,6 +630,7 @@ TEST(CoverTunnel, CloudflaredHoldsNoneOfTheProgramsSockets) {
     EXPECT_FALSE(stillListening) << "cloudflared still holds a listening socket the program closed";
     WSACleanup();
 }
+#endif
 
 TEST(CoverTunnel, DownloadsCloudflaredOnlyWhenItsChecksumMatches) {
     testutil::FakeHttp web;
@@ -571,7 +673,8 @@ TEST(CoverTunnel, DownloadsCloudflaredOnlyWhenItsChecksumMatches) {
 // and its own texts, while the Server's Discord stays as the Server's settings have it.
 TEST(DiscordPresence, AControlPointShowsTheZoneItFollowsOnItsOwnDiscord) {
     const auto dir = testutil::tempDir() / "discord-control-point" /
-                     (std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+                     (std::to_string(platform::processId()) + "-" +
+                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(dir);
     Settings server;
     server.autoplay = false;

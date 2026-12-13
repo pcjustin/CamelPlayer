@@ -2,9 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <gtest/gtest.h>
+#if defined(_WIN32)
 #include <wincodec.h>
 #include <winioctl.h>
 #include <wrl/client.h>
+#endif
 #include <taglib/aifffile.h>
 #include <taglib/dsffile.h>
 #include <taglib/flacfile.h>
@@ -21,6 +23,7 @@
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Playback/LocalServer.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Pictures.h"
 #include "Tools/testaudio/TestAudio.h"
 #include "DsdFixture.h"
 #include "LameFixture.h"
@@ -53,6 +56,7 @@ void save(const Path& file, const ArtworkCandidate& image) {
     std::ofstream output(file, std::ios::binary);
     output.write(reinterpret_cast<const char*>(image.bytes.data()), std::streamsize(image.bytes.size()));
 }
+#if defined(_WIN32)
 std::pair<unsigned, unsigned> dimensions(const Path& file) {
     using Microsoft::WRL::ComPtr;
     const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -113,6 +117,16 @@ void embedPicture(const Path& file, const ArtworkCandidate& image) {
     tags.addPicture(picture);
     tags.save();
 }
+#else
+std::pair<unsigned, unsigned> dimensions(const Path& file) {
+    std::ifstream in(file, std::ios::binary);
+    const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+    const auto picture = camel::platform::Picture::ofFileBytes(bytes);
+    if (!picture) return {};
+    const auto size = picture->size();
+    return {size.width, size.height};
+}
+#endif
 
 class ArtworkCacheTest : public testing::Test {
 protected:
@@ -664,6 +678,7 @@ TEST(ArtworkCacheWarmer, TheWarmerStopsForACoverBeingAskedFor) {
     EXPECT_TRUE(cache.get(&store, {ArtworkKind::Album, last}));
 }
 
+#if defined(_WIN32)
 // A track's cover read from a storage that holds the read up holds up no other cover.
 TEST(ArtworkCacheHang, ACoverReadThatHangsHoldsUpNoOtherCover) {
     using namespace std::chrono_literals;
@@ -691,3 +706,4 @@ TEST(ArtworkCacheHang, ACoverReadThatHangsHoldsUpNoOtherCover) {
     EXPECT_TRUE(second.get());
     EXPECT_TRUE(hanging.get());
 }
+#endif

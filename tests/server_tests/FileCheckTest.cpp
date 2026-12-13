@@ -33,7 +33,7 @@ std::string bytesOf(const fs::path& file) {
 class FileCheckTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        dir = fs::temp_directory_path() / ("camel_file_check_" + std::to_string(GetCurrentProcessId()) + "_" +
+        dir = fs::temp_directory_path() / ("camel_file_check_" + std::to_string(camel::platform::processId()) + "_" +
                                            ::testing::UnitTest::GetInstance()->current_test_info()->name());
         fs::remove_all(dir);
         fs::create_directories(dir / "music");

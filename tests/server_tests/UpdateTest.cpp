@@ -6,8 +6,10 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <cstdlib>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <thread>
 
 #include "Common/platform/Paths.h"
@@ -15,7 +17,9 @@
 #include "Server/Support/Updates.h"
 #include "Server/Support/ZipWriter.h"
 #include "TestUtil.h"
+#if defined(_WIN32)
 #include "Updater/Install.h"
+#endif
 #include "Updater/UpdateFiles.h"
 
 using namespace camel::server;
@@ -36,6 +40,7 @@ std::string readText(const fs::path& file) {
 using FakeGitHub = testutil::FakeHttp;
 
 // Points the update check at `server` and the temp folder into build\testtmp for one test.
+#if defined(_WIN32)
 class Redirected {
 public:
     Redirected(const FakeGitHub& server, const fs::path& temp) {
@@ -55,6 +60,29 @@ public:
 private:
     wchar_t oldTemp_[MAX_PATH] = {};
 };
+#else
+class Redirected {
+public:
+    Redirected(const FakeGitHub& server, const fs::path& temp) {
+        setenv("CAMELPLAYER_UPDATE_URL", server.base().c_str(), 1);
+        if (const char* old = std::getenv("TMPDIR")) oldTemp_ = old;
+        fs::create_directories(temp);
+        setenv("TMPDIR", temp.c_str(), 1);
+    }
+    ~Redirected() {
+        unsetenv("CAMELPLAYER_UPDATE_URL");
+        if (oldTemp_)
+            setenv("TMPDIR", oldTemp_->c_str(), 1);
+        else
+            unsetenv("TMPDIR");
+    }
+    Redirected(const Redirected&) = delete;
+    Redirected& operator=(const Redirected&) = delete;
+
+private:
+    std::optional<std::string> oldTemp_;
+};
+#endif
 
 std::string releaseJson(const std::string& base, const std::string& tag, bool prerelease = false) {
     const std::string version = tag.substr(1);
@@ -226,6 +254,7 @@ TEST(Update, CleansTheTempFolderOnlyWhenNoUpdateIsRunning) {
     EXPECT_FALSE(fs::exists(update::tempDirectory()));
 }
 
+#if defined(_WIN32)
 namespace {
 
 // An install-manifest.txt listing `paths`, as package.ps1 writes it.
@@ -556,6 +585,7 @@ TEST(Update, ASlowFirstStartIsWaitedFor) {
     EXPECT_EQ(readText(f.app / L"CamelPlayer.exe"), "new");
     EXPECT_FALSE(fs::exists(f.data / camel::updatefiles::kStarting));
 }
+#endif
 
 TEST(Update, ReadsAnUndoneUpdate) {
     const auto data = testutil::tempDir() / L"update-undone";
@@ -569,6 +599,7 @@ TEST(Update, ReadsAnUndoneUpdate) {
     EXPECT_FALSE(fs::exists(data / camel::updatefiles::kStarting)) << "no installed update waits for it";
 }
 
+#if defined(_WIN32)
 TEST(Update, RollsBackWhenTheNewVersionExitsEarly) {
     InstallFixture f(L"update-exits");
     f.goodPlayer = "none";
@@ -596,6 +627,7 @@ TEST(Update, RollsBackWhenCopyingFails) {
     EXPECT_EQ(readText(f.app / L"CamelPlayer.exe"), "old");
     EXPECT_EQ(update::readResult(f.data)->kind, update::Result::Kind::Undone) << "offered again: it never started";
 }
+#endif
 
 // Runs against the real GitHub API; enable with --gtest_also_run_disabled_tests.
 TEST(Update, DISABLED_ReachesTheRealGitHubApi) {
@@ -679,6 +711,7 @@ TEST(Update, FindsTheRunningVersionsReleaseForARepair) {
     EXPECT_FALSE(update::exactRelease(releaseJson("http://example.com", "v0.1.0"), "0.1.0"));
 }
 
+#if defined(_WIN32)
 // A repair installs the running version again as an update does: what is not the program's stays where it is, even a
 // file another program holds open, and nothing of it is copied.
 TEST(Update, ARepairLeavesFilesBesideTheProgramWhereTheyAre) {
@@ -735,3 +768,4 @@ TEST(Update, TheUpdatersArgumentsArePathsReadAsTheyAreWritten) {
     EXPECT_EQ(args[L"pid"], L"12");
     EXPECT_TRUE(elevated);
 }
+#endif

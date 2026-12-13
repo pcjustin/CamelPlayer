@@ -79,7 +79,7 @@ TEST_P(Adpcm, EveryDecoderSeeksExactly) {
         SCOPED_TRACE(decoderName(kind));
         const auto whole = readAll(*openDecoder(kind, path));
         const auto d = openDecoder(kind, path);
-        for (const uint64_t target : {uint64_t(0), uint64_t(1000), uint64_t(20000), whole.size() / 2 - 300}) {
+        for (const uint64_t target : {uint64_t(0), uint64_t(1000), uint64_t(20000), uint64_t(whole.size() / 2 - 300)}) {
             d->seek(target);
             std::vector<int32_t> block(size_t(256) * 2);
             ASSERT_EQ(d->read(block.data(), 256), 256u) << target;

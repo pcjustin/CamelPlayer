@@ -286,6 +286,7 @@ void writeFloat64Wav(const std::filesystem::path& path, const std::vector<int32_
 } // namespace
 
 // A path that opens but tells no size, as the console does, is refused without keeping its handle.
+#if defined(_WIN32)
 TEST(FormatProbe, AnOpenedPathWithoutASizeKeepsNoHandle) {
     const std::filesystem::path console(L"\\\\?\\CONIN$");
     const HANDLE probe =
@@ -302,6 +303,7 @@ TEST(FormatProbe, AnOpenedPathWithoutASizeKeepsNoHandle) {
     ASSERT_TRUE(GetProcessHandleCount(GetCurrentProcess(), &after));
     EXPECT_LT(after, before + 10);
 }
+#endif
 
 TEST(FormatDecoderPolicy, RejectsOtherDepthsAndFloat) {
     const auto dir = testutil::tempDir();
@@ -377,6 +379,7 @@ TEST(FormatDecoderPolicy, AiffChunkAfterSoundDataIsNotAudio) {
 }
 
 // A file that can no longer be read, as on a share that went away, is a decode error, not the end of the track.
+#if defined(_WIN32)
 TEST(FormatDecoderPolicy, AReadFailureIsNotTheEndOfTheTrack) {
     const testaudio::GenSpec spec{"read-failure", 44100, 16, 2, 2.0};
     const auto signal = testaudio::makeSignal(spec);
@@ -407,8 +410,10 @@ TEST(FormatDecoderPolicy, AReadFailureIsNotTheEndOfTheTrack) {
         CloseHandle(other);
     }
 }
+#endif
 
 // The Engine then reports the failure rather than a finished track, so the queue does not run on to the next one.
+#if defined(_WIN32)
 TEST(FormatDecoderPolicy, AReadFailureWhilePlayingIsReportedNotFinished) {
     const testaudio::GenSpec spec{"read-failure-playing", 44100, 16, 2, 30.0};
     const auto path = testutil::tempDir() / "format-read-failure-playing.wav";
@@ -431,6 +436,7 @@ TEST(FormatDecoderPolicy, AReadFailureWhilePlayingIsReportedNotFinished) {
     CloseHandle(other);
     EXPECT_EQ(snapshot.error, ErrorCode::DecodeFailed) << snapshot.errorDetail;
 }
+#endif
 
 TEST(FormatDecoderPolicy, DecoderMustSupportTheFileFormat) {
     const auto& spec = kSpecs[0];
@@ -482,6 +488,7 @@ TEST(FormatDecoderPolicy, EveryFlacDecoderEndsAtStreamInfosCountBeforeBytesAfter
     EXPECT_TRUE(reference.samples == expected);
 }
 
+#if defined(_WIN32)
 TEST(FormatDecoderPolicy, LibsndfileAndSymphoniaOpenAFlacWithoutReadingItsCover) {
     const testaudio::GenSpec spec{"cover", 96000, 24, 2, 1.0};
     const auto plain = testutil::tempDir() / "cover-plain.flac", covered = testutil::tempDir() / "cover-3mb.flac";
@@ -577,3 +584,4 @@ TEST(FormatDecoderPolicy, AFlacBehindId3TagsKeepsItsMd5AndLeavesItsCoverUnread) 
         EXPECT_TRUE(readAll(*decoder) == expected) << name;
     }
 }
+#endif

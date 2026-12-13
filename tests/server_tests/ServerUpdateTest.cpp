@@ -5,9 +5,14 @@
 // API versions and Server updates from a Control point (docs/Plan.md §17.8).
 #include <gtest/gtest.h>
 
+#if defined(_WIN32)
 #include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -38,6 +43,7 @@ std::string readText(const fs::path& file) {
 }
 
 // Points the update check at a fake GitHub and the downloads into the test's folder.
+#if defined(_WIN32)
 class Redirected {
 public:
     Redirected(const testutil::FakeHttp& github, const fs::path& temp) {
@@ -67,6 +73,33 @@ bool elevated() {
     CloseHandle(token);
     return ok && elevation.TokenIsElevated;
 }
+#else
+class Redirected {
+public:
+    Redirected(const testutil::FakeHttp& github, const fs::path& temp) {
+        setenv("CAMELPLAYER_UPDATE_URL", github.base().c_str(), 1);
+        if (const char* old = std::getenv("TMPDIR")) oldTemp_ = old;
+        fs::create_directories(temp);
+        setenv("TMPDIR", temp.c_str(), 1);
+    }
+    ~Redirected() {
+        unsetenv("CAMELPLAYER_UPDATE_URL");
+        if (oldTemp_)
+            setenv("TMPDIR", oldTemp_->c_str(), 1);
+        else
+            unsetenv("TMPDIR");
+    }
+    Redirected(const Redirected&) = delete;
+    Redirected& operator=(const Redirected&) = delete;
+
+private:
+    std::optional<std::string> oldTemp_;
+};
+
+bool elevated() {
+    return geteuid() == 0;
+}
+#endif
 
 class ServerUpdateTest : public ::testing::Test {
 protected:
@@ -82,7 +115,8 @@ protected:
     void SetUp() override {
         dir = testutil::tempDir() / "server-update" /
               (std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-               std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+               std::to_string(camel::platform::processId()) + "-" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(dir / "data");
         redirected.emplace(github, dir / "temp");
     }
@@ -171,7 +205,7 @@ protected:
 // A Control point inside the Server's range of API versions connects; outside it, it is told which side needs an
 // update.
 TEST(ApiVersionTest, AControlPointOutsideTheServersVersionsIsToldWhichSideToUpdate) {
-    const auto dir = testutil::tempDir() / ("api-versions-" + std::to_string(GetCurrentProcessId()));
+    const auto dir = testutil::tempDir() / ("api-versions-" + std::to_string(camel::platform::processId()));
     fs::create_directories(dir);
     LocalServer local(Settings{}, fs::path{});
     ApiServer::Options served;
@@ -264,9 +298,13 @@ TEST_F(ServerUpdateTest, AServerUpToDateHasNothingToInstall) {
 // A Server in a folder only an administrator may change is updated at its own computer.
 TEST_F(ServerUpdateTest, AServerThatNeedsAnAdministratorIsNotUpdatedFromAfar) {
     if (elevated()) GTEST_SKIP() << "this process may change any folder";
+#if defined(_WIN32)
     wchar_t windows[MAX_PATH] = {};
     GetWindowsDirectoryW(windows, MAX_PATH);
     start(windows);
+#else
+    start("/Library");
+#endif
     auto& asking = connect();
     publish("0.6.1");
     const auto state = asking.serverUpdate();

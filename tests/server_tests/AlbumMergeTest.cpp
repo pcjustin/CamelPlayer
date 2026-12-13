@@ -24,7 +24,7 @@ namespace {
 class AlbumMergeTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        dir = fs::temp_directory_path() / ("camel_album_merge_" + std::to_string(GetCurrentProcessId()) + "_" +
+        dir = fs::temp_directory_path() / ("camel_album_merge_" + std::to_string(camel::platform::processId()) + "_" +
                                            ::testing::UnitTest::GetInstance()->current_test_info()->name());
         fs::remove_all(dir);
         add("music/alpha/1.flac", "Alpha", "Ann", "1");

@@ -25,7 +25,7 @@ namespace {
 std::filesystem::path folded(const std::filesystem::path& path) {
     auto text = path.native();
     std::ranges::transform(text, text.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
-    while (text.size() > 1 && text.back() == L'\\') text.pop_back();
+    while (text.size() > 1 && text.back() == std::filesystem::path::preferred_separator) text.pop_back();
     return text;
 }
 
@@ -45,7 +45,9 @@ bool DiskTurns::seeks(const std::filesystem::path& file) {
         std::lock_guard lock(mutex_);
         for (const auto& [root, oneAtATime] : chosen_) {
             const auto& prefix = root.native();
-            if (text.starts_with(prefix) && (text.size() == prefix.size() || text[prefix.size()] == L'\\')) return oneAtATime;
+            if (text.starts_with(prefix) &&
+                (text.size() == prefix.size() || text[prefix.size()] == std::filesystem::path::preferred_separator))
+                return oneAtATime;
         }
     }
     return drive(file).seeks;

@@ -8,8 +8,8 @@ file(STRINGS VERSION CAMEL_VERSION LIMIT_COUNT 1)
 project(CamelPlayer VERSION ${CAMEL_VERSION} LANGUAGES C CXX)
 
 set(CAMEL_TREE "${CMAKE_BUILD_TYPE}" CACHE STRING "Folder of build/ that receives the libraries and programs")
-set(CAMEL_SANITIZER "" CACHE STRING "Empty, address, undefined or fuzzer")
-set_property(CACHE CAMEL_SANITIZER PROPERTY STRINGS "" address undefined fuzzer)
+set(CAMEL_SANITIZER "" CACHE STRING "Empty, address, undefined, thread or fuzzer")
+set_property(CACHE CAMEL_SANITIZER PROPERTY STRINGS "" address undefined thread fuzzer)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,14 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT ProgramDatabase)
 
 include_directories(src)
+if(APPLE)
+    include_directories(BEFORE SYSTEM src/Common/platform/mac/include)
+    add_compile_options(-Wall -Wextra -include concurrencysal.h)
+    if(CAMEL_SANITIZER)
+        add_compile_options(-fsanitize=${CAMEL_SANITIZER} -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=${CAMEL_SANITIZER})
+    endif()
+else()
 add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 _UNICODE UNICODE)
 add_compile_options(/permissive- /sdl /utf-8 /Zc:__cplusplus /Zc:inline /FC /diagnostics:column
     /external:anglebrackets /external:W0)
@@ -45,6 +53,7 @@ if(NOT CAMEL_SANITIZER)
     add_compile_options($<$<CONFIG:Release>:/guard:cf>)
     add_link_options($<$<CONFIG:Release>:/guard:cf>)
 endif()
+endif()
 
 find_package(FLAC CONFIG REQUIRED)
 find_package(GTest CONFIG REQUIRED)
@@ -57,14 +66,16 @@ find_package(SndFile CONFIG REQUIRED)
 find_package(taglib CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(WebP CONFIG REQUIRED)
-find_package(wil CONFIG REQUIRED)
+if(WIN32)
+    find_package(wil CONFIG REQUIRED)
+endif()
 find_library(DSDNEXUS_LIBRARY dsdnexus REQUIRED)
 find_library(EBUR128_LIBRARY ebur128 REQUIRED)
 find_library(SOXR_LIBRARY soxr REQUIRED)
 
-find_program(CARGO cargo HINTS "$ENV{USERPROFILE}/.cargo/bin" REQUIRED)
+find_program(CARGO cargo HINTS "$ENV{USERPROFILE}/.cargo/bin" "$ENV{HOME}/.cargo/bin" REQUIRED)
 set(cargo_target "${PROJECT_SOURCE_DIR}/build/cargo")
-set(engine_library "${cargo_target}/release/camel_audio_engine.lib")
+set(engine_library "${cargo_target}/release/${CMAKE_STATIC_LIBRARY_PREFIX}camel_audio_engine${CMAKE_STATIC_LIBRARY_SUFFIX}")
 add_custom_target(rust_engine
     COMMAND "${CMAKE_COMMAND}" -E env "CARGO_TARGET_DIR=${cargo_target}" "${CARGO}" build --release --locked
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/rust/audio_engine"
@@ -72,8 +83,11 @@ add_custom_target(rust_engine
     USES_TERMINAL VERBATIM)
 add_library(camel_audio_engine STATIC IMPORTED)
 set_target_properties(camel_audio_engine PROPERTIES IMPORTED_LOCATION "${engine_library}")
-target_link_libraries(camel_audio_engine INTERFACE "${SOXR_LIBRARY}"
-    ws2_32 userenv ntdll bcrypt advapi32 ole32 oleaut32 $<$<CONFIG:Debug>:-NODEFAULTLIB:msvcrt.lib>)
+target_link_libraries(camel_audio_engine INTERFACE "${SOXR_LIBRARY}")
+if(WIN32)
+    target_link_libraries(camel_audio_engine INTERFACE
+        ws2_32 userenv ntdll bcrypt advapi32 ole32 oleaut32 $<$<CONFIG:Debug>:-NODEFAULTLIB:msvcrt.lib>)
+endif()
 add_dependencies(camel_audio_engine rust_engine)
 
 function(camel_output target folder)
@@ -86,6 +100,11 @@ endfunction()
 
 function(camel_library target)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "src/${target}/*.cpp")
+    if(APPLE)
+        list(FILTER sources EXCLUDE REGEX "/platform/win/|/OutputBridge/(AsioCallbacks|AsioOutput|KsOutput|WasapiOutput|DeviceWatcher)\\.cpp$")
+    else()
+        list(FILTER sources EXCLUDE REGEX "/mac/")
+    endif()
     add_library(${target} STATIC ${sources})
     target_compile_definitions(${target} PRIVATE CAMEL_CORE)
     camel_output(${target} ${target})
@@ -95,11 +114,21 @@ function(camel_library target)
 endfunction()
 
 camel_library(Common)
-target_link_libraries(Common PUBLIC nlohmann_json::nlohmann_json WIL::WIL
-    windowscodecs ws2_32 bcrypt advapi32 ole32 oleaut32 uuid secur32 ncrypt crypt32 shlwapi winhttp)
+target_link_libraries(Common PUBLIC nlohmann_json::nlohmann_json)
+if(WIN32)
+    target_link_libraries(Common PUBLIC WIL::WIL
+        windowscodecs ws2_32 bcrypt advapi32 ole32 oleaut32 uuid secur32 ncrypt crypt32 shlwapi winhttp)
+else()
+    target_link_libraries(Common PUBLIC ICU::uc ICU::data xml2 curl "-framework CoreFoundation" "-framework CoreServices"
+        "-framework Security" "-framework ImageIO" "-framework CoreGraphics" "-framework IOKit"
+        "-framework SystemConfiguration")
+endif()
 
 camel_library(OutputBridge)
-target_link_libraries(OutputBridge PUBLIC Common avrt winmm setupapi cfgmgr32 mfuuid strmiids)
+target_link_libraries(OutputBridge PUBLIC Common)
+if(WIN32)
+    target_link_libraries(OutputBridge PUBLIC avrt winmm setupapi cfgmgr32 mfuuid strmiids)
+endif()
 
 camel_library(Engine)
 target_include_directories(Engine PRIVATE rust/symphonia_ffi rust/audio_engine)
@@ -136,11 +165,21 @@ target_compile_definitions(camelcli PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
 target_link_libraries(camelcli PRIVATE FLAC::FLAC)
 
 file(GLOB_RECURSE tests_sources CONFIGURE_DEPENDS tests/*.cpp tests/*.c)
-camel_program(tests tests ${tests_sources} src/Updater/Install.cpp src/Tools/testaudio/TestAudio.cpp)
+if(APPLE)
+    # Of Windows alone: ASIO, WASAPI and Kernel Streaming devices, the taskbar, start-up at sign-in, the WinUI window,
+    # PE hardening and the zip updater's install step.
+    list(FILTER tests_sources EXCLUDE REGEX "/(AsioCallbacks|OutputBoundary|HardwarePlayback|TaskbarIcon|StartWithWindows|BuildHardening|WindowPlace|ZoneHardware)Test\\.cpp$")
+else()
+    list(APPEND tests_sources src/Updater/Install.cpp)
+endif()
+camel_program(tests tests ${tests_sources} src/Tools/testaudio/TestAudio.cpp)
 target_compile_definitions(tests PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
 target_include_directories(tests PRIVATE tests)
 target_link_libraries(tests PRIVATE GTest::gtest_main FLAC::FLAC mp3lame::mp3lame)
 
+if(NOT WIN32)
+    return()
+endif()
 add_executable(Updater WIN32 src/Updater/Install.cpp src/Updater/main.cpp src/Common/platform/win/Folders.cpp)
 set_target_properties(Updater PROPERTIES
     OUTPUT_NAME CamelUpdater

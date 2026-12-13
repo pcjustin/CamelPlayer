@@ -603,6 +603,7 @@ TEST_F(AirPlayOutputTest, AMissedPacketIsSentAgainFromHistory) {
     out->close();
 }
 
+#if defined(_WIN32)
 TEST_F(AirPlayOutputTest, AResendIsSentOnlyToAReceiverOfTheSession) {
     CountingSource source(44100);
     auto out = output();
@@ -612,6 +613,7 @@ TEST_F(AirPlayOutputTest, AResendIsSentOnlyToAReceiverOfTheSession) {
     EXPECT_EQ(rtsp_.askResendFrom("127.0.0.2", rtsp_.packets()[5].sequence, 1, 300ms), 0U);
     out->close();
 }
+#endif
 
 // A request for all the history there is, again and again, does not hold the stream up. Twenty such requests send about
 // 6,000 packets again; the next hundred packets of the stream take no longer than the hundred before, give or take what

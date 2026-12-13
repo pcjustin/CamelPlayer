@@ -1,0 +1,46 @@
+#!/bin/sh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# The Mac's build.cmd: build.sh [-Configuration Release|Debug] [-Test] [-NoPackage] [-Asan] [-Ubsan] [-Sanitizers]
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+configuration=Release test=0 sanitizers=
+while [ $# -gt 0 ]; do
+    case $1 in
+    -Configuration) configuration=$2; shift ;;
+    -Test) test=1 ;;
+    -NoPackage) ;;
+    -Asan) sanitizers=asan ;;
+    -Ubsan) sanitizers=ubsan ;;
+    -Sanitizers) sanitizers="asan ubsan tsan" ;;
+    *) echo "unknown switch $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+case $configuration in Release | Debug) ;; *) echo "-Configuration is Release or Debug" >&2; exit 2 ;; esac
+
+export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
+export VCPKG_ROOT="${VCPKG_ROOT:-$HOME/vcpkg}"
+cd "$root"
+free=$(df -g . | awk 'NR == 2 { print $4 }')
+[ "$free" -ge 10 ] || echo "warning: only $free GB free" >&2
+
+suite() {
+    cmake --preset "$1"
+    cmake --build "build/obj/$1"
+    "build/$1/tests/tests" --gtest_brief=1
+}
+
+if [ -n "$sanitizers" ]; then
+    for sanitizer in $sanitizers; do suite "macos-$sanitizer"; done
+    exit
+fi
+
+preset=macos-$(echo "$configuration" | tr '[:upper:]' '[:lower:]')
+cmake --preset "$preset"
+cmake --build "build/obj/$preset"
+if [ "$test" = 1 ]; then
+    cargo test --locked --manifest-path rust/Cargo.toml --workspace
+    "build/$preset/tests/tests" --gtest_brief=1
+fi

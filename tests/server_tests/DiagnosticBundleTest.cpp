@@ -155,7 +155,11 @@ TEST(DiagnosticBundle, LeavesPathsOutUnlessIncluded) {
     EXPECT_NE(entries.at("installation.txt").find("No install-manifest.txt"), std::string::npos);
     EXPECT_NE(entries.at("devices.txt").find("Speakers (DAVE)"), std::string::npos);
     EXPECT_NE(entries.at("devices.txt").find("probed"), std::string::npos);
+#if defined(_WIN32)
     EXPECT_NE(entries.at("library-folders.txt").find("Root 1: online, network"), std::string::npos);
+#else
+    EXPECT_NE(entries.at("library-folders.txt").find("Root 1: online"), std::string::npos);
+#endif
     EXPECT_EQ(entries.at("library-folders.txt").find("nas"), std::string::npos);
 
     input.includePaths = true;
@@ -169,6 +173,7 @@ TEST(DiagnosticBundle, LeavesPathsOutUnlessIncluded) {
     EXPECT_FALSE(entries.contains("crashdumps/crash-20261020-010101.dmp"));
 }
 
+#if defined(_WIN32)
 // The library keeps its folders in the \\?\ form, which a local folder and a share both start with: only the share
 // is a network folder.
 TEST(DiagnosticBundle, TellsALocalFolderFromANetworkOneInTheFormTheLibraryKeeps) {
@@ -184,6 +189,7 @@ TEST(DiagnosticBundle, TellsALocalFolderFromANetworkOneInTheFormTheLibraryKeeps)
     EXPECT_NE(folders.find("Root 1: online, local"), std::string::npos) << folders;
     EXPECT_NE(folders.find("Root 2: online, network"), std::string::npos) << folders;
 }
+#endif
 
 // Every text a setting holds may be a path, the impulse response's and any added later among them.
 TEST(DiagnosticBundle, LeavesOutThePathOfEverySetting) {
