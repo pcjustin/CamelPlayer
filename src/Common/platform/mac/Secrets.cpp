@@ -2,95 +2,81 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-
 #include "Common/platform/Secrets.h"
 
 #include <CommonCrypto/CommonCryptor.h>
 #include <CommonCrypto/CommonHMAC.h>
-#include <Security/Security.h>
+#include <fcntl.h>
 #include <strings.h>
+#include <unistd.h>
 
 #include <array>
+#include <cerrno>
 #include <cstdlib>
+#include <filesystem>
 #include <stdexcept>
+
+#include "Common/platform/Folders.h"
 
 namespace camel::platform {
 
 namespace {
 
-// One random key in the user's Keychain seals every secret (AES-256-CBC, then HMAC-SHA-256 over IV and ciphertext),
-// so saving again adds no Keychain item. Any program of this user reads the key without a prompt, as DPAPI lets any
-// program of the Windows user open what it sealed; a key only the program that made it could read would ask the user
-// after every rebuild, and stop the tests waiting for an answer.
+// One random key in a file only this user may read (0600) seals every secret (AES-256-CBC, then HMAC-SHA-256 over IV
+// and ciphertext): the protection DPAPI gives on Windows. The Keychain would ask the user again after every update of an
+// app signed without a Developer ID.
 constexpr size_t kCipherKeyBytes = kCCKeySizeAES256;
 constexpr size_t kMacKeyBytes = 32;
 constexpr size_t kIvBytes = kCCBlockSizeAES128;
 constexpr size_t kMacBytes = CC_SHA256_DIGEST_LENGTH;
 using Key = std::array<uint8_t, kCipherKeyBytes + kMacKeyBytes>;
 
-struct Owned {
-    CFTypeRef ref;
-    ~Owned() {
-        if (ref) CFRelease(ref);
+[[noreturn]] void fail(const char* what) {
+    throw std::runtime_error(std::string("secret ") + what);
+}
+
+std::filesystem::path keyFile() {
+    const auto folder = defaultDataFolder();
+    if (folder.empty()) fail("key has no folder");
+    return folder / "secrets.key";
+}
+
+bool readKey(const std::filesystem::path& file, Key& key) {
+    const int fd = open(file.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    const ssize_t read = ::read(fd, key.data(), key.size());
+    close(fd);
+    if (read != ssize_t(key.size())) fail("key is damaged");
+    return true;
+}
+
+// Written whole under another name and linked into place, so a program reading at the same time never sees half of it
+// and two making one at once keep the first.
+void makeKey(const std::filesystem::path& file) {
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    std::string temporary = (file.parent_path() / "secrets.key.XXXXXX").native();
+    const int fd = mkstemp(temporary.data());
+    if (fd < 0) fail("key cannot be made");
+    Key key{};
+    arc4random_buf(key.data(), key.size());
+    const bool written = write(fd, key.data(), key.size()) == ssize_t(key.size()) && fsync(fd) == 0;
+    close(fd);
+    if (written && link(temporary.c_str(), file.c_str()) != 0 && errno != EEXIST) {
+        unlink(temporary.c_str());
+        fail("key cannot be made");
     }
-};
-
-[[noreturn]] void fail(const char* what, OSStatus status = 0) {
-    throw std::runtime_error(std::string("Keychain secret ") + what + (status ? ": " + std::to_string(status) : ""));
-}
-
-CFMutableDictionaryRef keyQuery() {
-    CFMutableDictionaryRef query =
-        CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword);
-    CFDictionarySetValue(query, kSecAttrService, CFSTR("CamelPlayer"));
-    CFDictionarySetValue(query, kSecAttrAccount, CFSTR("Secrets key"));
-    return query;
-}
-
-OSStatus storedKey(Key& key) {
-    const Owned query{keyQuery()};
-    const auto dictionary = static_cast<CFMutableDictionaryRef>(const_cast<void*>(query.ref));
-    CFDictionarySetValue(dictionary, kSecReturnData, kCFBooleanTrue);
-    CFDictionarySetValue(dictionary, kSecMatchLimit, kSecMatchLimitOne);
-    CFTypeRef found = nullptr;
-    const OSStatus status = SecItemCopyMatching(dictionary, &found);
-    const Owned data{found};
-    if (status != errSecSuccess) return status;
-    if (CFGetTypeID(found) != CFDataGetTypeID() || size_t(CFDataGetLength(static_cast<CFDataRef>(found))) != key.size())
-        fail("key is damaged");
-    CFDataGetBytes(static_cast<CFDataRef>(found), CFRangeMake(0, CFIndex(key.size())), key.data());
-    return status;
-}
-
-SecAccessRef accessForEveryProgramOfThisUser() {
-    SecAccessRef access = nullptr;
-    if (SecAccessCreate(CFSTR("CamelPlayer secrets"), nullptr, &access) != errSecSuccess) fail("access cannot be made");
-    const Owned lists{SecAccessCopyMatchingACLList(access, kSecACLAuthorizationDecrypt)};
-    const auto acls = static_cast<CFArrayRef>(lists.ref);
-    for (CFIndex i = 0; acls && i < CFArrayGetCount(acls); ++i)
-        SecACLSetContents(static_cast<SecACLRef>(const_cast<void*>(CFArrayGetValueAtIndex(acls, i))), nullptr,
-                          CFSTR("CamelPlayer secrets"), 0);
-    return access;
+    unlink(temporary.c_str());
+    if (!written) fail("key cannot be made");
 }
 
 Key keyOfThisUser(bool makeIfMissing) {
+    const auto file = keyFile();
     Key key{};
-    OSStatus status = storedKey(key);
-    if (status == errSecItemNotFound && makeIfMissing) {
-        arc4random_buf(key.data(), key.size());
-        const Owned query{keyQuery()};
-        const auto dictionary = static_cast<CFMutableDictionaryRef>(const_cast<void*>(query.ref));
-        const Owned data{CFDataCreate(nullptr, key.data(), CFIndex(key.size()))};
-        CFDictionarySetValue(dictionary, kSecValueData, data.ref);
-        CFDictionarySetValue(dictionary, kSecAttrLabel, CFSTR("CamelPlayer secrets"));
-        const Owned access{accessForEveryProgramOfThisUser()};
-        CFDictionarySetValue(dictionary, kSecAttrAccess, access.ref);
-        status = SecItemAdd(dictionary, nullptr);
-        if (status == errSecDuplicateItem) status = storedKey(key);
-    }
-    if (status != errSecSuccess) fail("key is not available", status);
+    if (readKey(file, key)) return key;
+    if (!makeIfMissing) fail("key is not available");
+    makeKey(file);
+    if (!readKey(file, key)) fail("key is not available");
     return key;
 }
 
