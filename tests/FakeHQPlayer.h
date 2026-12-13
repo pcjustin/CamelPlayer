@@ -60,7 +60,7 @@ public:
     // That moment; on macOS with DoP off, DSD stopped about 3 s after Play (2026-11-17).
     std::chrono::milliseconds outputFailsAfter{300};
     // No Status pushed for this long after Play, as HQPlayer starting DSD (about 4 s on 2026-11-16).
-    std::chrono::milliseconds quietAfterPlay{0};
+    std::atomic<std::chrono::milliseconds> quietAfterPlay{std::chrono::milliseconds(0)};
     // Play taking effect this long after it is answered, with no Status meanwhile, and Pause or Stop sent meanwhile only
     // after it, as HQPlayer starting DSD did on 2026-11-19 (about 4 s).
     std::chrono::milliseconds startTakes{0};
@@ -154,7 +154,9 @@ public:
         std::string status;
         {
             std::scoped_lock lock(mutex_);
-            if (quietAfterPlay.count() && std::chrono::steady_clock::now() - playStarted_ < quietAfterPlay) return;
+            if (const auto quiet = quietAfterPlay.load();
+                quiet.count() && std::chrono::steady_clock::now() - playStarted_ < quiet)
+                return;
             if (starting_ || (quietWhileStopped && state_.state == 0)) return;
             targets.assign(subscribed_.begin(), subscribed_.end());
             status = statusDocument();

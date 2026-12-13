@@ -330,8 +330,8 @@ public:
             moved_.notify_all();
         }
         platform::closeSocket(listener_);
-        listener_ = platform::kNoSocket;
         acceptor_.join();
+        listener_ = platform::kNoSocket;
         announcer_.join();
         for (auto& connection : connections_) connection.join();
         connections_.clear();
