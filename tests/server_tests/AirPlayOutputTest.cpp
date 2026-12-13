@@ -1221,8 +1221,10 @@ TEST_F(AirPlayStreamingTest, OtherFormatsGoThroughTheConversionRule) {
     auto server = serverFor();
     server->submit(queue({file}));
     EXPECT_TRUE(waitFor([&] { return rtsp_.packetCount() > 10; })) << server->snapshot().playback.errorDetail;
+    // The Server publishes the open output a moment after the receiver hears it.
+    EXPECT_TRUE(waitFor([&] { return server->snapshot().playback.activeBackend == Backend::AirPlay; }))
+        << server->snapshot().playback.errorDetail;
     EXPECT_FALSE(server->snapshot().playback.bitPerfect());
-    EXPECT_EQ(server->snapshot().playback.activeBackend, Backend::AirPlay) << server->snapshot().playback.errorDetail;
     server->shutdown();
 }
 
