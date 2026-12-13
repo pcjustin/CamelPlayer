@@ -13,6 +13,10 @@ Changed in 0.6.4:
 
 - **Sorting:** the library sorts by a collation built into CamelPlayer rather than Windows', so it sorts alike on every computer; Latin, kana and Han keep their order.
 
+Fixed in 0.6.4:
+
+- **The DSP summary:** with crossfeed alone, and now Mono, which need no preamp, Settings › DSP processing gave the chain's automatic preamp as "−-0.0 dB"; it now says the chain needs none.
+
 ## 0.6.3
 
 Upgrading from 0.6.2: the library gains what the file check and hidden duplicates need (library schema 32); a copy of it as it was is kept beside it as `library.db.v30.bak`, and 0.6.2 cannot open the new one. The settings are kept as they are. A 0.6.3 Control point and a 0.6.2 Server work together, the Control point leaving out what the older Server cannot do (Library health, the file check and the sleep timer).

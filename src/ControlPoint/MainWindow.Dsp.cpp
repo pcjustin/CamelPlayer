@@ -481,9 +481,11 @@ void MainWindow::showDspSummary() {
         DspSummaryText().Text(tr(levelled ? L"Dsp_OffLevelled" : L"Dsp_Off"));
     } else if (!analysis.active) {
         DspSummaryText().Text(tr(levelled ? L"Dsp_FlatLevelled" : L"Dsp_Flat"));
+    } else if (const double attenuation = std::round(-analysis.preampDb * 10.0) / 10.0; attenuation <= 0.0) {
+        DspSummaryText().Text(tr(L"Dsp_NoHeadroom"));
     } else {
         wchar_t db[16];
-        swprintf_s(db, L"%.1f", -analysis.preampDb);
+        swprintf_s(db, L"%.1f", attenuation);
         DspSummaryText().Text(ui::format(L"Dsp_Headroom", {db}));
     }
 }

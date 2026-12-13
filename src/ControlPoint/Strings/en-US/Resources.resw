@@ -796,6 +796,7 @@ Details: {0}</value></data>
   <data name="Dsp_Button.AutomationProperties.Name" xml:space="preserve"><value>DSP: ReplayGain, equalizer, crossfeed, convolution and mono</value></data>
   <data name="Dsp_Off" xml:space="preserve"><value>Every DSP node is off, so playback stays bit-perfect.</value></data>
   <data name="Dsp_Flat" xml:space="preserve"><value>Nothing in the chain changes the signal now, so playback stays bit-perfect.</value></data>
+  <data name="Dsp_NoHeadroom" xml:space="preserve"><value>The chain changes the signal and needs no preamp, as nothing it does can clip.</value></data>
   <data name="Dsp_Headroom" xml:space="preserve"><value>Automatic preamp for the whole chain: −{0} dB, so nothing clips.</value></data>
   <data name="Dsp_NodeEq" xml:space="preserve"><value>Parametric EQ</value></data>
   <data name="Dsp_NodeCrossfeed" xml:space="preserve"><value>Crossfeed</value></data>
