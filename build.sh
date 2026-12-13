@@ -26,6 +26,9 @@ cd "$root"
 free=$(df -g . | awk 'NR == 2 { print $4 }')
 [ "$free" -ge 10 ] || echo "warning: only $free GB free" >&2
 
+# The third-party libraries are not instrumented, so their containers' annotations would read as overflows, as on Windows.
+export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_container_overflow=0}"
+
 suite() {
     cmake --preset "$1"
     cmake --build "build/obj/$1"
