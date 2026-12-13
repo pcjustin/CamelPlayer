@@ -1952,7 +1952,7 @@ private:
     std::atomic<uint32_t> sourceRate_{0}, outputRate_{0}; // read by snapshot() while the stream plays
 
     // shared with the decode / output threads
-    size_t bpf_ = 8;
+    std::atomic<size_t> bpf_{8};
     std::atomic<uint64_t> base_{0}, consumed_{0}, prefilled_{0}, underruns_{0};
     std::atomic<uint64_t> behind_{0}; // underruns while decoded audio waited
     static constexpr uint64_t kBehindLimit = 3;
