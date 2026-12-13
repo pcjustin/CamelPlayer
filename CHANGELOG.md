@@ -15,7 +15,7 @@ Changed in 0.6.4:
 
 Fixed in 0.6.4:
 
-- **The DSP summary:** with crossfeed alone, and now Mono, which need no preamp, Settings › DSP processing gave the chain's automatic preamp as "−-0.0 dB"; it now says the chain needs none.
+- **The DSP summary:** for a chain that needs no preamp, such as crossfeed, an EQ of cuts alone or now Mono, Settings › DSP processing gave its automatic preamp as "−-0.0 dB"; it now says the chain needs none.
 
 ## 0.6.3
 
