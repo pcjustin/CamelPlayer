@@ -678,7 +678,9 @@ json toJson(const Snapshot& s) {
                 {"network", toJson(s.devices.network)},
                 {"airplay", toJson(s.devices.airplay)},
                 {"hqplayer", toJson(s.devices.hqplayer)},
-                {"defaultWasapi", s.devices.defaultWasapi}}},
+                {"defaultWasapi", s.devices.defaultWasapi},
+                {"coreaudio", toJson(s.devices.coreaudio)},
+                {"defaultCoreAudio", s.devices.defaultCoreAudio}}},
               {"commandError", optionalJson(s.commandError)},
               {"finished", {{"command", s.finished.command}, {"failure", optionalJson(s.finished.failure)}}},
               {"controlPanelOpened", s.controlPanelOpened ? json(*s.controlPanelOpened) : json(nullptr)},
@@ -724,6 +726,8 @@ Snapshot snapshotFromJson(const json& j) {
     s.devices.airplay = devicesFrom(devices, "airplay");
     s.devices.hqplayer = devicesFrom(devices, "hqplayer");
     s.devices.defaultWasapi = value<std::string>(devices, "defaultWasapi");
+    if (devices.contains("coreaudio")) s.devices.coreaudio = devicesFrom(devices, "coreaudio");
+    if (devices.contains("defaultCoreAudio")) s.devices.defaultCoreAudio = value<std::string>(devices, "defaultCoreAudio");
     s.commandError = optional<Failure>(j, "commandError", failureFrom);
     const json& finished = field(j, "finished");
     s.finished = {value<uint64_t>(finished, "command"), optional<Failure>(finished, "failure", failureFrom)};

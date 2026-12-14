@@ -5,6 +5,7 @@
 // ponytail: the Mac has no local device output until MAC-R07's CoreAudio output replaces this file.
 
 #include "OutputBridge/AsioOutput.h"
+#include "OutputBridge/CoreAudioOutput.h"
 #include "OutputBridge/DeviceWatcher.h"
 #include "OutputBridge/IOutput.h"
 #include "OutputBridge/KsOutput.h"
@@ -35,6 +36,18 @@ std::vector<DeviceEntry> listAsioDrivers() {
 
 std::vector<DeviceEntry> listKsPins() {
     return {};
+}
+
+std::vector<DeviceEntry> listCoreAudioDevices() {
+    return {};
+}
+
+std::string defaultCoreAudioDevice() {
+    return {};
+}
+
+std::unique_ptr<IOutput> createCoreAudioOutput(const CoreAudioSettings&) {
+    noDevice();
 }
 
 std::unique_ptr<IOutput> createWasapiOutput(const WasapiSettings&) {

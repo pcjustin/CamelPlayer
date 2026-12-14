@@ -115,6 +115,7 @@ std::string partsReadBackOtherwise(const SettingsDto& sent, const SettingsDto& b
     part(sent.network == back.network, "network");
     part(sent.airplay == back.airplay, "airplay");
     part(sent.hqplayer == back.hqplayer, "hqplayer");
+    part(sent.coreaudio == back.coreaudio, "coreaudio");
     part(sent.volume == back.volume, "volume");
     part(sent.eq == back.eq && sent.crossfeed == back.crossfeed && sent.convolution == back.convolution &&
              sent.dspOrder == back.dspOrder && sent.replayGain == back.replayGain && sent.mono == back.mono,
@@ -1121,10 +1122,12 @@ private:
                 // the others.
                 const size_t members = ordered.back()->groupKeys.size();
                 std::string first = row.name;
-                if (first.empty() && row.backend == Backend::Wasapi && row.id.empty())
-                    if (const auto device =
-                            std::ranges::find(state_.devices.wasapi, state_.devices.defaultWasapi, &DeviceInfo::id);
-                        device != state_.devices.wasapi.end())
+                const bool coreaudio = row.backend == Backend::CoreAudio;
+                const auto& found = coreaudio ? state_.devices.coreaudio : state_.devices.wasapi;
+                if (first.empty() && (row.backend == Backend::Wasapi || coreaudio) && row.id.empty())
+                    if (const auto device = std::ranges::find(
+                            found, coreaudio ? state_.devices.defaultCoreAudio : state_.devices.defaultWasapi, &DeviceInfo::id);
+                        device != found.end())
                         first = device->name; // "Windows default device" is the window's to name, in its language
                 const std::string name = members > 1 ? first + " + " + std::to_string(members - 1) : row.name;
                 if (ordered.back()->state.name != name) {
@@ -2623,13 +2626,16 @@ private:
 
     void refreshDevices() {
         DeviceCatalog catalog;
-        const LocalDevices local = localDevices_ ? localDevices_()
-                                                 : LocalDevices{audio::listWasapiDevices(), audio::listAsioDrivers(),
-                                                                audio::listKsPins(), audio::defaultWasapiDevice()};
+        const LocalDevices local =
+            localDevices_ ? localDevices_() : LocalDevices{audio::listWasapiDevices(),    audio::listAsioDrivers(),
+                                                           audio::listKsPins(),           audio::defaultWasapiDevice(),
+                                                           audio::listCoreAudioDevices(), audio::defaultCoreAudioDevice()};
         catalog.wasapi = devices(local.wasapi);
         catalog.asio = devices(local.asio);
         catalog.ks = devices(local.ks);
         catalog.defaultWasapi = local.defaultWasapi;
+        catalog.coreaudio = devices(local.coreaudio);
+        catalog.defaultCoreAudio = local.defaultCoreAudio;
         findNetworkPlayers(catalog);
         findAirPlayReceivers(catalog);
         findHQPlayers(catalog);

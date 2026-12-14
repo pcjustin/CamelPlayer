@@ -125,6 +125,8 @@ std::vector<DeviceEntry> listWasapiDevices(); // active render endpoints
 std::string defaultWasapiDevice();            // the default console render endpoint; empty when there is none
 std::vector<DeviceEntry> listAsioDrivers();
 std::vector<DeviceEntry> listKsPins(); // PCM render pins
+std::vector<DeviceEntry> listCoreAudioDevices();
+std::string defaultCoreAudioDevice(); // the Mac's default output device; empty when there is none
 
 // Creates the output for the backend selected in `s`.
 std::unique_ptr<IOutput> createOutput(const Settings& s);

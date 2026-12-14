@@ -41,6 +41,8 @@ const char* backendId(Backend b) {
         return "airplay";
     case Backend::HQPlayer:
         return "hqplayer";
+    case Backend::CoreAudio:
+        return "coreaudio";
     }
     return "wasapi";
 }
@@ -59,12 +61,15 @@ const char* backendName(Backend b) {
         return "AirPlay";
     case Backend::HQPlayer:
         return "HQPlayer";
+    case Backend::CoreAudio:
+        return "CoreAudio";
     }
     return "?";
 }
 
 bool backendFromId(std::string_view id, Backend& out) {
-    for (Backend b : {Backend::Wasapi, Backend::Asio, Backend::Ks, Backend::Network, Backend::AirPlay, Backend::HQPlayer})
+    for (Backend b :
+         {Backend::Wasapi, Backend::Asio, Backend::Ks, Backend::Network, Backend::AirPlay, Backend::HQPlayer, Backend::CoreAudio})
         if (id == backendId(b)) {
             out = b;
             return true;
@@ -388,7 +393,7 @@ static json timingJson(const PlaybackTiming& t) {
 }
 
 // What `read` takes from the backend in use's own settings; `otherwise` with AirPlay and HQPlayer, which have none of
-// them, and with WASAPI in shared mode, whose format Windows decides.
+// them, and with WASAPI or CoreAudio in shared mode, whose format the system decides.
 template <class Read, class T> static T fromDevice(const Settings& s, Read read, T otherwise) {
     switch (s.backend) {
     case Backend::Wasapi:
@@ -399,6 +404,8 @@ template <class Read, class T> static T fromDevice(const Settings& s, Read read,
         return read(s.ks);
     case Backend::Network:
         return read(s.network);
+    case Backend::CoreAudio:
+        return s.coreaudio.shared ? otherwise : read(s.coreaudio);
     case Backend::AirPlay:
     case Backend::HQPlayer:
         break;
@@ -420,6 +427,7 @@ uint32_t upsamplingMultiple(const Settings& s) {
 
 ResampleFilter resampleFilter(const Settings& s) {
     if (s.backend == Backend::Wasapi && s.wasapi.shared) return {.quality = s.wasapi.sharedResampleQuality};
+    if (s.backend == Backend::CoreAudio && s.coreaudio.shared) return {.quality = s.coreaudio.sharedResampleQuality};
     return fromDevice(s, [](const auto& b) { return b.filter; }, ResampleFilter{.quality = s.resampleQuality});
 }
 
@@ -442,12 +450,17 @@ uint32_t maxDsdByteRate(const Settings& s) {
 }
 
 const PlaybackTiming& timing(const Settings& s) {
-    return s.backend == Backend::Asio       ? s.asio.timing
-           : s.backend == Backend::Ks       ? s.ks.timing
-           : s.backend == Backend::Network  ? s.network.timing
-           : s.backend == Backend::AirPlay  ? s.airplay.timing
-           : s.backend == Backend::HQPlayer ? s.hqplayer.timing
-                                            : s.wasapi.timing;
+    return s.backend == Backend::Asio        ? s.asio.timing
+           : s.backend == Backend::Ks        ? s.ks.timing
+           : s.backend == Backend::Network   ? s.network.timing
+           : s.backend == Backend::AirPlay   ? s.airplay.timing
+           : s.backend == Backend::HQPlayer  ? s.hqplayer.timing
+           : s.backend == Backend::CoreAudio ? s.coreaudio.timing
+                                             : s.wasapi.timing;
+}
+
+bool sharedMode(const Settings& s) {
+    return (s.backend == Backend::Wasapi && s.wasapi.shared) || (s.backend == Backend::CoreAudio && s.coreaudio.shared);
 }
 
 audio::DecoderKind decoderFor(const DecoderByFormat& choices, audio::AudioFormat format) {
@@ -478,7 +491,7 @@ template <class T, size_t N> static T fromIds(const json& o, const char* k, cons
     return found == std::end(ids) ? T{} : T(found - std::begin(ids));
 }
 
-// An output's sample-rate choice, limits and filter, as WASAPI, ASIO, KS and network players keep them.
+// An output's sample-rate choice, limits and filter, as WASAPI, ASIO, KS, CoreAudio and network players keep them.
 template <class T> static json rateJson(const T& t) {
     return {{"fixedRate", t.fixedRate},
             {"maxSampleRate", t.maxSampleRate},
@@ -572,6 +585,26 @@ static void readWasapi(const json& o, WasapiSettings& w, ResampleQuality quality
     w.mmcssTask = mmcssTaskFromId(str(o, "mmcssTask", ""));
     w.mmcssPriority = mmcssPriorityFromId(str(o, "mmcssPriority", ""));
     readTiming(o, w.timing);
+}
+
+static json coreaudioJson(const CoreAudioSettings& c) {
+    json j = {{"device", c.deviceId},
+              {"shareMode", c.shared ? "shared" : "exclusive"},
+              {"sharedResampleQuality", resampleQualityId(c.sharedResampleQuality)},
+              {"dsdOutput", dsdOutputId(c.dsdOutput)}};
+    j.update(rateJson(c));
+    j.update(timingJson(c.timing));
+    return j;
+}
+
+static void readCoreAudio(const json& o, CoreAudioSettings& c, ResampleQuality quality) {
+    c.deviceId = str(o, "device", "");
+    c.shared = str(o, "shareMode", "exclusive") == "shared";
+    c.sharedResampleQuality = resampleQualityFromId(str(o, "sharedResampleQuality", "high"));
+    c.dsdOutput = dsdOutputFromId(str(o, "dsdOutput", ""), DsdOutput::Dop);
+    if (c.dsdOutput == DsdOutput::Native) c.dsdOutput = DsdOutput::Dop;
+    readRate(o, c, quality);
+    readTiming(o, c.timing);
 }
 
 static json asioJson(const AsioSettings& a) {
@@ -712,12 +745,13 @@ static json outputJson(const SavedOutput& o) {
               {"volumeMode", volumeModeId(o.volumeMode)},
               {"volumeDb", o.volumeDb},
               {"volumeMuted", o.volumeMuted}};
-    j["parameters"] = o.backend == Backend::Network    ? networkJson(o.network)
-                      : o.backend == Backend::AirPlay  ? airplayJson(o.airplay)
-                      : o.backend == Backend::HQPlayer ? hqplayerJson(o.hqplayer)
-                      : o.backend == Backend::Asio     ? asioJson(o.asio)
-                      : o.backend == Backend::Ks       ? ksJson(o.ks)
-                                                       : wasapiJson(o.wasapi);
+    j["parameters"] = o.backend == Backend::Network     ? networkJson(o.network)
+                      : o.backend == Backend::AirPlay   ? airplayJson(o.airplay)
+                      : o.backend == Backend::HQPlayer  ? hqplayerJson(o.hqplayer)
+                      : o.backend == Backend::Asio      ? asioJson(o.asio)
+                      : o.backend == Backend::Ks        ? ksJson(o.ks)
+                      : o.backend == Backend::CoreAudio ? coreaudioJson(o.coreaudio)
+                                                        : wasapiJson(o.wasapi);
     j["dsp"] = dspJson(o.dsp);
     j["zone"] = zoneJson(o.zone);
     if (!o.speakers.empty()) j["speakers"] = o.speakers;
@@ -772,10 +806,12 @@ static std::optional<SavedOutput> outputFrom(const json& o, const OutputDsp& sha
         readAsio(parameters, saved.asio, quality);
     else if (saved.backend == Backend::Ks)
         readKs(parameters, saved.ks, quality);
+    else if (saved.backend == Backend::CoreAudio)
+        readCoreAudio(parameters, saved.coreaudio, quality);
     else
         readWasapi(parameters, saved.wasapi, quality);
     saved.wasapi.deviceId = saved.asio.driverClsid = saved.ks.deviceId = saved.network.udn = saved.airplay.deviceId =
-        saved.hqplayer.address = saved.id;
+        saved.hqplayer.address = saved.coreaudio.deviceId = saved.id;
     return saved;
 }
 
@@ -854,6 +890,7 @@ std::string toJson(const Settings& s) {
     j["network"] = networkJson(s.network);
     j["airplay"] = airplayJson(s.airplay);
     j["hqplayer"] = hqplayerJson(s.hqplayer);
+    j["coreaudio"] = coreaudioJson(s.coreaudio);
     j["outputs"] = json::array();
     for (const auto& output : s.outputs) j["outputs"].push_back(outputJson(output));
     if (!s.airplayGroup.empty()) j["airplayGroup"] = s.airplayGroup;
@@ -899,7 +936,8 @@ Settings fromJson(const std::string& text) {
     // decodes to 24-bit PCM.
     s.convertWhenUnsupported = boolean(j, "convertUnsupported", true);
     s.resampleQuality = resampleQualityFromId(str(j, "resampleQuality", "high"));
-    s.wasapi.filter.quality = s.asio.filter.quality = s.ks.filter.quality = s.network.filter.quality = s.resampleQuality;
+    s.wasapi.filter.quality = s.asio.filter.quality = s.ks.filter.quality = s.network.filter.quality =
+        s.coreaudio.filter.quality = s.resampleQuality;
     s.convertDsdWhenUnsupported = boolean(j, "convertDsdWhenUnsupported", false);
     s.language = str(j, "language", "");
     s.closeAction = str(j, "closeAction", "tray") == "exit" ? CloseAction::Exit : CloseAction::Tray;
@@ -1018,6 +1056,7 @@ Settings fromJson(const std::string& text) {
     if (j.contains("network") && j["network"].is_object()) readNetwork(j["network"], s.network, s.resampleQuality);
     if (j.contains("airplay") && j["airplay"].is_object()) readAirPlay(j["airplay"], s.airplay);
     if (j.contains("hqplayer") && j["hqplayer"].is_object()) readHQPlayer(j["hqplayer"], s.hqplayer);
+    if (j.contains("coreaudio") && j["coreaudio"].is_object()) readCoreAudio(j["coreaudio"], s.coreaudio, s.resampleQuality);
     if (j.contains("outputs") && j["outputs"].is_array()) {
         const OutputDsp shared = outputDsp(s);
         const ZoneChoices sharedZone = zoneChoices(s);
@@ -1084,8 +1123,16 @@ std::filesystem::path dataDirectory() {
     return dir;
 }
 
+Settings newSettings() {
+    Settings s;
+#if defined(__APPLE__)
+    s.backend = Backend::CoreAudio;
+#endif
+    return s;
+}
+
 Settings resetPlayback(const Settings& s) {
-    Settings reset;
+    Settings reset = newSettings();
     reset.language = s.language;
     reset.closeAction = s.closeAction;
     reset.theme = s.theme;
@@ -1255,24 +1302,24 @@ void keepAsBad(const std::filesystem::path& path, const std::exception& e) {
 
 Settings loadSettings(const std::filesystem::path& path) {
     try {
-        return readSettings(path).value_or(Settings{});
+        return readSettings(path).value_or(newSettings());
     } catch (const CorruptSettingsError& e) {
         keepAsBad(path, e);
-        return {};
+        return newSettings();
     }
 }
 
 Settings readSettingsForTool(const std::filesystem::path& path) {
-    if (path.empty()) return {};
+    if (path.empty()) return newSettings();
     try {
-        return readSettings(path, false).value_or(Settings{});
+        return readSettings(path, false).value_or(newSettings());
     } catch (const NewerSettingsError&) {
         throw;
     } catch (const SettingsUnavailableError&) {
         throw;
     } catch (const std::exception& e) {
         log::warn("settings: %s cannot be read, defaults used (%s)", utf8Of(path.filename()).c_str(), e.what());
-        return {};
+        return newSettings();
     }
 }
 
@@ -1283,7 +1330,7 @@ Settings openSettings(const std::filesystem::path& path, SettingsRecovery& recov
     try {
         const auto settings = readSettings(path);
         if (settings) std::filesystem::copy_file(path, lastGood, std::filesystem::copy_options::overwrite_existing, ec);
-        return settings.value_or(Settings{});
+        return settings.value_or(newSettings());
     } catch (const CorruptSettingsError& e) {
         keepAsBad(path, e);
     }
@@ -1298,7 +1345,7 @@ Settings openSettings(const std::filesystem::path& path, SettingsRecovery& recov
         log::warn("settings: settings.json.last-good is unusable too (%s)", e.what());
     }
     recovery = SettingsRecovery::Reset;
-    return {};
+    return newSettings();
 }
 
 void saveSettings(const Settings& s, const std::filesystem::path& path) {

@@ -20,7 +20,7 @@ inline OutputsRefill followServerOutputs(camel::server::SettingsDto& target, con
                                          bool dialogOpen) {
     const bool moved = server.backend != target.backend || server.followedDefault != target.followedDefault;
     const bool parameters = moved || server.wasapi != target.wasapi || server.asio != target.asio || server.ks != target.ks ||
-                            server.volume.mode != target.volume.mode;
+                            server.coreaudio != target.coreaudio || server.volume.mode != target.volume.mode;
     if (moved) {
         auto presets = std::move(target.eq.presets);
         target.eq = server.eq;
@@ -36,6 +36,7 @@ inline OutputsRefill followServerOutputs(camel::server::SettingsDto& target, con
     target.wasapi = server.wasapi;
     target.asio = server.asio;
     target.ks = server.ks;
+    target.coreaudio = server.coreaudio;
     target.volume.mode = server.volume.mode;
     target.airplay = server.airplay;
     target.airplayGroup = server.airplayGroup;

@@ -351,7 +351,7 @@ TEST(SettingsBoundary, ResettingOneGroupKeepsTheOther) {
     settings.lastFile = L"C:\\music\\a.flac";
 
     const auto playback = resetPlayback(settings);
-    EXPECT_EQ(playback.backend, Backend::Wasapi);
+    EXPECT_EQ(playback.backend, newSettings().backend);
     EXPECT_EQ(playback.asio, AsioSettings{});
     EXPECT_EQ(playback.wasapi, WasapiSettings{});
     EXPECT_TRUE(playback.convertWhenUnsupported);
@@ -481,6 +481,7 @@ TEST(SettingsBoundary, EverySettingIsInAResetGroupOrKeptOnPurpose) {
                                               "network",
                                               "airplay",
                                               "hqplayer",
+                                              "coreaudio",
                                               "airplayGroup",
                                               "airplayLevels",
                                               "outputs",
@@ -877,6 +878,66 @@ TEST(SettingsBoundary, DsdOutputDefaultsToNativeOnAsioAndDopOnKs) {
     EXPECT_EQ(unknown.wasapi.dsdOutput, DsdOutput::Dop); // WASAPI has no native DSD
 }
 
+// CoreAudio keeps WASAPI's settings that the Mac uses, under the same names, and is the Mac's new default.
+TEST(SettingsBoundary, CoreAudioSettingsSurvivePersistenceAndDefaultAsWasapis) {
+    Backend backend{};
+    ASSERT_TRUE(backendFromId("coreaudio", backend));
+    EXPECT_EQ(backend, Backend::CoreAudio);
+    EXPECT_STREQ(backendName(Backend::CoreAudio), "CoreAudio");
+    EXPECT_TRUE(isLocalOutput(Backend::CoreAudio));
+#if defined(__APPLE__)
+    EXPECT_EQ(newSettings().backend, Backend::CoreAudio);
+#else
+    EXPECT_EQ(newSettings().backend, Backend::Wasapi);
+#endif
+    EXPECT_TRUE(newSettings().coreaudio.deviceId.empty());
+
+    const CoreAudioSettings defaults;
+    const WasapiSettings wasapi;
+    EXPECT_EQ(defaults.shared, wasapi.shared);
+    EXPECT_EQ(defaults.sharedResampleQuality, wasapi.sharedResampleQuality);
+    EXPECT_EQ(defaults.dsdOutput, DsdOutput::Dop);
+    EXPECT_EQ(defaults.dsdPcmRate, wasapi.dsdPcmRate);
+    EXPECT_EQ(defaults.filter, wasapi.filter);
+    EXPECT_EQ(defaults.timing, wasapi.timing);
+    EXPECT_EQ(fromJson("{}").coreaudio, defaults);
+
+    Settings settings;
+    settings.backend = Backend::CoreAudio;
+    settings.coreaudio = {.deviceId = "AppleUSBAudioEngine:Chord:DAVE",
+                          .shared = true,
+                          .sharedResampleQuality = ResampleQuality::VeryHigh,
+                          .dsdOutput = DsdOutput::Pcm,
+                          .dsdPcmRate = 352800,
+                          .fixedRate = 96000,
+                          .upsampling = Upsampling::IntegerMultiple,
+                          .upsamplingMultiple = 4,
+                          .filter = {ResampleQuality::Quick, FilterPhase::Minimum, FilterPassband::Steep, 5},
+                          .dsdUpsampling = {DsdUpsampling::Set, 4, 256, true},
+                          .dspOnDsd = true,
+                          .maxSampleRate = 384000,
+                          .maxDsdRate = 128,
+                          .timing = {20, 500, 0}};
+    const auto json = nlohmann::json::parse(toJson(settings));
+    EXPECT_EQ(json["backend"], "coreaudio");
+    EXPECT_EQ(json["coreaudio"]["device"], "AppleUSBAudioEngine:Chord:DAVE");
+    EXPECT_EQ(json["coreaudio"]["shareMode"], "shared");
+    EXPECT_FALSE(json["coreaudio"].contains("eventDriven") || json["coreaudio"].contains("mmcssTask"));
+    const auto read = fromJson(toJson(settings));
+    EXPECT_EQ(read.backend, Backend::CoreAudio);
+    EXPECT_EQ(read.coreaudio, settings.coreaudio);
+    EXPECT_EQ(fromJson(R"({"coreaudio":{"dsdOutput":"native"}})").coreaudio.dsdOutput, DsdOutput::Dop);
+
+    EXPECT_TRUE(sharedMode(settings));
+    EXPECT_EQ(resampleFilter(settings).quality, ResampleQuality::VeryHigh);
+    EXPECT_EQ(fixedRate(settings), 0u); // shared mode plays at the device's rate
+    settings.coreaudio.shared = false;
+    EXPECT_FALSE(sharedMode(settings));
+    EXPECT_EQ(fixedRate(settings), 96000u);
+    EXPECT_EQ(maxSampleRate(settings), 384000u);
+    EXPECT_EQ(&timing(settings), &settings.coreaudio.timing);
+}
+
 TEST(SettingsBoundary, InvalidRootIsRejected) {
     for (const char* value : {"null", "[]", "123", "true", "\"text\""}) EXPECT_THROW(fromJson(value), std::exception);
 }
@@ -893,7 +954,7 @@ TEST(SettingsBoundary, OutOfRangeNumericValuesUseDefaults) {
 
 TEST(SettingsBoundary, MissingFileUsesDefaultsAndWriteFailureIsReported) {
     const auto missing = caseFile("-missing") / "settings.json";
-    EXPECT_EQ(toJson(loadSettings(missing)), toJson(Settings{}));
+    EXPECT_EQ(toJson(loadSettings(missing)), toJson(newSettings()));
     EXPECT_THROW(saveSettings({}, missing), std::runtime_error);
 }
 

@@ -63,6 +63,7 @@ struct SettingsDto {
     NetworkSettings network;
     AirPlaySettings airplay;
     HQPlayerSettings hqplayer;
+    CoreAudioSettings coreaudio;
     std::string language;
     CloseAction closeAction = CloseAction::Tray;
     Theme theme = Theme::System;
@@ -350,6 +351,8 @@ struct DeviceCatalog {
     std::vector<DeviceInfo> airplay;  // AirPlay receivers, by device ID
     std::vector<DeviceInfo> hqplayer; // HQPlayers found or added that answer, by host:port
     std::string defaultWasapi;        // the Windows default render endpoint; empty when there is none
+    std::vector<DeviceInfo> coreaudio;
+    std::string defaultCoreAudio; // the Mac's default output device; empty when there is none
     bool operator==(const DeviceCatalog&) const = default;
 };
 

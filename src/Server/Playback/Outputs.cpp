@@ -28,7 +28,8 @@ SavedOutput newOutput(Backend backend) {
 
 // The entry's ID, which every kind of output's settings in it hold as reading it back gives them.
 void setId(SavedOutput& o, const std::string& id) {
-    o.id = o.wasapi.deviceId = o.asio.driverClsid = o.ks.deviceId = o.network.udn = o.airplay.deviceId = o.hqplayer.address = id;
+    o.id = o.wasapi.deviceId = o.asio.driverClsid = o.ks.deviceId = o.network.udn = o.airplay.deviceId = o.hqplayer.address =
+        o.coreaudio.deviceId = id;
 }
 
 SavedOutput& savedOutput(Settings& s, Backend backend, const std::string& id) {
@@ -43,16 +44,25 @@ SavedOutput& savedOutput(Settings& s, Backend backend, const std::string& id) {
 }
 
 const std::string& selectedId(const Settings& s) {
-    return s.backend == Backend::Asio       ? s.asio.driverClsid
-           : s.backend == Backend::Ks       ? s.ks.deviceId
-           : s.backend == Backend::Network  ? s.network.udn
-           : s.backend == Backend::AirPlay  ? s.airplay.deviceId
-           : s.backend == Backend::HQPlayer ? s.hqplayer.address
-                                            : s.wasapi.deviceId;
+    return s.backend == Backend::Asio        ? s.asio.driverClsid
+           : s.backend == Backend::Ks        ? s.ks.deviceId
+           : s.backend == Backend::Network   ? s.network.udn
+           : s.backend == Backend::AirPlay   ? s.airplay.deviceId
+           : s.backend == Backend::HQPlayer  ? s.hqplayer.address
+           : s.backend == Backend::CoreAudio ? s.coreaudio.deviceId
+                                             : s.wasapi.deviceId;
+}
+
+bool followsDefault(Backend backend, const std::string& id) {
+    return (backend == Backend::Wasapi || backend == Backend::CoreAudio) && id.empty();
 }
 
 bool followsDefault(const Settings& s) {
-    return s.backend == Backend::Wasapi && s.wasapi.deviceId.empty();
+    return followsDefault(s.backend, selectedId(s));
+}
+
+const std::string& defaultDevice(const DeviceCatalog& devices, Backend backend) {
+    return backend == Backend::CoreAudio ? devices.defaultCoreAudio : devices.defaultWasapi;
 }
 
 // The device whose parameters are in Settings' backend fields.
@@ -79,6 +89,8 @@ void keepParameters(Settings& s, Backend backend, const std::string& id) {
         saved.airplayGroup = s.airplayGroup.size() > 1 ? s.airplayGroup : std::vector<std::string>();
     } else if (backend == Backend::HQPlayer)
         saved.hqplayer = s.hqplayer;
+    else if (backend == Backend::CoreAudio)
+        saved.coreaudio = s.coreaudio;
     else
         saved.wasapi = s.wasapi;
     setId(saved, id);
@@ -115,15 +127,18 @@ void loadParameters(Settings& s, Backend backend, const std::string& device, std
     } else if (backend == Backend::HQPlayer) {
         s.hqplayer = source.hqplayer;
         s.hqplayer.address = std::move(selected);
+    } else if (backend == Backend::CoreAudio) {
+        s.coreaudio = source.coreaudio;
+        s.coreaudio.deviceId = std::move(selected);
     } else {
         s.wasapi = source.wasapi;
         s.wasapi.deviceId = std::move(selected);
     }
 }
 
-// "Windows default device" keeps its parameters under the device it stands for now.
+// "Windows default device", and CoreAudio's default, keeps its parameters under the device it stands for now.
 std::string parameterDevice(const DeviceCatalog& devices, Backend backend, const std::string& id) {
-    return backend == Backend::Wasapi && id.empty() ? devices.defaultWasapi : id;
+    return followsDefault(backend, id) ? defaultDevice(devices, backend) : id;
 }
 
 // Each backend's set goes to the device it had selected; empty meant the Windows default, or the first ASIO driver or
@@ -136,16 +151,17 @@ void adoptSets(Settings& s, const DeviceCatalog& devices) {
     keepParameters(s, Backend::Wasapi, s.wasapi.deviceId.empty() ? devices.defaultWasapi : s.wasapi.deviceId);
     keepParameters(s, Backend::Asio, s.asio.driverClsid);
     keepParameters(s, Backend::Ks, s.ks.deviceId);
-    if (followsDefault(s)) s.followedDefault = devices.defaultWasapi;
+    if (followsDefault(s)) s.followedDefault = defaultDevice(devices, s.backend);
 }
 
 const std::vector<DeviceInfo>& devicesOf(const DeviceCatalog& devices, Backend backend) {
-    return backend == Backend::Asio       ? devices.asio
-           : backend == Backend::Ks       ? devices.ks
-           : backend == Backend::Network  ? devices.network
-           : backend == Backend::AirPlay  ? devices.airplay
-           : backend == Backend::HQPlayer ? devices.hqplayer
-                                          : devices.wasapi;
+    return backend == Backend::Asio        ? devices.asio
+           : backend == Backend::Ks        ? devices.ks
+           : backend == Backend::Network   ? devices.network
+           : backend == Backend::AirPlay   ? devices.airplay
+           : backend == Backend::HQPlayer  ? devices.hqplayer
+           : backend == Backend::CoreAudio ? devices.coreaudio
+                                           : devices.wasapi;
 }
 
 const DeviceInfo* findDevice(const DeviceCatalog& devices, Backend backend, const std::string& id) {
@@ -275,9 +291,12 @@ std::vector<OutputRow> outputRows(const Settings& s, const DeviceCatalog& device
         }
         rows.push_back(std::move(row));
     };
-    for (const Backend backend :
-         {Backend::Wasapi, Backend::Asio, Backend::Ks, Backend::Network, Backend::AirPlay, Backend::HQPlayer}) {
-        if (backend == Backend::Wasapi) add(backend, {}, {}, true, {});
+    for (const Backend backend : {Backend::Wasapi, Backend::Asio, Backend::Ks, Backend::Network, Backend::AirPlay,
+                                  Backend::HQPlayer, Backend::CoreAudio}) {
+        // CoreAudio's default is shown only where it has one or is in use, so that Windows shows no CoreAudio row.
+        if (backend == Backend::Wasapi ||
+            (backend == Backend::CoreAudio && (!devices.defaultCoreAudio.empty() || (s.backend == backend && followsDefault(s)))))
+            add(backend, {}, {}, true, {});
         for (const auto& device : devicesOf(devices, backend)) add(backend, device.id, device.name, true, device.unsupported);
         for (const auto& saved : s.outputs)
             if (saved.backend == backend && !saved.id.empty() && !findDevice(devices, backend, saved.id))
@@ -336,6 +355,8 @@ std::string localDeviceKey(const DeviceCatalog& d, Backend backend, const std::s
         container = containerOf(d.ks, output);
     else if (backend == Backend::Asio)
         container = asioContainer(d, output);
+    else if (backend == Backend::CoreAudio)
+        container = containerOf(d.coreaudio, output.empty() ? d.defaultCoreAudio : output);
     return container.empty() ? zoneId(backend, output) : "container:" + container;
 }
 
@@ -364,13 +385,14 @@ std::vector<OutputMove> syncOutputs(Settings& s, const DeviceCatalog& devices) {
     followRepairedPairs(s, devices, moves);
     mergePairedSpeakers(s, devices, moves);
     followRenewedPlayers(s, devices, moves);
-    if (followsDefault(s) && !devices.defaultWasapi.empty() && s.followedDefault != devices.defaultWasapi) {
-        keepParameters(s, Backend::Wasapi, s.followedDefault);
-        loadParameters(s, Backend::Wasapi, devices.defaultWasapi, {});
-        s.followedDefault = devices.defaultWasapi;
+    if (const std::string& now = defaultDevice(devices, s.backend);
+        followsDefault(s) && !now.empty() && s.followedDefault != now) {
+        keepParameters(s, s.backend, s.followedDefault);
+        loadParameters(s, s.backend, now, {});
+        s.followedDefault = now;
     }
     keepParameters(s, s.backend, deviceInUse(s));
-    if (s.backend == Backend::Wasapi || !selectedId(s).empty()) savedOutput(s, s.backend, selectedId(s)).enabled = true;
+    if (followsDefault(s) || !selectedId(s).empty()) savedOutput(s, s.backend, selectedId(s)).enabled = true;
     if (s.backend == Backend::AirPlay && !s.airplay.deviceId.empty() && !holds(s.airplayGroup, s.airplay.deviceId))
         s.airplayGroup.insert(s.airplayGroup.begin(), s.airplay.deviceId);
     for (auto& saved : s.outputs)
@@ -451,6 +473,8 @@ void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, 
             s.airplay = edited.airplay;
         else if (backend == Backend::HQPlayer)
             s.hqplayer = edited.hqplayer;
+        else if (backend == Backend::CoreAudio)
+            s.coreaudio = edited.coreaudio;
         else
             s.wasapi = edited.wasapi;
         return;
@@ -472,9 +496,9 @@ void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, 
 
 void selectOutput(Settings& s, Backend backend, const std::string& id, const DeviceCatalog& devices) {
     keepParameters(s, s.backend, deviceInUse(s));
-    const bool following = backend == Backend::Wasapi && id.empty();
-    loadParameters(s, backend, following ? devices.defaultWasapi : id, id);
-    s.followedDefault = following ? devices.defaultWasapi : std::string();
+    const bool following = followsDefault(backend, id);
+    loadParameters(s, backend, following ? defaultDevice(devices, backend) : id, id);
+    s.followedDefault = following ? defaultDevice(devices, backend) : std::string();
     savedOutput(s, backend, id).enabled = true;
     if (backend == Backend::AirPlay && !holds(s.airplayGroup, id)) s.airplayGroup = {id};
     syncOutputs(s, devices);

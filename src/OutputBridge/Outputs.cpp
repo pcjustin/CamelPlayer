@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "OutputBridge/AsioOutput.h"
+#include "OutputBridge/CoreAudioOutput.h"
 #include "OutputBridge/KsOutput.h"
 #include "OutputBridge/WasapiOutput.h"
 
@@ -17,6 +18,8 @@ std::unique_ptr<IOutput> createOutput(const Settings& s) {
         return createAsioOutput(s.asio);
     case Backend::Ks:
         return createKsOutput(s.ks);
+    case Backend::CoreAudio:
+        return createCoreAudioOutput(s.coreaudio);
     case Backend::Network:
         throw Error(ErrorCode::DeviceNotFound, "a network player is played through the Server");
     case Backend::AirPlay:

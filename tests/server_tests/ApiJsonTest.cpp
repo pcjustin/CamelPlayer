@@ -161,6 +161,23 @@ TEST(ApiJson, ADevicesModelSurvivesTheRoundTrip) {
     EXPECT_EQ(throughText(s, snapshotFromJson).devices.network, s.devices.network);
 }
 
+// A Mac's CoreAudio devices and settings reach a Control point; a Server without CoreAudio is still read.
+TEST(ApiJson, CoreAudioDevicesAndSettingsSurviveTheRoundTrip) {
+    Snapshot s = fullSnapshot();
+    s.devices.coreaudio = {{"BuiltInSpeakerDevice", "MacBook Speakers"}};
+    s.devices.defaultCoreAudio = "BuiltInSpeakerDevice";
+    s.settings.backend = Backend::CoreAudio;
+    s.settings.coreaudio.shared = true;
+    s.settings.coreaudio.fixedRate = 96000;
+    EXPECT_EQ(throughText(s, snapshotFromJson), s);
+    json j = toJson(s);
+    j["devices"].erase("coreaudio");
+    j["devices"].erase("defaultCoreAudio");
+    const auto older = snapshotFromJson(j);
+    EXPECT_TRUE(older.devices.coreaudio.empty());
+    EXPECT_TRUE(older.devices.defaultCoreAudio.empty());
+}
+
 TEST(ApiJson, LiveLocalServerSnapshotSurvivesTheRoundTrip) {
     LocalServer server(Settings{}, std::filesystem::path{});
     server.waitIdle();

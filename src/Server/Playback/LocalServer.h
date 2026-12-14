@@ -17,6 +17,8 @@ namespace camel::server {
 struct LocalDevices {
     std::vector<audio::DeviceEntry> wasapi, asio, ks;
     std::string defaultWasapi;
+    std::vector<audio::DeviceEntry> coreaudio;
+    std::string defaultCoreAudio;
 };
 
 class LocalServer final : public IServer {

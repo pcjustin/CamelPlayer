@@ -238,7 +238,7 @@ TEST(Settings, CorruptFileFallsBackToDefaults) {
         o << "{ not json";
     }
     Settings s = loadSettings(p);
-    EXPECT_EQ(s.backend, Backend::Wasapi);
+    EXPECT_EQ(s.backend, newSettings().backend);
     EXPECT_FALSE(std::filesystem::exists(p)); // moved aside as .bad
     EXPECT_TRUE(std::filesystem::exists(std::filesystem::path(p).concat(L".bad")));
     std::filesystem::remove(std::filesystem::path(p).concat(L".bad"));
@@ -349,12 +349,12 @@ TEST(Settings, OpeningKeepsALastGoodCopyThatReplacesACorruptFile) {
 
     std::ofstream(p, std::ios::binary | std::ios::trunc) << "{ not json";
     std::ofstream(lastGood, std::ios::binary | std::ios::trunc) << "[]";
-    EXPECT_EQ(openSettings(p, recovery).backend, Backend::Wasapi);
+    EXPECT_EQ(openSettings(p, recovery).backend, newSettings().backend);
     EXPECT_EQ(recovery, SettingsRecovery::Reset);
 
     std::filesystem::remove(p);
     std::ofstream(lastGood, std::ios::binary | std::ios::trunc) << R"({"schema":3,"backend":"asio"})";
-    EXPECT_EQ(openSettings(p, recovery).backend, Backend::Wasapi) << "a missing file is not a damaged one";
+    EXPECT_EQ(openSettings(p, recovery).backend, newSettings().backend) << "a missing file is not a damaged one";
     EXPECT_EQ(recovery, SettingsRecovery::None);
     for (const auto& f : {p, lastGood, bad}) std::filesystem::remove(f);
 }

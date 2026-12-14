@@ -20,12 +20,12 @@
 
 namespace camel {
 
-enum class Backend : uint8_t { Wasapi, Asio, Ks, Network, AirPlay, HQPlayer };
-const char* backendId(Backend b); // "wasapi" / "asio" / "ks" / "network" / "airplay" / "hqplayer"
+enum class Backend : uint8_t { Wasapi, Asio, Ks, Network, AirPlay, HQPlayer, CoreAudio };
+const char* backendId(Backend b); // "wasapi" / "asio" / "ks" / "network" / "airplay" / "hqplayer" / "coreaudio"
 const char* backendName(Backend b);
 // This computer's outputs, which group with each other (docs/Plan.md §5.12).
 inline bool isLocalOutput(Backend b) {
-    return b == Backend::Wasapi || b == Backend::Asio || b == Backend::Ks;
+    return b == Backend::Wasapi || b == Backend::Asio || b == Backend::Ks || b == Backend::CoreAudio;
 }
 
 inline bool isNetworkPlayer(Backend b) {
@@ -137,6 +137,25 @@ struct WasapiSettings {
     MmcssPriority mmcssPriority = MmcssPriority::High;
     PlaybackTiming timing;
     bool operator==(const WasapiSettings&) const = default;
+};
+
+// WASAPI's settings that the Mac has a use for, with the same meanings and defaults.
+struct CoreAudioSettings {
+    std::string deviceId; // CoreAudio device UID (UTF-8); empty = follow the system default output
+    bool shared = false;
+    ResampleQuality sharedResampleQuality = ResampleQuality::High;
+    DsdOutput dsdOutput = DsdOutput::Dop;
+    uint32_t dsdPcmRate = 176400;
+    uint32_t fixedRate = 0;
+    Upsampling upsampling = Upsampling::Off;
+    uint32_t upsamplingMultiple = 2;
+    ResampleFilter filter;
+    DsdUpsamplingSettings dsdUpsampling;
+    bool dspOnDsd = false;
+    uint32_t maxSampleRate = 0;
+    uint32_t maxDsdRate = 0;
+    PlaybackTiming timing;
+    bool operator==(const CoreAudioSettings&) const = default;
 };
 
 struct AsioSettings {
@@ -457,7 +476,7 @@ struct OutputDsp {
 // change.
 struct SavedOutput {
     Backend backend = Backend::Wasapi;
-    std::string id;       // as in the backend's settings; empty on WASAPI is "Windows default device", without parameters
+    std::string id;       // as in the backend's settings; empty on WASAPI or CoreAudio follows the default, without parameters
     std::string name;     // as the device last called itself, for when it is not connected
     std::string model;    // a network player's maker and model as last seen, to know it again under a new UDN
     std::string mac;      // a network player's MAC address as last seen, which knows it again first
@@ -469,6 +488,7 @@ struct SavedOutput {
     NetworkSettings network;
     AirPlaySettings airplay;
     HQPlayerSettings hqplayer;
+    CoreAudioSettings coreaudio;
     VolumeMode volumeMode = VolumeMode::Fixed;
     // Its software volume, as Settings::volume holds the one in use's; one saved before zones had it takes the one level
     // every output had then.
@@ -510,6 +530,7 @@ struct Settings {
     NetworkSettings network;
     AirPlaySettings airplay;
     HQPlayerSettings hqplayer;
+    CoreAudioSettings coreaudio;
     std::string language; // "" = follow Windows, else "zh-TW" / "en-US"
     CloseAction closeAction = CloseAction::Tray;
     Theme theme = Theme::System;
@@ -549,7 +570,7 @@ struct Settings {
     // choosing any of them again brings the group back.
     std::vector<std::string> airplayGroup;
     std::map<std::string, AirPlayLevel> airplayLevels; // by receiver, only the Server's
-    std::string followedDefault; // the endpoint whose parameters are in `wasapi` while it follows the Windows default
+    std::string followedDefault; // the device whose parameters are in `wasapi` or `coreaudio` while it follows the default
     std::filesystem::path lastFile;
     Role role = Role::Play;
     ControlledServer controlled;
@@ -562,6 +583,9 @@ struct Settings {
     // written, as the start that reads them restores the queue.
     bool adoptQueueChoices = false;
 };
+
+// A new settings file's: WASAPI following the Windows default, or CoreAudio following the system default on the Mac.
+Settings newSettings();
 
 // The DSP of the output in use, and putting another in its place, the EQ presets staying.
 OutputDsp outputDsp(const Settings& s);
@@ -602,6 +626,8 @@ bool dspOnDsd(const Settings& s);
 uint32_t maxSampleRate(const Settings& s);
 uint32_t maxDsdByteRate(const Settings& s);
 const PlaybackTiming& timing(const Settings& s);
+// WASAPI or CoreAudio in shared mode, through the system mixer.
+bool sharedMode(const Settings& s);
 
 // %LOCALAPPDATA%\CamelPlayer (created on demand), or the folder the data was moved to: empty when it is missing as the
 // process first asks, the same folder when it goes missing later.

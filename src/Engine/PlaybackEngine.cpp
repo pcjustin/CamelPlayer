@@ -57,7 +57,8 @@ std::optional<SampleType> fixedSampleType(const Settings& s) {
     case Backend::Network:
     case Backend::AirPlay:
     case Backend::HQPlayer:
-        return std::nullopt; // the driver or the player dictates the type
+    case Backend::CoreAudio:
+        return std::nullopt; // the driver, the player or the output dictates the type
     }
     return std::nullopt;
 }
@@ -66,6 +67,7 @@ DsdOutput dsdOutput(const Settings& s) {
     if (s.backend == Backend::Network) return s.network.dsdOutput;
     if (s.backend == Backend::AirPlay) return DsdOutput::Native;     // no raw DSD, so PCM only with the permission
     if (s.backend == Backend::HQPlayer) return s.hqplayer.dsdOutput; // DSF for HQPlayer to process, or PCM if permitted
+    if (s.backend == Backend::CoreAudio) return s.coreaudio.dsdOutput;
     return s.backend == Backend::Asio ? s.asio.dsdOutput : s.backend == Backend::Ks ? s.ks.dsdOutput : s.wasapi.dsdOutput;
 }
 
@@ -73,6 +75,7 @@ uint32_t dsdPcmRate(const Settings& s) {
     if (s.backend == Backend::Network) return s.network.dsdPcmRate;
     if (s.backend == Backend::AirPlay) return 44100;
     if (s.backend == Backend::HQPlayer) return s.hqplayer.dsdPcmRate;
+    if (s.backend == Backend::CoreAudio) return s.coreaudio.dsdPcmRate;
     return s.backend == Backend::Asio ? s.asio.dsdPcmRate : s.backend == Backend::Ks ? s.ks.dsdPcmRate : s.wasapi.dsdPcmRate;
 }
 
@@ -94,7 +97,7 @@ std::optional<OutputPlan> planFor(const Settings& s, const SourceInfo& src, bool
     const std::function<bool(const DeviceFormat&)> supports = [&](const DeviceFormat& f) {
         return withinLimit(s, f) && deviceSupports(f);
     };
-    if (s.backend == Backend::Wasapi && s.wasapi.shared) {
+    if (sharedMode(s)) {
         // Choosing shared mode permits converting to the mixer's float32 format; nothing here is bit-perfect, and raw
         // DSD cannot pass the mixer.
         std::optional<OutputPlan> plan;
@@ -177,6 +180,8 @@ bool sameBackendConfig(const Settings& a, const Settings& b) {
         return sameOutput(a.asio, b.asio);
     case Backend::Ks:
         return sameOutput(a.ks, b.ks);
+    case Backend::CoreAudio:
+        return sameOutput(a.coreaudio, b.coreaudio);
     case Backend::Network: // the rest is a choice of path, which reopens only when the path differs
         return a.network.udn == b.network.udn && a.network.gapless == b.network.gapless;
     case Backend::AirPlay: // the receivers come and go in the one stream (AirPlayOutput.h)
@@ -1390,21 +1395,21 @@ private:
         if (!plan) {
             char msg[200];
             const char* hint = settings_.convertWhenUnsupported ? "" : "; enable \"convert when unsupported\" to convert it";
-            const bool shared = settings_.backend == Backend::Wasapi && settings_.wasapi.shared;
+            const bool shared = sharedMode(settings_);
             const int length =
                 src.bitsPerSample == 1 && shared
                     ? snprintf(msg, sizeof msg,
-                               "DSD%u: WASAPI shared mode plays DSD only converted to PCM; set DSD output to PCM or enable "
+                               "DSD%u: %s shared mode plays DSD only converted to PCM; set DSD output to PCM or enable "
                                "\"convert DSD when unsupported\"",
-                               src.sampleRate * 8 / 44100)
+                               src.sampleRate * 8 / 44100, backendName(settings_.backend))
                 : src.bitsPerSample == 1
                     ? snprintf(msg, sizeof msg, "DSD%u / %u ch: this device takes neither native DSD nor DoP at %.1f kHz%s",
                                src.sampleRate * 8 / 44100, src.channels, dopCarrierRate(src.sampleRate) / 1000.0,
                                settings_.convertDsdWhenUnsupported ? ""
                                                                    : "; enable \"convert DSD when unsupported\" to convert it")
                 : shared ? snprintf(msg, sizeof msg,
-                                    "%u Hz / %u-bit / %u ch: the WASAPI shared-mode mixer did not accept a converted stream",
-                                    src.sampleRate, src.bitsPerSample, src.channels)
+                                    "%u Hz / %u-bit / %u ch: the %s shared-mode mixer did not accept a converted stream",
+                                    src.sampleRate, src.bitsPerSample, src.channels, backendName(settings_.backend))
                          : snprintf(msg, sizeof msg, "%u Hz / %u-bit / %u ch has no bit-perfect format on this device%s",
                                     src.sampleRate, src.bitsPerSample, src.channels, hint);
             if (length < 0 || size_t(length) >= sizeof msg)
@@ -1796,7 +1801,10 @@ private:
         fail(e, PlayState::Paused);
     }
 
-    bool followsDefault() const { return settings_.backend == Backend::Wasapi && settings_.wasapi.deviceId.empty(); }
+    bool followsDefault() const {
+        return (settings_.backend == Backend::Wasapi && settings_.wasapi.deviceId.empty()) ||
+               (settings_.backend == Backend::CoreAudio && settings_.coreaudio.deviceId.empty());
+    }
 
     void updateWatcher() {
         if (!followsDefault()) {

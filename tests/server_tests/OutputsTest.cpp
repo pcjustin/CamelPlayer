@@ -702,9 +702,9 @@ TEST(OutputsTest, ResettingPlaybackForgetsTheDevices) {
     selectOutput(s, Backend::Asio, "a-dave", catalog());
     Settings reset = resetPlayback(s);
     syncOutputs(reset, catalog());
-    EXPECT_EQ(reset.backend, Backend::Wasapi);
+    EXPECT_EQ(reset.backend, newSettings().backend);
     EXPECT_EQ(saved(reset, Backend::Asio, "a-dave"), nullptr);
-    EXPECT_TRUE(saved(reset, Backend::Wasapi, "")->enabled);
+    EXPECT_TRUE(saved(reset, newSettings().backend, "")->enabled);
 }
 
 namespace {
@@ -919,6 +919,78 @@ TEST(OutputParametersTest, TheWindowsDefaultEntryKeepsThemUnderTheDeviceItFollow
     keepOutputParameters(s, edited, Backend::Wasapi, "", catalog());
     EXPECT_EQ(withOutputParameters(s, Backend::Wasapi, "", catalog()).wasapi.customPeriodMs, 27.0);
     EXPECT_EQ(s.backend, Backend::Asio);
+}
+
+namespace {
+
+DeviceCatalog withCoreAudio() {
+    DeviceCatalog devices = catalog();
+    devices.coreaudio = {{"c-builtin", "MacBook Speakers"}, {"c-dave", "DAVE"}};
+    devices.defaultCoreAudio = "c-builtin";
+    return devices;
+}
+
+} // namespace
+
+TEST(CoreAudioOutputsTest, FollowingTheDefaultUsesTheSetOfTheCurrentDefaultDevice) {
+    Settings s;
+    s.backend = Backend::CoreAudio;
+    syncOutputs(s, withCoreAudio());
+    EXPECT_EQ(s.followedDefault, "c-builtin");
+    EXPECT_TRUE(row(outputRows(s, withCoreAudio()), Backend::CoreAudio, "").selected);
+    s.coreaudio.shared = true;
+    syncOutputs(s, withCoreAudio());
+
+    auto moved = withCoreAudio();
+    moved.revision = 2;
+    moved.defaultCoreAudio = "c-dave";
+    syncOutputs(s, moved);
+    EXPECT_EQ(s.followedDefault, "c-dave");
+    EXPECT_EQ(s.coreaudio.deviceId, "");
+    EXPECT_FALSE(s.coreaudio.shared);
+    s.coreaudio.fixedRate = 192000;
+    syncOutputs(s, moved);
+
+    syncOutputs(s, withCoreAudio());
+    EXPECT_EQ(s.followedDefault, "c-builtin");
+    EXPECT_TRUE(s.coreaudio.shared);
+    EXPECT_EQ(s.coreaudio.fixedRate, 0U);
+    EXPECT_EQ(saved(s, Backend::CoreAudio, "c-dave")->coreaudio.fixedRate, 192000U);
+}
+
+TEST(CoreAudioOutputsTest, EachDeviceKeepsItsParametersThroughTheFile) {
+    Settings s = fresh();
+    selectOutput(s, Backend::CoreAudio, "c-dave", withCoreAudio());
+    EXPECT_EQ(s.backend, Backend::CoreAudio);
+    s.coreaudio.dsdOutput = DsdOutput::Pcm;
+    s.coreaudio.maxSampleRate = 384000;
+    syncOutputs(s, withCoreAudio());
+    selectOutput(s, Backend::Wasapi, "w-dave", withCoreAudio());
+
+    Settings read = fromJson(toJson(s));
+    EXPECT_EQ(read.outputs, s.outputs);
+    Settings edited = withOutputParameters(read, Backend::CoreAudio, "c-dave", withCoreAudio());
+    EXPECT_EQ(edited.coreaudio.maxSampleRate, 384000U);
+    edited.coreaudio.dspOnDsd = true;
+    keepOutputParameters(read, edited, Backend::CoreAudio, "c-dave", withCoreAudio());
+    EXPECT_EQ(read.backend, Backend::Wasapi);
+
+    selectOutput(read, Backend::CoreAudio, "c-dave", withCoreAudio());
+    EXPECT_EQ(read.coreaudio.deviceId, "c-dave");
+    EXPECT_EQ(read.coreaudio.dsdOutput, DsdOutput::Pcm);
+    EXPECT_TRUE(read.coreaudio.dspOnDsd);
+    selectOutput(read, Backend::CoreAudio, "", withCoreAudio());
+    EXPECT_EQ(read.followedDefault, "c-builtin");
+    EXPECT_EQ(read.coreaudio.dsdOutput, DsdOutput::Dop);
+}
+
+// Windows lists no CoreAudio device, and so no CoreAudio row.
+TEST(CoreAudioOutputsTest, ARowForTheDefaultOnlyWhereThereIsOne) {
+    EXPECT_TRUE(
+        std::ranges::none_of(outputRows(fresh(), catalog()), [](const OutputRow& r) { return r.backend == Backend::CoreAudio; }));
+    const auto rows = outputRows(fresh(), withCoreAudio());
+    EXPECT_FALSE(row(rows, Backend::CoreAudio, "").selected);
+    EXPECT_EQ(row(rows, Backend::CoreAudio, "c-dave").name, "DAVE");
 }
 
 namespace {

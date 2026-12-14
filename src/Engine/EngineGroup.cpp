@@ -16,7 +16,7 @@ constexpr auto kResyncEvery = std::chrono::seconds(2);
 constexpr size_t kGains = 16;
 
 bool isLocal(Backend backend) {
-    return backend == Backend::Wasapi || backend == Backend::Asio || backend == Backend::Ks;
+    return backend == Backend::Wasapi || backend == Backend::Asio || backend == Backend::Ks || backend == Backend::CoreAudio;
 }
 
 // A fault of the member's device, after which the others play on without it.
@@ -57,6 +57,7 @@ Settings EngineGroup::sessionSettings(const Session& s, bool follower) const {
         settings.wasapi.dsdOutput = DsdOutput::Pcm;
         settings.asio.dsdOutput = DsdOutput::Pcm;
         settings.ks.dsdOutput = DsdOutput::Pcm;
+        settings.coreaudio.dsdOutput = DsdOutput::Pcm;
     }
     return settings;
 }

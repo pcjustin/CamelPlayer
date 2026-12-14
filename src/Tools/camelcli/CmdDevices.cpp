@@ -53,19 +53,21 @@ Settings settingsFromArgs(const Args& args) {
             if (supports(format, decoder)) s.decoderByFormat[format] = decoder;
     }
     if (auto v = option(args, "--device")) {
-        if (s.backend != Backend::Wasapi && s.backend != Backend::Asio && s.backend != Backend::Ks)
-            throw std::runtime_error("--device works with --backend wasapi, asio or ks");
+        if (!isLocalOutput(s.backend)) throw std::runtime_error("--device works with --backend wasapi, asio, ks or coreaudio");
         // index into the backend's device list, or a raw id
-        std::vector<DeviceEntry> list = s.backend == Backend::Wasapi ? listWasapiDevices()
-                                        : s.backend == Backend::Asio ? listAsioDrivers()
-                                                                     : listKsPins();
-        std::string id = *v == "default" ? "" : *v; // "default": follow the Windows default (WASAPI)
+        std::vector<DeviceEntry> list = s.backend == Backend::Wasapi      ? listWasapiDevices()
+                                        : s.backend == Backend::Asio      ? listAsioDrivers()
+                                        : s.backend == Backend::CoreAudio ? listCoreAudioDevices()
+                                                                          : listKsPins();
+        std::string id = *v == "default" ? "" : *v; // "default": follow the system default (WASAPI, CoreAudio)
         const auto digit = [](unsigned char c) { return std::isdigit(c) != 0; };
         if (!id.empty() && std::all_of(id.begin(), id.end(), digit) && std::stoul(id) < list.size()) id = list[std::stoul(id)].id;
         if (s.backend == Backend::Wasapi)
             s.wasapi.deviceId = id;
         else if (s.backend == Backend::Asio)
             s.asio.driverClsid = id;
+        else if (s.backend == Backend::CoreAudio)
+            s.coreaudio.deviceId = id;
         else
             s.ks.deviceId = id;
     }
@@ -77,21 +79,23 @@ Settings settingsFromArgs(const Args& args) {
                                       : KsMode::Auto;
     }
     if (auto v = option(args, "--wasapi-poll")) s.wasapi.eventDriven = *v != "1";
-    if (auto v = option(args, "--shared")) s.wasapi.shared = *v == "1";
+    if (auto v = option(args, "--shared")) s.wasapi.shared = s.coreaudio.shared = *v == "1";
     if (auto v = option(args, "--convert")) s.convertWhenUnsupported = *v == "1";
     if (auto v = option(args, "--dsd")) {
         const DsdOutput d = *v == "dop" ? DsdOutput::Dop : *v == "pcm" ? DsdOutput::Pcm : DsdOutput::Native;
         s.asio.dsdOutput = d;
-        s.ks.dsdOutput = s.wasapi.dsdOutput = d == DsdOutput::Pcm ? d : DsdOutput::Dop;
+        s.ks.dsdOutput = s.wasapi.dsdOutput = s.coreaudio.dsdOutput = d == DsdOutput::Pcm ? d : DsdOutput::Dop;
     }
-    if (auto v = option(args, "--dsd-rate")) s.wasapi.dsdPcmRate = s.asio.dsdPcmRate = s.ks.dsdPcmRate = std::stoul(*v);
+    if (auto v = option(args, "--dsd-rate"))
+        s.wasapi.dsdPcmRate = s.asio.dsdPcmRate = s.ks.dsdPcmRate = s.coreaudio.dsdPcmRate = std::stoul(*v);
     if (auto v = option(args, "--convert-dsd")) s.convertDsdWhenUnsupported = *v == "1";
     if (auto v = option(args, "--format")) {
         auto t = sampleTypeFromId(*v);
         s.wasapi.sampleType = t;
         s.ks.sampleType = t;
     }
-    if (auto v = option(args, "--rate")) s.wasapi.fixedRate = s.asio.fixedRate = s.ks.fixedRate = std::stoul(*v);
+    if (auto v = option(args, "--rate"))
+        s.wasapi.fixedRate = s.asio.fixedRate = s.ks.fixedRate = s.coreaudio.fixedRate = std::stoul(*v);
     if (auto v = option(args, "--poll-buffer")) s.wasapi.pollBufferMs = std::stod(*v);
     if (auto v = option(args, "--mmcss")) {
         const MmcssTask t = *v == "playback" ? MmcssTask::Playback : *v == "disabled" ? MmcssTask::Disabled : MmcssTask::ProAudio;
@@ -103,7 +107,7 @@ Settings settingsFromArgs(const Args& args) {
                                                    : MmcssPriority::High;
         s.wasapi.mmcssPriority = s.ks.mmcssPriority = p;
     }
-    for (PlaybackTiming* t : {&s.wasapi.timing, &s.asio.timing, &s.ks.timing}) {
+    for (PlaybackTiming* t : {&s.wasapi.timing, &s.asio.timing, &s.ks.timing, &s.coreaudio.timing}) {
         if (auto v = option(args, "--predecode")) t->predecodeSeconds = std::stoul(*v);
         if (auto v = option(args, "--silence")) t->formatChangeSilenceMs = std::stoul(*v);
         if (auto v = option(args, "--release")) t->releaseAfterPauseSeconds = std::stoul(*v);
@@ -131,6 +135,7 @@ int cmdListDevices(const Args&) {
     printList("WASAPI endpoints:", listWasapiDevices());
     printList("ASIO drivers:", listAsioDrivers());
     printList("Kernel Streaming pins:", listKsPins());
+    printList("CoreAudio devices:", listCoreAudioDevices());
     return 0;
 }
 
@@ -139,7 +144,7 @@ int cmdPlay(const Args& args) {
     auto files = positional(args);
     if (files.empty()) {
         std::puts(
-            "usage: play <file.flac> [--backend wasapi|asio|ks] [--decoder id] [--device n|id] [--ks-mode "
+            "usage: play <file.flac> [--backend wasapi|asio|ks|coreaudio] [--decoder id] [--device n|id] [--ks-mode "
             "auto|rtevent|rtpoll|standard]\n"
             "            [--format 16|24|24in32|32] [--shared 0|1] [--dsd native|dop|pcm] [--dsd-rate 88200|176400|352800]\n"
             "            [--convert-dsd 0|1] [--rate Hz] [--poll-buffer ms] [--mmcss proaudio|playback|disabled]\n"
@@ -210,7 +215,7 @@ private:
 int cmdPlayQueue(const Args& args) {
     const auto files = positional(args);
     if (files.empty()) {
-        std::puts("usage: play-queue <file.flac>... [--backend wasapi|asio|ks] [--decoder id] [--device n|id]");
+        std::puts("usage: play-queue <file.flac>... [--backend wasapi|asio|ks|coreaudio] [--decoder id] [--device n|id]");
         return 2;
     }
     const Settings s = settingsFromArgs(args);
