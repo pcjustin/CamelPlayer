@@ -1,0 +1,395 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "OutputBridge/CoreAudioOutput.h"
+
+#include <Block.h>
+#include <CoreAudio/CoreAudio.h>
+#include <dispatch/dispatch.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <optional>
+#include <thread>
+
+#include "Common/util/Log.h"
+#include "OutputBridge/DeviceWatcher.h"
+
+namespace camel::audio {
+namespace {
+
+AudioObjectPropertyAddress address(AudioObjectPropertySelector selector,
+                                   AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal) {
+    return {selector, scope, kAudioObjectPropertyElementMain};
+}
+
+template <class T> std::optional<T> get(AudioObjectID object, AudioObjectPropertyAddress a) {
+    T value{};
+    UInt32 size = sizeof value;
+    if (AudioObjectGetPropertyData(object, &a, 0, nullptr, &size, &value) != noErr) return std::nullopt;
+    return value;
+}
+
+template <class T> OSStatus set(AudioObjectID object, AudioObjectPropertyAddress a, const T& value) {
+    return AudioObjectSetPropertyData(object, &a, 0, nullptr, sizeof value, &value);
+}
+
+template <class T> std::vector<T> getArray(AudioObjectID object, AudioObjectPropertyAddress a) {
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(object, &a, 0, nullptr, &size) != noErr) return {};
+    std::vector<T> values(size / sizeof(T));
+    if (AudioObjectGetPropertyData(object, &a, 0, nullptr, &size, values.data()) != noErr) return {};
+    values.resize(size / sizeof(T));
+    return values;
+}
+
+std::string text(AudioObjectID object, AudioObjectPropertySelector selector) {
+    const auto value = get<CFStringRef>(object, address(selector));
+    if (!value || !*value) return {};
+    std::string out(size_t(CFStringGetMaximumSizeForEncoding(CFStringGetLength(*value), kCFStringEncodingUTF8)) + 1, '\0');
+    if (!CFStringGetCString(*value, out.data(), CFIndex(out.size()), kCFStringEncodingUTF8)) out.clear();
+    CFRelease(*value);
+    out.resize(strlen(out.c_str()));
+    return out;
+}
+
+std::vector<AudioStreamID> outputStreams(AudioObjectID device) {
+    return getArray<AudioStreamID>(device, address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput));
+}
+
+std::vector<AudioObjectID> outputDevices() {
+    auto devices = getArray<AudioObjectID>(kAudioObjectSystemObject, address(kAudioHardwarePropertyDevices));
+    std::erase_if(devices, [](AudioObjectID d) { return outputStreams(d).empty(); });
+    return devices;
+}
+
+AudioObjectID defaultDevice() {
+    return get<AudioObjectID>(kAudioObjectSystemObject, address(kAudioHardwarePropertyDefaultOutputDevice))
+        .value_or(kAudioObjectUnknown);
+}
+
+AudioObjectID findDevice(const std::string& uid) {
+    if (uid.empty()) {
+        const AudioObjectID d = defaultDevice();
+        if (d == kAudioObjectUnknown || outputStreams(d).empty())
+            throw Error(ErrorCode::DeviceNotFound, "no default output device");
+        return d;
+    }
+    for (const AudioObjectID d : outputDevices())
+        if (text(d, kAudioDevicePropertyDeviceUID) == uid) return d;
+    throw Error(ErrorCode::DeviceNotFound, "CoreAudio device not connected");
+}
+
+bool fits(const AudioStreamBasicDescription& d, SampleType t) {
+    const UInt32 flags = d.mFormatFlags;
+    if (d.mFormatID != kAudioFormatLinearPCM || (flags & (kAudioFormatFlagIsBigEndian | kAudioFormatFlagIsNonInterleaved)) ||
+        !d.mChannelsPerFrame)
+        return false;
+    const UInt32 bytes = d.mBytesPerFrame / d.mChannelsPerFrame, bits = d.mBitsPerChannel;
+    if (t == SampleType::Float32) return (flags & kAudioFormatFlagIsFloat) && bits == 32 && bytes == 4;
+    if (!(flags & kAudioFormatFlagIsSignedInteger)) return false;
+    switch (t) {
+    case SampleType::Int16:
+        return bits == 16 && bytes == 2;
+    case SampleType::Int24:
+        return bits == 24 && bytes == 3;
+    case SampleType::Int24In32:
+        return bytes == 4 && (bits == 32 || (bits == 24 && (flags & kAudioFormatFlagIsAlignedHigh)));
+    case SampleType::Int32:
+        return bits == 32 && bytes == 4;
+    default:
+        return false;
+    }
+}
+
+// Integers reach the IOProc unchanged only through a non-mixable physical format; Float32 is a virtual format the HAL
+// carries to whatever physical format the rate has.
+std::optional<AudioStreamBasicDescription> exclusiveFormat(AudioStreamID stream, const DeviceFormat& f) {
+    if (f.type == SampleType::Dsd8) return std::nullopt;
+    const bool floating = f.type == SampleType::Float32;
+    for (const auto& r :
+         getArray<AudioStreamRangedDescription>(stream, address(floating ? kAudioStreamPropertyAvailableVirtualFormats
+                                                                         : kAudioStreamPropertyAvailablePhysicalFormats))) {
+        AudioStreamBasicDescription d = r.mFormat;
+        if (f.sampleRate < r.mSampleRateRange.mMinimum || f.sampleRate > r.mSampleRateRange.mMaximum ||
+            d.mChannelsPerFrame != f.channels || !fits(d, f.type) ||
+            (!floating && !(d.mFormatFlags & kAudioFormatFlagIsNonMixable)))
+            continue;
+        d.mSampleRate = f.sampleRate;
+        return d;
+    }
+    return std::nullopt;
+}
+
+bool sameFormat(const AudioStreamBasicDescription& a, const AudioStreamBasicDescription& b) {
+    return a.mSampleRate == b.mSampleRate && a.mFormatFlags == b.mFormatFlags && a.mBitsPerChannel == b.mBitsPerChannel &&
+           a.mBytesPerFrame == b.mBytesPerFrame && a.mChannelsPerFrame == b.mChannelsPerFrame;
+}
+
+// A DAC takes a while to lock to a new rate: the DAVE, up to seconds.
+template <class F> bool waitFor(F done) {
+    for (int i = 0; i < 500 && !done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return done();
+}
+
+std::string describe(const AudioStreamBasicDescription& d) {
+    char out[64];
+    snprintf(out, sizeof out, "%u-bit %s at %g kHz", unsigned(d.mBitsPerChannel),
+             (d.mFormatFlags & kAudioFormatFlagIsFloat) ? "float" : "integer", d.mSampleRate / 1000);
+    return out;
+}
+
+pid_t hogOwner(AudioObjectID device) {
+    return get<pid_t>(device, address(kAudioDevicePropertyHogMode)).value_or(-1);
+}
+
+// Setting hog mode toggles it, so two outputs of this process must not race.
+std::mutex hogMutex;
+
+// Calls `onChange` on a private queue when any of `selectors` changes; none runs after the destructor returns.
+class Listener final : public DeviceWatcher {
+public:
+    Listener(AudioObjectID object, std::initializer_list<AudioObjectPropertySelector> selectors, std::function<void()> onChange)
+        : object_(object), onChange_(std::move(onChange)),
+          queue_(dispatch_queue_create("camel.coreaudio", DISPATCH_QUEUE_SERIAL)),
+          block_(Block_copy(^(UInt32, const AudioObjectPropertyAddress*) {
+            onChange_();
+          })) {
+        for (const auto selector : selectors) {
+            addresses_.push_back(address(selector));
+            AudioObjectAddPropertyListenerBlock(object_, &addresses_.back(), queue_, block_);
+        }
+    }
+    ~Listener() override {
+        for (const auto& a : addresses_) AudioObjectRemovePropertyListenerBlock(object_, &a, queue_, block_);
+        dispatch_sync(queue_, ^{
+                      });
+        Block_release(block_);
+        dispatch_release(queue_);
+    }
+    Listener(const Listener&) = delete;
+    Listener& operator=(const Listener&) = delete;
+
+private:
+    AudioObjectID object_;
+    std::function<void()> onChange_;
+    dispatch_queue_t queue_;
+    AudioObjectPropertyListenerBlock block_;
+    std::vector<AudioObjectPropertyAddress> addresses_;
+};
+
+class CoreAudioOutput final : public IOutput {
+public:
+    explicit CoreAudioOutput(CoreAudioSettings s) : cfg_(std::move(s)) {}
+    ~CoreAudioOutput() override { close(); }
+
+    bool supports(const DeviceFormat& f) override {
+        const AudioObjectID device = findDevice(cfg_.deviceId);
+        const auto streams = outputStreams(device);
+        if (streams.empty()) return false;
+        if (!cfg_.shared) {
+            const auto hog = address(kAudioDevicePropertyHogMode);
+            return AudioObjectHasProperty(device, &hog) && exclusiveFormat(streams[0], f).has_value();
+        }
+        const auto current = get<AudioStreamBasicDescription>(streams[0], address(kAudioStreamPropertyVirtualFormat));
+        return current && fits(*current, SampleType::Float32) && f.type == SampleType::Float32 &&
+               f.channels == current->mChannelsPerFrame &&
+               f.sampleRate == get<Float64>(device, address(kAudioDevicePropertyNominalSampleRate)).value_or(0);
+    }
+
+    void open(const DeviceFormat& f, IRenderSource* source) override {
+        close();
+        fmt_ = f;
+        source_ = source;
+        raised_ = false;
+        device_ = findDevice(cfg_.deviceId);
+        try {
+            const auto streams = outputStreams(device_);
+            if (streams.empty()) throw Error(ErrorCode::DeviceNotFound, "CoreAudio device has no output");
+            if (cfg_.shared)
+                openShared(streams[0]);
+            else
+                openExclusive(streams[0]);
+            if (AudioDeviceCreateIOProcID(device_, ioProc, this, &proc_) != noErr)
+                throw Error(ErrorCode::DriverError, "AudioDeviceCreateIOProcID failed");
+            const auto physical = get<AudioStreamBasicDescription>(streams[0], address(kAudioStreamPropertyPhysicalFormat));
+            const std::string name = text(device_, kAudioObjectPropertyName);
+            {
+                std::lock_guard lock(statusMutex_);
+                status_ = {};
+                status_.mode = cfg_.shared ? "CoreAudio shared" : "CoreAudio exclusive · hog";
+                status_.bufferFrames = get<UInt32>(device_, address(kAudioDevicePropertyBufferFrameSize)).value_or(0);
+                status_.detail = "physical " + (physical ? describe(*physical) : std::string("?")) + ", " +
+                                 (cfg_.deviceId.empty() ? "system default: " : "") + name;
+            }
+            log::info("coreaudio: opened %s, %s", name.c_str(), status_.detail.c_str());
+            listener_ = std::make_unique<Listener>(
+                device_,
+                std::initializer_list<AudioObjectPropertySelector>{kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyHogMode,
+                                                                   kAudioDevicePropertyNominalSampleRate},
+                [this] { check(); });
+        } catch (...) {
+            close();
+            throw;
+        }
+    }
+
+    void start() override {
+        if (!proc_) return;
+        const OSStatus status = AudioDeviceStart(device_, proc_);
+        if (status != noErr) raiseError(Error(ErrorCode::DriverError, "AudioDeviceStart failed: " + std::to_string(status)));
+    }
+
+    void pause() override {
+        if (proc_) AudioDeviceStop(device_, proc_);
+    }
+
+    void close() override {
+        listener_.reset();
+        if (proc_) {
+            AudioDeviceStop(device_, proc_); // waits for a running IOProc to return
+            AudioDeviceDestroyIOProcID(device_, proc_);
+            proc_ = nullptr;
+        }
+        if (nonMixable_) {
+            // A device left non-mixable would be hogged by the next process that plays on it.
+            AudioStreamBasicDescription mixable = *nonMixable_;
+            mixable.mFormatFlags &= ~kAudioFormatFlagIsNonMixable;
+            set(stream_, address(kAudioStreamPropertyPhysicalFormat), mixable);
+            waitFor([&] {
+                const auto physical = get<AudioStreamBasicDescription>(stream_, address(kAudioStreamPropertyPhysicalFormat));
+                return !physical || sameFormat(*physical, mixable);
+            });
+            nonMixable_.reset();
+        }
+        if (hogged_) {
+            std::lock_guard lock(hogMutex);
+            if (hogOwner(device_) == getpid()) set(device_, address(kAudioDevicePropertyHogMode), pid_t(-1));
+            hogged_ = false;
+        }
+    }
+
+    OutputStatus status() const override {
+        std::lock_guard lock(statusMutex_);
+        return status_;
+    }
+
+private:
+    void openShared(AudioStreamID stream) {
+        if (const pid_t owner = hogOwner(device_); owner != -1)
+            throw Error(ErrorCode::DeviceInUse, "CoreAudio device held exclusively by process " + std::to_string(owner));
+        if (!supports(fmt_)) throw Error(ErrorCode::FormatNotSupported, "CoreAudio shared mode plays the device's own format");
+        stream_ = stream;
+    }
+
+    void openExclusive(AudioStreamID stream) {
+        stream_ = stream;
+        {
+            std::lock_guard lock(hogMutex);
+            const pid_t owner = hogOwner(device_);
+            if (owner != -1)
+                throw Error(ErrorCode::DeviceInUse,
+                            owner == getpid() ? "CoreAudio device already playing in CamelPlayer"
+                                              : "CoreAudio device held exclusively by process " + std::to_string(owner));
+            const OSStatus status = set(device_, address(kAudioDevicePropertyHogMode), getpid());
+            if (hogOwner(device_) != getpid())
+                throw Error(ErrorCode::DeviceInUse, "CoreAudio hog mode refused: " + std::to_string(status));
+            hogged_ = true;
+        }
+        const auto target = exclusiveFormat(stream, fmt_);
+        if (!target) throw Error(ErrorCode::FormatNotSupported, "CoreAudio device does not take " + audio::describe(fmt_));
+        const auto selector =
+            fmt_.type == SampleType::Float32 ? kAudioStreamPropertyVirtualFormat : kAudioStreamPropertyPhysicalFormat;
+        if (target->mFormatFlags & kAudioFormatFlagIsNonMixable) nonMixable_ = target;
+        const auto ready = [&] {
+            const auto virt = get<AudioStreamBasicDescription>(stream, address(kAudioStreamPropertyVirtualFormat));
+            return virt && sameFormat(*virt, *target) &&
+                   get<Float64>(device_, address(kAudioDevicePropertyNominalSampleRate)) == target->mSampleRate;
+        };
+        // The DAVE now and then reports a format change done that never lands; it takes the same change again.
+        for (int attempt = 0; attempt < 3 && !ready(); ++attempt) {
+            set(stream, address(selector), *target);
+            waitFor(ready);
+        }
+        if (!ready()) throw Error(ErrorCode::FormatNotSupported, "CoreAudio device did not take " + describe(*target));
+    }
+
+    void check() {
+        if (raised_) return;
+        if (!get<UInt32>(device_, address(kAudioDevicePropertyDeviceIsAlive)).value_or(0)) {
+            raised_ = true;
+            raiseError(Error(ErrorCode::DeviceLost, "CoreAudio device disconnected"));
+        } else if (const pid_t owner = hogOwner(device_); cfg_.shared ? owner != -1 : owner != getpid()) {
+            raised_ = true;
+            raiseError(Error(ErrorCode::DeviceInUse, "CoreAudio device taken exclusively by process " + std::to_string(owner)));
+        } else if (get<Float64>(device_, address(kAudioDevicePropertyNominalSampleRate)).value_or(0) != fmt_.sampleRate) {
+            raised_ = true;
+            raiseRestart();
+        }
+    }
+
+    static OSStatus ioProc(AudioObjectID, const AudioTimeStamp*, const AudioBufferList*, const AudioTimeStamp*,
+                           AudioBufferList* out, const AudioTimeStamp*, void* context) {
+        auto* self = static_cast<CoreAudioOutput*>(context);
+        if (!out || !out->mNumberBuffers) return noErr;
+        AudioBuffer& buffer = out->mBuffers[0];
+        const size_t bytesPerFrame = self->fmt_.bytesPerFrame(), frames = buffer.mDataByteSize / bytesPerFrame;
+        auto* data = static_cast<uint8_t*>(buffer.mData);
+        const size_t got = self->source_->render(data, frames);
+        if (got < frames && !self->source_->writesSilence())
+            memset(data + got * bytesPerFrame, 0, (frames - got) * bytesPerFrame);
+        return noErr;
+    }
+
+    CoreAudioSettings cfg_;
+    DeviceFormat fmt_;
+    IRenderSource* source_ = nullptr;
+    AudioObjectID device_ = kAudioObjectUnknown;
+    AudioStreamID stream_ = kAudioObjectUnknown;
+    AudioDeviceIOProcID proc_ = nullptr;
+    bool hogged_ = false;
+    std::optional<AudioStreamBasicDescription> nonMixable_;
+    std::atomic<bool> raised_{false};
+    std::unique_ptr<Listener> listener_;
+    mutable std::mutex statusMutex_;
+    OutputStatus status_;
+};
+
+} // namespace
+
+std::unique_ptr<IOutput> createCoreAudioOutput(const CoreAudioSettings& s) {
+    return std::make_unique<CoreAudioOutput>(s);
+}
+
+std::vector<DeviceEntry> listCoreAudioDevices() {
+    std::vector<DeviceEntry> out;
+    for (const AudioObjectID d : outputDevices()) {
+        const std::string uid = text(d, kAudioDevicePropertyDeviceUID);
+        out.push_back({uid, text(d, kAudioObjectPropertyName), uid});
+    }
+    return out;
+}
+
+std::string defaultCoreAudioDevice() {
+    const AudioObjectID d = defaultDevice();
+    return d == kAudioObjectUnknown ? std::string() : text(d, kAudioDevicePropertyDeviceUID);
+}
+
+std::unique_ptr<DeviceWatcher> watchDefaultRenderDevice(std::function<void()> onDefaultChanged) {
+    return std::make_unique<Listener>(
+        kAudioObjectSystemObject, std::initializer_list<AudioObjectPropertySelector>{kAudioHardwarePropertyDefaultOutputDevice},
+        std::move(onDefaultChanged));
+}
+
+std::unique_ptr<DeviceWatcher> watchAudioDevices(std::function<void()> onChange) {
+    return std::make_unique<Listener>(kAudioObjectSystemObject,
+                                      std::initializer_list<AudioObjectPropertySelector>{kAudioHardwarePropertyDevices},
+                                      std::move(onChange));
+}
+
+} // namespace camel::audio

@@ -128,6 +128,8 @@ camel_library(OutputBridge)
 target_link_libraries(OutputBridge PUBLIC Common)
 if(WIN32)
     target_link_libraries(OutputBridge PUBLIC avrt winmm setupapi cfgmgr32 mfuuid strmiids)
+else()
+    target_link_libraries(OutputBridge PUBLIC "-framework CoreAudio")
 endif()
 
 camel_library(Engine)
