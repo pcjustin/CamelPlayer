@@ -149,12 +149,11 @@ TEST_P(CoreAudioHardwarePcm, DISABLED_PlaysAtTheSourceRate) {
     EXPECT_EQ(device.nominalRate, rate);
     EXPECT_EQ(device.hogOwner, getpid());
     EXPECT_EQ(snap.outputStatus.mode, "CoreAudio exclusive · hog");
+    EXPECT_TRUE(snap.bitPerfect());
     if (dave) {
-        EXPECT_TRUE(snap.bitPerfect());
         EXPECT_EQ(snap.output->type, SampleType::Int24In32);
         EXPECT_TRUE(integer32(device.virtualFormat)) << snap.outputStatus.detail;
     } else {
-        EXPECT_EQ(snap.plan->state, PipelineState::LosslessConversion);
         EXPECT_EQ(snap.output->type, SampleType::Float32);
         EXPECT_TRUE(float32(device.virtualFormat)) << snap.outputStatus.detail;
     }

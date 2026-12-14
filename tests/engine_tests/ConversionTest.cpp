@@ -207,7 +207,7 @@ TEST(Conversion, FloatOnlyDevicesGetExactFloats) {
     const auto source = tone(96000, 2, 24, 0.5);
     const auto played = play(wav("float", source, 96000, 24, 2), {{96000}, {SampleType::Float32}}, false);
     ASSERT_FALSE(played.snapshot.error) << played.snapshot.errorDetail;
-    EXPECT_EQ(played.plan->state, PipelineState::LosslessConversion);
+    EXPECT_EQ(played.plan->state, PipelineState::BitPerfect);
     ASSERT_EQ(played.floats.size(), source.size());
     for (size_t i = 0; i < source.size(); i++) ASSERT_EQ(double(played.floats[i]) * 8388608.0, double(source[i]));
 }

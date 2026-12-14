@@ -126,9 +126,9 @@ std::optional<OutputPlan> negotiateOutput(const SourceInfo& src, bool lossy, std
             plan.resample = rate != src.sampleRate;
             plan.widen = t == SampleType::Float32;
             plan.reduce = !plan.widen && containerBits(t) < src.bitsPerSample;
+            // Widening to Float32 carries every sample of up to 24 bits exactly, so the device gets the source's values.
             plan.state = plan.resample || plan.downmix || plan.reduce ? PipelineState::Processed
                          : lossy                                      ? PipelineState::LossySource
-                         : plan.widen                                 ? PipelineState::LosslessConversion
                                                                       : PipelineState::BitPerfect;
             return plan;
         }

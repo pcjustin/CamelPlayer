@@ -1238,7 +1238,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
             add(tr(L"SignalPath_NativeDsd"), rawDetail, rawState);
         else if (plan.widen)
             add(tr(L"SignalPath_Float"), L"float32",
-                processed || plan.dsd == DsdPath::Pcm ? PathState::Processed : PathState::Lossless);
+                processed || plan.dsd == DsdPath::Pcm ? PathState::Processed : PathState::BitPerfect);
         else if (processed || plan.dsd == DsdPath::Pcm)
             add(tr(L"SignalPath_Dither"), deviceDepth, PathState::Processed);
         else if (plan.reduce || plan.resample || plan.downmix)

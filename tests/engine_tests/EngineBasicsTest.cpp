@@ -88,7 +88,7 @@ TEST(FormatRule, PicksSmallestContainerTheDeviceTakes) {
     const auto floatOnly = negotiateOutput(s24, false, std::nullopt, false, only({SampleType::Float32}));
     ASSERT_TRUE(floatOnly);
     EXPECT_TRUE(floatOnly->widen);
-    EXPECT_EQ(floatOnly->state, PipelineState::LosslessConversion);
+    EXPECT_EQ(floatOnly->state, PipelineState::BitPerfect);
 }
 
 // docs/Plan.md §5.3: the source rate, then with conversion the lowest same-family rate at or above it, the lowest
