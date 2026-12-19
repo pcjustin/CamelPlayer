@@ -8,11 +8,15 @@
 #include <cstdio>
 #include <memory>
 
+#if defined(_MSC_VER)
 #pragma warning(push, 0)
+#endif
 #define DR_WAV_IMPLEMENTATION
 #define DR_WAV_NO_STDIO
 #include <dr_wav.h>
+#if defined(_MSC_VER)
 #pragma warning(pop)
+#endif
 
 #include "Common/platform/Files.h"
 

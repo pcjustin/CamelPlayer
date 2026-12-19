@@ -108,7 +108,7 @@ TEST(LibraryText, SortTagsOfOnlyQuestionMarksGiveWayToTheName) {
                 "INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime) VALUES(1,1,1,'C:/music/1.flac','audio',1,1);"
                 "INSERT INTO albums(id,folder_id,grouping_key,title,added) VALUES(1,1,'a','Silk Road',0);"
                 "INSERT INTO tracks(id,file_id,album_id,title,artist,album,title_sort_tag,album_sort_tag,artist_sort_tag) "
-                "VALUES(1,1,1,'Silk Road','喜多郎','Silk Road','????','？？','？？？？');"
+                "VALUES(1,1,1,'Silk Road','喜多郎','Silk Road','???\?','？？','？？？？');"
                 "INSERT INTO track_values(track_id,field,position,value,sort_source) VALUES(1,'artist',0,'喜多郎','？？？？');");
             updateLibraryTrackText(db, 1);
             updateLibraryAlbumText(db, 1);
