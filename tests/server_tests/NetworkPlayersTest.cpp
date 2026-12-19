@@ -608,7 +608,7 @@ TEST(PlayerFinderTest, FindsAPlayerThroughSsdpAndKnowsItsKind) {
     EXPECT_EQ(player.description.udn, "uuid:fake-renderer");
     EXPECT_EQ(player.description.name, "Fake Player");
     EXPECT_EQ(player.location, renderer.location());
-    EXPECT_GE(changes.load(), 1);
+    EXPECT_TRUE(waitFor([&] { return changes >= 1; }));
 }
 
 TEST(PlayerFinderTest, FindsAnOpenHomePlayer) {

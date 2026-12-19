@@ -221,7 +221,7 @@ TEST(HQPlayerTest, OneFoundIsListedAndOneGoneIsNot) {
     EXPECT_EQ(finder.found()[0], (hqplayer::Found{fake.address(), "FAKE-HQP", "Signalyst HQPlayer Desktop 6"}));
     fake.answerDiscovery = false;
     EXPECT_TRUE(eventually([&] { return finder.found().empty(); }));
-    EXPECT_GE(changes, 2);
+    EXPECT_TRUE(eventually([&] { return changes >= 2; }));
 }
 
 TEST(HQPlayerTest, OneAddedIsListedWhileItListensThoughItAnswersNoSearch) {
