@@ -1673,7 +1673,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
             if (batch.size() == 500) flush();
         }
     }
-    for (auto& job : active) job.get();
+    for (auto& job : active) (void)job.get();
     flush();
     for (; !writes.empty(); writes.pop_front()) writes.front().get();
     report.online = true;

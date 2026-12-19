@@ -437,7 +437,7 @@ TEST_F(LibraryIdentityTest, AScanCancelledBeforeItsWritesRunWritesNoFolder) {
     token.cancel();
     release.set_value();
     blocker.get();
-    scan.get();
+    (void)scan.get();
     EXPECT_EQ(scalar(store, "SELECT COUNT(*) FROM folders"), before);
 }
 

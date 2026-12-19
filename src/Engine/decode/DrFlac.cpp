@@ -8,12 +8,16 @@
 #include <cstdio>
 #include <memory>
 
+#if defined(_MSC_VER)
 #pragma warning(push, 0)
+#endif
 #define DR_FLAC_IMPLEMENTATION
 #define DR_FLAC_NO_STDIO
 #define DR_FLAC_NO_OGG
 #include <dr_flac.h>
+#if defined(_MSC_VER)
 #pragma warning(pop)
+#endif
 
 #include "Common/platform/Files.h"
 

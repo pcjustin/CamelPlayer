@@ -26,7 +26,6 @@ struct ServerAnnouncement {
 struct FoundServer {
     ServerAnnouncement announced;
     std::string address; // IPv4, dotted
-    bool operator==(const FoundServer&) const = default;
 };
 
 namespace discovery {
