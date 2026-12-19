@@ -17,7 +17,8 @@
 #include "ControlPoint/SnapshotForward.h"
 #include "Server/Artwork/ArtworkProvider.h"
 #include "Server/Library/LibraryStore.h"
-#include "Server/Playback/Outputs.h"
+#include "OutputBridge/PaceCheck.h"
+#include "Server/Network/AirPlay.h"
 
 namespace camel::mac {
 
@@ -270,6 +271,16 @@ DoneOutcome ServerBridge::exportPlaylist(int64_t playlist, const std::string& fi
     });
 }
 
+ChangeOutcome ServerBridge::saveQueue(const std::string& name, const std::string& zone) const noexcept {
+    return guarded({}, [&] { return server_->saveQueueAsPlaylist(name, zone); });
+}
+
+PeaksOutcome ServerBridge::waveform(const std::string& file) const noexcept {
+    auto found = guarded({}, [&] { return server_->waveform(file); });
+    if (!found.value) return {std::nullopt, std::move(found.fault)};
+    return {std::move(*found.value), {}};
+}
+
 PlaylistOutcome ServerBridge::playlistItems(int64_t playlist, int64_t offset, int64_t limit) const noexcept {
     return guarded({}, [&] { return server_->playlistItems(playlist, offset, limit); });
 }
@@ -294,6 +305,106 @@ server::SettingsDto withOutput(const server::SettingsDto& settings, Backend back
     Settings changed = server::nativeSettings(settings);
     server::selectOutput(changed, backend, id, devices);
     return server::settingsDto(changed);
+}
+
+server::SettingsDto withGroupClock(const server::SettingsDto& settings, const std::string& zone, const std::string& clock) {
+    Settings changed = server::nativeSettings(settings);
+    server::setLocalGroupClock(changed, zone, clock);
+    return server::settingsDto(changed);
+}
+
+OutputRows outputRows(const server::SettingsDto& settings, const server::DeviceCatalog& devices) {
+    return server::outputRows(server::nativeSettings(settings), devices);
+}
+
+GroupRows groupRows(const server::Snapshot& snapshot, const server::ZoneSnapshot& zone) {
+    return ui::groupRows(snapshot, outputRows(snapshot.settings, snapshot.devices), zone);
+}
+
+std::string errorKey(audio::ErrorCode code) {
+    using enum audio::ErrorCode;
+    switch (code) {
+    case FileOpen:
+        return "Error_FileOpen";
+    case UnsupportedStream:
+        return "Error_UnsupportedStream";
+    case DecodeFailed:
+        return "Error_DecodeFailed";
+    case SeekFailed:
+        return "Error_SeekFailed";
+    case DeviceNotFound:
+        return "Error_DeviceNotFound";
+    case DeviceInUse:
+        return "Error_DeviceInUse";
+    case DeviceLost:
+        return "Error_DeviceLost";
+    case FormatNotSupported:
+        return "Error_FormatNotSupported";
+    case DriverError:
+        return "Error_DriverError";
+    case AccessDenied:
+        return "Error_AccessDenied";
+    case DeviceChanged:
+        return "Error_DeviceChanged";
+    case TooSlow:
+        return "Error_TooSlow";
+    case CannotKeepUp:
+        return "Error_CannotKeepUp";
+    case Other:
+        break;
+    }
+    return "Error_Other";
+}
+
+std::string reasonKey(audio::ErrorCode code, const std::string& detail, Backend backend) {
+    using enum audio::ErrorCode;
+    if (backend == Backend::HQPlayer) {
+        switch (code) {
+        case DeviceInUse:
+            return "Error_HQPlayerInUse";
+        case DeviceLost:
+            return "Error_HQPlayerLost";
+        case DriverError:
+            return "Error_HQPlayerOutput";
+        case AccessDenied:
+            return "Error_HQPlayerNetworkControl";
+        default:
+            return {};
+        }
+    }
+    if (!isNetworkPlayer(backend)) return code == DriverError && detail == audio::kDeviceRunsFast ? "Error_DeviceRunsFast" : "";
+    switch (code) {
+    case DeviceInUse:
+        return "Error_PlayerInUse";
+    case DeviceLost:
+        return "Error_PlayerLost";
+    case DriverError:
+        return "Error_PlayerDidNotPlay";
+    case AccessDenied:
+        return detail == server::airplay::kNotAllowedOnReceiver ? "Error_ReceiverNotAllowed"
+               : detail == server::airplay::kMacRefused         ? "Error_MacRefuses"
+                                                                : "Error_ReceiverRefuses";
+    case DeviceChanged:
+        return "Error_ReceiverRegrouped";
+    default:
+        return {};
+    }
+}
+
+server::QueueEntry entryAt(const server::QueueEntries& entries, int64_t place) {
+    return entries[size_t(place)];
+}
+
+EntryIds entryIds(const server::QueueEntries& entries) {
+    EntryIds ids;
+    ids.reserve(entries.size());
+    for (const auto& entry : entries) ids.push_back(entry.id);
+    return ids;
+}
+
+int64_t placeOf(const server::QueueEntries& entries, uint64_t entry) {
+    const auto found = std::ranges::find(entries, entry, &server::QueueEntry::id);
+    return found == entries.end() ? -1 : found - entries.begin();
 }
 
 PlayingTrack playingTrack(const server::Snapshot& snapshot) {

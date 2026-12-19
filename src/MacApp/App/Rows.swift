@@ -28,6 +28,9 @@ struct Row: Equatable, Sendable {
     var favorite = false
     var unavailable = false
     var composer = false
+    /// Of the queue: the entry it is on, and one autoplay added.
+    var current = false
+    var automatic = false
     var credit: [CreditPart] = []
 }
 
@@ -142,6 +145,7 @@ final class RowStore {
     /// As PagedRows tells it.
     @ObservationIgnored var arrived: ((Range<Int>?) -> Void)?
     @ObservationIgnored private var fixed: [Row] = []
+    @ObservationIgnored private var make: ((Int) -> Row)?
     @ObservationIgnored private let paged: PagedRows<Row>?
     @ObservationIgnored private let fetch: PagedRows<Row>.Fetch?
     /// Hearts set here, shown before a page read later has them.
@@ -168,7 +172,7 @@ final class RowStore {
     }
 
     subscript(index: Int) -> Row? {
-        guard var row = paged?[index] ?? (fixed.indices.contains(index) ? fixed[index] : nil) else { return nil }
+        guard var row = paged?[index] ?? (index < total ? make?(index) : nil) ?? (fixed.indices.contains(index) ? fixed[index] : nil) else { return nil }
         if let heart = hearts[row.file], row.file != 0 { row.favorite = heart }
         return row
     }
@@ -179,6 +183,14 @@ final class RowStore {
             (fixed, total) = (newValue, newValue.count)
             arrived?(nil)
         }
+    }
+
+    /// Shows `total` rows, each made as it is asked for; `same` when they are those shown, perhaps marked otherwise.
+    func show(_ total: Int, same: Bool = false, _ make: @escaping (Int) -> Row) {
+        self.make = make
+        hearts = [:]
+        if self.total != total { self.total = total }
+        arrived?(same ? 0..<total : nil)
     }
 
     func refresh() { paged?.refresh() }

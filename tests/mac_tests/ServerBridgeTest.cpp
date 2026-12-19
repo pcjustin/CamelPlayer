@@ -8,7 +8,9 @@
 #include <filesystem>
 
 #include "MacApp/Bridge/ServerBridge.h"
+#include "OutputBridge/PaceCheck.h"
 #include "Server/Library/LibraryScanner.h"
+#include "Server/Network/AirPlay.h"
 #include "Server/Playback/LocalServer.h"
 #include "TestUtil.h"
 
@@ -172,4 +174,35 @@ TEST_F(ServerBridgeTest, ThePlayingTrackIsTheQueuesUntilPlaybackStops) {
     EXPECT_TRUE(playingTrack(snapshot).paused);
     snapshot.playback.state = PlaybackState::Stopped;
     EXPECT_EQ(playingTrack(snapshot).file, 0);
+}
+
+TEST_F(ServerBridgeTest, AnErrorIsNamedByThePlayersReasonWhereItHasOne) {
+    using enum audio::ErrorCode;
+    EXPECT_EQ(errorKey(DeviceInUse), "Error_DeviceInUse");
+    EXPECT_EQ(reasonKey(DeviceInUse, "", Backend::CoreAudio), "");
+    EXPECT_EQ(reasonKey(DeviceInUse, "", Backend::Network), "Error_PlayerInUse");
+    EXPECT_EQ(reasonKey(DeviceInUse, "", Backend::HQPlayer), "Error_HQPlayerInUse");
+    EXPECT_EQ(reasonKey(AccessDenied, "", Backend::AirPlay), "Error_ReceiverRefuses");
+    EXPECT_EQ(reasonKey(AccessDenied, std::string(airplay::kNotAllowedOnReceiver), Backend::AirPlay), "Error_ReceiverNotAllowed");
+    EXPECT_EQ(reasonKey(DriverError, std::string(audio::kDeviceRunsFast), Backend::CoreAudio), "Error_DeviceRunsFast");
+}
+
+TEST_F(ServerBridgeTest, AWaveformNotMadeIsNeitherAValueNorAFault) {
+    const auto none = bridge_->waveform("/music/none.flac");
+    EXPECT_FALSE(none.value);
+    EXPECT_EQ(none.fault.kind, FaultKind::None);
+}
+
+TEST_F(ServerBridgeTest, TheQueueIsSavedAsAPlaylist) {
+    Command add{.kind = CommandKind::QueueAdd};
+    add.sources.emplace_back((dir_ / "music" / "one.flac").string());
+    bridge_->submit(add);
+    ASSERT_TRUE(bridge_->waitIdle().value);
+    const auto entries = bridge_->snapshot().queue.entries;
+    ASSERT_EQ(entryIds(entries).size(), 1u);
+    EXPECT_EQ(placeOf(entries, entryIds(entries).front()), 0);
+    EXPECT_EQ(placeOf(entries, 404), -1);
+    const auto saved = bridge_->saveQueue("Queue", "");
+    ASSERT_TRUE(saved.value) << saved.fault.detail;
+    EXPECT_EQ(saved.value->added, 1);
 }

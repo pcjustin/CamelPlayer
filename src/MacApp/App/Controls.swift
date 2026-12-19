@@ -110,6 +110,88 @@ struct FilledButtonStyle: ButtonStyle {
     }
 }
 
+/// The playback bar's round button; `on` marks a switch that is on, and `accent` the one that plays.
+struct RoundButtonStyle: ButtonStyle {
+    var size: CGFloat = 40
+    var on = false
+    var accent = false
+    @Environment(\.look) private var look
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let filled = on || accent
+        let fill: Paint = filled
+            ? !enabled ? .accentFillColorDisabled : configuration.isPressed ? .accentFillColorTertiary
+                : hovered ? .accentFillColorSecondary : .accentFillColorDefault
+            : !enabled ? .subtleFillColorTransparent : configuration.isPressed ? .subtleFillColorTertiary
+                : hovered ? .subtleFillColorSecondary : .subtleFillColorTransparent
+        let text: Paint = filled
+            ? enabled ? .textOnAccentFillColorPrimary : .textOnAccentFillColorDisabled
+            : enabled ? .textFillColorPrimary : .textFillColorDisabled
+        configuration.label
+            .foregroundStyle(look.color(text))
+            .frame(width: size, height: size)
+            .background(look.color(fill), in: Circle())
+            .contentShape(Circle())
+            .onHover { hovered = $0 }
+            .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// As wide as what it holds, up to `width`, and less where there is no room; left out where only
+/// an ellipsis would fit.
+struct Capped: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let room = min(width, proposal.width ?? width), whole = subviews[0].sizeThatFits(.unspecified)
+        return room < min(40, whole.width) ? .zero : subviews[0].sizeThatFits(.init(width: room, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: .init(bounds.size))
+    }
+}
+
+/// Over a view, takes the wheel and the menu clicks that SwiftUI gives no say in, and leaves every other click to it.
+struct PointerCatcher: NSViewRepresentable {
+    var menu: (() -> [MenuEntry])?
+    /// Turned up, by so many notches.
+    var wheel: ((Int) -> Void)?
+
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+    func updateNSView(_ view: Catcher, context: Context) { (view.entries, view.wheel) = (menu, wheel) }
+
+    final class Catcher: NSView {
+        var entries: (() -> [MenuEntry])?
+        var wheel: ((Int) -> Void)?
+        private var turned: CGFloat = 0
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent else { return nil }
+            let mine = switch event.type {
+            case .scrollWheel: wheel != nil
+            case .rightMouseDown, .rightMouseUp: entries != nil
+            case .leftMouseDown: entries != nil && event.modifierFlags.contains(.control)
+            default: false
+            }
+            return mine ? super.hitTest(point) : nil
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? { entries.map { NSMenu($0()) } }
+
+        override func scrollWheel(with event: NSEvent) {
+            // The fingers going up turn it up, whichever way the Mac scrolls; a trackpad's ten points are a notch.
+            let up = event.scrollingDeltaY * (event.isDirectionInvertedFromDevice ? -1 : 1)
+            turned += event.hasPreciseScrollingDeltas ? up / 10 : up
+            let notches = turned.rounded(.towardZero)
+            turned -= notches
+            if notches != 0 { wheel?(Int(notches)) }
+        }
+    }
+}
+
 /// A line over the page with something to know, as WinUI's InfoBar.
 struct InfoBar: View {
     let title: String
@@ -117,6 +199,7 @@ struct InfoBar: View {
     let closeName: String
     var kind = Kind.warning
     var actions: [(title: String, act: () -> Void)] = []
+    var closable = true
     let close: () -> Void
     @Environment(\.look) private var look
 
@@ -142,9 +225,11 @@ struct InfoBar: View {
             ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
                 Button(action.title, action: action.act).buttonStyle(FilledButtonStyle())
             }
-            Button(action: close) { Icon.dismiss.text(size: 16).frame(width: 32, height: 32) }
-                .buttonStyle(SubtleButtonStyle())
-                .accessibilityLabel(closeName)
+            if closable {
+                Button(action: close) { Icon.dismiss.text(size: 16).frame(width: 32, height: 32) }
+                    .buttonStyle(SubtleButtonStyle())
+                    .accessibilityLabel(closeName)
+            }
         }
         .padding(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 8))
         .background(look.color(marks.ground))

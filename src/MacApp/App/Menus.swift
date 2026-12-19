@@ -86,16 +86,18 @@ extension Icon {
     }
 }
 
-/// A button whose menu opens beneath it.
+/// A button whose menu opens beneath it, or above.
 struct MenuButton<Label: View, Style: ButtonStyle>: View {
     let style: Style
+    var above = false
     let entries: () -> [MenuEntry]
     @ViewBuilder let label: Label
     @State private var anchor = NSView()
 
     var body: some View {
         Button {
-            NSMenu(entries()).popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: anchor)
+            let menu = NSMenu(entries())
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: above ? anchor.bounds.height + menu.size.height + 4 : -4), in: anchor)
         } label: { label }
             .buttonStyle(style)
             .background(Anchor(view: anchor))

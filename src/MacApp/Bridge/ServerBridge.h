@@ -14,7 +14,11 @@
 #include <vector>
 
 #include "ControlPoint/AccentShades.h"
+#include "ControlPoint/DitherDepth.h"
+#include "ControlPoint/GroupRows.h"
+#include "ControlPoint/QueueUndo.h"
 #include "Server/Api/ServerApi.h"
+#include "Server/Playback/Outputs.h"
 
 namespace camel::mac {
 
@@ -52,9 +56,13 @@ using PreviewOutcome = Outcome<server::SelectionPreview>;
 using ChangeOutcome = Outcome<server::PlaylistChange>;
 using NumberOutcome = Outcome<int64_t>;
 using DoneOutcome = Outcome<bool>;
+using PeaksOutcome = Outcome<std::vector<uint8_t>>;
 
 using Ids = std::vector<int64_t>;
 using Texts = std::vector<std::string>;
+using EntryIds = std::vector<uint64_t>;
+using OutputRows = std::vector<server::OutputRow>;
+using GroupRows = std::vector<ui::GroupRow>;
 using Sources = std::vector<server::PlaylistSource>;
 
 // What was changed by hand about an album: how many were merged into it, and whether tracks were split from or to it.
@@ -133,6 +141,10 @@ public:
     DoneOutcome undoPlaylist(const server::PlaylistUndo& undo) const noexcept;
     ChangeOutcome importPlaylist(const std::string& file) const noexcept;
     DoneOutcome exportPlaylist(int64_t playlist, const std::string& file) const noexcept;
+    // The zone's queue, or with an empty `zone` the selected zone's.
+    ChangeOutcome saveQueue(const std::string& name, const std::string& zone) const noexcept;
+    // No value and no fault until it is made.
+    PeaksOutcome waveform(const std::string& file) const noexcept;
 
     // The thumbnail's file; no value and no fault when there is no picture.
     ArtworkOutcome artwork(const server::ArtworkRequest& request, const server::CancellationToken& token) const noexcept;
@@ -151,6 +163,38 @@ BridgeOutcome openServer() noexcept;
 // `settings` with that output in use.
 server::SettingsDto withOutput(const server::SettingsDto& settings, Backend backend, const std::string& id,
                                const server::DeviceCatalog& devices);
+// `settings` with that member the clock of the zone's group.
+server::SettingsDto withGroupClock(const server::SettingsDto& settings, const std::string& zone, const std::string& clock);
+OutputRows outputRows(const server::SettingsDto& settings, const server::DeviceCatalog& devices);
+// The other outputs the zone can play with.
+GroupRows groupRows(const server::Snapshot& snapshot, const server::ZoneSnapshot& zone);
+// The resource key of what failed, and of the reason a player or a known device gives for it, empty for none.
+std::string errorKey(audio::ErrorCode code);
+std::string reasonKey(audio::ErrorCode code, const std::string& detail, Backend backend);
+// The accessors below give copies, as Swift takes no reference to what a C++ container holds.
+server::QueueEntry entryAt(const server::QueueEntries& entries, int64_t place);
+inline std::string pathOf(const server::QueueEntry& entry) {
+    return entry.source.pathUtf8();
+}
+inline std::vector<audio::DspNode> dspOrder(const server::SettingsDto& settings) {
+    return {settings.dspOrder.begin(), settings.dspOrder.end()};
+}
+EntryIds entryIds(const server::QueueEntries& entries);
+// The place of the entry in the queue; -1 when it is not there.
+int64_t placeOf(const server::QueueEntries& entries, uint64_t entry);
+// Swift does not see a class's static constexpr double.
+inline double quietestDb() {
+    return VolumeSettings::kMinDb;
+}
+inline std::string backendText(Backend backend) {
+    return backendName(backend);
+}
+inline std::string formatText(audio::AudioFormat format) {
+    return audio::formatName(format);
+}
+inline std::string decoderText(audio::DecoderKind decoder) {
+    return audio::decoderName(decoder);
+}
 // The accent color chosen in the settings; none follows the Mac's.
 inline std::optional<ui::Rgb> chosenAccent(const server::SettingsDto& settings) {
     return ui::parseAccent(settings.accentColor);
