@@ -18,4 +18,8 @@ std::unique_ptr<IOutput> createCoreAudioOutput(const CoreAudioSettings&) {
     throw Error(ErrorCode::DeviceNotFound, "CoreAudio is the Mac's");
 }
 
+std::unique_ptr<OwnVolume> openCoreAudioVolume(const std::string&) {
+    return nullptr;
+}
+
 } // namespace camel::audio

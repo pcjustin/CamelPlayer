@@ -10,26 +10,14 @@
 #include <memory>
 #include <optional>
 
+#include "OutputBridge/OwnVolume.h"
 #include "Server/Network/PlayerEvents.h"
 #include "Server/Network/Upnp.h"
 
 namespace camel::server {
 
-struct PlayerLevel {
-    uint32_t level = 0; // on the player's 0-100 scale
-    bool muted = false;
-    std::optional<double> db; // a player whose volume is in dB (HQPlayer): the level `level` stands for
-    bool operator==(const PlayerLevel&) const = default;
-};
-
-// A player's own volume, followed and set without waiting for the player.
-class OwnVolume {
-public:
-    virtual ~OwnVolume() = default;
-    virtual std::optional<PlayerLevel> current() const = 0; // nothing while it cannot be read or used
-    virtual void setLevel(uint32_t level) = 0;
-    virtual void setMuted(bool muted) = 0;
-};
+using audio::OwnVolume;
+using audio::PlayerLevel;
 
 class PlayerVolume final : public OwnVolume {
 public:

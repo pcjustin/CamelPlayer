@@ -370,7 +370,8 @@ struct ConvolutionSettings {
 };
 
 // Software volume (docs/Plan.md §5.9): Fixed by default, leaving the level to the DAC or amplifier.
-// Player is a network player's own volume, read from it and never stored (docs/Plan.md §6).
+// Player is the output's own volume, a network player's or a CoreAudio device's, read from it and never stored
+// (docs/Plan.md §6).
 enum class VolumeMode : uint8_t { Fixed, Software, Player };
 
 struct VolumeSettings {

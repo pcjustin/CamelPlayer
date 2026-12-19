@@ -49,6 +49,7 @@
 #include "Common/platform/Threads.h"
 #include "Common/util/ScopeExit.h"
 #include "Common/util/Text.h"
+#include "OutputBridge/CoreAudioOutput.h"
 #include "OutputBridge/DeviceWatcher.h"
 #include "Server/Integration/DiscordPresence.h"
 #include "Server/Library/LibraryScanner.h"
@@ -3210,6 +3211,16 @@ private:
                 if (!hqplayer.empty()) z.volume = std::make_unique<HQPlayerVolume>(hqplayer, hqplayerVolumeOptions_);
             }
             if (!hqplayer.empty()) continue;
+            const std::string device = !own || z.backend != Backend::CoreAudio ? ""
+                                       : z.output.empty()                      ? state_.devices.defaultCoreAudio
+                                                                               : z.output;
+            // A device plugged in again is another object to CoreAudio.
+            if (device != z.volumeCoreAudio || (!device.empty() && state_.devices.revision != z.volumeDevices)) {
+                z.volumeCoreAudio = device;
+                z.volumeDevices = state_.devices.revision;
+                z.volume = device.empty() ? nullptr : audio::openCoreAudioVolume(device);
+            }
+            if (!device.empty()) continue;
             const std::string udn = own && z.backend == Backend::Network ? z.output : "";
             if (udn == z.volumeUdn && state_.devices.revision == z.volumeDevices) continue;
             z.volumeUdn = udn;
@@ -3573,6 +3584,7 @@ private:
         std::optional<GroupBaseline> groupBaseline;                    // the levels a moving group slider scales from
         std::unique_ptr<OwnVolume> volume;                             // its player's own, while followed
         std::string volumeHQPlayer;                                    // the address whose volume `volume` follows
+        std::string volumeCoreAudio;                                   // the device UID whose volume `volume` follows
         std::optional<upnp::PlayerDescription> volumePlayer;
         std::string volumeUdn;
         uint64_t volumeDevices = 0;

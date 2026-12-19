@@ -147,7 +147,8 @@ enum class CommandKind : uint8_t {
     SetFavorite,       // tracks + favorite
     SetAlbumFavorite,  // albums + favorite: marks or clears every track of the albums
     SetArtistFavorite, // artists + favorite: artists and composers by name
-    SetPlayerVolume,   // playerVolume: the network player's own level, 0-100; an AirPlay group's loudest receiver
+    SetPlayerVolume,   // playerVolume: the network player's or CoreAudio device's own level, 0-100; an AirPlay group's loudest
+                       // receiver
     SetPlayerMute,     // playerMute: the network player's own mute; every receiver of an AirPlay group
     SetReceiverVolume, // receiver + playerVolume: one receiver of the AirPlay group in use
     ShowAirPlayCode,   // receiver: one that pairs with a code shows it
@@ -318,8 +319,8 @@ struct PlaybackSnapshot {
     uint64_t underruns = 0;
     std::optional<uint32_t> bufferingSeconds; // paused until a slow source is buffered: about this many seconds left
     bool waitingForPlayer = false;            // a network player asked to play that has not begun to
-    std::optional<uint32_t> playerVolume;     // the network player's own level, 0-100; nothing without one to follow
-    std::optional<double> playerVolumeDb;     // what `playerVolume` stands for on a player whose volume is in dB (HQPlayer)
+    std::optional<uint32_t> playerVolume;     // the output's own level, 0-100; nothing without one to follow
+    std::optional<double> playerVolumeDb;     // what `playerVolume` stands for where the volume is in dB (HQPlayer, CoreAudio)
     bool playerMuted = false;
     std::vector<ReceiverState> receivers;     // the AirPlay group in use, the one in use first; empty otherwise
     std::vector<GroupMemberState> members;    // a group of this computer's outputs, its first first; empty otherwise
