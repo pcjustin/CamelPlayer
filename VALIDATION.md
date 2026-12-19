@@ -214,6 +214,25 @@ The hardware runs of 2026-10-20 and 2026-10-21 played through the Engine and Ser
 - The Cirrus codec takes 24-in-32-bit samples up to 192 kHz, a container the DAVE refuses. It has no DSD mode, so it receives DSD only converted to PCM, never DoP or native DSD.
 - A separate DAVE run of the output parameters (polling buffer, MMCSS, fixed sample rate, silence after a DoP-to-PCM switch and release after a pause) passed 5/5.
 
+### On the Mac
+
+On 2026-12-14, for 0.7.0, the 31 CoreAudio hardware cases (`CoreAudioHardwareTest.cpp`, MAC-R07) passed in one run of 47 s on the owner's MacBook Air M2 with macOS 27.2.1, through the Chord DAVE on USB and the Mac's built-in output, and again with float32 counted as bit-perfect (`8918bf1`). They play tones at -30 dBFS and read back from CoreAudio the format, the nominal rate and the hog owner while each plays:
+
+| Device | Case | Result |
+|---|---|---|
+| DAVE | 16 and 24 bit at 44.1, 48, 88.2, 96, 176.4, 192, 352.8 and 384 kHz | 24-in-32 in the DAVE's 32-bit integer format, hog mode, bit-perfect |
+| DAVE | DSD64, DSD128 and DSD256 | DoP at 176.4, 352.8 and 705.6 kHz, bit-perfect |
+| DAVE | Gapless between two tracks, seek, pause and resume | passed |
+| Built-in | 16 and 24 bit at 44.1, 48, 88.2 and 96 kHz | float32, hog mode, bit-perfect |
+| Built-in | 192 kHz | resampled to 96 kHz, or refused with conversion off |
+| Built-in | DSD64 | refused, or PCM with DSD conversion on |
+| Built-in | Shared mode | the device's own rate without hog mode, processed |
+| Both | Opened exclusively a second time | refused as in use |
+
+The display must be awake: with the lid closed and the display asleep, CoreAudio stopped serving every program after a few seconds, so the run goes under `caffeinate -u -d -i`. After hours of repeated runs the DAVE took no rate change any more, `AudioDeviceStart` failing with 35 at 192 kHz first; with its USB cable plugged in again, all cases passed.
+
+On 2026-12-19 (`4bfa9ba`) the DAVE's USB cable was pulled while `camelcli` played 24-bit 96 kHz to it in exclusive mode. Playback paused with "CoreAudio device disconnected" between two of its readings, 0.2 s apart, and kept its position; plugged in again, the DAVE was listed under the same UID and played at 96 kHz bit-perfect. Pulled once, outside the app and its queue.
+
 ## Network players and AirPlay receivers
 
 Checked on 2026-12-13 for 0.6.4, whose network code moved behind the platform headers, from the package of `9bd0f31` on a copy of the demo library, driven through UI Automation, the owner told first. A network player has only Fixed or its own volume, so each was muted on the player from CamelPlayer before it played and put back to its own level afterwards. The Chord Poly over UPnP AV fetched a 44.1/16 FLAC as WAV, its position moving; pause held 0:50, play went on, and Next moved to a 48/24 track it fetched too. One control request and one volume request to it timed out once (12002) while it played, and nothing after it failed. The Poly over AirPlay played the same FLAC for 35 s and paused. The firewall rule for network players was added from Settings › Audio outputs, the owner allowing it in the UAC prompt. The KECES was not played: it reports mute and plays at its full level (2026-11-23). With Show what's playing on Discord on and covers off, the app said Connected to Discord, and the owner saw the track in Discord while it played muted on the default device.
