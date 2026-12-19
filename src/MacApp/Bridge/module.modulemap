@@ -1,6 +1,5 @@
 module CamelServer {
     header "ServerBridge.h"
-    header "../../ControlPoint/AccentShades.h"
     requires cplusplus
     export *
 }

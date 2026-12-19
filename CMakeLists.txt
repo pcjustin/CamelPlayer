@@ -147,12 +147,12 @@ target_compile_definitions(Server PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
 target_link_libraries(Server PUBLIC Engine
     ICU::i18n ICU::uc ICU::data OpenCC::OpenCC TagLib::tag unofficial::sqlite3::sqlite3 WebP::webp "${EBUR128_LIBRARY}")
 
+set(opencc "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/opencc")
+file(GLOB dictionaries CONFIGURE_DEPENDS "${opencc}/*.json" "${opencc}/*.ocd2")
 function(camel_program target folder)
     add_executable(${target} ${ARGN})
     target_link_libraries(${target} PRIVATE Server)
     camel_output(${target} ${folder})
-    set(opencc "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/opencc")
-    file(GLOB dictionaries CONFIGURE_DEPENDS "${opencc}/*.json" "${opencc}/*.ocd2")
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/opencc"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${dictionaries} "$<TARGET_FILE_DIR:${target}>/opencc"
@@ -182,7 +182,7 @@ if(APPLE)
     file(GLOB mac_swift CONFIGURE_DEPENDS src/MacApp/Bridge/*.swift src/MacApp/Look/*.swift)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     file(GLOB look_sources CONFIGURE_DEPENDS src/ControlPoint/*.xaml src/ControlPoint/*.cpp src/ControlPoint/*.h
-        src/ControlPoint/Strings/*/Resources.resw third_party/winui/*.xaml)
+        src/ControlPoint/Strings/*/Resources.resw src/MacApp/Look/*.strings third_party/winui/*.xaml)
     set(look "${CMAKE_CURRENT_BINARY_DIR}/look")
     set(look_texts "${look}/en.lproj/Localizable.strings" "${look}/zh-Hant.lproj/Localizable.strings")
     add_custom_command(OUTPUT "${look}/Tokens.swift" ${look_texts}
@@ -193,13 +193,30 @@ if(APPLE)
     set_source_files_properties(${icon_fonts} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     set_source_files_properties("${look}/en.lproj/Localizable.strings" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/en.lproj)
     set_source_files_properties("${look}/zh-Hant.lproj/Localizable.strings" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/zh-Hant.lproj)
+    set(mac_interop -cxx-interoperability-mode=default "SHELL:-Xcc -std=c++20 -Xcc -include -Xcc concurrencysal.h")
+    set(mac_resources ${look_texts} ${icon_fonts})
+    file(GLOB app_swift CONFIGURE_DEPENDS src/MacApp/App/*.swift)
+
+    set(app_icon "${CMAKE_CURRENT_BINARY_DIR}/CamelPlayer.icns")
+    add_custom_command(OUTPUT "${app_icon}" COMMAND sh src/MacApp/App/icon.sh assets/camelplayer-logo.jpg "${app_icon}"
+        DEPENDS src/MacApp/App/icon.sh assets/camelplayer-logo.jpg WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
+    set_source_files_properties("${app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_source_files_properties(${dictionaries} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/opencc)
+    add_executable(CamelPlayer MACOSX_BUNDLE ${app_swift} ${mac_swift} "${look}/Tokens.swift" ${mac_resources} ${dictionaries}
+        "${app_icon}")
+    set_target_properties(CamelPlayer PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/src/MacApp/App/Info.plist"
+        RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/build/${CAMEL_TREE}/CamelPlayer")
+    target_include_directories(CamelPlayer PRIVATE src/MacApp/Bridge)
+    target_compile_options(CamelPlayer PRIVATE ${mac_interop})
+    target_link_libraries(CamelPlayer PRIVATE Bridge)
+
     file(GLOB mac_tests CONFIGURE_DEPENDS tests/mac_tests/*.swift)
-    add_library(BridgeTests MODULE ${mac_tests} ${mac_swift} "${look}/Tokens.swift" ${look_texts} ${icon_fonts})
+    list(FILTER app_swift EXCLUDE REGEX "/CamelPlayerApp\\.swift$")
+    add_library(BridgeTests MODULE ${mac_tests} ${app_swift} ${mac_swift} "${look}/Tokens.swift" ${mac_resources})
     set_target_properties(BridgeTests PROPERTIES BUNDLE ON BUNDLE_EXTENSION xctest
         LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/build/${CAMEL_TREE}/BridgeTests")
     target_include_directories(BridgeTests PRIVATE src/MacApp/Bridge)
-    target_compile_options(BridgeTests PRIVATE -cxx-interoperability-mode=default
-        "SHELL:-Xcc -std=c++20 -Xcc -include -Xcc concurrencysal.h"
+    target_compile_options(BridgeTests PRIVATE ${mac_interop}
         "SHELL:-F \"${xctest}/Library/Frameworks\"" "SHELL:-I \"${xctest}/usr/lib\"")
     target_link_options(BridgeTests PRIVATE "SHELL:-F \"${xctest}/Library/Frameworks\"" "SHELL:-L \"${xctest}/usr/lib\"")
     target_link_libraries(BridgeTests PRIVATE Bridge "-framework XCTest")

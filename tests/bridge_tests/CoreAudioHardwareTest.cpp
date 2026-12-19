@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -24,6 +25,7 @@
 #include "DsdFixture.h"
 #include "Engine/PlaybackEngine.h"
 #include "OutputBridge/CoreAudioOutput.h"
+#include "OutputBridge/DeviceWatcher.h"
 #include "Server/Playback/LocalServer.h"
 #include "Server/Playback/Outputs.h"
 #include "TestUtil.h"
@@ -326,6 +328,29 @@ TEST(CoreAudioHardware, DISABLED_AHoggedDeviceIsRefused) {
     }
 }
 
+// macOS tells of the default output again as it is held exclusively. Taken for a change, it reopened the output without end.
+TEST(CoreAudioHardware, DISABLED_HoldingTheDefaultOutputDoesNotChangeIt) {
+    const std::string uid = defaultCoreAudioDevice();
+    if (uid.empty()) GTEST_SKIP() << "no default output";
+    std::atomic<int> changes = 0;
+    const auto watcher = watchDefaultRenderDevice([&] { ++changes; });
+    struct Silence final : IRenderSource {
+        size_t render(uint8_t*, size_t) noexcept override { return 0; }
+    } silence;
+    for (int i = 0; i < 3; ++i) {
+        auto output = createCoreAudioOutput({});
+        DeviceFormat format{44100, 2, SampleType::Float32};
+        if (!output->supports(format)) format.type = SampleType::Int24In32;
+        output->open(format, &silence);
+        output->start();
+        std::this_thread::sleep_for(300ms);
+        EXPECT_EQ(defaultCoreAudioDevice(), uid);
+        output->close();
+        std::this_thread::sleep_for(300ms);
+    }
+    EXPECT_EQ(changes, 0);
+}
+
 namespace {
 
 // A device's own volume and mute as CoreAudio has them, put back as they were at the end.
@@ -410,9 +435,9 @@ TEST(CoreAudioHardware, DISABLED_TwoDevicesPlayAtOnceEachHeldByItsZone) {
     const std::string dave = findDevice(true), builtIn = findDevice(false);
     if (dave.empty() || builtIn.empty()) GTEST_SKIP() << "needs the DAVE and the built-in output";
     const KeptVolume kept(builtIn);
-    Settings settings = settingsFor(dave);
+    Settings settings = settingsFor({});
     settings.autoplay = false;
-    for (const auto& uid : {dave, builtIn, std::string()}) {
+    for (const auto& uid : {dave, builtIn}) {
         SavedOutput output;
         output.backend = Backend::CoreAudio;
         output.id = output.coreaudio.deviceId = uid;
@@ -455,8 +480,7 @@ TEST(CoreAudioHardware, DISABLED_TwoDevicesPlayAtOnceEachHeldByItsZone) {
     if (defaultCoreAudioDevice() == builtIn) {
         play("", tone(48000, 16));
         EXPECT_NE(playback("").state, server::PlaybackState::Playing);
-        ASSERT_TRUE(server.snapshot().commandError);
-        EXPECT_EQ(server.snapshot().commandError->code, ErrorCode::DeviceInUse);
+        EXPECT_TRUE(eventually([&] { return playback("").error == ErrorCode::DeviceInUse; })) << playback("").errorDetail;
     }
     server::Command lower;
     lower.kind = server::CommandKind::SetPlayerVolume;

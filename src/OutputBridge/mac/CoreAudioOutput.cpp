@@ -71,9 +71,55 @@ std::vector<AudioObjectID> outputDevices() {
     return devices;
 }
 
-AudioObjectID defaultDevice() {
+AudioObjectID systemDefault() {
     return get<AudioObjectID>(kAudioObjectSystemObject, address(kAudioHardwarePropertyDefaultOutputDevice))
         .value_or(kAudioObjectUnknown);
+}
+
+// Holding the default output exclusively makes macOS name another the default until it is given back. Meanwhile the one
+// held still counts as the default, so playback following it stays there; a default the user chooses is followed.
+class HeldDefault {
+public:
+    AudioObjectID device() {
+        std::lock_guard lock(mutex_);
+        const AudioObjectID now = systemDefault();
+        if (held_ == kAudioObjectUnknown) return now;
+        if (now == held_ || now == standIn_) return held_;
+        // macOS chose it because of a hold taken or given back, or of the last one unplugged.
+        if (std::chrono::steady_clock::now() - hogChanged_ < std::chrono::seconds(1) || outputStreams(standIn_).empty()) {
+            standIn_ = now;
+            return held_;
+        }
+        held_ = kAudioObjectUnknown;
+        return now;
+    }
+    void holding(AudioObjectID device) {
+        std::lock_guard lock(mutex_);
+        hogChanged_ = std::chrono::steady_clock::now();
+        if (held_ != kAudioObjectUnknown || systemDefault() != device) return;
+        held_ = device;
+        standIn_ = kAudioObjectUnknown;
+    }
+    // True when macOS is to name `device` the default again: call returned() once it has.
+    bool givingBack(AudioObjectID device) {
+        std::lock_guard lock(mutex_);
+        hogChanged_ = std::chrono::steady_clock::now();
+        return held_ == device;
+    }
+    void returned() {
+        std::lock_guard lock(mutex_);
+        held_ = kAudioObjectUnknown;
+    }
+
+private:
+    std::mutex mutex_;
+    AudioObjectID held_ = kAudioObjectUnknown, standIn_ = kAudioObjectUnknown;
+    std::chrono::steady_clock::time_point hogChanged_;
+};
+HeldDefault heldDefault;
+
+AudioObjectID defaultDevice() {
+    return heldDefault.device();
 }
 
 AudioObjectID findDevice(const std::string& uid) {
@@ -135,8 +181,8 @@ bool sameFormat(const AudioStreamBasicDescription& a, const AudioStreamBasicDesc
 }
 
 // A DAC takes a while to lock to a new rate: the DAVE, up to seconds.
-template <class F> bool waitFor(F done) {
-    for (int i = 0; i < 500 && !done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+template <class F> bool waitFor(F done, int tries = 500) {
+    for (int i = 0; i < tries && !done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     return done();
 }
 
@@ -273,7 +319,12 @@ public:
         }
         if (hogged_) {
             std::lock_guard lock(hogMutex);
+            const bool wasDefault = heldDefault.givingBack(device_);
             if (hogOwner(device_) == getpid()) set(device_, address(kAudioDevicePropertyHogMode), pid_t(-1));
+            if (wasDefault) {
+                waitFor([&] { return systemDefault() == device_ || outputStreams(device_).empty(); }, 100);
+                heldDefault.returned();
+            }
             hogged_ = false;
         }
     }
@@ -300,9 +351,12 @@ private:
                 throw Error(ErrorCode::DeviceInUse,
                             owner == getpid() ? "CoreAudio device already playing in CamelPlayer"
                                               : "CoreAudio device held exclusively by process " + std::to_string(owner));
+            heldDefault.holding(device_);
             const OSStatus status = set(device_, address(kAudioDevicePropertyHogMode), getpid());
-            if (hogOwner(device_) != getpid())
+            if (hogOwner(device_) != getpid()) {
+                if (heldDefault.givingBack(device_)) heldDefault.returned();
                 throw Error(ErrorCode::DeviceInUse, "CoreAudio hog mode refused: " + std::to_string(status));
+            }
             hogged_ = true;
         }
         const auto target = exclusiveFormat(stream, fmt_);
@@ -456,7 +510,12 @@ std::string defaultCoreAudioDevice() {
 std::unique_ptr<DeviceWatcher> watchDefaultRenderDevice(std::function<void()> onDefaultChanged) {
     return std::make_unique<Listener>(
         kAudioObjectSystemObject, std::initializer_list<AudioObjectPropertySelector>{kAudioHardwarePropertyDefaultOutputDevice},
-        std::move(onDefaultChanged));
+        [last = defaultDevice(), changed = std::move(onDefaultChanged)]() mutable {
+            if (const AudioObjectID now = defaultDevice(); now != last) {
+                last = now;
+                changed();
+            }
+        });
 }
 
 std::unique_ptr<DeviceWatcher> watchAudioDevices(std::function<void()> onChange) {

@@ -49,6 +49,18 @@ protected:
 
 } // namespace
 
+TEST_F(ServerBridgeTest, TheFoldersAndAnOutputChosen) {
+    const auto roots = bridge_->libraryRoots();
+    ASSERT_TRUE(roots.value) << roots.fault.detail;
+    ASSERT_EQ(roots.value->size(), 1u);
+    EXPECT_EQ(roots.value->front().name, "music");
+    server::DeviceCatalog devices;
+    devices.coreaudio.push_back({.id = "dac", .name = "A DAC"});
+    const auto settings = withOutput(bridge_->snapshot().settings, Backend::CoreAudio, "dac", devices);
+    EXPECT_EQ(settings.backend, Backend::CoreAudio);
+    EXPECT_EQ(settings.coreaudio.deviceId, "dac");
+}
+
 TEST_F(ServerBridgeTest, APageCarriesItsRowsAndRevision) {
     const auto page = rows(100);
     ASSERT_TRUE(page.value) << page.fault.detail;

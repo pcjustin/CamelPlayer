@@ -11,13 +11,16 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
+#include "ControlPoint/AccentShades.h"
 #include "Server/Api/ServerApi.h"
 
 namespace camel::mac {
 
-// Changed: the library changed since the listing's revision. Newer: a newer CamelPlayer wrote the data.
-enum class FaultKind : uint8_t { None, Cancelled, Changed, Newer, Other };
+// Changed: the library changed since the listing's revision. Newer: a newer CamelPlayer wrote the data. LibraryBusy and
+// SettingsBusy: the file cannot be opened right now, and trying again may do.
+enum class FaultKind : uint8_t { None, Cancelled, Changed, Newer, LibraryBusy, SettingsBusy, Other };
 
 struct Fault {
     FaultKind kind = FaultKind::None;
@@ -37,6 +40,7 @@ using GroupsOutcome = Outcome<server::LibraryGroupPage>;
 using SearchOutcome = Outcome<server::LibrarySearchResults>;
 using PlaylistOutcome = Outcome<server::PlaylistPage>;
 using ArtworkOutcome = Outcome<std::string>;
+using RootsOutcome = Outcome<std::vector<server::LibraryRootInfo>>;
 
 using Revision = std::optional<uint64_t>;
 using GroupFilter = std::optional<server::LibraryGroupFilter>;
@@ -73,6 +77,8 @@ public:
     PlaylistOutcome playlistItems(int64_t playlist, int64_t offset, int64_t limit) const noexcept;
     // The thumbnail's file; no value and no fault when there is no picture.
     ArtworkOutcome artwork(const server::ArtworkRequest& request, const server::CancellationToken& token) const noexcept;
+    RootsOutcome libraryRoots() const noexcept;
+    server::DataRecovery dataRecovery() const { return server_->dataRecovery(); }
 
 private:
     std::shared_ptr<server::IServer> server_;
@@ -82,5 +88,17 @@ private:
 
 using BridgeOutcome = Outcome<ServerBridge>;
 BridgeOutcome openServer() noexcept;
+
+// `settings` with that output in use.
+server::SettingsDto withOutput(const server::SettingsDto& settings, Backend backend, const std::string& id,
+                               const server::DeviceCatalog& devices);
+// The accent color chosen in the settings; none follows the Mac's.
+inline std::optional<ui::Rgb> chosenAccent(const server::SettingsDto& settings) {
+    return ui::parseAccent(settings.accentColor);
+}
+std::string dataFolder();
+// The program's log and crash reports, kept in the data folder's logs and crashdumps; once, before openServer().
+void startLogs() noexcept;
+void logStopped() noexcept;
 
 } // namespace camel::mac
