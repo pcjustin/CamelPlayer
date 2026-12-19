@@ -17,6 +17,11 @@ struct MainView: View {
                 InfoBar(title: model.words("Recovery_Title"), message: model.recovery,
                         closeName: model.words("Error_LibraryClose"), close: model.closeRecovery)
             }
+            if let notice = model.notice {
+                InfoBar(title: notice.title, message: notice.message, closeName: model.words("Error_LibraryClose"),
+                        kind: notice.kind == .done ? .done : notice.kind == .warning ? .warning : .failed,
+                        actions: actions(notice)) { model.notice = nil }
+            }
             HStack(spacing: 0) {
                 NavigationPane(model: model)
                 page
@@ -46,12 +51,27 @@ struct MainView: View {
         .sheet(isPresented: Bindable(model).guideShown) {
             GuideView(model: model).environment(\.look, model.look)
         }
+        .sheet(item: Bindable(model).merging) { MergeSheet(model: model, merging: $0).environment(\.look, model.look) }
         .alert(failure.title, isPresented: .constant(failure.shown)) {
             if failure.retry { Button(model.words("Error_LibraryRetry")) { Task { await model.open() } } }
             Button(model.words("Error_LibraryClose"), role: .cancel) { NSApp.terminate(nil) }
         } message: {
             Text(failure.text)
         }
+    }
+
+    private func actions(_ notice: Notice) -> [(title: String, act: () -> Void)] {
+        var actions: [(title: String, act: () -> Void)] = []
+        if notice.playlist != 0 {
+            actions.append((model.words("Playlist_Open"), {
+                model.notice = nil
+                model.choose(.playlist(notice.playlist))
+            }))
+        }
+        if let undo = notice.undo?.value, undo.created || !undo.items.empty() {
+            actions.append((model.words("Playlist_Undo"), { model.undo(undo) }))
+        }
+        return actions
     }
 
     private var page: some View {
@@ -90,7 +110,7 @@ private struct TitleBar: View {
         ZStack {
             HStack(spacing: 4) {
                 if model.trail.canGoBack {
-                    button(.arrowLeft, model.words("Mac_Back")) { model.trail.goBack() }
+                    button(.arrowLeft, model.words("Mac_Back")) { model.goBack() }
                 }
                 button(.textAlignJustify, model.words("Mac_Sidebar")) { model.paneOpen.toggle() }
                 if width >= 1000 { // a narrower window's search field would lie over the name
@@ -139,6 +159,7 @@ private struct NavigationPane: View {
                     ForEach(PageTag.library, id: \.self) { item($0) }
                     Rectangle().fill(look.color(.dividerStrokeColorDefault)).frame(height: 1).padding(.vertical, 2)
                     item(.playlists)
+                    ForEach(model.playlists, id: \.id) { playlist($0.id, String($0.name)) }
                     row(.star, "Nav_SmartPlaylists.Content", chevron: true) { model.smartOpen.toggle() }
                     if model.smartOpen {
                         ForEach(PageTag.smart, id: \.self) { item($0, indent: model.paneOpen ? 28 : 0) }
@@ -156,9 +177,16 @@ private struct NavigationPane: View {
     }
 
     private func item(_ tag: PageTag, indent: CGFloat = 0) -> some View {
-        row(tag.icon, tag.title, selected: model.trail.selected == tag, indent: indent) { model.trail.choose(tag) }
+        row(tag.icon, tag.title, selected: model.trail.selected == tag, indent: indent) { model.choose(.tag(tag)) }
     }
 
+    private func playlist(_ id: Int64, _ name: String) -> some View {
+        row(.musicNote1, name, selected: model.trail.page == .playlist(id), indent: model.paneOpen ? 28 : 0) { model.choose(.playlist(id)) }
+            .popover(isPresented: Binding(get: { model.renaming == id && model.paneOpen }, set: { if !$0 { model.renaming = nil } }),
+                     arrowEdge: .trailing) { RenameBox(model: model, playlist: id, name: name) }
+    }
+
+    /// `title` is a text's key, or a playlist's own name.
     private func row(_ icon: Icon, _ title: String, selected: Bool = false, indent: CGFloat = 0, chevron: Bool = false,
                      _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -184,29 +212,32 @@ private struct NavigationPane: View {
     }
 }
 
-/// The page shown. Each stands in with its title until its own task makes it (MAC-R12, R21 to R24).
-private struct PageView: View {
+/// A playlist just created by one click, named after what is in it until another name is typed.
+private struct RenameBox: View {
     let model: AppModel
-    @Environment(\.look) private var look
+    let playlist: Int64
+    let name: String
+    @State private var text: String
+    @FocusState private var focused: Bool
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: MainWindowSize.PlaceholderPanel.spacing) {
-            Text(title).font(TextStyle.title.font).lineLimit(1).accessibilityAddTraits(.isHeader)
-            if model.opening == .waiting {
-                ProgressView()
-            } else {
-                Text(model.words("Placeholder_Text.Text")).foregroundStyle(look.color(.textFillColorSecondary))
-            }
-        }
-        .padding(EdgeInsets(top: 24, leading: 32, bottom: 16, trailing: 32))
+    init(model: AppModel, playlist: Int64, name: String) {
+        (self.model, self.playlist, self.name) = (model, playlist, name)
+        _text = State(initialValue: name)
     }
 
-    private var title: String {
-        switch model.trail.page {
-        case .tag(let tag): model.words(tag.title)
-        case .album(_, let title): title
-        case .artist(let name): name
-        case .search(let text): model.words("Search_Title", text)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.words("Playlist_NameLabel"))
+            TextField("", text: $text).textFieldStyle(.roundedBorder).focused($focused).frame(width: 240)
+                .accessibilityLabel(model.words("Playlist_NameLabel"))
+                .onSubmit {
+                    model.renaming = nil
+                    if !text.isEmpty, text != name { Task { await model.rename(playlist, to: text) } }
+                }
         }
+        .padding(16)
+        .onAppear { focused = true }
+        // The window would focus its first button, which Space then presses instead of playing.
+        .onDisappear { Task { NSApp.mainWindow?.makeFirstResponder(nil) } }
     }
 }
