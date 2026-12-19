@@ -29,10 +29,18 @@ free=$(df -g . | awk 'NR == 2 { print $4 }')
 # The third-party libraries are not instrumented, so their containers' annotations would read as overflows, as on Windows.
 export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_container_overflow=0}"
 
+# The bridge's Swift tests; a sanitizer's runtime has to be in the process that loads them from its start.
+bridge_tests() {
+    runtime=
+    [ -z "$2" ] || runtime=$(clang -print-file-name="libclang_rt.$2_osx_dynamic.dylib")
+    DYLD_INSERT_LIBRARIES=$runtime "$(xcrun -f xctest)" "build/$1/BridgeTests/BridgeTests.xctest"
+}
+
 suite() {
     cmake --preset "$1"
     cmake --build "build/obj/$1"
     "build/$1/tests/tests" --gtest_brief=1
+    bridge_tests "$1" "${1#macos-}"
 }
 
 if [ -n "$sanitizers" ]; then
@@ -46,4 +54,5 @@ cmake --build "build/obj/$preset"
 if [ "$test" = 1 ]; then
     cargo test --locked --manifest-path rust/Cargo.toml --workspace
     "build/$preset/tests/tests" --gtest_brief=1
+    bridge_tests "$preset" ""
 fi

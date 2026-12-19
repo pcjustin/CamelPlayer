@@ -19,11 +19,16 @@ set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT ProgramDatabase)
 
 include_directories(src)
 if(APPLE)
+    # CMake gives Swift no deployment target, and it would build for this Mac's macOS.
+    set(CMAKE_Swift_COMPILER_TARGET "arm64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    enable_language(Swift)
+    set(CMAKE_Swift_LANGUAGE_VERSION 6)
     include_directories(BEFORE SYSTEM src/Common/platform/mac/include)
-    add_compile_options(-Wall -Wextra -Wno-missing-field-initializers -include concurrencysal.h)
+    set(not_swift "$<NOT:$<COMPILE_LANGUAGE:Swift>>")
+    add_compile_options("$<${not_swift}:-Wall;-Wextra;-Wno-missing-field-initializers;-include;concurrencysal.h>")
     if(CAMEL_SANITIZER)
-        add_compile_options(-fsanitize=${CAMEL_SANITIZER} -fno-omit-frame-pointer)
-        add_link_options(-fsanitize=${CAMEL_SANITIZER})
+        add_compile_options("$<IF:${not_swift},-fsanitize=${CAMEL_SANITIZER};-fno-omit-frame-pointer,-sanitize=${CAMEL_SANITIZER}>")
+        add_link_options("$<IF:$<LINK_LANGUAGE:Swift>,-sanitize=${CAMEL_SANITIZER},-fsanitize=${CAMEL_SANITIZER}>")
     endif()
 else()
 add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 _UNICODE UNICODE)
@@ -166,18 +171,42 @@ camel_program(camelcli camelcli ${camelcli_sources} src/Tools/testaudio/TestAudi
 target_compile_definitions(camelcli PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
 target_link_libraries(camelcli PRIVATE FLAC::FLAC)
 
+if(APPLE)
+    add_library(Bridge STATIC src/MacApp/Bridge/ServerBridge.cpp)
+    target_link_libraries(Bridge PUBLIC Server)
+    camel_output(Bridge Bridge)
+
+    execute_process(COMMAND xcode-select -p OUTPUT_VARIABLE xcode OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    set(xctest "${xcode}/Platforms/MacOSX.platform/Developer")
+    # Compiled into what uses it: as a module of its own, Swift 6.4 leaves the members of the Snapshot type out.
+    file(GLOB bridge_swift CONFIGURE_DEPENDS src/MacApp/Bridge/*.swift)
+    add_library(BridgeTests MODULE tests/mac_tests/BridgeTests.swift ${bridge_swift})
+    set_target_properties(BridgeTests PROPERTIES BUNDLE ON BUNDLE_EXTENSION xctest
+        LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/build/${CAMEL_TREE}/BridgeTests")
+    target_include_directories(BridgeTests PRIVATE src/MacApp/Bridge)
+    target_compile_options(BridgeTests PRIVATE -cxx-interoperability-mode=default
+        "SHELL:-Xcc -std=c++20 -Xcc -include -Xcc concurrencysal.h"
+        "SHELL:-F \"${xctest}/Library/Frameworks\"" "SHELL:-I \"${xctest}/usr/lib\"")
+    target_link_options(BridgeTests PRIVATE "SHELL:-F \"${xctest}/Library/Frameworks\"" "SHELL:-L \"${xctest}/usr/lib\"")
+    target_link_libraries(BridgeTests PRIVATE Bridge "-framework XCTest")
+endif()
+
 file(GLOB_RECURSE tests_sources CONFIGURE_DEPENDS tests/*.cpp tests/*.c)
 if(APPLE)
     # Of Windows alone: ASIO, WASAPI and Kernel Streaming devices, the taskbar, start-up at sign-in, the WinUI window,
     # PE hardening and the zip updater's install step.
     list(FILTER tests_sources EXCLUDE REGEX "/(AsioCallbacks|OutputBoundary|HardwarePlayback|TaskbarIcon|StartWithWindows|BuildHardening|WindowPlace|ZoneHardware)Test\\.cpp$")
 else()
+    list(FILTER tests_sources EXCLUDE REGEX "/mac_tests/")
     list(APPEND tests_sources src/Updater/Install.cpp)
 endif()
 camel_program(tests tests ${tests_sources} src/Tools/testaudio/TestAudio.cpp)
 target_compile_definitions(tests PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
 target_include_directories(tests PRIVATE tests)
 target_link_libraries(tests PRIVATE GTest::gtest_main FLAC::FLAC mp3lame::mp3lame)
+if(APPLE)
+    target_link_libraries(tests PRIVATE Bridge)
+endif()
 
 if(NOT WIN32)
     return()

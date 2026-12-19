@@ -1,0 +1,163 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import CamelServer
+import Foundation
+
+typealias Server = camel.server
+typealias Bridge = camel.mac
+
+enum ServerFault: Error, Equatable {
+    case cancelled
+    case changed
+    case newer(String)
+    case other(String)
+
+    init(_ fault: Bridge.Fault) {
+        switch fault.kind {
+        case .Cancelled: self = .cancelled
+        case .Changed: self = .changed
+        case .Newer: self = .newer(String(fault.detail))
+        default: self = .other(String(fault.detail))
+        }
+    }
+}
+
+/// What a bridge call gives: a value, or the fault that took its place.
+protocol ServerOutcome: SendableMetatype {
+    associatedtype Answer
+    var result: Result<Answer, ServerFault> { get }
+}
+
+/// C++ values handed from one thread to another, never shared.
+struct Handed<Value>: @unchecked Sendable {
+    let value: Value
+}
+
+/// What the Server's worker holds in place of the link, which may be going away as an event comes.
+private final class Relay: @unchecked Sendable {
+    weak var link: ServerLink?
+}
+
+/// On the Server's worker; a closure written in the link would be taken to run on the main actor and trap.
+private func tellLink(context: UnsafeMutableRawPointer?, snapshot: UnsafePointer<Server.Snapshot>?) {
+    let relay = Unmanaged<Relay>.fromOpaque(context!).takeUnretainedValue()
+    let told = Handed(value: snapshot!.pointee)
+    DispatchQueue.main.async {
+        MainActor.assumeIsolated { relay.link?.take(told.value) }
+    }
+}
+
+/// The window's end of the Server: commands go out, and what the Server tells arrives on the main actor.
+@MainActor
+final class ServerLink {
+    private(set) var snapshot: Server.Snapshot
+    var changed: (() -> Void)?
+
+    private nonisolated let bridge: Handed<Bridge.ServerBridge>
+    private nonisolated let relay = Relay()
+    private var cursor = Server.SnapshotCursor()
+    private nonisolated static let reads = DispatchQueue(label: "camel.library", qos: .userInitiated, attributes: .concurrent)
+
+    init(_ bridge: Bridge.ServerBridge) {
+        self.bridge = Handed(value: bridge)
+        snapshot = bridge.snapshot()
+        _ = cursor.accept(snapshot)
+        relay.link = self
+        bridge.listen(Unmanaged.passUnretained(relay).toOpaque(), tellLink)
+    }
+
+    /// Opens the player's own Server, which may take seconds on a large library.
+    static func open() async throws -> ServerLink {
+        ServerLink(try await answer { _ in Bridge.openServer() })
+    }
+
+    @discardableResult
+    func submit(_ command: Server.Command) throws -> Server.CommandStamp {
+        let stamp = try bridge.value.submit(command).result.get()
+        cursor.expect(stamp)
+        return stamp
+    }
+
+    /// A library call away from the main thread, which ends early when its task is cancelled.
+    nonisolated func read<Outcome: ServerOutcome>(
+        _ call: @escaping @Sendable (Bridge.ServerBridge, Server.CancellationToken) -> Outcome
+    ) async throws -> Outcome.Answer {
+        let bridge = bridge
+        return try await Self.answer { call(bridge.value, $0) }
+    }
+
+    private nonisolated static func answer<Outcome: ServerOutcome>(
+        _ call: @escaping @Sendable (Server.CancellationToken) -> Outcome
+    ) async throws -> Outcome.Answer {
+        let token = Handed(value: Server.CancellationToken())
+        let answered: Handed<Result<Outcome.Answer, ServerFault>> = await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                reads.async { done.resume(returning: Handed(value: call(token.value).result)) }
+            }
+        } onCancel: {
+            var token = token.value
+            token.cancel()
+        }
+        return try answered.value.get()
+    }
+
+    /// Ends what the Server tells and closes it; saving the queue and the library may take a while.
+    func close() async {
+        bridge.value.listen(nil, nil)
+        let bridge = bridge
+        await withCheckedContinuation { done in
+            Self.reads.async {
+                bridge.value.shutdown()
+                done.resume()
+            }
+        }
+    }
+
+    deinit {
+        bridge.value.listen(nil, nil)
+    }
+
+    fileprivate func take(_ told: Server.Snapshot) {
+        guard cursor.accept(told) else { return }
+        snapshot = told
+        changed?()
+    }
+}
+
+extension Bridge.BridgeOutcome: ServerOutcome {
+    var result: Result<Bridge.ServerBridge, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.StampOutcome: ServerOutcome {
+    var result: Result<Server.CommandStamp, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.TrackRowsOutcome: ServerOutcome {
+    var result: Result<Server.LibraryTrackRowPage, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.TracksOutcome: ServerOutcome {
+    var result: Result<Server.LibraryTrackPage, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.AlbumsOutcome: ServerOutcome {
+    var result: Result<Server.LibraryAlbumPage, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.GroupsOutcome: ServerOutcome {
+    var result: Result<Server.LibraryGroupPage, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.SearchOutcome: ServerOutcome {
+    var result: Result<Server.LibrarySearchResults, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.PlaylistOutcome: ServerOutcome {
+    var result: Result<Server.PlaylistPage, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.ArtworkOutcome: ServerOutcome {
+    var result: Result<String?, ServerFault> {
+        fault.kind == .None ? .success(value.value.map { String($0) }) : .failure(ServerFault(fault))
+    }
+}
+
+extension Bridge.Revision {
+    init(from revision: UInt64?) {
+        self = revision.map { Bridge.Revision($0) } ?? Bridge.Revision()
+    }
+}
