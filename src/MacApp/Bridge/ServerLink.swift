@@ -82,6 +82,7 @@ final class ServerLink {
     /// As the Server stands now, with the position the last event leaves out.
     var now: Server.Snapshot { bridge.value.snapshot() }
     var dataRecovery: Server.DataRecovery { bridge.value.dataRecovery() }
+    var discord: Server.DiscordStatus { bridge.value.discordStatus() }
 
     @discardableResult
     func submit(_ command: Server.Command) throws -> Server.CommandStamp {
@@ -201,6 +202,24 @@ extension Bridge.NumberOutcome: ServerOutcome {
 }
 extension Bridge.DoneOutcome: ServerOutcome {
     var result: Result<Bool, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.ContentsOutcome: ServerOutcome {
+    var result: Result<Server.LibraryRootContents, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.ScanStartOutcome: ServerOutcome {
+    var result: Result<Server.LibraryScanStart, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.ScanOutcome: ServerOutcome {
+    var result: Result<Server.LibraryScanProgress, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.LoudnessOutcome: ServerOutcome {
+    var result: Result<Server.LoudnessProgress, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.FileCheckOutcome: ServerOutcome {
+    var result: Result<Server.FileCheckProgress, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.ProblemsOutcome: ServerOutcome {
+    var result: Result<[Server.FileProblem], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
 }
 extension Bridge.PeaksOutcome: ServerOutcome {
     var result: Result<[UInt8]?, ServerFault> {

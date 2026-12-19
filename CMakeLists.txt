@@ -172,7 +172,7 @@ target_compile_definitions(camelcli PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
 target_link_libraries(camelcli PRIVATE FLAC::FLAC)
 
 if(APPLE)
-    add_library(Bridge STATIC src/MacApp/Bridge/ServerBridge.cpp)
+    add_library(Bridge STATIC src/MacApp/Bridge/ServerBridge.cpp src/MacApp/Bridge/SettingsBridge.cpp)
     target_link_libraries(Bridge PUBLIC Server)
     camel_output(Bridge Bridge)
 

@@ -15,6 +15,8 @@ struct CamelPlayerApp: App {
             .defaultSize(width: 1180, height: 780)
             .commands { PlayerCommands(model: program.model) }
         Settings { SettingsView(model: program.model) }
+            .windowResizability(.contentMinSize)
+            .defaultSize(width: 880, height: 760)
     }
 }
 
@@ -30,22 +32,39 @@ final class Program: NSObject, NSApplicationDelegate {
             other.activate()
             exit(0)
         }
-        Bridge.startLogs()
         model.followTheMac()
         keys = WindowKeys(model)
-        Task { await model.open() }
+        Task {
+            await model.settleData()
+            await model.open()
+        }
     }
 
     /// The music plays on without its window, which the Dock opens again.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Half a copy of the data would be left otherwise.
+        if !model.movingTo.isEmpty { return .terminateCancel }
         Task {
             await model.close()
             Bridge.logStopped()
+            if model.restarts { startAgain() }
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    /// Opens the app once this one has quit, as two would share the data.
+    private func startAgain() {
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-c", """
+            while kill -0 "$0" 2>/dev/null; do sleep 0.1; done
+            if [ -n "$CAMELPLAYER_DATA" ]; then exec open --env "CAMELPLAYER_DATA=$CAMELPLAYER_DATA" "$1"; fi
+            exec open "$1"
+            """, "\(ProcessInfo.processInfo.processIdentifier)", Bundle.main.bundlePath]
+        try? shell.run()
     }
 }
 

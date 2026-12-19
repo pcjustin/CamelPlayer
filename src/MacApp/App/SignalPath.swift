@@ -193,7 +193,7 @@ struct SignalPath: Equatable {
     }
 
     /// An output's mode as its driver words it ("CoreAudio exclusive · hog"), in the window's language.
-    private static func mode(_ mode: String, _ words: Words) -> String {
+    static func mode(_ mode: String, _ words: Words) -> String {
         let known = ["CoreAudio shared": "SignalPath_ModeShared", "CoreAudio exclusive": "SignalPath_ModeExclusive"]
         return mode.components(separatedBy: " · ").map { known[$0].map { words($0) } ?? $0 }.joined(separator: " · ")
     }

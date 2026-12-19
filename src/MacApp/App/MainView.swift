@@ -15,6 +15,9 @@ struct MainView: View {
     var body: some View {
         VStack(spacing: 0) {
             TitleBar(model: model, chosen: $chosen).background(TitleBarHeight(height: Self.titleBar))
+            if !model.movingTo.isEmpty {
+                InfoBar(title: model.words("Move_Progress"), message: model.movingTo, closeName: "", kind: .told, closable: false) {}
+            }
             if !model.recovery.isEmpty {
                 InfoBar(title: model.words("Recovery_Title"), message: model.recovery,
                         closeName: model.words("Error_LibraryClose"), close: model.closeRecovery)

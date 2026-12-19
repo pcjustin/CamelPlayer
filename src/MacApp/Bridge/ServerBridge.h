@@ -17,6 +17,7 @@
 #include "ControlPoint/DitherDepth.h"
 #include "ControlPoint/GroupRows.h"
 #include "ControlPoint/QueueUndo.h"
+#include "MacApp/Bridge/SettingsBridge.h"
 #include "Server/Api/ServerApi.h"
 #include "Server/Playback/Outputs.h"
 
@@ -57,6 +58,12 @@ using ChangeOutcome = Outcome<server::PlaylistChange>;
 using NumberOutcome = Outcome<int64_t>;
 using DoneOutcome = Outcome<bool>;
 using PeaksOutcome = Outcome<std::vector<uint8_t>>;
+using ContentsOutcome = Outcome<server::LibraryRootContents>;
+using ScanStartOutcome = Outcome<server::LibraryScanStart>;
+using ScanOutcome = Outcome<server::LibraryScanProgress>;
+using LoudnessOutcome = Outcome<server::LoudnessProgress>;
+using FileCheckOutcome = Outcome<server::FileCheckProgress>;
+using ProblemsOutcome = Outcome<std::vector<server::FileProblem>>;
 
 using Ids = std::vector<int64_t>;
 using Texts = std::vector<std::string>;
@@ -149,6 +156,20 @@ public:
     // The thumbnail's file; no value and no fault when there is no picture.
     ArtworkOutcome artwork(const server::ArtworkRequest& request, const server::CancellationToken& token) const noexcept;
     RootsOutcome libraryRoots() const noexcept;
+    // What goes with the folder when it is removed.
+    ContentsOutcome rootContents(int64_t root) const noexcept;
+    DoneOutcome setOneAtATime(int64_t root, bool oneAtATime) const noexcept;
+    ScanStartOutcome scanNow() const noexcept;
+    ScanOutcome scanProgress() const noexcept;
+    LoudnessOutcome loudnessProgress() const noexcept;
+    DoneOutcome rereadLibrary() const noexcept;
+    DoneOutcome clearCovers() const noexcept;
+    FileCheckOutcome fileCheck() const noexcept;
+    ProblemsOutcome fileProblems() const noexcept;
+    DoneOutcome checkFiles(bool start) const noexcept;
+    DoneOutcome checkFilesMonthly(bool monthly) const noexcept;
+    DoneOutcome writeDiagnostics(const std::string& file, bool includePaths, const std::string& version) const noexcept;
+    server::DiscordStatus discordStatus() const { return server_->discordStatus(); }
     server::DataRecovery dataRecovery() const { return server_->dataRecovery(); }
 
 private:
@@ -195,9 +216,13 @@ inline std::string formatText(audio::AudioFormat format) {
 inline std::string decoderText(audio::DecoderKind decoder) {
     return audio::decoderName(decoder);
 }
+// The color "#RRGGBB" names.
+inline std::optional<ui::Rgb> accent(const std::string& color) {
+    return ui::parseAccent(color);
+}
 // The accent color chosen in the settings; none follows the Mac's.
 inline std::optional<ui::Rgb> chosenAccent(const server::SettingsDto& settings) {
-    return ui::parseAccent(settings.accentColor);
+    return accent(settings.accentColor);
 }
 // The library track the queue is on, until playback stops; 0 for none.
 struct PlayingTrack {
@@ -215,6 +240,7 @@ std::string formatLabel(const server::LibraryAlbumFormat& format);
 std::string dataFolder();
 // The program's log and crash reports, kept in the data folder's logs and crashdumps; once, before openServer().
 void startLogs() noexcept;
+void logLine(const std::string& line) noexcept;
 void logStopped() noexcept;
 
 } // namespace camel::mac

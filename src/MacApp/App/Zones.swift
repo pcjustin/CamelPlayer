@@ -14,7 +14,8 @@ struct Zones {
 
     init(_ snapshot: Server.Snapshot, _ words: Words) {
         (self.snapshot, self.words) = (snapshot, words)
-        outputs = Array(Bridge.outputRows(snapshot.settings, snapshot.devices))
+        // The Server lists Windows' default device on the Mac too.
+        outputs = Bridge.outputRows(snapshot.settings, snapshot.devices).filter { $0.backend != .Wasapi }
     }
 
     /// The zone the window follows first, then the others in the Server's order.
@@ -174,7 +175,8 @@ extension AppModel {
         submit(command)
     }
 
-    func zoneMenu(_ zone: Server.ZoneSnapshot, close: @escaping @MainActor () -> Void) -> [MenuEntry] {
+    func zoneMenu(_ zone: Server.ZoneSnapshot, settings: @escaping @MainActor () -> Void,
+                  close: @escaping @MainActor () -> Void) -> [MenuEntry] {
         let zones = Zones(shown, words), id = String(zone.id), from = String(shown.selectedZone)
         var entries: [MenuEntry] = []
         if zone.playback.state != .Stopped {
@@ -193,6 +195,14 @@ extension AppModel {
                                      enabled: !shown.queue.entries.empty() && !held) {
                 close()
                 Task { await self.transfer(from: from, to: id) }
+            })
+        }
+        if let output = zones.output(of: zone), !output.pair {
+            entries.append(MenuEntry(title: words("Zone_OutputSettings"), icon: .settings) {
+                close()
+                self.outputAsked = EditedOutput(backend: output.backend, id: String(output.id))
+                self.settingsAsked = .outputs
+                settings()
             })
         }
         guard zone.backend == .AirPlay || camel.isLocalOutput(zone.backend) else { return entries }
@@ -238,6 +248,7 @@ struct ZonePicker: View {
                 foot(.pause, "Zone_PauseAll", enabled: model.shown.zones.contains { $0.playback.state == .Playing }) { model.submit(.PauseAll) }
                 foot(.settings, "Output_MenuSettings", enabled: true) {
                     shown = false
+                    model.settingsAsked = .outputs
                     openSettings()
                 }
             }
@@ -246,6 +257,7 @@ struct ZonePicker: View {
         .frame(width: 360)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(words("Zone_PickerName"))
+        .task { await model.askSameNames() }
     }
 
     private func foot(_ icon: Icon, _ key: String, enabled: Bool, _ act: @escaping () -> Void) -> some View {
@@ -269,6 +281,7 @@ private struct ZoneLine: View {
     let selected: Bool
     let close: @MainActor () -> Void
     @Environment(\.look) private var look
+    @Environment(\.openSettings) private var openSettings
     @State private var hovered = false
 
     var body: some View {
@@ -304,7 +317,7 @@ private struct ZoneLine: View {
                     .help(words("Tip_Pause")).accessibilityLabel(words("Zone_PlayName", words("Tip_Pause"), name))
             }
         }
-        .overlay { PointerCatcher(menu: { model.zoneMenu(zone, close: close) }) }
+        .overlay { PointerCatcher(menu: { model.zoneMenu(zone, settings: { openSettings() }, close: close) }) }
         .onHover { hovered = $0 }
     }
 

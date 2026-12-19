@@ -5,8 +5,12 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 
+#include "Common/platform/Folders.h"
+#include "Common/platform/Paths.h"
 #include "MacApp/Bridge/ServerBridge.h"
 #include "OutputBridge/PaceCheck.h"
 #include "Server/Library/LibraryScanner.h"
@@ -205,4 +209,128 @@ TEST_F(ServerBridgeTest, TheQueueIsSavedAsAPlaylist) {
     const auto saved = bridge_->saveQueue("Queue", "");
     ASSERT_TRUE(saved.value) << saved.fault.detail;
     EXPECT_EQ(saved.value->added, 1);
+}
+
+TEST_F(ServerBridgeTest, AFolderIsReadOneFileAtATimeAndTellsWhatItHolds) {
+    const auto root = bridge_->libraryRoots().value->front().id;
+    EXPECT_EQ(bridge_->rootContents(root).value->tracks, 1);
+    const bool before = bridge_->libraryRoots().value->front().oneAtATime;
+    ASSERT_TRUE(bridge_->setOneAtATime(root, !before).value);
+    EXPECT_EQ(bridge_->libraryRoots().value->front().oneAtATime, !before);
+    ASSERT_TRUE(bridge_->checkFilesMonthly(true).value);
+    EXPECT_TRUE(bridge_->fileCheck().value->monthly);
+    EXPECT_TRUE(bridge_->fileProblems().value->empty());
+    EXPECT_TRUE(bridge_->loudnessProgress().value);
+    EXPECT_TRUE(bridge_->scanProgress().value);
+}
+
+TEST_F(ServerBridgeTest, TheDiagnosticBundleIsWrittenWhereAsked) {
+    const auto file = dir_ / "bundle.zip";
+    ASSERT_TRUE(bridge_->writeDiagnostics(utf8Of(file), false, "test").value);
+    EXPECT_GT(std::filesystem::file_size(file), 0U);
+    EXPECT_FALSE(bridge_->writeDiagnostics(utf8Of(dir_ / "missing" / "bundle.zip"), false, "test").value);
+}
+
+TEST(SettingsBridge, AnOutputNotInUseKeepsItsOwnSettings) {
+    server::DeviceCatalog devices;
+    devices.revision = 1;
+    devices.coreaudio = {{.id = "dac", .name = "A DAC"}, {.id = "amp", .name = "An amplifier"}};
+    const auto settings = withOutput(settingsDto(newSettings()), Backend::CoreAudio, "dac", devices);
+
+    auto edited = outputSettings(settings, Backend::CoreAudio, "amp", devices);
+    edited.coreaudio.shared = true;
+    edited.crossfeed.enabled = true;
+    edited.autoplay = false;
+    const auto kept = withOutputSettings(settings, edited, Backend::CoreAudio, "amp", devices);
+    EXPECT_EQ(kept.coreaudio.deviceId, "dac");
+    EXPECT_FALSE(kept.coreaudio.shared);
+    EXPECT_FALSE(kept.crossfeed.enabled);
+    EXPECT_TRUE(kept.autoplay);
+    const auto read = outputSettings(kept, Backend::CoreAudio, "amp", devices);
+    EXPECT_TRUE(read.coreaudio.shared);
+    EXPECT_TRUE(read.crossfeed.enabled);
+    EXPECT_FALSE(read.autoplay);
+    EXPECT_TRUE(withDspOf(settings, read).crossfeed.enabled);
+    EXPECT_FALSE(withoutDsp(read).crossfeed.enabled);
+
+    const auto delayed = withGroupDelay(settings, Backend::CoreAudio, "amp", 9000);
+    EXPECT_EQ(groupDelay(delayed, Backend::CoreAudio, "amp"), SavedOutput::kMaxGroupDelayMs);
+    EXPECT_EQ(groupDelay(settings, Backend::CoreAudio, "amp"), 0);
+}
+
+TEST(SettingsBridge, TwoOutputsOnDoNotShareAName) {
+    server::DeviceCatalog devices;
+    devices.revision = 1;
+    devices.coreaudio = {{.id = "one", .name = "DAC"}, {.id = "two", .name = "DAC"}};
+    const auto settings = withOutput(settingsDto(newSettings()), Backend::CoreAudio, "one", devices);
+    const auto row = [&](const SettingsDto& s, const std::string& id) {
+        for (const auto& found : outputRows(s, devices))
+            if (found.backend == Backend::CoreAudio && found.id == id) return found;
+        return OutputRow{};
+    };
+    const auto two = row(settings, "two");
+    ASSERT_TRUE(nameTaken(outputRows(settings, devices), two));
+    const auto name = freeName(outputRows(settings, devices), two);
+    EXPECT_EQ(name, "DAC (2)");
+    const auto on = withOutputEnabled(withOutputName(settings, two, name, devices), two, true, devices);
+    EXPECT_TRUE(row(on, "two").enabled);
+    EXPECT_FALSE(nameTaken(outputRows(on, devices), row(on, "two")));
+}
+
+TEST(SettingsBridge, AnHQPlayerIsAddedByItsAddress) {
+    EXPECT_EQ(hqplayerAddress("", "4321"), "localhost:4321");
+    EXPECT_EQ(hqplayerAddress("fe80::1", "4321"), "[fe80::1]:4321");
+    EXPECT_FALSE(isPort("0"));
+    EXPECT_FALSE(isPort("70000"));
+    EXPECT_FALSE(isPort("x"));
+    const auto added = withHQPlayer(settingsDto(newSettings()), "study:4321", {});
+    const auto found = std::ranges::find(added.outputs, Backend::HQPlayer, &SavedOutput::backend);
+    ASSERT_NE(found, added.outputs.end());
+    EXPECT_EQ(found->name, "study");
+    EXPECT_TRUE(found->enabled);
+}
+
+TEST(SettingsBridge, TheDspsOrderAndWhatItDoes) {
+    auto settings = settingsDto(newSettings());
+    EXPECT_EQ(dspSummary(settings, 44100).key, "Dsp_Off");
+    settings.volume = {.mode = VolumeMode::Software, .db = -6};
+    EXPECT_EQ(dspSummary(settings, 44100).key, "Dsp_OffLevelled");
+    settings.eq.enabled = true;
+    EXPECT_EQ(dspSummary(settings, 44100).key, "Dsp_FlatLevelled");
+    settings.eq.bands.front().gainDb = 6;
+    const auto boosted = dspSummary(settings, 44100);
+    EXPECT_EQ(boosted.key, "Dsp_Headroom");
+    EXPECT_NEAR(boosted.attenuationDb, 6, 0.2);
+
+    EXPECT_TRUE(dspOrderIsDefault(withDspMoved(settings, audio::DspNode::Eq, false)));
+    const auto moved = withDspMoved(settings, audio::DspNode::Eq, true);
+    EXPECT_EQ(moved.dspOrder[1], audio::DspNode::Eq);
+    EXPECT_TRUE(dspOrderIsDefault(withDefaultDspOrder(moved)));
+
+    const auto chosen = withDecoder(settings, audio::AudioFormat::Flac, audio::DecoderKind::Symphonia);
+    EXPECT_EQ(decoder(chosen, audio::AudioFormat::Flac), audio::DecoderKind::Symphonia);
+}
+
+TEST(SettingsBridge, TheDataMovesAndIsEmptied) {
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacMove", 1), 0);
+    const auto dir = testutil::tempDir() / "mac-move";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "from");
+    std::ofstream(dir / "from" / "settings.json") << "{}";
+    const auto from = (dir / "from").string(), to = (dir / "to").string();
+    EXPECT_EQ(moveLeft(from), "");
+    ASSERT_TRUE(leaveMovePending(from, to));
+    EXPECT_EQ(moveLeft(from), to);
+    const auto moved = moveData(from, to);
+    EXPECT_EQ(moved.failure, "");
+    EXPECT_TRUE(std::filesystem::exists(dir / "to" / "settings.json"));
+    EXPECT_FALSE(std::filesystem::exists(dir / "from"));
+
+    EXPECT_EQ(carryOutReset(to), "");
+    std::ofstream(dir / "to" / "reset-pending") << 1;
+    EXPECT_NE(carryOutReset(to), "");
+    EXPECT_TRUE(std::filesystem::is_empty(dir / "to"));
+    chooseDataFolder({});
+    unsetenv("CAMELPLAYER_KEY");
+    std::filesystem::remove_all(dir);
 }
