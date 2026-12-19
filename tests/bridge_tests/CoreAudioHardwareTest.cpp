@@ -17,11 +17,15 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
+#include "Common/platform/Paths.h"
 #include "DsdFixture.h"
 #include "Engine/PlaybackEngine.h"
 #include "OutputBridge/CoreAudioOutput.h"
+#include "Server/Playback/LocalServer.h"
+#include "Server/Playback/Outputs.h"
 #include "TestUtil.h"
 
 using namespace camel;
@@ -36,6 +40,17 @@ std::string findDevice(bool dave) {
     return {};
 }
 
+AudioObjectID deviceOf(const std::string& uid) {
+    AudioObjectID device = kAudioObjectUnknown;
+    CFStringRef cf = CFStringCreateWithCString(nullptr, uid.c_str(), kCFStringEncodingUTF8);
+    UInt32 size = sizeof device;
+    const AudioObjectPropertyAddress a{kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal,
+                                       kAudioObjectPropertyElementMain};
+    AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof cf, &cf, &size, &device);
+    CFRelease(cf);
+    return device;
+}
+
 struct Seen {
     AudioStreamBasicDescription virtualFormat{};
     double nominalRate = 0;
@@ -47,15 +62,10 @@ Seen seen(const std::string& uid) {
     const auto at = [](AudioObjectPropertySelector s, AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal) {
         return AudioObjectPropertyAddress{s, scope, kAudioObjectPropertyElementMain};
     };
-    AudioObjectID device = kAudioObjectUnknown;
-    CFStringRef cf = CFStringCreateWithCString(nullptr, uid.c_str(), kCFStringEncodingUTF8);
-    UInt32 size = sizeof device;
-    auto a = at(kAudioHardwarePropertyTranslateUIDToDevice);
-    AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof cf, &cf, &size, &device);
-    CFRelease(cf);
+    const AudioObjectID device = deviceOf(uid);
     Seen out;
-    size = sizeof out.nominalRate;
-    a = at(kAudioDevicePropertyNominalSampleRate);
+    UInt32 size = sizeof out.nominalRate;
+    auto a = at(kAudioDevicePropertyNominalSampleRate);
     AudioObjectGetPropertyData(device, &a, 0, nullptr, &size, &out.nominalRate);
     size = sizeof out.hogOwner;
     a = at(kAudioDevicePropertyHogMode);
@@ -314,6 +324,158 @@ TEST(CoreAudioHardware, DISABLED_AHoggedDeviceIsRefused) {
         first->close();
         EXPECT_EQ(seen(uid).hogOwner, -1);
     }
+}
+
+namespace {
+
+// A device's own volume and mute as CoreAudio has them, put back as they were at the end.
+class KeptVolume {
+public:
+    explicit KeptVolume(const std::string& uid) : device_(deviceOf(uid)), level(scalar()), muted_(value<UInt32>(kMute)) {}
+    ~KeptVolume() {
+        set(kScalar, level);
+        set(kMute, muted_);
+    }
+    KeptVolume(const KeptVolume&) = delete;
+    KeptVolume& operator=(const KeptVolume&) = delete;
+    Float32 scalar() const { return value<Float32>(kScalar); }
+    // As macOS's own slider moves it.
+    void moveElsewhere(Float32 to) const { set(kScalar, to); }
+
+private:
+    static constexpr auto kScalar = kAudioDevicePropertyVolumeScalar, kMute = kAudioDevicePropertyMute;
+    static AudioObjectPropertyAddress at(AudioObjectPropertySelector s) {
+        return {s, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
+    }
+    template <class T> T value(AudioObjectPropertySelector s) const {
+        T out{};
+        UInt32 size = sizeof out;
+        const auto a = at(s);
+        EXPECT_EQ(AudioObjectGetPropertyData(device_, &a, 0, nullptr, &size, &out), noErr);
+        return out;
+    }
+    template <class T> void set(AudioObjectPropertySelector s, T to) const {
+        const auto a = at(s);
+        EXPECT_EQ(AudioObjectSetPropertyData(device_, &a, 0, nullptr, sizeof to, &to), noErr);
+    }
+    AudioObjectID device_;
+
+public:
+    const Float32 level;
+
+private:
+    UInt32 muted_;
+};
+
+template <class F> bool eventually(F done, std::chrono::milliseconds limit = 5s) {
+    for (const auto end = std::chrono::steady_clock::now() + limit; !done(); std::this_thread::sleep_for(10ms))
+        if (std::chrono::steady_clock::now() >= end) return false;
+    return true;
+}
+
+} // namespace
+
+// Never louder than it was: the level is only lowered.
+TEST(CoreAudioHardware, DISABLED_ADevicesOwnVolumeIsReadFollowedAndSet) {
+    for (const bool dave : {true, false}) {
+        const std::string uid = findDevice(dave);
+        if (uid.empty()) continue;
+        SCOPED_TRACE(uid);
+        const KeptVolume kept(uid);
+        if (kept.level < 0.05f) GTEST_SKIP() << "the device is turned down too far to lower it";
+        const auto volume = openCoreAudioVolume(uid);
+        ASSERT_TRUE(volume);
+        ASSERT_TRUE(volume->current());
+        EXPECT_EQ(volume->current()->level, uint32_t(std::lround(kept.level * 100)));
+        EXPECT_TRUE(volume->current()->db);
+        EXPECT_EQ(kept.scalar(), kept.level) << "reading it changed it";
+
+        const uint32_t lower = uint32_t(kept.level * 50);
+        volume->setLevel(lower);
+        EXPECT_TRUE(eventually([&] { return volume->current() && volume->current()->level <= lower + 1; }));
+        EXPECT_NEAR(kept.scalar(), lower / 100.0f, 0.02f);
+        kept.moveElsewhere(kept.level);
+        EXPECT_TRUE(eventually([&] { return volume->current()->level == uint32_t(std::lround(kept.level * 100)); }));
+
+        const bool muted = volume->current()->muted;
+        volume->setMuted(!muted);
+        EXPECT_TRUE(eventually([&] { return volume->current()->muted != muted; }));
+    }
+    EXPECT_FALSE(openCoreAudioVolume("no such device"));
+}
+
+// Two zones hold the DAVE and the built-in output exclusively and play their own files at their own rates; a third,
+// following the system default onto the built-in output, is refused while that is held.
+TEST(CoreAudioHardware, DISABLED_TwoDevicesPlayAtOnceEachHeldByItsZone) {
+    const std::string dave = findDevice(true), builtIn = findDevice(false);
+    if (dave.empty() || builtIn.empty()) GTEST_SKIP() << "needs the DAVE and the built-in output";
+    const KeptVolume kept(builtIn);
+    Settings settings = settingsFor(dave);
+    settings.autoplay = false;
+    for (const auto& uid : {dave, builtIn, std::string()}) {
+        SavedOutput output;
+        output.backend = Backend::CoreAudio;
+        output.id = output.coreaudio.deviceId = uid;
+        output.name = uid;
+        output.enabled = true;
+        output.zone.autoplay = false;
+        if (uid == builtIn) output.volumeMode = VolumeMode::Player;
+        settings.outputs.push_back(output);
+    }
+    server::LocalServer server(fromJson(toJson(settings)));
+    const auto playback = [&](const std::string& uid) {
+        for (const auto& zone : server.snapshot().zones)
+            if (zone.id == server::zoneId(Backend::CoreAudio, uid)) return zone.playback;
+        ADD_FAILURE() << "no zone for " << uid;
+        return server::PlaybackSnapshot{};
+    };
+    const auto play = [&](const std::string& uid, const std::filesystem::path& file) {
+        server::Command c;
+        c.kind = server::CommandKind::QueueReplace;
+        c.zone = server::zoneId(Backend::CoreAudio, uid);
+        c.sources.emplace_back(utf8Of(file));
+        server.submit(std::move(c));
+        server.waitIdle();
+    };
+    const auto playing = [&](const std::string& uid) {
+        const auto p = playback(uid);
+        return p.state == server::PlaybackState::Playing && p.position > 0;
+    };
+    play(dave, tone(96000, 24, 8));
+    play(builtIn, tone(44100, 16, 8));
+    ASSERT_TRUE(eventually([&] { return playing(dave) && playing(builtIn); }, 15s))
+        << playback(dave).errorDetail << " / " << playback(builtIn).errorDetail;
+
+    EXPECT_EQ(seen(dave).hogOwner, getpid());
+    EXPECT_EQ(seen(builtIn).hogOwner, getpid());
+    EXPECT_EQ(seen(dave).nominalRate, 96000);
+    EXPECT_EQ(seen(builtIn).nominalRate, 44100);
+    EXPECT_FALSE(playback(dave).playerVolume) << "a fixed volume is left alone";
+    EXPECT_TRUE(eventually([&] { return playback(builtIn).playerVolume == uint32_t(std::lround(kept.level * 100)); }));
+    if (defaultCoreAudioDevice() == builtIn) {
+        play("", tone(48000, 16));
+        EXPECT_NE(playback("").state, server::PlaybackState::Playing);
+        ASSERT_TRUE(server.snapshot().commandError);
+        EXPECT_EQ(server.snapshot().commandError->code, ErrorCode::DeviceInUse);
+    }
+    server::Command lower;
+    lower.kind = server::CommandKind::SetPlayerVolume;
+    lower.zone = server::zoneId(Backend::CoreAudio, builtIn);
+    lower.playerVolume = uint32_t(kept.level * 50);
+    server.submit(std::move(lower));
+    EXPECT_TRUE(eventually([&] { return kept.scalar() < kept.level; }));
+
+    const auto d = playback(dave).position, b = playback(builtIn).position;
+    std::this_thread::sleep_for(2s);
+    for (const auto& [uid, before] : {std::pair{dave, d}, std::pair{builtIn, b}}) {
+        const auto p = playback(uid);
+        EXPECT_GT(p.position, before);
+        EXPECT_EQ(p.underruns, 0u);
+        EXPECT_TRUE(p.bitPerfect());
+    }
+    server.shutdown();
+    EXPECT_EQ(seen(dave).hogOwner, -1);
+    EXPECT_EQ(seen(builtIn).hogOwner, -1);
 }
 
 #endif

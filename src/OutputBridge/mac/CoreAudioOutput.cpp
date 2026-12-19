@@ -4,13 +4,16 @@
 
 #include "OutputBridge/CoreAudioOutput.h"
 
+#include <AudioToolbox/AudioHardwareService.h>
 #include <Block.h>
 #include <CoreAudio/CoreAudio.h>
 #include <dispatch/dispatch.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -154,14 +157,15 @@ std::mutex hogMutex;
 // Calls `onChange` on a private queue when any of `selectors` changes; none runs after the destructor returns.
 class Listener final : public DeviceWatcher {
 public:
-    Listener(AudioObjectID object, std::initializer_list<AudioObjectPropertySelector> selectors, std::function<void()> onChange)
+    Listener(AudioObjectID object, std::initializer_list<AudioObjectPropertySelector> selectors, std::function<void()> onChange,
+             AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal)
         : object_(object), onChange_(std::move(onChange)),
           queue_(dispatch_queue_create("camel.coreaudio", DISPATCH_QUEUE_SERIAL)),
           block_(Block_copy(^(UInt32, const AudioObjectPropertyAddress*) {
             onChange_();
           })) {
         for (const auto selector : selectors) {
-            addresses_.push_back(address(selector));
+            addresses_.push_back(address(selector, scope));
             AudioObjectAddPropertyListenerBlock(object_, &addresses_.back(), queue_, block_);
         }
     }
@@ -360,7 +364,76 @@ private:
     OutputStatus status_;
 };
 
+// The main volume macOS shows for the device, which stands for its channels' where it has no main control.
+constexpr auto kMainVolume = kAudioHardwareServiceDeviceProperty_VirtualMainVolume;
+
+AudioObjectPropertyAddress ofOutput(AudioObjectPropertySelector selector) {
+    return address(selector, kAudioObjectPropertyScopeOutput);
+}
+
+class CoreAudioVolume final : public OwnVolume {
+public:
+    explicit CoreAudioVolume(AudioObjectID device)
+        : device_(device), writes_(dispatch_queue_create("camel.coreaudio.volume", DISPATCH_QUEUE_SERIAL)),
+          listener_(
+              device, {kMainVolume, kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyMute}, [this] { read(); },
+              kAudioObjectPropertyScopeOutput) {
+        read();
+    }
+    ~CoreAudioVolume() override {
+        dispatch_sync(writes_, ^{
+                      }); // a level given back at the end is written
+        dispatch_release(writes_);
+    }
+    CoreAudioVolume(const CoreAudioVolume&) = delete;
+    CoreAudioVolume& operator=(const CoreAudioVolume&) = delete;
+
+    std::optional<PlayerLevel> current() const override {
+        std::lock_guard lock(mutex_);
+        return level_;
+    }
+    void setLevel(uint32_t level) override { write(kMainVolume, Float32(std::min(level, 100u)) / 100.0f); }
+    void setMuted(bool muted) override { write(kAudioDevicePropertyMute, UInt32(muted)); }
+
+private:
+    template <class T> void write(AudioObjectPropertySelector selector, T value) {
+        const AudioObjectID device = device_;
+        dispatch_async(writes_, ^{
+          set(device, ofOutput(selector), value);
+        });
+    }
+
+    void read() {
+        std::lock_guard lock(mutex_);
+        level_.reset();
+        const auto scalar = get<Float32>(device_, ofOutput(kMainVolume));
+        if (!scalar) return;
+        const auto db = get<Float32>(device_, ofOutput(kAudioDevicePropertyVolumeDecibels));
+        level_ = PlayerLevel{uint32_t(std::lround(std::clamp(*scalar, 0.0f, 1.0f) * 100)),
+                             get<UInt32>(device_, ofOutput(kAudioDevicePropertyMute)).value_or(0) != 0,
+                             db ? std::optional<double>(*db) : std::nullopt};
+    }
+
+    AudioObjectID device_;
+    mutable std::mutex mutex_;
+    std::optional<PlayerLevel> level_;
+    dispatch_queue_t writes_;
+    Listener listener_; // last, so that it ends first
+};
+
 } // namespace
+
+std::unique_ptr<OwnVolume> openCoreAudioVolume(const std::string& deviceId) try {
+    const AudioObjectID device = findDevice(deviceId);
+    const auto volume = ofOutput(kMainVolume);
+    Boolean settable = false;
+    if (!AudioObjectHasProperty(device, &volume) || AudioObjectIsPropertySettable(device, &volume, &settable) != noErr ||
+        !settable)
+        return nullptr;
+    return std::make_unique<CoreAudioVolume>(device);
+} catch (const Error&) {
+    return nullptr; // not connected
+}
 
 std::unique_ptr<IOutput> createCoreAudioOutput(const CoreAudioSettings& s) {
     return std::make_unique<CoreAudioOutput>(s);

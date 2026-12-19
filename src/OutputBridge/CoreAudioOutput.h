@@ -6,9 +6,13 @@
 #pragma once
 #include "Common/settings/Settings.h"
 #include "OutputBridge/IOutput.h"
+#include "OutputBridge/OwnVolume.h"
 
 namespace camel::audio {
 
 std::unique_ptr<IOutput> createCoreAudioOutput(const CoreAudioSettings& s);
+
+// The volume of the device with this UID, or null where it is not connected or has none that can be set.
+std::unique_ptr<OwnVolume> openCoreAudioVolume(const std::string& deviceId);
 
 } // namespace camel::audio
