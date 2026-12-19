@@ -1124,11 +1124,11 @@ private:
                 const size_t members = ordered.back()->groupKeys.size();
                 std::string first = row.name;
                 const bool coreaudio = row.backend == Backend::CoreAudio;
-                const auto& found = coreaudio ? state_.devices.coreaudio : state_.devices.wasapi;
+                const auto& devices = coreaudio ? state_.devices.coreaudio : state_.devices.wasapi;
                 if (first.empty() && (row.backend == Backend::Wasapi || coreaudio) && row.id.empty())
                     if (const auto device = std::ranges::find(
-                            found, coreaudio ? state_.devices.defaultCoreAudio : state_.devices.defaultWasapi, &DeviceInfo::id);
-                        device != found.end())
+                            devices, coreaudio ? state_.devices.defaultCoreAudio : state_.devices.defaultWasapi, &DeviceInfo::id);
+                        device != devices.end())
                         first = device->name; // "Windows default device" is the window's to name, in its language
                 const std::string name = members > 1 ? first + " + " + std::to_string(members - 1) : row.name;
                 if (ordered.back()->state.name != name) {
