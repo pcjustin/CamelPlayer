@@ -36,7 +36,20 @@ final class AppModel {
     private(set) var devices = Server.DeviceCatalog()
     private(set) var roots: [Server.LibraryRootInfo] = []
     private(set) var suggestions: [Suggestion] = []
-    var trail = Trail()
+    private(set) var trail = Trail()
+    private(set) var playing = Playing()
+    private(set) var playlists: [Server.PlaylistSummary] = []
+    var notice: Notice?
+    /// The playlist just created, whose name is offered for another.
+    var renaming: Int64?
+    var merging: Merging?
+    /// Raised after a change to the library, for the page shown to read itself again at once.
+    var reloads = 0
+    /// The playing track to show on its album's page.
+    var sought: Int64 = 0
+    var reveal = Reveal()
+    /// The columns as a divider being dragged has them.
+    var dragged: Columns?
     var paneOpen = true
     var smartOpen = false
     var guideShown = false
@@ -45,6 +58,8 @@ final class AppModel {
     private(set) var searchAsked = 0
 
     @ObservationIgnored private(set) var link: ServerLink?
+    let artwork = Artwork()
+    let position = ListPosition()
     @ObservationIgnored private var searching: Task<Void, Never>?
     @ObservationIgnored private var appearance: NSKeyValueObservation?
     @ObservationIgnored private var accent: NSObjectProtocol?
@@ -66,11 +81,13 @@ final class AppModel {
         do {
             let link = try await ServerLink.open()
             self.link = link
+            artwork.link = link
             link.changed = { [weak self] in self?.take() }
             take()
             recovery = recoveryText(link.dataRecovery)
             opening = .open
             await readRoots()
+            await readPlaylists()
             // Only a new installation sees the guide by itself: never finished or skipped, and no folder yet.
             guideShown = !settings.firstRunDone && roots.isEmpty
         } catch {
@@ -104,6 +121,9 @@ final class AppModel {
         guard let snapshot = link?.snapshot else { return }
         settings = snapshot.settings
         if devices.revision != snapshot.devices.revision { devices = snapshot.devices }
+        let track = Bridge.playingTrack(snapshot)
+        let next = Playing(file: track.file, album: track.album, paused: track.paused, albumTitle: String(track.albumTitle))
+        if next != playing { playing = next }
         updateLook()
         updateWords()
     }
@@ -146,6 +166,35 @@ final class AppModel {
     }
 
     func closeRecovery() { recovery = "" }
+
+    // MARK: Pages
+
+    func choose(_ page: Page) {
+        position.restore = 0
+        trail.choose(page)
+    }
+
+    func open(_ page: Page) {
+        guard page != trail.page else { return }
+        let offset = position.offset()
+        position.restore = 0
+        trail.open(page, leaving: offset)
+    }
+
+    func open(_ name: String, composer: Bool = false) { open(.person(Person(name: name, composer: composer))) }
+
+    func goBack() { position.restore = trail.goBack() }
+
+    /// Waits for the commands sent, then has the page shown read itself again.
+    func reload() async {
+        _ = try? await link?.read { bridge, _ in bridge.waitIdle() }
+        reloads += 1
+    }
+
+    func readPlaylists() async {
+        guard let found = try? await link?.read({ bridge, _ in bridge.playlists() }) else { return }
+        playlists = found
+    }
 
     // MARK: Library folders
 
@@ -208,13 +257,9 @@ final class AppModel {
         closeSuggestions()
         switch suggestion.target {
         case .track(let path):
-            var command = Server.Command()
-            command.kind = .QueueReplace
-            command.sources.push_back(Server.TrackSource(std.string(path), .init(), .init()))
-            command.index = 0
-            submit(command)
-        case .album(let id): trail.open(.album(id, title: suggestion.title))
-        case .artist: trail.open(.artist(suggestion.title))
+            queue(.QueueReplace, [path])
+        case .album(let id): open(.album(id, title: suggestion.title))
+        case .artist: open(suggestion.title)
         case .all: submitSearch()
         }
     }
@@ -222,20 +267,12 @@ final class AppModel {
     func submitSearch() {
         closeSuggestions()
         guard !searchText.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        trail.open(.search(searchText))
+        open(.search(searchText))
     }
 
     func closeSuggestions() {
         searching?.cancel()
         suggestions = []
-    }
-
-    /// The playing track's album, over the page shown; MAC-R12 finds the track's row where one is listed.
-    func goToPlaying() {
-        guard let snapshot = link?.snapshot, let entry = snapshot.queue.entries.first(where: { $0.id == snapshot.queueEntryId }),
-              entry.albumId != 0
-        else { return }
-        trail.open(.album(entry.albumId, title: String(entry.album)))
     }
 
     // MARK: Playback
@@ -258,7 +295,7 @@ final class AppModel {
         submit(command)
     }
 
-    private func submit(_ command: Server.Command) {
+    func submit(_ command: Server.Command) {
         do { try link?.submit(command) } catch { NSLog("CamelPlayer: a command was not taken: \(error)") }
     }
 }

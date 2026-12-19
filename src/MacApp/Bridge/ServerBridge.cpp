@@ -5,12 +5,17 @@
 #include "MacApp/Bridge/ServerBridge.h"
 
 #include <exception>
+#include <fstream>
+#include <iterator>
 #include <mutex>
+#include <stdexcept>
 
 #include "Common/platform/Paths.h"
 #include "Common/util/CrashDump.h"
 #include "Common/util/Log.h"
+#include "ControlPoint/FormatText.h"
 #include "ControlPoint/SnapshotForward.h"
+#include "Server/Artwork/ArtworkProvider.h"
 #include "Server/Library/LibraryStore.h"
 #include "Server/Playback/Outputs.h"
 
@@ -125,6 +130,146 @@ GroupsOutcome ServerBridge::favoriteArtists(int64_t offset, int64_t limit, Revis
     return guarded(token, [&] { return server_->favoriteArtists(offset, limit, revision, token); });
 }
 
+InitialsOutcome ServerBridge::albumInitials(server::AlbumSort sort, bool descending,
+                                            const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->albumInitials(sort, token, descending); });
+}
+
+InitialsOutcome ServerBridge::groupInitials(server::LibraryGroupField field,
+                                            const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->groupInitials(field, token); });
+}
+
+NumberOutcome ServerBridge::albumPosition(server::AlbumSort sort, bool descending, const GroupFilter& filter, int64_t album,
+                                          const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->albumPosition(sort, filter, false, album, token, descending).value_or(-1); });
+}
+
+NumberOutcome ServerBridge::trackPosition(server::TrackSort sort, bool descending, const GroupFilter& filter, int64_t file,
+                                          const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->trackRowPosition(sort, descending, filter, file, token).value_or(-1); });
+}
+
+CreditsOutcome ServerBridge::creditParts(const Texts& credits, const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->creditParts(credits, token); });
+}
+
+AlbumOutcome ServerBridge::album(int64_t album, const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->albumDetail(album, token); });
+}
+
+ArtistOutcome ServerBridge::artist(const server::LibraryGroupFilter& artist,
+                                   const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->artistPage(artist, token); });
+}
+
+DoneOutcome ServerBridge::waitIdle() const noexcept {
+    return guarded({}, [&] {
+        server_->waitIdle();
+        return true;
+    });
+}
+
+PictureOutcome ServerBridge::artistPicture(const std::string& name, const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->artistPicture(name, true, token); });
+}
+
+PictureOutcome ServerBridge::setArtistPicture(const std::string& name, const std::string& file) const noexcept {
+    return guarded({}, [&] {
+        const std::filesystem::path path(file);
+        if (std::filesystem::file_size(path) > server::kMaxArtworkBytes) throw std::invalid_argument("not a picture");
+        std::ifstream in(path, std::ios::binary);
+        return server_->setArtistPicture(name, std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {}));
+    });
+}
+
+PictureOutcome ServerBridge::removeArtistPicture(const std::string& name) const noexcept {
+    return guarded({}, [&] { return server_->removeArtistPicture(name); });
+}
+
+PictureOutcome ServerBridge::chooseArtist(const std::string& name, const std::string& mbid,
+                                          const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->chooseArtistCandidate(name, mbid, token); });
+}
+
+FixesOutcome ServerBridge::albumFixes(int64_t album) const noexcept {
+    return guarded({}, [&] { return AlbumFixes{server_->albumsMergedInto(album), server_->albumHasSplit(album)}; });
+}
+
+MergeOutcome ServerBridge::mergeCandidates(int64_t album, const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->mergeCandidates(album, token); });
+}
+
+DoneOutcome ServerBridge::mergeAlbums(int64_t main, const Ids& others) const noexcept {
+    return guarded({}, [&] {
+        server_->mergeAlbums(main, others);
+        return true;
+    });
+}
+
+DoneOutcome ServerBridge::unmergeAlbum(int64_t album) const noexcept {
+    return guarded({}, [&] {
+        server_->unmergeAlbum(album);
+        return true;
+    });
+}
+
+DoneOutcome ServerBridge::splitTracks(const Ids& tracks, const std::string& title) const noexcept {
+    return guarded({}, [&] {
+        server_->splitTracks(tracks, title);
+        return true;
+    });
+}
+
+DoneOutcome ServerBridge::undoSplit(int64_t album) const noexcept {
+    return guarded({}, [&] {
+        server_->undoSplit(album);
+        return true;
+    });
+}
+
+DoneOutcome ServerBridge::setDisc(const Ids& tracks, int64_t disc) const noexcept {
+    return guarded({}, [&] {
+        server_->setTrackDisc(tracks, disc ? std::optional(disc) : std::nullopt);
+        return true;
+    });
+}
+
+PlaylistsOutcome ServerBridge::playlists() const noexcept {
+    return guarded({}, [&] { return server_->playlists(); });
+}
+
+PreviewOutcome ServerBridge::previewSelection(const Sources& sources, const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->previewSelection(sources, token); });
+}
+
+ChangeOutcome ServerBridge::createPlaylist(const std::string& name, const Sources& sources) const noexcept {
+    return guarded({}, [&] { return server_->createPlaylist(name, sources); });
+}
+
+ChangeOutcome ServerBridge::addToPlaylist(int64_t playlist, const Sources& sources) const noexcept {
+    return guarded({}, [&] { return server_->addToPlaylist(playlist, std::nullopt, sources); });
+}
+
+ChangeOutcome ServerBridge::editPlaylist(const server::PlaylistEdit& edit) const noexcept {
+    return guarded({}, [&] { return server_->editPlaylist(edit); });
+}
+
+DoneOutcome ServerBridge::undoPlaylist(const server::PlaylistUndo& undo) const noexcept {
+    return guarded({}, [&] { return server_->undoPlaylistChange(undo); });
+}
+
+ChangeOutcome ServerBridge::importPlaylist(const std::string& file) const noexcept {
+    return guarded({}, [&] { return server_->importPlaylist(file); });
+}
+
+DoneOutcome ServerBridge::exportPlaylist(int64_t playlist, const std::string& file) const noexcept {
+    return guarded({}, [&] {
+        server_->exportPlaylist(playlist, file);
+        return true;
+    });
+}
+
 PlaylistOutcome ServerBridge::playlistItems(int64_t playlist, int64_t offset, int64_t limit) const noexcept {
     return guarded({}, [&] { return server_->playlistItems(playlist, offset, limit); });
 }
@@ -149,6 +294,21 @@ server::SettingsDto withOutput(const server::SettingsDto& settings, Backend back
     Settings changed = server::nativeSettings(settings);
     server::selectOutput(changed, backend, id, devices);
     return server::settingsDto(changed);
+}
+
+PlayingTrack playingTrack(const server::Snapshot& snapshot) {
+    if (snapshot.playback.state == server::PlaybackState::Stopped) return {};
+    for (const auto& entry : snapshot.queue.entries)
+        if (entry.id == snapshot.queueEntryId)
+            return {entry.file, entry.albumId, snapshot.playback.state == server::PlaybackState::Paused, entry.album};
+    return {};
+}
+
+std::string formatLabel(const server::LibraryAlbumFormat& format) {
+    audio::AudioFormat known{};
+    const bool named = audio::formatFromId(format.format, known);
+    const auto text = ui::formatText(named ? std::optional(known) : std::nullopt, format.sampleRate, format.bitsPerSample);
+    return utf8Of(std::filesystem::path(text));
 }
 
 std::string dataFolder() {

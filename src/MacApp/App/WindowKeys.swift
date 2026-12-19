@@ -42,7 +42,7 @@ final class WindowKeys {
         case .playPause: if !event.isARepeat { model.submit(.TogglePause) }
         case .back:
             guard model.trail.canGoBack else { return false }
-            model.trail.goBack()
+            model.goBack()
         }
         return true
     }

@@ -1,0 +1,64 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import CamelServer
+
+/// The covers and pictures shown, read through the Server and kept while there is room.
+@MainActor
+final class Artwork {
+    enum Source: Hashable {
+        case album(Int64)
+        case artist(String)
+    }
+
+    private final class Kept {
+        let path: String
+        let image: CGImage
+        init(_ path: String, _ image: CGImage) { (self.path, self.image) = (path, image) }
+    }
+
+    private let kept = NSCache<NSString, Kept>()
+    var link: ServerLink?
+
+    init() { kept.totalCostLimit = 96 << 20 }
+
+    /// What was shown for it last, at once.
+    func last(_ source: Source) -> CGImage? { kept.object(forKey: key(source))?.image }
+
+    func image(_ source: Source) async -> CGImage? {
+        guard let link else { return nil }
+        var request = Server.ArtworkRequest()
+        switch source {
+        case .album(let id): (request.kind, request.id) = (.Album, id)
+        case .artist(let name): (request.kind, request.name) = (.Artist, std.string(name))
+        }
+        let asked = request
+        let found: String?
+        do { found = try await link.read { $0.artwork(asked, $1) } } catch { return last(source) }
+        guard let path = found else {
+            kept.removeObject(forKey: key(source))
+            return nil
+        }
+        if let same = kept.object(forKey: key(source)), same.path == path { return same.image }
+        guard let image = await Self.decode(path) else { return nil }
+        kept.setObject(Kept(path, image), forKey: key(source), cost: image.bytesPerRow * image.height)
+        return image
+    }
+
+    func forget(_ source: Source) { kept.removeObject(forKey: key(source)) }
+
+    private func key(_ source: Source) -> NSString {
+        switch source {
+        case .album(let id): "album:\(id)" as NSString
+        case .artist(let name): "artist:\(name)" as NSString
+        }
+    }
+
+    @concurrent
+    private nonisolated static func decode(_ path: String) async -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(URL(filePath: path) as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }
+}

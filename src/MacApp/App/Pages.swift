@@ -50,18 +50,34 @@ enum PageTag: String, CaseIterable {
     }
 }
 
+/// An artist or a composer by name.
+struct Person: Equatable {
+    var name: String
+    var composer = false
+}
+
 enum Page: Equatable {
     case tag(PageTag)
     case album(Int64, title: String)
-    case artist(String)
+    case person(Person)
     case search(String)
+    case playlist(Int64)
+    /// The whole lists behind a page's View all.
+    case tracks(of: Person)
+    case albums(of: Person, guest: Bool)
+    case recentlyPlayed, recentlyAdded
 }
 
 /// The page shown and those Back returns to: choosing a page in the navigation pane starts afresh, opening an album, an
 /// artist or a search goes over the page it was opened from.
 struct Trail: Equatable {
+    private struct Covered: Equatable {
+        let page: Page
+        let offset: CGFloat
+    }
+
     private(set) var page = Page.tag(.home)
-    private(set) var covered: [Page] = []
+    private var covered: [Covered] = []
 
     var canGoBack: Bool { !covered.isEmpty }
 
@@ -70,18 +86,23 @@ struct Trail: Equatable {
         if case .tag(let tag) = page { tag } else { nil }
     }
 
-    mutating func choose(_ tag: PageTag) {
-        page = .tag(tag)
+    mutating func choose(_ next: Page) {
+        page = next
         covered = []
     }
 
-    mutating func open(_ next: Page) {
+    /// `offset` is how far the page left is scrolled.
+    mutating func open(_ next: Page, leaving offset: CGFloat = 0) {
         guard next != page else { return }
-        covered.append(page)
+        covered.append(Covered(page: page, offset: offset))
         page = next
     }
 
-    mutating func goBack() {
-        if let last = covered.popLast() { page = last }
+    /// Gives how far the page returned to was scrolled.
+    @discardableResult
+    mutating func goBack() -> CGFloat {
+        guard let last = covered.popLast() else { return 0 }
+        page = last.page
+        return last.offset
     }
 }

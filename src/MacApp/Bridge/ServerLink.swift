@@ -163,6 +163,42 @@ extension Bridge.RootsOutcome: ServerOutcome {
         value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault))
     }
 }
+extension Bridge.InitialsOutcome: ServerOutcome {
+    var result: Result<[Server.LibraryInitial], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.CreditsOutcome: ServerOutcome {
+    var result: Result<[[Server.LibraryNamePart]], ServerFault> { value.value.map { .success($0.map { Array($0) }) } ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.AlbumOutcome: ServerOutcome {
+    var result: Result<Server.LibraryAlbumDetail, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.ArtistOutcome: ServerOutcome {
+    var result: Result<Server.LibraryArtistPage, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.PictureOutcome: ServerOutcome {
+    var result: Result<Server.ArtistPicture, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.FixesOutcome: ServerOutcome {
+    var result: Result<Bridge.AlbumFixes, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.MergeOutcome: ServerOutcome {
+    var result: Result<[Server.LibraryAlbumInFolder], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.PlaylistsOutcome: ServerOutcome {
+    var result: Result<[Server.PlaylistSummary], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.PreviewOutcome: ServerOutcome {
+    var result: Result<Server.SelectionPreview, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.ChangeOutcome: ServerOutcome {
+    var result: Result<Server.PlaylistChange, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.NumberOutcome: ServerOutcome {
+    var result: Result<Int64, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.DoneOutcome: ServerOutcome {
+    var result: Result<Bool, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
 extension Bridge.ArtworkOutcome: ServerOutcome {
     var result: Result<String?, ServerFault> {
         fault.kind == .None ? .success(value.value.map { String($0) }) : .failure(ServerFault(fault))

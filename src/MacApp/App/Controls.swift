@@ -115,23 +115,39 @@ struct InfoBar: View {
     let title: String
     let message: String
     let closeName: String
+    var kind = Kind.warning
+    var actions: [(title: String, act: () -> Void)] = []
     let close: () -> Void
     @Environment(\.look) private var look
 
+    enum Kind { case told, done, warning, failed }
+
+    private var marks: (icon: Icon, color: Paint, ground: Paint) {
+        switch kind {
+        case .told: (.info, .systemFillColorAttention, .systemFillColorAttentionBackground)
+        case .done: (.info, .systemFillColorSuccess, .systemFillColorSuccessBackground)
+        case .warning: (.warning, .systemFillColorCaution, .systemFillColorCautionBackground)
+        case .failed: (.warning, .systemFillColorCritical, .systemFillColorCriticalBackground)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Icon.warning.text(size: 16).foregroundStyle(look.color(.systemFillColorCaution)).accessibilityHidden(true)
+            marks.icon.text(size: 16).foregroundStyle(look.color(marks.color)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(TextStyle.bodyStrong.font)
-                Text(message).font(TextStyle.body.font).textSelection(.enabled)
+                if !message.isEmpty { Text(message).font(TextStyle.body.font).textSelection(.enabled) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
+                Button(action.title, action: action.act).buttonStyle(FilledButtonStyle())
+            }
             Button(action: close) { Icon.dismiss.text(size: 16).frame(width: 32, height: 32) }
                 .buttonStyle(SubtleButtonStyle())
                 .accessibilityLabel(closeName)
         }
         .padding(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 8))
-        .background(look.color(.systemFillColorCautionBackground))
+        .background(look.color(marks.ground))
         .overlay(alignment: .bottom) { Rectangle().fill(look.color(.cardStrokeColorDefault)).frame(height: 1) }
     }
 }

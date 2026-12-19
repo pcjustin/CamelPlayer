@@ -114,3 +114,62 @@ TEST_F(ServerBridgeTest, EventsReachTheListenerUntilItEnds) {
     server_->waitIdle();
     EXPECT_EQ(last, first.value->id);
 }
+
+TEST_F(ServerBridgeTest, AnAlbumItsPlaceAndItsInitial) {
+    const auto track = rows(1).value->tracks.front();
+    const auto albums = bridge_->albums(AlbumSort::Title, false, {}, 0, 10, {}, {});
+    ASSERT_TRUE(albums.value) << albums.fault.detail;
+    ASSERT_EQ(albums.value->albums.size(), 1u);
+    const auto id = albums.value->albums.front().id;
+    const auto album = bridge_->album(id, {});
+    ASSERT_TRUE(album.value) << album.fault.detail;
+    EXPECT_EQ(album.value->tracks.size(), 1u);
+    EXPECT_EQ(bridge_->album(id + 1, {}).fault.kind, FaultKind::Other);
+    EXPECT_EQ(bridge_->albumPosition(AlbumSort::Title, false, {}, id, {}).value, 0);
+    EXPECT_EQ(bridge_->albumPosition(AlbumSort::Title, false, {}, id + 1, {}).value, -1);
+    EXPECT_EQ(bridge_->trackPosition(TrackSort::Title, false, {}, track.track.file, {}).value, 0);
+    EXPECT_EQ(bridge_->trackPosition(TrackSort::Title, false, {}, track.track.file + 1, {}).value, -1);
+    const auto initials = bridge_->albumInitials(AlbumSort::Title, false, {});
+    ASSERT_TRUE(initials.value) << initials.fault.detail;
+    EXPECT_EQ(initials.value->size(), 1u);
+    const auto credits = bridge_->creditParts({"One; Two"}, {});
+    ASSERT_TRUE(credits.value) << credits.fault.detail;
+    ASSERT_EQ(credits.value->size(), 1u);
+    EXPECT_EQ(credits.value->front().size(), 3u);
+}
+
+TEST_F(ServerBridgeTest, APlaylistIsMadeEditedExportedAndUndone) {
+    const auto path = rows(1).value->tracks.front().path;
+    const Sources one{{.kind = PlaylistSource::Kind::Path, .value = path}};
+    const auto made = bridge_->createPlaylist("Evening", one);
+    ASSERT_TRUE(made.value) << made.fault.detail;
+    EXPECT_EQ(made.value->added, 1);
+    const auto id = made.value->playlist;
+
+    const auto renamed = bridge_->editPlaylist({.playlist = id, .revision = made.value->revision, .name = "Night"});
+    ASSERT_TRUE(renamed.value) << renamed.fault.detail;
+    EXPECT_EQ(bridge_->playlists().value->front().name, "Night");
+    EXPECT_FALSE(bridge_->editPlaylist({.playlist = id, .revision = made.value->revision, .name = "Late"}).value);
+
+    const auto file = (dir_ / "night.m3u8").string();
+    ASSERT_TRUE(bridge_->exportPlaylist(id, file).value);
+    const auto imported = bridge_->importPlaylist(file);
+    ASSERT_TRUE(imported.value) << imported.fault.detail;
+    EXPECT_EQ(imported.value->added, 1);
+    EXPECT_EQ(bridge_->playlists().value->size(), 2u);
+    ASSERT_TRUE(bridge_->undoPlaylist(imported.value->undo).value);
+    EXPECT_EQ(bridge_->playlists().value->size(), 1u);
+}
+
+TEST_F(ServerBridgeTest, ThePlayingTrackIsTheQueuesUntilPlaybackStops) {
+    auto snapshot = bridge_->snapshot();
+    QueueEntry entry{7, TrackSource("/music/one.flac")};
+    entry.file = 5;
+    snapshot.queue.entries = {entry};
+    snapshot.queueEntryId = 7;
+    snapshot.playback.state = PlaybackState::Paused;
+    EXPECT_EQ(playingTrack(snapshot).file, 5);
+    EXPECT_TRUE(playingTrack(snapshot).paused);
+    snapshot.playback.state = PlaybackState::Stopped;
+    EXPECT_EQ(playingTrack(snapshot).file, 0);
+}

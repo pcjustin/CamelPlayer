@@ -68,9 +68,9 @@ private struct PlayerCommands: Commands {
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .shift]).disabled(!ready)
         }
         CommandMenu(words("Mac_Go")) {
-            Button(words("Mac_Back")) { model.trail.goBack() }.keyboardShortcut("[").disabled(!model.trail.canGoBack)
+            Button(words("Mac_Back")) { model.goBack() }.keyboardShortcut("[").disabled(!model.trail.canGoBack)
             Button(words("Search_Box.PlaceholderText")) { model.askSearch() }.keyboardShortcut("f").disabled(!ready)
-            Button(words("Mac_GoToPlaying")) { model.goToPlaying() }.keyboardShortcut("l").disabled(!ready)
+            Button(words("Mac_GoToPlaying")) { model.goToPlaying() }.keyboardShortcut("l").disabled(!ready || model.playing.file == 0)
         }
     }
 }

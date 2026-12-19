@@ -24,19 +24,68 @@ final class AppTests: XCTestCase {
 
     func testBackReturnsToThePagesCovered() {
         var trail = Trail()
-        trail.choose(.albums)
-        trail.open(.album(1, title: "One"))
-        trail.open(.album(1, title: "One"))
-        trail.open(.search("two"))
+        trail.choose(.tag(.albums))
+        trail.open(.album(1, title: "One"), leaving: 300)
+        trail.open(.album(1, title: "One"), leaving: 5)
+        trail.open(.search("two"), leaving: 20)
         XCTAssertNil(trail.selected)
-        trail.goBack()
+        XCTAssertEqual(trail.goBack(), 20)
         XCTAssertEqual(trail.page, .album(1, title: "One"))
-        trail.goBack()
+        XCTAssertEqual(trail.goBack(), 300, "where the list was scrolled")
         XCTAssertEqual(trail.selected, .albums)
         XCTAssertFalse(trail.canGoBack)
-        trail.open(.artist("Three"))
-        trail.choose(.home)
+        trail.open(.person(Person(name: "Three")))
+        trail.choose(.tag(.home))
         XCTAssertFalse(trail.canGoBack, "choosing a page starts afresh")
+    }
+
+    func testARowsTimeAndAvatar() {
+        XCTAssertEqual(clock(0), "0:00")
+        XCTAssertEqual(clock(754_900), "12:34")
+        XCTAssertEqual(clock(3_723_000), "1:02:03")
+        XCTAssertEqual(Avatar.initial("“abba”"), "A")
+        XCTAssertEqual(Avatar.initial("…"), "")
+    }
+
+    func testCoversStayCloseTo160PointsWide() {
+        for width in stride(from: CGFloat(160), through: 2400, by: 37) {
+            let fit = CoverFit(width: width, extra: CardView.extra)
+            XCTAssertGreaterThanOrEqual(fit.cover, 140)
+            if fit.columns > 1 { XCTAssertLessThanOrEqual(CGFloat(fit.columns) * (fit.cover + CardView.extra), width) }
+        }
+    }
+
+    func testALowJumpBarKeepsItsEndsAndEveryInitial() {
+        let labels = (0..<29).map(String.init)
+        XCTAssertEqual(JumpBar.slots(labels, height: 1000).map(\.labels.count), Array(repeating: 1, count: 29))
+        let low = JumpBar.slots(labels, height: 200)
+        XCTAssertEqual(low.count, 11)
+        XCTAssertEqual(low.flatMap(\.labels), labels)
+        XCTAssertEqual([low.first?.labels.count, low.last?.labels.count], [1, 1])
+    }
+
+    func testAColumnBoundaryMovesItsTwoColumnsOnly() {
+        XCTAssertEqual(Columns.moved([300, 200, 200], 0, by: -50), Columns(title: 250, artist: 250, album: 200))
+        XCTAssertEqual(Columns.moved([300, 200, 200], 1, by: 500), Columns(title: 300, artist: 320, album: 80))
+        XCTAssertNil(Columns.moved([80, 70, 200], 0, by: 5))
+    }
+
+    func testMovingAPlaylistsEntries() {
+        func moved(_ indexes: IndexSet, _ target: Int) -> [Int] { PlaylistStore.moved([0, 1, 2, 3, 4], indexes, to: target).0 }
+        XCTAssertEqual(moved([0], 3), [1, 2, 0, 3, 4])
+        XCTAssertEqual(moved([1, 4], 0), [1, 4, 0, 2, 3])
+        XCTAssertEqual(PlaylistStore.moved([0, 1, 2, 3, 4], [0, 1], to: 5).1, 3)
+        XCTAssertEqual(steppedTarget([1, 2], 1, of: 5).map { moved([1, 2], $0) }, [0, 3, 1, 2, 4])
+        XCTAssertEqual(steppedTarget([1, 2], -1, of: 5).map { moved([1, 2], $0) }, [1, 2, 0, 3, 4])
+        XCTAssertNil(steppedTarget([0, 1], -1, of: 5))
+        XCTAssertNil(steppedTarget([4], 1, of: 5))
+    }
+
+    func testAHeartShowsBeforeThePageIsReadAgain() {
+        let rows = RowStore([Row(file: 1), Row(file: 2)])
+        rows.mark([2], favorite: true)
+        XCTAssertEqual([rows[0]?.favorite, rows[1]?.favorite], [false, true])
+        XCTAssertNil(rows[2])
     }
 
     func testEveryPageHasItsNameInBothLanguages() {

@@ -41,6 +41,28 @@ using SearchOutcome = Outcome<server::LibrarySearchResults>;
 using PlaylistOutcome = Outcome<server::PlaylistPage>;
 using ArtworkOutcome = Outcome<std::string>;
 using RootsOutcome = Outcome<std::vector<server::LibraryRootInfo>>;
+using InitialsOutcome = Outcome<std::vector<server::LibraryInitial>>;
+using CreditsOutcome = Outcome<std::vector<std::vector<server::LibraryNamePart>>>;
+using AlbumOutcome = Outcome<server::LibraryAlbumDetail>;
+using ArtistOutcome = Outcome<server::LibraryArtistPage>;
+using PictureOutcome = Outcome<server::ArtistPicture>;
+using MergeOutcome = Outcome<std::vector<server::LibraryAlbumInFolder>>;
+using PlaylistsOutcome = Outcome<std::vector<server::PlaylistSummary>>;
+using PreviewOutcome = Outcome<server::SelectionPreview>;
+using ChangeOutcome = Outcome<server::PlaylistChange>;
+using NumberOutcome = Outcome<int64_t>;
+using DoneOutcome = Outcome<bool>;
+
+using Ids = std::vector<int64_t>;
+using Texts = std::vector<std::string>;
+using Sources = std::vector<server::PlaylistSource>;
+
+// What was changed by hand about an album: how many were merged into it, and whether tracks were split from or to it.
+struct AlbumFixes {
+    int64_t merged = 0;
+    bool split = false;
+};
+using FixesOutcome = Outcome<AlbumFixes>;
 
 using Revision = std::optional<uint64_t>;
 using GroupFilter = std::optional<server::LibraryGroupFilter>;
@@ -74,7 +96,44 @@ public:
                          const server::CancellationToken& token) const noexcept;
     GroupsOutcome favoriteArtists(int64_t offset, int64_t limit, Revision revision,
                                   const server::CancellationToken& token) const noexcept;
+    InitialsOutcome albumInitials(server::AlbumSort sort, bool descending, const server::CancellationToken& token) const noexcept;
+    InitialsOutcome groupInitials(server::LibraryGroupField field, const server::CancellationToken& token) const noexcept;
+    // Where the album or the file's track stands in albums() or trackRows(); -1 when it is not listed.
+    NumberOutcome albumPosition(server::AlbumSort sort, bool descending, const GroupFilter& filter, int64_t album,
+                                const server::CancellationToken& token) const noexcept;
+    NumberOutcome trackPosition(server::TrackSort sort, bool descending, const GroupFilter& filter, int64_t file,
+                                const server::CancellationToken& token) const noexcept;
+    CreditsOutcome creditParts(const Texts& credits, const server::CancellationToken& token) const noexcept;
+    AlbumOutcome album(int64_t album, const server::CancellationToken& token) const noexcept;
+    ArtistOutcome artist(const server::LibraryGroupFilter& artist, const server::CancellationToken& token) const noexcept;
+    // Once every command before it was carried out.
+    DoneOutcome waitIdle() const noexcept;
+
+    PictureOutcome artistPicture(const std::string& name, const server::CancellationToken& token) const noexcept;
+    PictureOutcome setArtistPicture(const std::string& name, const std::string& file) const noexcept;
+    PictureOutcome removeArtistPicture(const std::string& name) const noexcept;
+    PictureOutcome chooseArtist(const std::string& name, const std::string& mbid,
+                                const server::CancellationToken& token) const noexcept;
+
+    FixesOutcome albumFixes(int64_t album) const noexcept;
+    MergeOutcome mergeCandidates(int64_t album, const server::CancellationToken& token) const noexcept;
+    DoneOutcome mergeAlbums(int64_t main, const Ids& others) const noexcept;
+    DoneOutcome unmergeAlbum(int64_t album) const noexcept;
+    DoneOutcome splitTracks(const Ids& tracks, const std::string& title) const noexcept;
+    DoneOutcome undoSplit(int64_t album) const noexcept;
+    // 0 gives back the disc of the tags or folders.
+    DoneOutcome setDisc(const Ids& tracks, int64_t disc) const noexcept;
+
+    PlaylistsOutcome playlists() const noexcept;
     PlaylistOutcome playlistItems(int64_t playlist, int64_t offset, int64_t limit) const noexcept;
+    PreviewOutcome previewSelection(const Sources& sources, const server::CancellationToken& token) const noexcept;
+    ChangeOutcome createPlaylist(const std::string& name, const Sources& sources) const noexcept;
+    ChangeOutcome addToPlaylist(int64_t playlist, const Sources& sources) const noexcept;
+    ChangeOutcome editPlaylist(const server::PlaylistEdit& edit) const noexcept;
+    DoneOutcome undoPlaylist(const server::PlaylistUndo& undo) const noexcept;
+    ChangeOutcome importPlaylist(const std::string& file) const noexcept;
+    DoneOutcome exportPlaylist(int64_t playlist, const std::string& file) const noexcept;
+
     // The thumbnail's file; no value and no fault when there is no picture.
     ArtworkOutcome artwork(const server::ArtworkRequest& request, const server::CancellationToken& token) const noexcept;
     RootsOutcome libraryRoots() const noexcept;
@@ -96,6 +155,19 @@ server::SettingsDto withOutput(const server::SettingsDto& settings, Backend back
 inline std::optional<ui::Rgb> chosenAccent(const server::SettingsDto& settings) {
     return ui::parseAccent(settings.accentColor);
 }
+// The library track the queue is on, until playback stops; 0 for none.
+struct PlayingTrack {
+    int64_t file = 0, album = 0;
+    bool paused = false;
+    std::string albumTitle;
+};
+PlayingTrack playingTrack(const server::Snapshot& snapshot);
+// Every initial of a jump bar, in order.
+inline Texts initialLabels() {
+    return server::libraryInitialLabels();
+}
+// An album's format badge, as "FLAC · 16-bit / 44.1 kHz".
+std::string formatLabel(const server::LibraryAlbumFormat& format);
 std::string dataFolder();
 // The program's log and crash reports, kept in the data folder's logs and crashdumps; once, before openServer().
 void startLogs() noexcept;
