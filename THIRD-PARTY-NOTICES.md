@@ -50,6 +50,8 @@ Built through vcpkg (`vcpkg.json`, triplet `x64-windows-static-md`). "Linked" li
 
 The headphone crossfeed (`rust/audio_engine/src/crossfeed.rs`) follows the filters of libbs2b by Boris Mikhaylov, used under the MIT license ([notice](third_party/licenses/adapted/libbs2b.txt)). No libbs2b code is linked.
 
+The Mac build reads WinUI's colors, corner radii and type ramp from three files of [microsoft-ui-xaml](https://github.com/microsoft/microsoft-ui-xaml), commit `19dcc58`, kept unchanged in `third_party/winui`, and shows the [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) fonts, commit `acc9fda`, kept unchanged in `third_party/fluent-icons`. Both are copyright Microsoft Corporation, used under the MIT license ([WinUI notice](third_party/licenses/adapted/winui.txt), [icons notice](third_party/licenses/adapted/fluentui-system-icons.txt)). The Windows build uses neither.
+
 DTS is a trademark of its owner. CamelPlayer names the format only to describe it, and is neither licensed nor endorsed by that owner. The DTS core decoder (`rust/dts_core`) is a pinned copy of the decoder of oxideav-dts 0.0.2, commit `ec55712`, copyright Karpelès Lab Inc., used under the MIT license ([notice](third_party/licenses/adapted/oxideav-dts.txt)).
 
 ## Rust components

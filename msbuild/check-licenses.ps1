@@ -18,6 +18,7 @@ $headerFiles = $tracked | Where-Object {
     ($_ -match '\.(cpp|h|c|idl|xaml|rs|ps1|cmd|rc|toml|props|targets|vcxproj|slnx|manifest|resw|config|cmake)$' -or
      $_ -match '(^|/)(CMakeLists\.txt|\.clang-format|\.clang-tidy|\.editorconfig|\.gitignore)$') -and $_ -notlike 'third_party/licenses/*' -and
     $_ -notlike 'third_party/vcpkg-ports/icu/*.cmake' -and
+    $_ -notlike 'third_party/winui/*' -and
     ($_ -notlike 'rust/dts_core/src/*' -or $_ -eq 'rust/dts_core/src/stream.rs') # the rest is a pinned MIT copy, see its NOTICE.md
 }
 foreach ($file in $headerFiles) {
