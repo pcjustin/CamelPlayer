@@ -24,7 +24,7 @@
 "Settings_AccentWindows.Content" = "The Mac’s accent colour";
 "Accent_FollowsWindows" = "In use: the Mac’s accent colour, which follows a change made in System Settings";
 "AirPlay_PairKept" = "CamelPlayer keeps it on this Mac, protected in your keychain, and asks again if the receiver no longer takes it.";
-"Close_Tray" = "Keep playing in the menu bar";
+"Close_Tray" = "Keep in the menu bar";
 "Close_Exit" = "Quit CamelPlayer";
 "Reset_InterfaceText.Text" = "Language, theme, what closing the window does, the queue panel, the first-run guide, the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.";
 "Reset_InterfaceConfirm" = "The language follows the Mac again after a restart; closing the window keeps CamelPlayer in the menu bar; the queue panel closes; the first-run guide counts as not shown; track list columns share the room 3:2:2 again.";
@@ -36,3 +36,14 @@
 "Share_Shared" = "Shared (the Mac’s mixer, converted)";
 "Volume_NoteLocal" = "Fixed leaves the level to your DAC or amplifier. Software adds a volume slider and mute to the player bar, from −80 to 0 dB; at 0 dB playback stays bit-perfect. The device’s volume, offered where it has one, moves the device’s own level, and the stream stays bit-perfect. The Mac’s volume keys keep controlling the system volume.";
 "Mac_VolumeDevice" = "The device’s volume";
+"Tray_Exit" = "Quit CamelPlayer";
+"Tray_NoticeText" = "Playback is paused and the library keeps updating. Click the icon to open CamelPlayer, or right-click it and choose Quit CamelPlayer.";
+"Tray_NoticePlaysOn" = "The music plays on and the library keeps updating. Click the icon to open CamelPlayer, or right-click it and choose Quit CamelPlayer.";
+"Exit_Title" = "Quit CamelPlayer?";
+"Exit_Confirm" = "Quit";
+"Settings_HotkeysText.Text" = "System-wide: these work in every app. Click a combination and press the new one (with ⌃, ⌥ or ⌘); Esc keeps the old one.";
+"Hotkey_Taken" = "macOS or another app uses this combination; choose another one.";
+"Settings_StartWithWindows.Header" = "Open at login";
+"Settings_StartWithWindows.OnContent" = "Open CamelPlayer at login, in the menu bar";
+"Settings_StartWithWindowsFailed.Text" = "macOS did not let CamelPlayer change its login item.";
+"Settings_StartWithWindowsDisabled.Text" = "Turned off in System Settings › General › Login Items & Extensions. Turn it on there to open CamelPlayer at login.";

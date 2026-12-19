@@ -84,6 +84,12 @@ final class ServerLink {
     var dataRecovery: Server.DataRecovery { bridge.value.dataRecovery() }
     var discord: Server.DiscordStatus { bridge.value.discordStatus() }
 
+    func tellDiscord(_ words: Words) {
+        func text(_ key: String) -> std.string { std.string(words("Lamp_\(key)")) }
+        bridge.value.setDiscordTexts(Server.DiscordTexts(
+            bitPerfect: text("BitPerfect"), lossless: text("Lossless"), processed: text("Processed"), lossy: text("Lossy")))
+    }
+
     @discardableResult
     func submit(_ command: Server.Command) throws -> Server.CommandStamp {
         let stamp = try bridge.value.submit(command).result.get()

@@ -170,6 +170,7 @@ public:
     DoneOutcome checkFilesMonthly(bool monthly) const noexcept;
     DoneOutcome writeDiagnostics(const std::string& file, bool includePaths, const std::string& version) const noexcept;
     server::DiscordStatus discordStatus() const { return server_->discordStatus(); }
+    void setDiscordTexts(const server::DiscordTexts& texts) const { server_->setDiscordTexts(texts); }
     server::DataRecovery dataRecovery() const { return server_->dataRecovery(); }
 
 private:

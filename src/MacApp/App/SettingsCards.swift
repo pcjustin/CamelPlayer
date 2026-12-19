@@ -450,7 +450,6 @@ struct DecoderSettings: View {
 struct InterfaceSettings: View {
     let model: AppModel
     let progress: SettingsProgress
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.look) private var look
 
     private static let accents = [
@@ -467,6 +466,7 @@ struct InterfaceSettings: View {
         accent
         Choice(name: words("Settings_CloseAction.Header"), value: model.setting(\.closeAction) { $0.closeAction = $1 },
                choices: [(camel.CloseAction.Tray, words("Close_Tray")), (.Exit, words("Close_Exit"))])
+        LoginSettings(words: words)
         Switch(name: words("Settings_AutoUpdate.Header"), text: words("Settings_AutoUpdate.OnContent"),
                on: model.setting(\.checkUpdates) { $0.checkUpdates = $1 })
         Switch(name: words("Settings_ArtistPictures.Header"), text: words("Settings_ArtistPictures.OnContent"),
@@ -481,7 +481,7 @@ struct InterfaceSettings: View {
                on: model.setting(\.folderTree) { $0.folderTree = $1 })
         Switch(text: words("Settings_Waveform.OnContent"), on: model.setting(\.waveform.enabled) { $0.waveform.enabled = $1 })
         Button(words("Settings_Guide.Content")) {
-            openWindow(id: CamelPlayerWindow.id)
+            model.showWindow?()
             model.guideShown = true
         }
         .buttonStyle(FilledButtonStyle())
@@ -539,16 +539,6 @@ struct InterfaceSettings: View {
         default: break
         }
         return parts.joined(separator: " ")
-    }
-}
-
-/// The keys of the window; the global hotkeys join them with MAC-R15.
-struct HotkeySettings: View {
-    let model: AppModel
-
-    var body: some View {
-        GroupHeader(model.words("Settings_WindowKeys.Text"))
-        Text(model.words("Settings_WindowKeysText.Text")).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -641,6 +631,7 @@ extension AppModel {
         switch reset {
         case .playback: resetPlayback()
         case .interface:
+            LoginSettings.turnOff()
             change { $0 = Bridge.interfaceReset($0) }
             UserDefaults.standard.removeObject(forKey: "queueOpen")
         case .library: _ = try? await link?.read { bridge, _ in bridge.rereadLibrary() }

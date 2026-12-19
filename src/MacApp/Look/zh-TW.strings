@@ -23,7 +23,7 @@
 "Settings_AccentWindows.Content" = "跟隨 Mac";
 "Accent_FollowsWindows" = "使用中：Mac 的強調色，在「系統設定」中更改時跟著變";
 "AirPlay_PairKept" = "CamelPlayer 會將它保存在這台 Mac 的鑰匙圈中；接收器不再接受時會再次詢問。";
-"Close_Tray" = "在選單列繼續播放";
+"Close_Tray" = "留在選單列";
 "Close_Exit" = "結束 CamelPlayer";
 "Reset_InterfaceText.Text" = "語言、主題、關閉視窗時的行為、佇列面板、入門引導、快捷鍵、波形與其分析時段，以及曲目清單的欄寬回到預設值。";
 "Reset_InterfaceConfirm" = "重新啟動後語言改回跟隨 Mac；關閉視窗會留在選單列；佇列面板會關閉；入門引導視為尚未顯示；曲目清單的欄位回到 3:2:2。";
@@ -35,3 +35,12 @@
 "Share_Shared" = "共用（Mac 的混音器，會轉換）";
 "Volume_NoteLocal" = "固定音量由 DAC 或擴大機控制音量。軟體音量會在播放列加上音量滑桿和靜音鍵，範圍 −80 到 0 dB；在 0 dB 時播放維持 bit-perfect。裝置本身有音量時可選裝置的音量，調整的是裝置自己的音量，串流維持 bit-perfect。Mac 的音量鍵仍然控制系統音量。";
 "Mac_VolumeDevice" = "裝置的音量";
+"Tray_Exit" = "結束 CamelPlayer";
+"Tray_NoticeText" = "播放已暫停，媒體庫會繼續更新。按圖示可開啟 CamelPlayer，按右鍵選「結束 CamelPlayer」可結束程式。";
+"Tray_NoticePlaysOn" = "音樂會繼續播放，媒體庫也會繼續更新。按圖示可開啟 CamelPlayer，按右鍵選「結束 CamelPlayer」可結束程式。";
+"Settings_HotkeysText.Text" = "全系統：在任何程式中都有效。點選組合後按下新的組合（需含 ⌃、⌥ 或 ⌘）；按 Esc 保留原本的組合。";
+"Hotkey_Taken" = "這個組合已被 macOS 或其他程式使用，請改用其他組合。";
+"Settings_StartWithWindows.Header" = "登入時打開";
+"Settings_StartWithWindows.OnContent" = "登入時在選單列打開 CamelPlayer";
+"Settings_StartWithWindowsFailed.Text" = "macOS 不允許 CamelPlayer 變更它的登入項目。";
+"Settings_StartWithWindowsDisabled.Text" = "已在「系統設定 › 一般 › 登入項目與延伸功能」中關閉。請在那裡開啟，CamelPlayer 才會在登入時打開。";

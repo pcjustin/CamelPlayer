@@ -275,8 +275,8 @@ extension AppModel {
         submit(command)
     }
 
-    /// The play button's own menu.
-    func playMenu() -> [MenuEntry] {
+    /// `other` adds a time of one's own, which is asked for over the window.
+    func sleepMenu(other: Bool) -> [MenuEntry] {
         var timers = [
             MenuEntry(title: words("Sleep_AfterTrack.Text")) { self.setSleep(.AfterTrack) },
             MenuEntry(title: words("Sleep_AfterAlbum.Text")) { self.setSleep(.AfterAlbum) },
@@ -285,13 +285,14 @@ extension AppModel {
         timers += [15, 30, 45, 60].map { minutes in
             MenuEntry(title: words("Sleep_Minutes", "\(minutes)")) { self.setSleep(.AtTime, minutes: minutes) }
         }
-        timers += [
-            MenuEntry(title: words("Sleep_Other.Text")) { Task { await self.askSleep() } },
-            .separator,
-            MenuEntry(title: words("Sleep_Cancel.Text"), enabled: sleep != nil) { self.setSleep(nil) },
-        ]
-        return [MenuEntry(title: words("Tip_Stop"), icon: .stop) { self.submit(.Stop) },
-                MenuEntry(title: words("Sleep_Menu.Text"), icon: .weatherMoon, children: timers)]
+        if other { timers.append(MenuEntry(title: words("Sleep_Other.Text")) { Task { await self.askSleep() } }) }
+        return timers + [.separator, MenuEntry(title: words("Sleep_Cancel.Text"), enabled: sleep != nil) { self.setSleep(nil) }]
+    }
+
+    /// The play button's own menu.
+    func playMenu() -> [MenuEntry] {
+        [MenuEntry(title: words("Tip_Stop"), icon: .stop) { self.submit(.Stop) },
+         MenuEntry(title: words("Sleep_Menu.Text"), icon: .weatherMoon, children: sleepMenu(other: true))]
     }
 
     private func askSleep() async {

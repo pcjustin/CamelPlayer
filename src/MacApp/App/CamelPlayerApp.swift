@@ -24,28 +24,50 @@ struct CamelPlayerApp: App {
 final class Program: NSObject, NSApplicationDelegate {
     let model = AppModel()
     private var keys: WindowKeys?
+    private var menuBar: MenuBar?
+    private var asking = false
+    private var confirmed = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Two copies in different folders would share one library, so the one already running comes forward instead.
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
         if let other = running.first(where: { $0 != .current }) {
-            other.activate()
+            // Opened rather than activated, so that it shows a window closed to the menu bar.
+            if let app = other.bundleURL { try? Process.run(URL(filePath: "/usr/bin/open"), arguments: [app.path]).waitUntilExit() }
             exit(0)
         }
         model.followTheMac()
         keys = WindowKeys(model)
+        let menuBar = MenuBar(model)
+        self.menuBar = menuBar
+        model.showWindow = { menuBar.show() }
+        let launch = NSAppleEventManager.shared().currentAppleEvent
+        if launch?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem { menuBar.startHidden() } else { menuBar.show() }
+        model.media = MediaControls(model)
+        model.hotkeys.start { [model] in model.submit($0.command) }
         Task {
             await model.settleData()
             await model.open()
+            if case .failed = model.opening { menuBar.show() }
         }
     }
 
-    /// The music plays on without its window, which the Dock opens again.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        menuBar?.show()
+        return false
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Half a copy of the data would be left otherwise.
         if !model.movingTo.isEmpty { return .terminateCancel }
+        // The Mac logging out or shutting down says why it quits the app, and is not held up.
+        let loggingOut = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason) != nil
+        if !confirmed, !loggingOut, !model.restarts, !model.zonesPlaying.isEmpty {
+            if !asking { Task { await askToQuit() } }
+            return .terminateCancel
+        }
         Task {
             await model.close()
             Bridge.logStopped()
@@ -53,6 +75,17 @@ final class Program: NSObject, NSApplicationDelegate {
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    /// Names the zones playing, and quits once confirmed.
+    private func askToQuit() async {
+        asking = true
+        defer { asking = false }
+        menuBar?.show()
+        let words = model.words, playing = model.zonesPlaying.joined(separator: "\n")
+        confirmed = await Dialog.ask(words("Exit_Title"), words("Exit_ZonesPlaying", playing), primary: words("Exit_Confirm"),
+                                     cancel: words("Reset_Cancel"), safe: true)
+        if confirmed { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }
     }
 
     /// Opens the app once this one has quit, as two would share the data.
@@ -70,8 +103,11 @@ final class Program: NSObject, NSApplicationDelegate {
 
 private struct PlayerCommands: Commands {
     let model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        // The commands are there before any window is.
+        let _ = model.openWindow = { openWindow(id: CamelPlayerWindow.id) }
         let words = model.words
         // Not while the guide is open, nor before there is a Server.
         let ready = model.opening == .open && !model.guideShown
