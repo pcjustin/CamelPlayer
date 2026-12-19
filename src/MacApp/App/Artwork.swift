@@ -11,6 +11,8 @@ final class Artwork {
     enum Source: Hashable {
         case album(Int64)
         case artist(String)
+        /// The file's own picture, or its album's cover.
+        case track(String)
     }
 
     private final class Kept {
@@ -33,6 +35,7 @@ final class Artwork {
         switch source {
         case .album(let id): (request.kind, request.id) = (.Album, id)
         case .artist(let name): (request.kind, request.name) = (.Artist, std.string(name))
+        case .track(let path): (request.kind, request.path) = (.Track, std.string(path))
         }
         let asked = request
         let found: String?
@@ -53,6 +56,7 @@ final class Artwork {
         switch source {
         case .album(let id): "album:\(id)" as NSString
         case .artist(let name): "artist:\(name)" as NSString
+        case .track(let path): "track:\(path)" as NSString
         }
     }
 

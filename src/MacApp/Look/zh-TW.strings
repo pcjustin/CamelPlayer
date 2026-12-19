@@ -17,3 +17,6 @@
 "Mac_MoreActions" = "更多動作";
 "Mac_PlayPause" = "播放或暫停";
 "Mac_Sidebar" = "導覽";
+"Mac_OpenAlbum" = "開啟專輯";
+"SignalPath_ModeShared" = "CoreAudio 共用";
+"SignalPath_ModeExclusive" = "CoreAudio 獨佔";

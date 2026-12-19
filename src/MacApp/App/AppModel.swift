@@ -37,12 +37,19 @@ final class AppModel {
     private(set) var roots: [Server.LibraryRootInfo] = []
     private(set) var suggestions: [Suggestion] = []
     private(set) var trail = Trail()
+    /// The Server as it last told of itself, its positions aside, which the clock has.
+    private(set) var shown = Server.Snapshot()
+    private(set) var track = BarTrack()
+    private(set) var credit: [CreditPart] = []
+    /// The waveform of the track open; empty until it is made, and while stopped.
+    private(set) var peaks: [UInt8] = []
     private(set) var playing = Playing()
     private(set) var playlists: [Server.PlaylistSummary] = []
     var notice: Notice?
     /// The playlist just created, whose name is offered for another.
     var renaming: Int64?
     var merging: Merging?
+    var grouping: Grouping?
     /// Raised after a change to the library, for the page shown to read itself again at once.
     var reloads = 0
     /// The playing track to show on its album's page.
@@ -60,7 +67,13 @@ final class AppModel {
     @ObservationIgnored private(set) var link: ServerLink?
     let artwork = Artwork()
     let position = ListPosition()
+    let time = PlayClock()
+    let alerts = Alerts()
+    let queue = PlayQueue()
     @ObservationIgnored private var searching: Task<Void, Never>?
+    @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var peaksOf = ""
+    @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var appearance: NSKeyValueObservation?
     @ObservationIgnored private var accent: NSObjectProtocol?
 
@@ -83,7 +96,9 @@ final class AppModel {
             self.link = link
             artwork.link = link
             link.changed = { [weak self] in self?.take() }
+            link.heard = { [weak self] in if let self { alerts.hear($0.playback, words) } }
             take()
+            following = Task { [weak self] in await self?.follow() }
             recovery = recoveryText(link.dataRecovery)
             opening = .open
             await readRoots()
@@ -97,6 +112,8 @@ final class AppModel {
 
     func close() async {
         searching?.cancel()
+        following?.cancel()
+        if sending != nil { sendSettings() }
         await link?.close()
         link = nil
     }
@@ -107,6 +124,22 @@ final class AppModel {
         edit(&settings)
         updateLook()
         updateWords()
+        sendSettings()
+    }
+
+    /// For what is being dragged: shown at once, sent at most every 100 ms.
+    func changeSoon(_ edit: (inout Server.SettingsDto) -> Void) {
+        edit(&settings)
+        guard sending == nil else { return }
+        sending = Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            if !Task.isCancelled { sendSettings() }
+        }
+    }
+
+    private func sendSettings() {
+        sending?.cancel()
+        sending = nil
         var command = Server.Command()
         command.kind = .ApplySettings
         command.settings = .init(settings)
@@ -119,13 +152,44 @@ final class AppModel {
 
     private func take() {
         guard let snapshot = link?.snapshot else { return }
-        settings = snapshot.settings
+        if sending == nil { settings = snapshot.settings }
+        shown = snapshot
         if devices.revision != snapshot.devices.revision { devices = snapshot.devices }
         let track = Bridge.playingTrack(snapshot)
         let next = Playing(file: track.file, album: track.album, paused: track.paused, albumTitle: String(track.albumTitle))
         if next != playing { playing = next }
         updateLook()
         updateWords()
+        time.take(snapshot)
+        alerts.take(snapshot, words)
+        queue.take(snapshot)
+        let now = BarTrack(snapshot)
+        if now.artist != self.track.artist { readCredit(now.artist) }
+        if now != self.track { self.track = now }
+        let open = snapshot.playback.state == .Stopped ? "" : now.path
+        if open != peaksOf { (peaksOf, peaks) = (open, []) }
+    }
+
+    private func readCredit(_ artist: String) {
+        credit = artist.isEmpty ? [] : [CreditPart(text: artist, opens: false)]
+        Task {
+            if let parts = await creditParts([artist])[artist], track.artist == artist { credit = parts }
+        }
+    }
+
+    /// The position while a track plays, and its waveform, made as it first plays and asked for every two seconds.
+    private func follow() async {
+        var asked = ContinuousClock.now
+        while !Task.isCancelled, let link {
+            if shown.playback.state != .Stopped, NSApp?.occlusionState.contains(.visible) != false { time.take(link.now) }
+            if peaks.isEmpty, !peaksOf.isEmpty, settings.waveform.enabled, asked <= .now {
+                asked = .now + .seconds(2)
+                let path = peaksOf
+                let found = try? await link.read { bridge, _ in bridge.waveform(std.string(path)) }
+                if let found = found ?? nil, path == peaksOf { peaks = found }
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
     }
 
     private func updateLook() {
@@ -295,7 +359,11 @@ final class AppModel {
         submit(command)
     }
 
-    func submit(_ command: Server.Command) {
-        do { try link?.submit(command) } catch { NSLog("CamelPlayer: a command was not taken: \(error)") }
+    @discardableResult
+    func submit(_ command: Server.Command) -> Server.CommandStamp? {
+        do { return try link?.submit(command) } catch {
+            NSLog("CamelPlayer: a command was not taken: \(error)")
+            return nil
+        }
     }
 }

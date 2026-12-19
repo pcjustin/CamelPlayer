@@ -95,14 +95,17 @@ struct RowStyle: Equatable {
     var trailing: CGFloat = 72
     var avatar = false
     var playlist = false
+    /// An entry's title over its artist, with a button that removes it.
+    var queue = false
 
     static let tracks = RowStyle()
     static let found = RowStyle(heart: 0)
     static let groups = RowStyle(avatar: true)
     static let entries = RowStyle(status: 20, heart: 40, trailing: 96)
     static let playlists = RowStyle(playlist: true)
+    static let queue = RowStyle(queue: true)
 
-    var height: CGFloat { avatar ? 44 : 40 }
+    var height: CGFloat { avatar || queue ? 44 : 40 }
 }
 
 struct RowActions {
@@ -164,7 +167,7 @@ struct RowTable: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.scrollerStyle = .overlay // the column headers over the list are as wide as its rows
         scroll.drawsBackground = false
-        model.position.follow(scroll)
+        if !style.queue { model.position.follow(scroll) }
         context.coordinator.adopt(rows)
         return scroll
     }
@@ -260,7 +263,7 @@ struct RowTable: NSViewRepresentable {
             restore()
         }
 
-        private func restore() { if rows.loaded, rows.total > 0, let scroll = table.enclosingScrollView { parent.model.position.apply(to: scroll) } }
+        private func restore() { if !parent.style.queue, rows.loaded, rows.total > 0, let scroll = table.enclosingScrollView { parent.model.position.apply(to: scroll) } }
 
         private func show(_ range: Range<Int>) {
             let seen = table.rows(in: table.visibleRect)
@@ -350,6 +353,8 @@ struct RowTable: NSViewRepresentable {
         func open(_ line: Int) { if let index = index(line), let row = rows[index] { parent.actions.open(index, row) } }
 
         func heart(_ line: Int) { if let index = index(line), let row = rows[index], row.file != 0 { parent.actions.heart(row) } }
+
+        func remove(_ line: Int) { if let index = index(line) { parent.actions.remove?([index]) } }
 
         func artist(_ name: String) { parent.actions.artist(name) }
 
@@ -451,6 +456,7 @@ struct RowTable: NSViewRepresentable {
             guard let view = view(under: event) else { return super.mouseDown(with: event) }
             switch view.role(at: view.convert(event.locationInWindow, from: nil)) {
             case .heart: owner?.heart(row(for: view))
+            case .remove: owner?.remove(row(for: view))
             case .name(let name): owner?.artist(name)
             case .text: super.mouseDown(with: event)
             }
@@ -491,13 +497,15 @@ private final class PlainRowView: NSTableRowView {
 
 /// One row of a list, drawing its own texts, heart and marks.
 final class RowView: NSTableRowView {
-    enum Role: Equatable { case text, heart, name(String) }
+    enum Role: Equatable { case text, heart, remove, name(String) }
 
     private struct Part {
         let role: Role
         let rect: CGRect
         let line: DrawnLine
         var whole = ""
+        /// How far above the middle of the row its middle is.
+        var rise: CGFloat = 0
     }
 
     weak var table: RowTable.Table?
@@ -536,7 +544,9 @@ final class RowView: NSTableRowView {
     }
 
     private var isPlaying: Bool {
-        guard let row, let playing = context?.playing else { return false }
+        guard let row, let context else { return false }
+        if context.style.queue { return row.current }
+        let playing = context.playing
         return row.file != 0 && row.file == playing.file
     }
 
@@ -549,6 +559,7 @@ final class RowView: NSTableRowView {
         let look = context.look, style = context.style, playing = isPlaying
         let primary = look.nsColor(.textFillColorPrimary), secondary = look.nsColor(.textFillColorSecondary)
         let accent = look.nsColor(.accentTextFillColorPrimary)
+        if style.queue { return arrangeEntry(row, playing, primary, secondary, accent) }
         let trailing = DrawnLine(row.trailing, .body, secondary)
         let layout = ColumnLayout(width: bounds.width, columns: context.columns, style: style, heart: row.marks ? style.heart : 0,
                                   trailing: max(style.trailing, trailing.width))
@@ -597,6 +608,26 @@ final class RowView: NSTableRowView {
         add(trailing, layout.trailing.maxX - trailing.width)
     }
 
+    private func arrangeEntry(_ row: Row, _ current: Bool, _ primary: NSColor, _ secondary: NSColor, _ accent: NSColor) {
+        func add(_ line: DrawnLine, _ rect: CGRect, _ role: Role = .text, _ whole: String = "", rise: CGFloat = 0) {
+            parts.append(Part(role: role, rect: rect, line: line, whole: line.cut ? whole : "", rise: rise))
+        }
+        func column(_ x: CGFloat, _ width: CGFloat) -> CGRect { CGRect(x: x, y: 0, width: width, height: bounds.height) }
+        if current { add(DrawnLine(.speaker2, size: 14, accent), column(12, 20)) }
+        else if row.automatic { add(DrawnLine(.arrowShuffle, size: 12, secondary), column(12, 20)) }
+        var end = bounds.width - 12 - 32
+        add(DrawnLine(.dismiss, size: 12, primary), column(end, 32), .remove)
+        if row.favorite {
+            end -= 8 + 12
+            add(DrawnLine(.heartFilled, size: 12, accent), column(end, 12))
+        }
+        let text = column(40, max(0, end - 8 - 40)), both = !row.subtitle.isEmpty
+        let title = DrawnLine(row.title, current ? .bodyStrong : .body, current ? accent : primary, within: text.width)
+        let halves = both ? text.divided(atDistance: 24, from: .minYEdge) : (slice: text, remainder: .zero)
+        add(title, halves.slice, .text, row.title, rise: both ? 8 : 0)
+        if both { add(DrawnLine(row.subtitle, .caption, secondary, within: text.width), halves.remainder, .text, row.subtitle, rise: -10) }
+    }
+
     func role(at point: CGPoint) -> Role { parts.last { $0.role != .text && $0.rect.contains(point) }?.role ?? .text }
 
     private func hoverChanged(_ before: CGPoint?) {
@@ -640,7 +671,15 @@ final class RowView: NSTableRowView {
                 part.line.draw(x: part.rect.midX - part.line.width / 2, middle: bounds.midY, in: drawing)
                 continue
             }
-            part.line.draw(x: part.rect.minX, middle: bounds.midY, in: drawing)
+            if part.role == .remove {
+                if under == .remove {
+                    look.nsColor(.subtleFillColorSecondary).setFill()
+                    NSBezierPath(ovalIn: CGRect(x: part.rect.midX - 16, y: bounds.midY - 16, width: 32, height: 32)).fill()
+                }
+                part.line.draw(x: part.rect.midX - part.line.width / 2, middle: bounds.midY, in: drawing)
+                continue
+            }
+            part.line.draw(x: part.rect.minX, middle: bounds.midY - part.rise, in: drawing)
         }
     }
 
@@ -661,6 +700,9 @@ final class RowView: NSTableRowView {
             actions.append(NSAccessibilityCustomAction(name: words(row.favorite ? "Marks_FavoriteOn" : "Marks_FavoriteOff")) { [weak self] in
                 self?.act { $0.heart($1) } ?? false
             })
+        }
+        if context.style.queue {
+            actions.append(NSAccessibilityCustomAction(name: words("Queue_RemoveEntry")) { [weak self] in self?.act { $0.remove($1) } ?? false })
         }
         for part in row.credit where part.opens {
             actions.append(NSAccessibilityCustomAction(name: part.text) { [weak self] in self?.act { owner, _ in owner.artist(part.text) } ?? false })
@@ -687,7 +729,9 @@ extension Row {
         var said = [number.isEmpty ? title : "\(number) \(title)"]
         if !subtitle.isEmpty { said.append(subtitle) }
         if unavailable { said.append(words("Library_UnavailableMark")) }
-        if playing { said.append(words(paused ? "Library_PausedMark" : "Library_PlayingMark")) }
+        if current { said.append(words("Queue_CurrentMark")) }
+        else if automatic { said.append(words("Queue_AutomaticMark")) }
+        else if playing { said.append(words(paused ? "Library_PausedMark" : "Library_PlayingMark")) }
         return said.joined(separator: ", ")
     }
 }

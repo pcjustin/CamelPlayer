@@ -8,6 +8,8 @@ import SwiftUI
 struct MainView: View {
     let model: AppModel
     @State private var chosen: Int?
+    @State private var narrow = false
+    @AppStorage("queueOpen") private var queueOpen = false
     static let titleBar: CGFloat = 48
 
     var body: some View {
@@ -25,7 +27,12 @@ struct MainView: View {
             HStack(spacing: 0) {
                 NavigationPane(model: model)
                 page
+                if queueOpen { QueuePanel(model: model) { queueOpen = false } }
             }
+            .onGeometryChange(for: Bool.self) { $0.size.width < 1200 } action: { narrow = $0 }
+            // The page keeps its room beside the queue.
+            .onChange(of: queueOpen && narrow, initial: true) { was, compact in if was != compact || compact { model.paneOpen = !compact } }
+            PlaybackBar(model: model, queueOpen: $queueOpen)
         }
         .overlay(alignment: .top) {
             if !model.suggestions.isEmpty {
@@ -51,6 +58,9 @@ struct MainView: View {
         .sheet(isPresented: Bindable(model).guideShown) {
             GuideView(model: model).environment(\.look, model.look)
         }
+        // What is connected, beside the outputs remembered.
+        .onChange(of: model.opening, initial: true) { if model.opening == .open { model.submit(.RefreshDevices) } }
+        .sheet(item: Bindable(model).grouping) { GroupSheet(model: model, zone: $0.id).environment(\.look, model.look) }
         .sheet(item: Bindable(model).merging) { MergeSheet(model: model, merging: $0).environment(\.look, model.look) }
         .alert(failure.title, isPresented: .constant(failure.shown)) {
             if failure.retry { Button(model.words("Error_LibraryRetry")) { Task { await model.open() } } }
@@ -71,6 +81,7 @@ struct MainView: View {
         if let undo = notice.undo?.value, undo.created || !undo.items.empty() {
             actions.append((model.words("Playlist_Undo"), { model.undo(undo) }))
         }
+        if let cleared = notice.cleared { actions.append((model.words("Playlist_Undo"), { model.undoClear(cleared) })) }
         return actions
     }
 

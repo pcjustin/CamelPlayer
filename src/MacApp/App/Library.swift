@@ -15,6 +15,7 @@ struct Notice {
     var message = ""
     var playlist: Int64 = 0
     var undo: Handed<Server.PlaylistUndo>?
+    var cleared: Handed<ui.ClearedQueue>?
     let id = UUID()
 }
 
@@ -131,7 +132,7 @@ extension AppModel {
          MenuEntry(title: words(remove), icon: .heart) { Task { await mark(false) } }]
     }
 
-    private func trackMarks(_ selection: Selection) -> [MenuEntry] {
+    func trackMarks(_ selection: Selection) -> [MenuEntry] {
         favoriteEntries("Marks_AddFavorite", "Marks_RemoveFavorite") { [self] favorite in
             await with(selection) { rows in
                 let files = rows.map(\.file).filter { $0 != 0 }
@@ -299,7 +300,7 @@ extension AppModel {
         } catch { show(Notice(kind: .failed, title: words("Playlist_Failed"))) }
     }
 
-    private func told(_ change: Server.PlaylistChange, created: Bool) -> Notice {
+    func told(_ change: Server.PlaylistChange, created: Bool) -> Notice {
         let skipped = change.skippedUnavailable + change.skippedDuplicates + change.skippedExisting
         let message = words.counted("Library_Tracks", Int(change.added)) + (skipped == 0 ? "" : " · " + words("Playlist_Skipped", String(skipped)))
         let added = created || change.added > 0

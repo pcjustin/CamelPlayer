@@ -1,0 +1,171 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import CamelServer
+import XCTest
+
+@MainActor
+final class PlayerTests: XCTestCase {
+    private let words = Words(language: "en")
+
+    private func playing(_ format: camel.audio.AudioFormat = .Flac, rate: UInt32 = 44100, bits: UInt32 = 16,
+                         to type: camel.audio.SampleType = .Int24) -> Server.Snapshot {
+        var snapshot = Server.Snapshot()
+        snapshot.playback.state = .Playing
+        snapshot.playback.backend = .CoreAudio
+        snapshot.playback.outputMode = "CoreAudio exclusive · hog"
+        var source = camel.audio.SourceInfo(), output = camel.audio.DeviceFormat()
+        (source.sampleRate, source.channels, source.bitsPerSample) = (rate, 2, bits)
+        (output.sampleRate, output.type) = (rate, type)
+        snapshot.playback.source = .init(source)
+        snapshot.playback.output = .init(output)
+        snapshot.playback.format = .init(format)
+        snapshot.playback.plan = .init(camel.audio.OutputPlan())
+        return snapshot
+    }
+
+    private func path(_ snapshot: Server.Snapshot, _ edit: (inout camel.audio.OutputPlan) -> Void = { _ in }) -> SignalPath? {
+        var snapshot = snapshot, plan = camel.audio.OutputPlan()
+        edit(&plan)
+        snapshot.playback.plan = .init(plan)
+        return SignalPath(snapshot, words)
+    }
+
+    func testTheSignalPathOfAnUntouchedTrack() throws {
+        XCTAssertNil(SignalPath(Server.Snapshot(), words))
+        let found = try XCTUnwrap(path(playing()))
+        XCTAssertEqual(found.verdict, "Bit-perfect")
+        XCTAssertEqual(found.route, "FLAC 16-bit → CoreAudio exclusive · hog · 44.1 kHz / 24")
+        XCTAssertEqual(found.steps.map(\.state), Array(repeating: .bitPerfect, count: 4))
+        XCTAssertFalse(found.steps.contains { $0.stage == .processing })
+        XCTAssertEqual(found.steps[2].detail, "16→24-bit")
+    }
+
+    func testTheSignalPathSaysWhatIsChanged() throws {
+        let turned = try XCTUnwrap(path(playing()) { ($0.volumeDb, $0.state) = (-12, .Processed) })
+        XCTAssertEqual(turned.steps.filter { $0.state == .processed }.map(\.detail), ["-12.0 dB", "24-bit", "CoreAudio exclusive · hog · 44.1 kHz / 24"])
+        XCTAssertTrue(turned.dsp)
+
+        let lossy = try XCTUnwrap(path(playing(.Mp3)) { $0.state = .LossySource })
+        XCTAssertEqual(lossy.state, .lossy)
+        XCTAssertFalse(lossy.lossy, "the verdict says it")
+        let both = try XCTUnwrap(path(playing(.Mp3)) { ($0.volumeDb, $0.state) = (-12, .Processed) })
+        XCTAssertTrue(both.lossy)
+
+        let dop = try XCTUnwrap(path(playing(.Dsd, rate: 352_800, bits: 1)) { $0.dsd = .Dop })
+        XCTAssertTrue(dop.bypass.hasPrefix("DoP · "))
+        XCTAssertEqual(dop.steps[0].detail, "DSD64 · 2.8224 MHz · 2 ch")
+        XCTAssertEqual(dop.note, dop.bypassTip)
+    }
+
+    func testAnErrorsLineStaysClosedUntilThereIsANewOne() {
+        let alerts = Alerts()
+        var snapshot = playing()
+        alerts.take(snapshot, words)
+        XCTAssertNil(alerts.error)
+
+        snapshot.playback.error = .init(camel.audio.ErrorCode.DeviceInUse)
+        snapshot.playback.errorDetail = "code 1"
+        snapshot.playback.revision = 1
+        alerts.take(snapshot, words)
+        XCTAssertEqual(alerts.error, .init(title: words("Error_DeviceInUse"), message: "code 1"))
+        alerts.error = nil
+        alerts.take(snapshot, words)
+        XCTAssertNil(alerts.error)
+
+        // A player's own reason takes the place of both.
+        snapshot.playback.revision = 2
+        snapshot.settings.backend = .HQPlayer
+        alerts.take(snapshot, words)
+        XCTAssertEqual(alerts.error, .init(title: words("Error_HQPlayerInUse")))
+        snapshot.playback.error = .init()
+        snapshot.playback.revision = 3
+        alerts.take(snapshot, words)
+        XCTAssertNil(alerts.error)
+    }
+
+    func testAReceiversQuestionIsShownWhileItIsAsked() {
+        let alerts = Alerts()
+        var playback = Server.PlaybackSnapshot()
+        playback.receiverAsking = "Kitchen"
+        alerts.hear(playback, words)
+        XCTAssertEqual(alerts.error?.closable, false)
+        XCTAssertEqual(alerts.error?.title, words("State_ReceiverAsking", "Kitchen"))
+        playback.receiverAsking = ""
+        alerts.hear(playback, words)
+        XCTAssertNil(alerts.error)
+    }
+
+    func testOnlyATrackSkippedWhileTheWindowFollowsIsTold() {
+        let alerts = Alerts()
+        func skip(_ serial: UInt64, zone: std.string) -> Server.Snapshot {
+            var snapshot = Server.Snapshot(), skipped = Server.TrackSkipped()
+            (skipped.serial, skipped.title) = (serial, "One")
+            snapshot.playback.skipped = .init(skipped)
+            snapshot.selectedZone = zone
+            return snapshot
+        }
+        alerts.take(skip(1, zone: "a"), words)
+        XCTAssertNil(alerts.skipped)
+        alerts.take(skip(2, zone: "a"), words)
+        XCTAssertEqual(alerts.skipped?.title, words("Playback_Skipped", "One"))
+        alerts.skipped = nil
+        alerts.take(skip(5, zone: "b"), words)
+        XCTAssertNil(alerts.skipped)
+    }
+
+    func testTheClockPassesOverWhatWasSaidBeforeASeek() {
+        let time = PlayClock()
+        var snapshot = playing(), stamp = Server.CommandStamp()
+        (snapshot.playback.position, snapshot.playback.total) = (44100, 441_000)
+        time.take(snapshot)
+        XCTAssertEqual([time.position, time.total], [1, 10])
+        stamp.id = 5
+        time.seek(to: 8, stamp, run: snapshot.run)
+        time.take(snapshot)
+        XCTAssertEqual(time.position, 8)
+        snapshot.command.id = 5
+        snapshot.playback.position = 44100 * 9
+        time.take(snapshot)
+        XCTAssertEqual(time.position, 9)
+    }
+
+    func testAWaveformsBarsAreTheirLoudestPeaks() {
+        XCTAssertEqual(Waveform.bars([1, 9, 3, 4], 2), [9, 4])
+        XCTAssertEqual(Waveform.bars([1, 9], 4), [1, 1, 9, 9])
+    }
+
+    func testTheQueueIsMovedClearedAndBroughtBack() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "camel-queue-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        setenv("CAMELPLAYER_DATA", folder.path, 1)
+        defer {
+            unsetenv("CAMELPLAYER_DATA")
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let model = AppModel()
+        await model.open()
+        func settle(_ done: () -> Bool) async {
+            for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        func titles() -> [String] { (0..<model.queue.rows.total).compactMap { model.queue.rows[$0]?.title } }
+        model.queue(.QueueAdd, ["/music/one.flac", "/music/two.flac", "/music/three.flac"])
+        await settle { model.queue.ids.count == 3 }
+        XCTAssertEqual(titles(), ["one", "two", "three"])
+
+        model.moveEntries([0], to: 3)
+        XCTAssertEqual(titles(), ["two", "three", "one"], "before the Server tells of it")
+        await settle { model.shown.queue.entries.first?.id == model.queue.ids[0] }
+        XCTAssertEqual(titles(), ["two", "three", "one"])
+
+        model.clearQueue()
+        await settle { model.queue.ids.isEmpty }
+        XCTAssertEqual(model.queue.rows.total, 0)
+        let cleared = try XCTUnwrap(model.notice?.cleared)
+        model.undoClear(cleared)
+        await settle { model.queue.ids.count == 3 }
+        XCTAssertEqual(titles(), ["two", "three", "one"])
+        await model.close()
+    }
+}

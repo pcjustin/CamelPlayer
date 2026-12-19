@@ -58,6 +58,8 @@ private func tellLink(context: UnsafeMutableRawPointer?, snapshot: UnsafePointer
 final class ServerLink {
     private(set) var snapshot: Server.Snapshot
     var changed: (() -> Void)?
+    /// Every snapshot told, also those from before the last command sent was carried out.
+    var heard: ((Server.Snapshot) -> Void)?
 
     private nonisolated let bridge: Handed<Bridge.ServerBridge>
     private nonisolated let relay = Relay()
@@ -128,6 +130,7 @@ final class ServerLink {
     }
 
     fileprivate func take(_ told: Server.Snapshot) {
+        heard?(told)
         guard cursor.accept(told) else { return }
         snapshot = told
         changed?()
@@ -198,6 +201,11 @@ extension Bridge.NumberOutcome: ServerOutcome {
 }
 extension Bridge.DoneOutcome: ServerOutcome {
     var result: Result<Bool, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.PeaksOutcome: ServerOutcome {
+    var result: Result<[UInt8]?, ServerFault> {
+        fault.kind == .None ? .success(value.value.map { Array($0) }) : .failure(ServerFault(fault))
+    }
 }
 extension Bridge.ArtworkOutcome: ServerOutcome {
     var result: Result<String?, ServerFault> {

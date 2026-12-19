@@ -18,3 +18,6 @@
 "Mac_MoreActions" = "More actions";
 "Mac_PlayPause" = "Play or pause";
 "Mac_Sidebar" = "Navigation";
+"Mac_OpenAlbum" = "Open the album";
+"SignalPath_ModeShared" = "CoreAudio shared";
+"SignalPath_ModeExclusive" = "CoreAudio exclusive";
