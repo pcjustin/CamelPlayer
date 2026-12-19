@@ -179,8 +179,22 @@ if(APPLE)
     execute_process(COMMAND xcode-select -p OUTPUT_VARIABLE xcode OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
     set(xctest "${xcode}/Platforms/MacOSX.platform/Developer")
     # Compiled into what uses it: as a module of its own, Swift 6.4 leaves the members of the Snapshot type out.
-    file(GLOB bridge_swift CONFIGURE_DEPENDS src/MacApp/Bridge/*.swift)
-    add_library(BridgeTests MODULE tests/mac_tests/BridgeTests.swift ${bridge_swift})
+    file(GLOB mac_swift CONFIGURE_DEPENDS src/MacApp/Bridge/*.swift src/MacApp/Look/*.swift)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    file(GLOB look_sources CONFIGURE_DEPENDS src/ControlPoint/*.xaml src/ControlPoint/*.cpp src/ControlPoint/*.h
+        src/ControlPoint/Strings/*/Resources.resw third_party/winui/*.xaml)
+    set(look "${CMAKE_CURRENT_BINARY_DIR}/look")
+    set(look_texts "${look}/en.lproj/Localizable.strings" "${look}/zh-Hant.lproj/Localizable.strings")
+    add_custom_command(OUTPUT "${look}/Tokens.swift" ${look_texts}
+        COMMAND Python3::Interpreter src/MacApp/Look/generate.py . "${look}"
+        DEPENDS src/MacApp/Look/generate.py src/MacApp/Look/icons.txt ${look_sources}
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
+    set(icon_fonts third_party/fluent-icons/FluentSystemIcons-Regular.ttf third_party/fluent-icons/FluentSystemIcons-Filled.ttf)
+    set_source_files_properties(${icon_fonts} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_source_files_properties("${look}/en.lproj/Localizable.strings" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/en.lproj)
+    set_source_files_properties("${look}/zh-Hant.lproj/Localizable.strings" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/zh-Hant.lproj)
+    file(GLOB mac_tests CONFIGURE_DEPENDS tests/mac_tests/*.swift)
+    add_library(BridgeTests MODULE ${mac_tests} ${mac_swift} "${look}/Tokens.swift" ${look_texts} ${icon_fonts})
     set_target_properties(BridgeTests PROPERTIES BUNDLE ON BUNDLE_EXTENSION xctest
         LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/build/${CAMEL_TREE}/BridgeTests")
     target_include_directories(BridgeTests PRIVATE src/MacApp/Bridge)
