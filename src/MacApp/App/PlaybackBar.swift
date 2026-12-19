@@ -344,7 +344,10 @@ private struct Status: View {
                 if !path.bypass.isEmpty { Text(path.bypass).font(TextStyle.caption.font).badge(look, 10).help(path.bypassTip) }
             }
             let name = words("Dsp_Button.AutomationProperties.Name"), active = path?.dsp == true
-            MenuButton(style: BadgeButtonStyle(), above: true, entries: { model.dspMenu { openSettings() } }) {
+            MenuButton(style: BadgeButtonStyle(), above: true, entries: { model.dspMenu {
+                model.settingsAsked = .dsp
+                openSettings()
+            } }) {
                 Text(verbatim: "DSP").font(.system(size: TextStyle.caption.size, weight: .semibold))
                     .foregroundStyle(look.color(active ? .accentTextFillColorPrimary : .textFillColorPrimary)).badge(look, side)
             }
@@ -460,6 +463,7 @@ private struct VolumePanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                 LinkButton(words("Volume_Settings.Content")) {
                     shown = false
+                    model.settingsAsked = .volume
                     openSettings()
                 }
                 .padding(.leading, -11)

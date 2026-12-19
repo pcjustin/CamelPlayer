@@ -60,6 +60,14 @@ final class AppModel {
     var paneOpen = true
     var smartOpen = false
     var guideShown = false
+    /// The card of the settings window to show as it opens.
+    var settingsAsked: SettingsSection?
+    /// The output whose settings are open, or to open with the settings window.
+    var outputAsked: EditedOutput?
+    /// The folder the data is being moved to, before the Server opens.
+    private(set) var movingTo = ""
+    /// CamelPlayer starts again once it has quit.
+    @ObservationIgnored private(set) var restarts = false
     var searchText = ""
     /// Raised to put the keyboard in the search field.
     private(set) var searchAsked = 0
@@ -110,6 +118,30 @@ final class AppModel {
         }
     }
 
+    /// Carries out what the last run left to do with the data, before the Server opens it.
+    func settleData() async {
+        let data = String(Bridge.dataFolder()), to = String(Bridge.moveLeft(std.string(data)))
+        var lines: [std.string] = []
+        if !to.isEmpty {
+            movingTo = to
+            let done = await Task.detached { Handed(value: Bridge.moveData(std.string(data), std.string(to))) }.value.value
+            movingTo = ""
+            lines.append(done.log)
+            if !done.failure.empty() {
+                await Dialog.tell("CamelPlayer", words("Move_Failed", to, String(done.failure)), close: words("Move_Close"))
+            }
+        }
+        lines.append(Bridge.carryOutReset(Bridge.dataFolder()))
+        Bridge.startLogs()
+        for line in lines where !line.empty() { Bridge.logLine(line) }
+    }
+
+    func restart() {
+        restarts = true
+        // From the run loop: quitting waits for close(), which a task of the main actor would hold up.
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+    }
+
     func close() async {
         searching?.cancel()
         following?.cancel()
@@ -140,9 +172,22 @@ final class AppModel {
     private func sendSettings() {
         sending?.cancel()
         sending = nil
+        submit(settings)
+    }
+
+    /// `reset` has the other devices told who reset the playback.
+    func resetPlayback() {
+        sending?.cancel()
+        sending = nil
+        settings = Bridge.playbackReset(settings)
+        submit(settings, reset: true)
+    }
+
+    private func submit(_ settings: Server.SettingsDto, reset: Bool = false) {
         var command = Server.Command()
         command.kind = .ApplySettings
         command.settings = .init(settings)
+        command.reset = reset
         submit(command)
     }
 

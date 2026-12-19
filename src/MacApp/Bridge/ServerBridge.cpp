@@ -56,6 +56,13 @@ auto guarded(const server::CancellationToken& token, const Call& call) noexcept 
     }
 }
 
+template <class Call> DoneOutcome done(const Call& call) noexcept {
+    return guarded({}, [&] {
+        call();
+        return true;
+    });
+}
+
 } // namespace
 
 // The Server may still be telling a listener it was asked to drop, so the mutex is what makes listen() wait for it.
@@ -296,6 +303,55 @@ RootsOutcome ServerBridge::libraryRoots() const noexcept {
     return guarded({}, [&] { return server_->libraryRoots(); });
 }
 
+ContentsOutcome ServerBridge::rootContents(int64_t root) const noexcept {
+    return guarded({}, [&] { return server_->libraryRootContents(root); });
+}
+
+DoneOutcome ServerBridge::setOneAtATime(int64_t root, bool oneAtATime) const noexcept {
+    return done([&] { server_->setRootOneAtATime(root, oneAtATime); });
+}
+
+ScanStartOutcome ServerBridge::scanNow() const noexcept {
+    return guarded({}, [&] { return server_->scanLibraryNow({}); });
+}
+
+ScanOutcome ServerBridge::scanProgress() const noexcept {
+    return guarded({}, [&] { return server_->libraryScanProgress(); });
+}
+
+LoudnessOutcome ServerBridge::loudnessProgress() const noexcept {
+    return guarded({}, [&] { return server_->loudnessProgress(); });
+}
+
+DoneOutcome ServerBridge::rereadLibrary() const noexcept {
+    return done([&] { server_->rereadLibrary(); });
+}
+
+DoneOutcome ServerBridge::clearCovers() const noexcept {
+    return done([&] { server_->clearArtworkCache(); });
+}
+
+FileCheckOutcome ServerBridge::fileCheck() const noexcept {
+    return guarded({}, [&] { return server_->fileCheckProgress(); });
+}
+
+ProblemsOutcome ServerBridge::fileProblems() const noexcept {
+    return guarded({}, [&] { return server_->fileProblems(); });
+}
+
+DoneOutcome ServerBridge::checkFiles(bool start) const noexcept {
+    return done([&] { server_->checkFiles(start); });
+}
+
+DoneOutcome ServerBridge::checkFilesMonthly(bool monthly) const noexcept {
+    return done([&] { server_->setFileCheckMonthly(monthly); });
+}
+
+DoneOutcome ServerBridge::writeDiagnostics(const std::string& file, bool includePaths,
+                                           const std::string& version) const noexcept {
+    return done([&] { server_->writeDiagnosticBundle(pathFromUtf8(file), includePaths, version); });
+}
+
 BridgeOutcome openServer() noexcept {
     return guarded({}, [] { return ServerBridge(server::createLocalServer()); });
 }
@@ -433,6 +489,10 @@ void startLogs() noexcept {
         log::info("CamelPlayer starting");
     } catch (...) { // it plays without them
     }
+}
+
+void logLine(const std::string& line) noexcept {
+    log::info("%s", line.c_str());
 }
 
 void logStopped() noexcept {

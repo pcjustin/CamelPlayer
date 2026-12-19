@@ -129,6 +129,14 @@ enum Dialog {
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
 
+    static func tell(_ title: String, _ text: String, close: String) async {
+        let alert = NSAlert()
+        (alert.messageText, alert.informativeText) = (title, text)
+        alert.addButton(withTitle: close)
+        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return }
+        await alert.beginSheetModal(for: window)
+    }
+
     /// A line of text, or nothing when it was cancelled. `usable` says whether the primary button takes what is typed.
     static func text(_ title: String, _ text: String = "", label: String, value: String = "", placeholder: String = "",
                      primary: String, cancel: String, usable: @escaping @Sendable (String) -> Bool = { _ in true }) async -> String? {
