@@ -78,6 +78,11 @@ final class AppModel {
     let time = PlayClock()
     let alerts = Alerts()
     let queue = PlayQueue()
+    let hotkeys = Hotkeys()
+    @ObservationIgnored var media: MediaControls?
+    /// Brings the window forward, also from the menu bar.
+    @ObservationIgnored var showWindow: (() -> Void)?
+    @ObservationIgnored var openWindow: (() -> Void)?
     @ObservationIgnored private var searching: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var peaksOf = ""
@@ -105,6 +110,7 @@ final class AppModel {
             artwork.link = link
             link.changed = { [weak self] in self?.take() }
             link.heard = { [weak self] in if let self { alerts.hear($0.playback, words) } }
+            link.tellDiscord(words)
             take()
             following = Task { [weak self] in await self?.follow() }
             recovery = recoveryText(link.dataRecovery)
@@ -156,6 +162,7 @@ final class AppModel {
         edit(&settings)
         updateLook()
         updateWords()
+        hotkeys.take(settings.hotkeys)
         sendSettings()
     }
 
@@ -211,6 +218,8 @@ final class AppModel {
         let now = BarTrack(snapshot)
         if now.artist != self.track.artist { readCredit(now.artist) }
         if now != self.track { self.track = now }
+        hotkeys.take(settings.hotkeys)
+        if let link { media?.show(now, link.now.playback) }
         let open = snapshot.playback.state == .Stopped ? "" : now.path
         if open != peaksOf { (peaksOf, peaks) = (open, []) }
     }
@@ -258,6 +267,7 @@ final class AppModel {
         }
         guard language != words.language else { return }
         words = Words(language: language)
+        link?.tellDiscord(words)
         // The menus and panels macOS words itself follow at the next start.
         UserDefaults.standard.set(language.map { [$0] }, forKey: "AppleLanguages")
     }

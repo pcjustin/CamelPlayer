@@ -289,7 +289,7 @@ struct ControlledServer {
 };
 
 // A global hotkey as RegisterHotKey takes it: MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4, MOD_WIN 8 and a virtual-key code;
-// key 0 leaves the action without a hotkey.
+// key 0 leaves the action without a hotkey. On the Mac MOD_ALT is Option and MOD_WIN is Command.
 struct Hotkey {
     uint32_t modifiers = 0;
     uint32_t key = 0;
@@ -297,11 +297,17 @@ struct Hotkey {
 };
 
 // Global hotkeys (docs/Plan.md §8.4): Alt+Home, Alt+Page Up and Alt+Page Down by default; Alt+Space and Alt+arrows
-// stay with every program (system menu, back and forward).
+// stay with every program (system menu, back and forward). On the Mac Option+Command with down, left and right.
 struct HotkeySettings {
+#if defined(__APPLE__)
+    Hotkey playPause{9, 0x28};
+    Hotkey previous{9, 0x25};
+    Hotkey next{9, 0x27};
+#else
     Hotkey playPause{1, 0x24};
     Hotkey previous{1, 0x21};
     Hotkey next{1, 0x22};
+#endif
     Hotkey pauseAll; // every zone (docs/Plan.md §5.12); none by default
     bool operator==(const HotkeySettings&) const = default;
 };

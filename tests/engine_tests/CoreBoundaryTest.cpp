@@ -39,7 +39,7 @@ namespace {
 
 #if !defined(_WIN32)
 // RegisterHotKey's codes, which the settings keep on every system.
-constexpr uint32_t MOD_ALT = 1, MOD_SHIFT = 4, MOD_WIN = 8, VK_PRIOR = 0x21, VK_NEXT = 0x22, VK_HOME = 0x24;
+constexpr uint32_t MOD_ALT = 1, MOD_SHIFT = 4, MOD_WIN = 8, VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_DOWN = 0x28;
 #endif
 
 std::filesystem::path caseFile(const char* suffix) {
@@ -318,9 +318,15 @@ TEST(SettingsMigration, LoadingV1PersistsTheMigratedSchema) {
 
 TEST(SettingsBoundary, HotkeysDefaultToAltAndRoundTripWithInvalidOnesIgnored) {
     const HotkeySettings defaults;
+#if defined(__APPLE__)
+    EXPECT_EQ(defaults.playPause, (Hotkey{MOD_ALT | MOD_WIN, VK_DOWN}));
+    EXPECT_EQ(defaults.previous, (Hotkey{MOD_ALT | MOD_WIN, VK_LEFT}));
+    EXPECT_EQ(defaults.next, (Hotkey{MOD_ALT | MOD_WIN, VK_RIGHT}));
+#else
     EXPECT_EQ(defaults.playPause, (Hotkey{MOD_ALT, VK_HOME}));
     EXPECT_EQ(defaults.previous, (Hotkey{MOD_ALT, VK_PRIOR}));
     EXPECT_EQ(defaults.next, (Hotkey{MOD_ALT, VK_NEXT}));
+#endif
     Settings settings;
     settings.hotkeys.playPause = {MOD_WIN | MOD_SHIFT, 'P'};
     settings.hotkeys.next = {};

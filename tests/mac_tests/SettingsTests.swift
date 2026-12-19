@@ -47,4 +47,22 @@ final class SettingsTests: XCTestCase {
         settings.mono = true
         XCTAssertEqual(words.dsp(settings), "\(words("Dsp_NodeCrossfeed")) → \(words("Dsp_NodeMono"))")
     }
+
+    func testHotkeysTranslateToTheMacsKeysAndBack() throws {
+        let hotkeys = camel.HotkeySettings()
+        XCTAssertEqual(Hotkeys.Action.allCases.map { hotkeys[$0].described }, ["⌥⌘↓", "⌥⌘←", "⌥⌘→", ""])
+        XCTAssertEqual(hotkeys.playPause.combination, Combination(code: 125, modifiers: 0x0900))
+
+        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags) throws -> camel.Hotkey? {
+            camel.Hotkey(try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)))
+        }
+        let pressed = try XCTUnwrap(press(35, [.control, .shift]))
+        XCTAssertEqual([pressed.modifiers, pressed.key], [6, 0x50], "Ctrl, Shift and P, as Windows writes them")
+        XCTAssertEqual(pressed.combination, Combination(code: 35, modifiers: 0x1200))
+        XCTAssertTrue(pressed.described.hasPrefix("⌃⇧") && pressed.described.count == 3)
+        XCTAssertNil(try press(35, .shift), "a key typed")
+        XCTAssertNil(try press(56, .command), "⇧ alone")
+    }
 }
