@@ -15,6 +15,7 @@
 
 #include "Common/platform/Hashes.h"
 #include "Common/platform/RandomBytes.h"
+#include "Common/util/HeldFiles.h"
 #include "Common/util/Log.h"
 
 namespace camel::server {
@@ -82,7 +83,7 @@ void Pairings::save() const {
         out << json{{"devices", devices}}.dump(2);
         if (!out) throw std::runtime_error("pairing: cannot write the paired devices");
     }
-    std::filesystem::rename(partial, file_);
+    if (!replacedOnceNotHeld(partial, file_)) throw std::runtime_error("pairing: cannot replace the paired devices");
 }
 
 bool Pairings::owned() const {

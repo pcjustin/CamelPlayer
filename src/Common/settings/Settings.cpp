@@ -19,7 +19,7 @@
 #include "Common/platform/Files.h"
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
-#include "Common/platform/Threads.h"
+#include "Common/util/HeldFiles.h"
 #include "Common/util/Log.h"
 
 namespace camel {
@@ -1358,25 +1358,12 @@ void saveSettings(const Settings& s, const std::filesystem::path& path) {
         if (!out) throw std::runtime_error("cannot write settings");
     }
     // A virus scanner or the search indexer may hold either file for a moment without letting it be written or replaced.
-    const auto patiently = [&tmp](const auto& step, const char* failure) {
-        for (int attempt = 0;; ++attempt) {
-            const std::optional<platform::SystemError> error = step();
-            if (!error) return;
-            if (!platform::meansHeldByAnother(*error) || attempt == 100) {
-                std::error_code ignored;
-                std::filesystem::remove(tmp, ignored);
-                throw std::runtime_error(failure);
-            }
-            platform::sleepForOneTimerWait(std::chrono::milliseconds(20));
-        }
-    };
-    patiently([&tmp] { return platform::flushToDisk(tmp); }, "cannot flush settings");
-    // A folder in its place denies the rename as a held file does, but for good.
-    if (std::error_code error; std::filesystem::is_directory(path, error)) {
-        std::filesystem::remove(tmp, error);
-        throw std::runtime_error("cannot replace settings file");
+    if (!doneOnceNotHeld([&tmp] { return platform::flushToDisk(tmp); })) {
+        std::error_code ignored;
+        std::filesystem::remove(tmp, ignored);
+        throw std::runtime_error("cannot flush settings");
     }
-    patiently([&] { return platform::replaceFileOnDisk(tmp, path); }, "cannot replace settings file");
+    if (!replacedOnceNotHeld(tmp, path)) throw std::runtime_error("cannot replace settings file");
 }
 
 } // namespace camel

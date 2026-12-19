@@ -10,8 +10,8 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
-#include "Common/platform/Files.h"
 #include "Common/platform/Secrets.h"
+#include "Common/util/HeldFiles.h"
 #include "Common/util/Log.h"
 
 namespace camel::server {
@@ -103,7 +103,7 @@ void AirPlayPairings::store() const {
         out.flush();
         if (!out) throw std::runtime_error("the AirPlay pairings could not be written");
     }
-    if (platform::replaceFileOnDisk(written, file_)) throw std::runtime_error("the AirPlay pairings could not be written");
+    if (!replacedOnceNotHeld(written, file_)) throw std::runtime_error("the AirPlay pairings could not be written");
 }
 
 airplay::PairingIdentity AirPlayPairings::identity() {

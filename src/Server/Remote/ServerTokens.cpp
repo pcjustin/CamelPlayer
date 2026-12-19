@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "Common/platform/Secrets.h"
+#include "Common/util/HeldFiles.h"
 #include "Common/util/Log.h"
 
 namespace camel::server {
@@ -35,7 +36,7 @@ void ServerTokens::save() const {
         out.write(sealed.data(), std::streamsize(sealed.size()));
         if (!out) throw std::runtime_error("Server tokens cannot be written");
     }
-    std::filesystem::rename(partial, file_);
+    if (!replacedOnceNotHeld(partial, file_)) throw std::runtime_error("Server tokens cannot be replaced");
 }
 
 std::optional<std::string> ServerTokens::token(const std::string& server) const {

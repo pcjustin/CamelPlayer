@@ -3,9 +3,20 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <thread>
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <wil/resource.h>
+#endif
+
+#include "Server/Network/AirPlayPairings.h"
 #include "Server/Remote/Pairings.h"
 #include "Server/Remote/ServerTokens.h"
 #include "TestUtil.h"
@@ -133,3 +144,82 @@ TEST(ServerTokens, AreKeptEncryptedByServer) {
     EXPECT_FALSE(ServerTokens(file).token("server-2"));
     std::filesystem::remove(file);
 }
+
+#if defined(_WIN32)
+namespace {
+
+struct KeptFile {
+    const char* name;
+    void (*add)(const std::filesystem::path& file, const std::string& entry);
+};
+
+void addPairedDevice(const std::filesystem::path& file, const std::string& entry) {
+    Pairings(file).pair(entry, "", kNow, {}, true);
+}
+
+void addServerToken(const std::filesystem::path& file, const std::string& entry) {
+    ServerTokens(file).set(entry, "token");
+}
+
+void addAirPlayPassword(const std::filesystem::path& file, const std::string& entry) {
+    AirPlayPairings(file).save(entry, {"password", std::nullopt});
+}
+
+std::string contentOf(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+wil::unique_hfile heldAgainstReplacing(const std::filesystem::path& file) {
+    return wil::unique_hfile(
+        CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+}
+
+class FileHeldByAnother : public testing::TestWithParam<KeptFile> {
+protected:
+    void SetUp() override {
+        std::filesystem::remove_all(folder_);
+        std::filesystem::create_directories(folder_);
+        GetParam().add(file_, "first");
+        before_ = contentOf(file_);
+        ASSERT_FALSE(before_.empty());
+    }
+    void TearDown() override { std::filesystem::remove_all(folder_); }
+
+    ptrdiff_t filesLeft() const {
+        return std::distance(std::filesystem::directory_iterator(folder_), std::filesystem::directory_iterator());
+    }
+
+    const std::filesystem::path folder_ = testutil::tempDir() / ("held-pairings-" + std::to_string(camel::platform::processId()));
+    const std::filesystem::path file_ = folder_ / "kept";
+    std::string before_;
+};
+
+} // namespace
+
+TEST_P(FileHeldByAnother, ForAMomentIsStillReplaced) {
+    auto held = heldAgainstReplacing(file_);
+    ASSERT_TRUE(held);
+    std::thread release([&held] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        held.reset();
+    });
+    EXPECT_NO_THROW(GetParam().add(file_, "second"));
+    release.join();
+    EXPECT_FALSE(contentOf(file_) == before_);
+    EXPECT_EQ(filesLeft(), 1);
+}
+
+TEST_P(FileHeldByAnother, ForGoodIsToldAndLeftAsItWas) {
+    const auto held = heldAgainstReplacing(file_);
+    ASSERT_TRUE(held);
+    EXPECT_THROW(GetParam().add(file_, "second"), std::runtime_error);
+    EXPECT_TRUE(contentOf(file_) == before_);
+    EXPECT_EQ(filesLeft(), 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(Kept, FileHeldByAnother,
+                         testing::Values(KeptFile{"PairedDevices", addPairedDevice}, KeptFile{"ServerTokens", addServerToken},
+                                         KeptFile{"AirPlayPairings", addAirPlayPassword}),
+                         [](const testing::TestParamInfo<KeptFile>& kept) { return std::string(kept.param.name); });
+#endif
