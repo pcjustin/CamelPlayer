@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>CamelPlayer</string>
+    <key>CFBundleExecutable</key><string>CamelPlayer</string>
+    <key>CFBundleIdentifier</key><string>io.github.pcjustin.CamelPlayer</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>${CAMEL_VERSION}</string>
+    <key>CFBundleVersion</key><string>${CAMEL_VERSION}</string>
+    <key>CFBundleIconFile</key><string>CamelPlayer</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hant</string></array>
+    <key>LSMinimumSystemVersion</key><string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>CamelPlayer finds and plays to network players, AirPlay receivers and HQPlayer on your network.</string>
+</dict>
+</plist>

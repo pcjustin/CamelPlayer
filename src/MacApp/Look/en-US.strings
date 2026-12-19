@@ -1,0 +1,19 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+"Theme_System" = "Use the Mac’s setting";
+"Lang_System" = "Follow the Mac";
+"Guide_Welcome" = "A few quick steps: how CamelPlayer looks, where your music is and how it plays. You can skip and change all of it later in Settings.";
+"Guide_Theme" = "Light, dark, or the same as the Mac. The window changes as you choose.";
+"Guide_Output" = "CoreAudio following the Mac’s default output works everywhere. Pick a fixed device for your DAC, or a network player or AirPlay receiver on your network.";
+"Device_Default" = "Mac default output (CoreAudio)";
+"Library_GoToPlaying.AutomationProperties.Name" = "Go to playing (⌘L)";
+"Library_GoToPlaying.ToolTipService.ToolTip" = "Go to playing (⌘L)";
+"Mac_Back" = "Back";
+"Mac_Forward10" = "Forward 10 s";
+"Mac_Back10" = "Back 10 s";
+"Mac_Go" = "Go";
+"Mac_GoToPlaying" = "Go to playing";
+"Mac_PlayPause" = "Play or pause";
+"Mac_Sidebar" = "Navigation";

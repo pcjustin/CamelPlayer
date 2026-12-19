@@ -8,8 +8,11 @@
 #include <mutex>
 
 #include "Common/platform/Paths.h"
+#include "Common/util/CrashDump.h"
+#include "Common/util/Log.h"
 #include "ControlPoint/SnapshotForward.h"
 #include "Server/Library/LibraryStore.h"
+#include "Server/Playback/Outputs.h"
 
 namespace camel::mac {
 
@@ -27,6 +30,10 @@ Fault faultOf(const server::CancellationToken& token) {
         return fault(FaultKind::Newer, e.what());
     } catch (const NewerSettingsError& e) {
         return fault(FaultKind::Newer, e.what());
+    } catch (const server::LibraryUnavailableError& e) {
+        return fault(FaultKind::LibraryBusy, e.what());
+    } catch (const SettingsUnavailableError& e) {
+        return fault(FaultKind::SettingsBusy, e.what());
     } catch (const std::exception& e) {
         return fault(FaultKind::Other, e.what());
     } catch (...) {
@@ -129,8 +136,36 @@ ArtworkOutcome ServerBridge::artwork(const server::ArtworkRequest& request,
     return {utf8Of((*found.value)->path), {}};
 }
 
+RootsOutcome ServerBridge::libraryRoots() const noexcept {
+    return guarded({}, [&] { return server_->libraryRoots(); });
+}
+
 BridgeOutcome openServer() noexcept {
     return guarded({}, [] { return ServerBridge(server::createLocalServer()); });
+}
+
+server::SettingsDto withOutput(const server::SettingsDto& settings, Backend backend, const std::string& id,
+                               const server::DeviceCatalog& devices) {
+    Settings changed = server::nativeSettings(settings);
+    server::selectOutput(changed, backend, id, devices);
+    return server::settingsDto(changed);
+}
+
+std::string dataFolder() {
+    return utf8Of(dataDirectory());
+}
+
+void startLogs() noexcept {
+    try {
+        installCrashDumps(dataDirectory() / "crashdumps");
+        log::init(dataDirectory() / "logs", "CamelPlayer");
+        log::info("CamelPlayer starting");
+    } catch (...) { // it plays without them
+    }
+}
+
+void logStopped() noexcept {
+    log::info("CamelPlayer stopped");
 }
 
 } // namespace camel::mac

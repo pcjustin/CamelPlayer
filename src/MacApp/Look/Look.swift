@@ -20,11 +20,15 @@ struct Paint: Equatable {
 }
 
 /// How the window looks now: the theme, and the accent the user chose or the Mac's own.
-struct Look {
+struct Look: Equatable {
     enum Theme { case light, dark, black }
 
     var theme: Theme
     var accent: ui.Rgb
+
+    static func == (a: Look, b: Look) -> Bool {
+        a.theme == b.theme && (a.accent.r, a.accent.g, a.accent.b) == (b.accent.r, b.accent.g, b.accent.b)
+    }
 
     /// The Mac's accent color as it stands.
     static var systemAccent: ui.Rgb {
@@ -106,10 +110,12 @@ struct Icon {
 
 /// The texts of the Windows app's .resw files, under the same keys.
 struct Words {
+    let language: String?
     private let bundle: Bundle
 
     /// `language` is "en" or "zh-Hant"; nil takes the one of the Mac's languages that fits best.
     init(language: String? = nil) {
+        self.language = language
         let name = language ?? lookBundle.preferredLocalizations.first ?? "en"
         bundle = lookBundle.path(forResource: name, ofType: "lproj").flatMap(Bundle.init(path:)) ?? lookBundle
     }

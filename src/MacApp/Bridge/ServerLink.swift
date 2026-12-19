@@ -12,6 +12,8 @@ enum ServerFault: Error, Equatable {
     case cancelled
     case changed
     case newer(String)
+    case libraryBusy(String)
+    case settingsBusy(String)
     case other(String)
 
     init(_ fault: Bridge.Fault) {
@@ -19,6 +21,8 @@ enum ServerFault: Error, Equatable {
         case .Cancelled: self = .cancelled
         case .Changed: self = .changed
         case .Newer: self = .newer(String(fault.detail))
+        case .LibraryBusy: self = .libraryBusy(String(fault.detail))
+        case .SettingsBusy: self = .settingsBusy(String(fault.detail))
         default: self = .other(String(fault.detail))
         }
     }
@@ -72,6 +76,10 @@ final class ServerLink {
     static func open() async throws -> ServerLink {
         ServerLink(try await answer { _ in Bridge.openServer() })
     }
+
+    /// As the Server stands now, with the position the last event leaves out.
+    var now: Server.Snapshot { bridge.value.snapshot() }
+    var dataRecovery: Server.DataRecovery { bridge.value.dataRecovery() }
 
     @discardableResult
     func submit(_ command: Server.Command) throws -> Server.CommandStamp {
@@ -149,6 +157,11 @@ extension Bridge.SearchOutcome: ServerOutcome {
 }
 extension Bridge.PlaylistOutcome: ServerOutcome {
     var result: Result<Server.PlaylistPage, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.RootsOutcome: ServerOutcome {
+    var result: Result<[Server.LibraryRootInfo], ServerFault> {
+        value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault))
+    }
 }
 extension Bridge.ArtworkOutcome: ServerOutcome {
     var result: Result<String?, ServerFault> {

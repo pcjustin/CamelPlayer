@@ -6,6 +6,7 @@
 # code, the icon's name (its 20 size), its font, its code there, and WinUI's name of the symbol where the XAML uses one.
 E006 heart                      Regular 0F479 -
 E00B heart                      Filled  0F47D -
+E700 text_align_justify         Regular 0F560 -
 E708 weather_moon               Regular 0F87D -
 E70D chevron_down               Regular 0F2A3 -
 E70E chevron_up                 Regular 0F2B6 -
@@ -17,6 +18,8 @@ E713 settings                   Regular 0F6A9 -
 E716 people                     Regular 0F5A8 People
 E71A stop                       Regular 0F72A Stop
 E71B link                       Regular 0F4E4 -
+E721 search                     Regular 0F68F -
+E72B arrow_left                 Regular 0F15B -
 E72C arrow_clockwise            Regular 0F13D -
 E72E lock_closed                Regular 0E78F -
 E734 star                       Regular 0F70F Favorite

@@ -5,7 +5,8 @@
 """Turns the Windows app's look into the Mac's: python3 generate.py <repository> <output folder>
 
 Tokens.swift: WinUI's brushes and type ramp (third_party/winui), the window's own brushes, the sizes of its styles and
-named elements (src/ControlPoint/*.xaml), and the icons (icons.txt). <language>.lproj: the texts of the .resw files.
+named elements (src/ControlPoint/*.xaml), and the icons (icons.txt). <language>.lproj: the texts of the .resw files, with
+the Mac's own words (<language>.strings) in place of those that speak of Windows.
 """
 
 import pathlib
@@ -99,7 +100,7 @@ def paints():
 
 # Styles and named elements
 SIZES = ("Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", "Spacing", "RowSpacing", "ColumnSpacing",
-         "FontSize", "Opacity")
+         "FontSize", "Opacity", "OpenPaneLength")
 INSETS = ("Padding", "Margin", "BorderThickness")
 
 
@@ -192,7 +193,11 @@ def corners():
 def texts(language, folder):
     quoted = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
     data = ET.parse(root / f"src/ControlPoint/Strings/{language}/Resources.resw").getroot().iter("data")
-    lines = [f"{quoted(d.get('name'))} = {quoted(d.findtext('value'))};" for d in data]
+    words = {quoted(d.get("name")): quoted(d.findtext("value")) for d in data}
+    own = dict(re.findall(r'^("[^"]+") = (".*");$', (root / f"src/MacApp/Look/{language}.strings").read_text("utf-8"), re.M))
+    unknown = [key for key in own if key not in words and not key.startswith('"Mac_')]
+    assert not unknown, f"{language}.strings replaces texts Windows does not have: {', '.join(unknown)}"
+    lines = [f"{key} = {value};" for key, value in (words | own).items()]
     (out / folder).mkdir(parents=True, exist_ok=True)
     (out / folder / "Localizable.strings").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
