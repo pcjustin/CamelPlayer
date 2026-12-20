@@ -856,7 +856,7 @@ private struct PersonPage: View {
 
     private func lookUp() async {
         picture = model.artwork.last(.artist(person.name))
-        if let found = try? await model.link?.read({ [name = person.name] in $0.artistPicture(std.string(name), $1) }) { await show(found) }
+        if let found = try? await model.link?.read({ [name = person.name] in $0.artistPicture(std.string(name), true, $1) }) { await show(found) }
     }
 
     private func show(_ found: Server.ArtistPicture) async {
@@ -865,19 +865,7 @@ private struct PersonPage: View {
         picture = found.chosen || found.found ? await model.artwork.image(.artist(person.name)) : nil
     }
 
-    /// Who made a Wikimedia Commons picture and its license, with their pages.
-    private var credit: AttributedString? {
-        guard let about, !about.chosen, about.found, about.source == "commons" else { return nil }
-        func linked(_ text: String, _ to: String) -> AttributedString {
-            var run = AttributedString(text)
-            if let url = URL(string: to), url.scheme == "https" { run.link = url }
-            return run
-        }
-        var text = AttributedString()
-        if !about.author.empty() { text += AttributedString(model.words("Library_PictureBy", String(about.author)) + " · ") }
-        if !about.license.empty() { text += linked(String(about.license), String(about.licenseUrl)) + AttributedString(" · ") }
-        return text + linked("Wikimedia Commons", String(about.page))
-    }
+    private var credit: AttributedString? { about.flatMap { pictureCredit($0, model.words) } }
 
     private func read() async {
         let filter = Handed(value: person.filter)
@@ -896,6 +884,20 @@ private struct PersonPage: View {
                       guest: page.appearances.albums.map(words.row), owns: Int(page.albums.total), guests: Int(page.appearances.total))
         if next != rows.all { rows.all = next }
     }
+}
+
+/// Who made a Wikimedia Commons picture and its license, with their pages.
+func pictureCredit(_ about: Server.ArtistPicture, _ words: Words) -> AttributedString? {
+    guard !about.chosen, about.found, about.source == "commons" else { return nil }
+    func linked(_ text: String, _ to: String) -> AttributedString {
+        var run = AttributedString(text)
+        if let url = URL(string: to), url.scheme == "https" { run.link = url }
+        return run
+    }
+    var text = AttributedString()
+    if !about.author.empty() { text += AttributedString(words("Library_PictureBy", String(about.author)) + " · ") }
+    if !about.license.empty() { text += linked(String(about.license), String(about.licenseUrl)) + AttributedString(" · ") }
+    return text + linked("Wikimedia Commons", String(about.page))
 }
 
 /// Only dims as it is pressed.

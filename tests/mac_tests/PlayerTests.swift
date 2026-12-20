@@ -131,6 +131,39 @@ final class PlayerTests: XCTestCase {
         XCTAssertEqual(time.position, 9)
     }
 
+    func testTheLinesOfAStampAreLitTogether() {
+        func line(_ ms: UInt32?, _ text: String) -> Server.LyricLine {
+            var line = Server.LyricLine()
+            if let ms { line.ms = .init(ms) }
+            line.text = std.string(text)
+            return line
+        }
+        var lyrics = Server.Lyrics()
+        lyrics.synced = true
+        for each in [line(1000, "one"), line(1000, "一"), line(4000, "two")] { lyrics.lines.push_back(each) }
+        let verses = Verses(lyrics)
+        XCTAssertEqual(verses.all.map(\.lines), [["one", "一"], ["two"]])
+        XCTAssertEqual([0.5, 1, 3.9, 4, 99].map(verses.lit), [nil, 0, 0, 1, 1])
+
+        var plain = Server.Lyrics()
+        for text in ["one", "two"] { plain.lines.push_back(line(nil, text)) }
+        XCTAssertEqual(Verses(plain).all.map(\.lines), [["one"], ["two"]])
+        XCTAssertNil(Verses(plain).lit(at: 5))
+    }
+
+    func testOpeningAPageLeavesNowPlaying() {
+        let model = AppModel()
+        model.toggleNowPlaying()
+        XCTAssertTrue(model.canGoBack)
+        model.open("Nora")
+        XCTAssertEqual(model.nowPlaying, .Closed)
+        model.toggleNowPlaying()
+        model.goBack()
+        XCTAssertEqual(model.trail.page, .person(Person(name: "Nora")))
+        model.goBack()
+        XCTAssertFalse(model.canGoBack)
+    }
+
     func testAWaveformsBarsAreTheirLoudestPeaks() {
         XCTAssertEqual(Waveform.bars([1, 9, 3, 4], 2), [9, 4])
         XCTAssertEqual(Waveform.bars([1, 9], 4), [1, 1, 9, 9])

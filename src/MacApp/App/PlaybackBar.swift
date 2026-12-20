@@ -52,6 +52,8 @@ struct PlaybackBar: View {
             .padding(EdgeInsets(top: 8, leading: 24, bottom: 12, trailing: 24))
         }
         .background(look.color(.layerFillColorDefault))
+        .contentShape(Rectangle())
+        .onTapGesture { model.toggleNowPlaying() }
         .overlay(alignment: .top) { Rectangle().fill(look.color(.cardStrokeColorDefault)).frame(height: 1) }
         .disabled(model.opening != .open)
     }
@@ -204,40 +206,28 @@ private struct SleepMark: View {
     }
 }
 
-/// The cover, which opens the album, and the title over the artists and the album, each opening its page.
+/// The cover, which shows Now Playing, and the title over the artists and the album, each opening its page.
 private struct TrackLinks: View {
     let model: AppModel
     @Environment(\.look) private var look
     @State private var cover: CGImage?
 
     var body: some View {
-        let track = model.track, words = model.words
+        let track = model.track, words = model.words, tip = words(model.nowPlaying == .Closed ? "NowPlaying_Show" : "NowPlaying_Hide")
         HStack(spacing: 8) {
-            Button { model.openPlayingAlbum() } label: {
+            Button { model.toggleNowPlaying() } label: {
                 ZStack {
                     Icon.album.text(size: 28).opacity(0.4)
                     if let cover { Image(decorative: cover, scale: 1).resizable().scaledToFit() }
                 }
                 .frame(width: 60, height: 60).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(track.albumID <= 0).help(words("Mac_OpenAlbum")).accessibilityLabel(words("Mac_OpenAlbum"))
+            .buttonStyle(.plain).help(tip).accessibilityLabel(tip)
             VStack(alignment: .leading, spacing: 1) {
                 Text(track.path.isEmpty ? words("NoFile") : track.title).font(TextStyle.bodyStrong.font).lineLimit(1).help(track.title)
-                if !model.credit.isEmpty {
-                    HStack(spacing: 0) {
-                        ForEach(Array(model.credit.enumerated()), id: \.offset) { index, part in
-                            Group {
-                                if part.opens { Link(text: part.text) { model.open(part.text) } } else {
-                                    Text(part.text).foregroundStyle(look.color(.textFillColorSecondary))
-                                }
-                            }
-                            .lineLimit(1).layoutPriority(Double(-index))
-                        }
-                    }
-                    .font(TextStyle.caption.font).help(track.artist)
-                }
+                Credits(model: model).font(TextStyle.caption.font).help(track.artist)
                 if !track.album.isEmpty {
-                    Link(text: track.album) { model.openPlayingAlbum() }.font(TextStyle.caption.font).help(track.album)
+                    TextLink(text: track.album) { model.openPlayingAlbum() }.font(TextStyle.caption.font).help(track.album)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -249,19 +239,39 @@ private struct TrackLinks: View {
             if !Task.isCancelled { cover = found }
         }
     }
+}
 
-    private struct Link: View {
-        let text: String
-        let act: () -> Void
-        @Environment(\.look) private var look
-        @State private var hovered = false
+/// The artists of the track playing, each opening its page.
+struct Credits: View {
+    let model: AppModel
+    var paint = Paint.textFillColorSecondary
+    @Environment(\.look) private var look
 
-        var body: some View {
-            Button(action: act) {
-                Text(text).lineLimit(1).foregroundStyle(look.color(hovered ? .textFillColorPrimary : .textFillColorSecondary))
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(model.credit.enumerated()), id: \.offset) { index, part in
+                Group {
+                    if part.opens { TextLink(text: part.text, paint: paint) { model.open(part.text) } } else {
+                        Text(part.text).foregroundStyle(look.color(paint))
+                    }
+                }
+                .lineLimit(1).layoutPriority(Double(-index))
             }
-            .buttonStyle(.plain).onHover { hovered = $0 }
         }
+    }
+}
+
+/// A text that opens something, brighter under the pointer.
+struct TextLink: View {
+    let text: String
+    var paint = Paint.textFillColorSecondary
+    let act: () -> Void
+    @Environment(\.look) private var look
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: act) { Text(text).lineLimit(1).foregroundStyle(look.color(hovered ? .textFillColorPrimary : paint)) }
+            .buttonStyle(.plain).onHover { hovered = $0 }
     }
 }
 
@@ -365,8 +375,8 @@ private struct BadgeButtonStyle: ButtonStyle {
     }
 }
 
-private extension View {
-    func badge(_ look: Look, _ side: CGFloat) -> some View {
+extension View {
+    fileprivate func badge(_ look: Look, _ side: CGFloat) -> some View {
         padding(.horizontal, side).frame(height: 32)
             .background(look.color(.controlFillColorSecondary), in: Capsule())
             .overlay { Capsule().strokeBorder(look.color(.controlStrokeColorDefault)) }

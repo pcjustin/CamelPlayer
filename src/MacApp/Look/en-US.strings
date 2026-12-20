@@ -18,7 +18,8 @@
 "Mac_MoreActions" = "More actions";
 "Mac_PlayPause" = "Play or pause";
 "Mac_Sidebar" = "Navigation";
-"Mac_OpenAlbum" = "Open the album";
+"Mac_NowPlayingFullScreen" = "Now Playing in full screen";
+"NowPlaying_FullScreenTip" = "Full screen (⇧⌘F)";
 "SignalPath_ModeShared" = "CoreAudio shared";
 "SignalPath_ModeExclusive" = "CoreAudio exclusive";
 "Settings_AccentWindows.Content" = "The Mac’s accent colour";

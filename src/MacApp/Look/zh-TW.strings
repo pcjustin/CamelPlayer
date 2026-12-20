@@ -17,7 +17,8 @@
 "Mac_MoreActions" = "更多動作";
 "Mac_PlayPause" = "播放或暫停";
 "Mac_Sidebar" = "導覽";
-"Mac_OpenAlbum" = "開啟專輯";
+"Mac_NowPlayingFullScreen" = "全螢幕顯示正在播放";
+"NowPlaying_FullScreenTip" = "全螢幕 (⇧⌘F)";
 "SignalPath_ModeShared" = "CoreAudio 共用";
 "SignalPath_ModeExclusive" = "CoreAudio 獨佔";
 "Settings_AccentWindows.Content" = "跟隨 Mac";
