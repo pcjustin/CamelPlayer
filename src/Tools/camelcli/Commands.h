@@ -17,6 +17,7 @@ bool flag(const Args& args, const char* name);
 std::vector<std::string> positional(const Args& args);
 
 int cmdDecode(const Args& args);
+int cmdCompareDecoders(const Args& args);
 int cmdListDevices(const Args& args);
 int cmdPlay(const Args& args);
 int cmdPlayQueue(const Args& args);

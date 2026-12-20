@@ -14,6 +14,7 @@ pub const DECODER_DR_WAV: u32 = 5;
 pub const DECODER_MPG123: u32 = 6;
 // 7 and 9 were dr_mp3 and minimp3, removed, and are not used again.
 pub const DECODER_DSD_NEXUS: u32 = 8;
+pub const DECODER_CAMEL: u32 = 10;
 /// Numbers from here on select a decoder the host registered at runtime; the Engine passes them through.
 pub const DECODER_REGISTERED_BASE: u32 = 0x10000;
 
@@ -145,6 +146,7 @@ pub(crate) fn is_decoder_kind(decoder_kind: u32) -> bool {
             | DECODER_DR_WAV
             | DECODER_MPG123
             | DECODER_DSD_NEXUS
+            | DECODER_CAMEL
     ) || decoder_kind >= DECODER_REGISTERED_BASE
 }
 
@@ -465,8 +467,8 @@ mod tests {
 
     #[test]
     fn accepts_built_in_and_registered_decoder_numbers_only() {
-        for kind in 1..=DECODER_DSD_NEXUS {
-            assert_eq!(is_decoder_kind(kind), kind != 1 && kind != 7, "{kind}");
+        for kind in 1..=DECODER_CAMEL {
+            assert_eq!(is_decoder_kind(kind), ![1, 7, 9].contains(&kind), "{kind}");
         }
         for kind in [
             DECODER_REGISTERED_BASE,
@@ -475,7 +477,7 @@ mod tests {
         ] {
             assert!(is_decoder_kind(kind), "{kind}");
         }
-        for kind in [0, 7, 9, DECODER_REGISTERED_BASE - 1] {
+        for kind in [0, DECODER_CAMEL + 1, DECODER_REGISTERED_BASE - 1] {
             assert!(!is_decoder_kind(kind), "{kind}");
         }
     }

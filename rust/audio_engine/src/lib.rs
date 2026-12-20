@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 mod boundary;
+mod codecs_abi;
 mod convert;
 mod convolver;
 mod crossfeed;
