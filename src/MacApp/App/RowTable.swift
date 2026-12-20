@@ -104,6 +104,10 @@ struct RowStyle: Equatable {
     var playlist = false
     /// An entry's title over its artist, with a button that removes it.
     var queue = false
+    /// A folder's subfolders and tracks with their pictures.
+    var folders = false
+    /// A line of the folder tree.
+    var tree = false
 
     static let tracks = RowStyle()
     /// A period's plays, of tracks that may be gone.
@@ -113,13 +117,19 @@ struct RowStyle: Equatable {
     static let entries = RowStyle(status: 20, heart: 40, trailing: 96)
     static let playlists = RowStyle(playlist: true)
     static let queue = RowStyle(queue: true)
+    static let folders = RowStyle(trailing: 56, folders: true)
+    static let tree = RowStyle(tree: true)
 
-    var height: CGFloat { avatar || queue ? 44 : 40 }
+    var height: CGFloat { tree ? 32 : folders ? 52 : avatar || queue ? 44 : 40 }
 }
 
 struct RowActions {
     var open: (Int, Row) -> Void
     var doubleClick = false
+    /// What a double click and Return do where a click does something else.
+    var play: ((Int, Row) -> Void)?
+    /// Opens or closes the folder at the index, giving the row to go to.
+    var fold: ((Int, Bool) -> Int?)?
     var menu: (Row, IndexSet) -> NSMenu? = { _, _ in nil }
     var heart: (Row) -> Void = { _ in }
     var artist: (String) -> Void = { _ in }
@@ -185,7 +195,7 @@ struct RowTable: NSViewRepresentable {
         context.coordinator.update(self, look: context.environment.look)
     }
 
-    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) { coordinator.rows.arrived = nil }
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) { (coordinator.rows.arrived, coordinator.rows.spliced) = (nil, nil) }
 
     @MainActor
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
@@ -224,9 +234,10 @@ struct RowTable: NSViewRepresentable {
         }
 
         func adopt(_ rows: RowStore) {
-            self.rows.arrived = nil
+            (self.rows.arrived, self.rows.spliced) = (nil, nil)
             self.rows = rows
             rows.arrived = { [weak self] in self?.arrived($0) }
+            rows.spliced = { [weak self] in self?.spliced($0, $1) }
             table.reloadData()
             restore()
         }
@@ -270,6 +281,14 @@ struct RowTable: NSViewRepresentable {
             if let range { return show(range) }
             table.reloadData()
             restore()
+        }
+
+        private func spliced(_ range: Range<Int>, _ count: Int) {
+            if range.count == count { return show(range) }
+            table.beginUpdates()
+            table.removeRows(at: IndexSet(range.map { $0 + before }))
+            table.insertRows(at: IndexSet(range.lowerBound + before..<range.lowerBound + before + count))
+            table.endUpdates()
         }
 
         private func restore() { if !parent.style.queue, rows.loaded, rows.total > 0, let scroll = table.enclosingScrollView { parent.model.position.apply(to: scroll) } }
@@ -357,9 +376,16 @@ struct RowTable: NSViewRepresentable {
             if !parent.actions.doubleClick, !selecting { open(table.clickedRow) }
         }
 
-        @objc private func doubleClicked() { if parent.actions.doubleClick { open(table.clickedRow) } }
+        @objc private func doubleClicked() { if parent.actions.doubleClick { open(table.clickedRow) } else if parent.actions.play != nil { play(table.clickedRow) } }
 
         func open(_ line: Int) { if let index = index(line), let row = rows[index] { parent.actions.open(index, row) } }
+
+        private func play(_ line: Int) { if let index = index(line), let row = rows[index] { parent.actions.play?(index, row) } }
+
+        /// A screen reader's press, which also plays a track a click only selects.
+        func press(_ line: Int) {
+            if parent.actions.play != nil, let index = index(line), rows[index]?.folder == false { play(line) } else { open(line) }
+        }
 
         func heart(_ line: Int) { if let index = index(line), let row = rows[index], row.file != 0 { parent.actions.heart(row) } }
 
@@ -380,7 +406,12 @@ struct RowTable: NSViewRepresentable {
             guard let first = selected.first else { return false }
             let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             switch (event.specialKey, modifiers) {
-            case (.carriageReturn, []), (.enter, []): open(first + before)
+            case (.carriageReturn, []), (.enter, []):
+                if parent.actions.play == nil { open(first + before) } else { play(first + before) }
+            case (.leftArrow, []), (.rightArrow, []):
+                guard let line = parent.actions.fold?(first, event.specialKey == .rightArrow) else { return false }
+                table.selectRowIndexes([line + before], byExtendingSelection: false)
+                table.scrollRowToVisible(line + before)
             case (.delete, []), (.deleteForward, []):
                 guard let remove = parent.actions.remove else { return false }
                 remove(selected)
@@ -522,12 +553,14 @@ final class RowView: NSTableRowView {
     private var context: RowContext?
     private var parts: [Part] = []
     private var picture: CGImage?
+    private var source: Artwork.Source?
     private var loading: Task<Void, Never>?
     var pointer: CGPoint? { didSet { hoverChanged(oldValue) } }
 
     func show(_ row: Row?, _ context: RowContext) {
         guard row != self.row || context != self.context else { return }
-        if context.style.avatar, row?.value != self.row?.value { loadPicture(row) }
+        let source = source(row, context.style)
+        if source != self.source { loadPicture(source) }
         (self.row, self.context) = (row, context)
         arrange()
         describe()
@@ -539,13 +572,19 @@ final class RowView: NSTableRowView {
         if wider { arrange() }
     }
 
-    private func loadPicture(_ row: Row?) {
+    private func source(_ row: Row?, _ style: RowStyle) -> Artwork.Source? {
+        guard let row else { return nil }
+        if style.folders { return row.folder ? .folder(row.id) : .track(row.value) }
+        return style.avatar && !row.value.isEmpty ? .artist(row.value) : nil
+    }
+
+    private func loadPicture(_ source: Artwork.Source?) {
         loading?.cancel()
-        picture = nil
-        guard let row, !row.value.isEmpty, let artwork = table?.owner?.parent.model.artwork else { return }
-        picture = artwork.last(.artist(row.value))
+        (self.source, picture) = (source, nil)
+        guard let source, let artwork = table?.owner?.parent.model.artwork else { return }
+        picture = artwork.last(source)
         loading = Task { [weak self] in
-            let found = await artwork.image(.artist(row.value))
+            let found = await artwork.image(source)
             guard !Task.isCancelled, let self, found !== picture else { return }
             picture = found
             needsDisplay = true
@@ -556,7 +595,7 @@ final class RowView: NSTableRowView {
         guard let row, let context else { return false }
         if context.style.queue { return row.current }
         let playing = context.playing
-        return row.file != 0 && row.file == playing.file
+        return row.folder ? playing.folders.contains(row.id) : row.file != 0 && row.file == playing.file
     }
 
     // MARK: Layout
@@ -569,6 +608,8 @@ final class RowView: NSTableRowView {
         let primary = look.nsColor(.textFillColorPrimary), secondary = look.nsColor(.textFillColorSecondary)
         let accent = look.nsColor(.accentTextFillColorPrimary)
         if style.queue { return arrangeEntry(row, playing, primary, secondary, accent) }
+        if style.tree { return arrangeLine(row, playing, primary, secondary, accent) }
+        if style.folders { return arrangeFolder(row, playing, primary, secondary, accent) }
         let trailing = DrawnLine(row.trailing, .body, secondary)
         let layout = ColumnLayout(width: bounds.width, columns: context.columns, style: style, heart: row.marks ? style.heart : 0,
                                   trailing: max(style.trailing, trailing.width))
@@ -637,6 +678,50 @@ final class RowView: NSTableRowView {
         if both { add(DrawnLine(row.subtitle, .caption, secondary, within: text.width), halves.remainder, .text, row.subtitle, rise: -10) }
     }
 
+    private func add(_ line: DrawnLine, _ x: CGFloat, _ whole: String = "", rise: CGFloat = 0) {
+        parts.append(Part(role: .text, rect: CGRect(x: x, y: 0, width: line.width, height: bounds.height), line: line,
+                          whole: line.cut ? whole : "", rise: rise))
+    }
+
+    private func mark(_ size: CGFloat, _ color: NSColor) -> DrawnLine {
+        DrawnLine(context?.playing.paused == true ? Icon.pause : .speaker2, size: size, color)
+    }
+
+    private func arrangeLine(_ row: Row, _ playing: Bool, _ primary: NSColor, _ secondary: NSColor, _ accent: NSColor) {
+        let left = ColumnLayout.left + 20 * CGFloat(row.depth)
+        if row.folder { add(DrawnLine(row.expanded ? .chevronDown : .chevronRight, size: 10, primary), left) }
+        add(playing ? mark(16, accent) : DrawnLine(row.folder ? .folder : .musicNote2, size: 16, secondary), left + 24)
+        let room = bounds.width - ColumnLayout.right - left - 48
+        let title = DrawnLine(row.title, playing ? .bodyStrong : .body, playing ? accent : primary, within: room)
+        add(title, left + 48, row.title)
+        add(DrawnLine(row.detail, .body, secondary, within: max(0, room - title.width - 4)), left + 48 + title.width + 4)
+    }
+
+    private static let cover: CGFloat = 40
+
+    private func arrangeFolder(_ row: Row, _ playing: Bool, _ primary: NSColor, _ secondary: NSColor, _ accent: NSColor) {
+        var x = ColumnLayout.left + Self.cover + ColumnLayout.spacing
+        func title(_ room: CGFloat, over caption: String) {
+            add(DrawnLine(row.title, playing ? .bodyStrong : .body, playing ? accent : primary, within: room), x, row.title,
+                rise: caption.isEmpty ? 0 : 8)
+            add(DrawnLine(caption, .caption, secondary, within: room), x, caption, rise: -10)
+        }
+        guard !row.folder else { return title(bounds.width - x - ColumnLayout.right, over: row.subtitle) }
+        let number = playing ? mark(14, accent) : DrawnLine(row.number, .body, secondary)
+        let trailing = DrawnLine(row.trailing, .body, secondary)
+        let place = max(28, number.width), last = max(56, trailing.width)
+        add(number, x + place - number.width)
+        x += place + ColumnLayout.spacing
+        let part = max(0, bounds.width - x - ColumnLayout.right - last - 3 * ColumnLayout.spacing) / 7
+        title(3 * part, over: row.fileName)
+        x += 3 * part + ColumnLayout.spacing
+        for text in [row.subtitle, row.detail] {
+            add(DrawnLine(text, .body, secondary, within: 2 * part), x, text)
+            x += 2 * part + ColumnLayout.spacing
+        }
+        add(trailing, bounds.width - ColumnLayout.right - trailing.width)
+    }
+
     func role(at point: CGPoint) -> Role { parts.last { $0.role != .text && $0.rect.contains(point) }?.role ?? .text }
 
     private func hoverChanged(_ before: CGPoint?) {
@@ -664,6 +749,7 @@ final class RowView: NSTableRowView {
             NSBezierPath(roundedRect: CGRect(x: 4, y: bounds.midY - 8, width: 3, height: 16), xRadius: 1.5, yRadius: 1.5).fill()
         }
         if context.style.avatar, let row, !row.value.isEmpty { drawAvatar(row, drawing) }
+        if context.style.folders, let row { drawPicture(row, look, drawing) }
         let under = pointer.map(role(at:))
         for part in parts {
             if case .name(let name) = part.role, under == part.role {
@@ -692,6 +778,25 @@ final class RowView: NSTableRowView {
         }
     }
 
+    private func drawPicture(_ row: Row, _ look: Look, _ drawing: CGContext) {
+        let square = CGRect(x: ColumnLayout.left, y: bounds.midY - Self.cover / 2, width: Self.cover, height: Self.cover)
+        if let picture {
+            drawing.saveGState()
+            drawing.clip(to: square)
+            picture.fill(square, drawing)
+            drawing.restoreGState()
+        } else {
+            let icon = DrawnLine(row.folder ? .folder : .musicNote2, size: row.folder ? 28 : 16, look.nsColor(.textFillColorSecondary))
+            icon.draw(x: square.midX - icon.width / 2, middle: square.midY, in: drawing)
+        }
+        guard row.folder, isPlaying else { return }
+        let circle = CGRect(x: square.maxX - 13, y: square.maxY - 13, width: 17, height: 17)
+        look.nsColor(.solidBackgroundFillColorTertiary).withAlphaComponent(0.85).setFill()
+        NSBezierPath(ovalIn: circle).fill()
+        let line = mark(11, look.nsColor(.accentTextFillColorPrimary))
+        line.draw(x: circle.midX - line.width / 2, middle: circle.midY, in: drawing)
+    }
+
     private func drawAvatar(_ row: Row, _ drawing: CGContext) {
         let circle = CGRect(x: ColumnLayout.left, y: bounds.midY - 16, width: 32, height: 32)
         Avatar.draw(row.title, picture, in: circle, font: TextStyle.bodyStrong.nsFont, drawing)
@@ -704,6 +809,10 @@ final class RowView: NSTableRowView {
         let words = context.words
         setAccessibilityLabel(row.spoken(playing: isPlaying, paused: context.playing.paused, words))
         setAccessibilityValue([row.detail, row.trailing].filter { !$0.isEmpty }.joined(separator: ", "))
+        if context.style.tree {
+            setAccessibilityDisclosureLevel(row.depth)
+            setAccessibilityDisclosed(row.expanded)
+        }
         var actions: [NSAccessibilityCustomAction] = []
         if row.marks {
             actions.append(NSAccessibilityCustomAction(name: words(row.favorite ? "Marks_FavoriteOn" : "Marks_FavoriteOff")) { [weak self] in
@@ -726,7 +835,7 @@ final class RowView: NSTableRowView {
         return true
     }
 
-    override func accessibilityPerformPress() -> Bool { act { $0.open($1) } }
+    override func accessibilityPerformPress() -> Bool { act { $0.press($1) } }
     override func accessibilityPerformShowMenu() -> Bool {
         act { $0.menu($1)?.popUp(positioning: nil, at: NSPoint(x: bounds.midX, y: bounds.maxY), in: self) }
     }

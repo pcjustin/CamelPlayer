@@ -79,6 +79,7 @@ enum Page: Equatable {
     case tracks(of: Person)
     case albums(of: Person, guest: Bool)
     case genre(String), year(String)
+    case folder(Int64)
     case recentlyPlayed, recentlyAdded
     case listening
     case played(PlayedList, ListeningChoice)
@@ -97,9 +98,15 @@ struct Trail: Equatable {
 
     var canGoBack: Bool { !covered.isEmpty }
 
-    /// The page marked in the navigation pane; none while another lies over it, but Listening is part of Home.
+    /// The page marked in the navigation pane; none while another lies over it, but Listening is part of Home and a folder
+    /// of Folders.
     var selected: PageTag? {
-        if case .tag(let tag) = page { tag } else if page == .listening { .home } else { nil }
+        switch page {
+        case .tag(let tag): tag
+        case .listening: .home
+        case .folder: .folders
+        default: nil
+        }
     }
 
     mutating func choose(_ next: Page) {

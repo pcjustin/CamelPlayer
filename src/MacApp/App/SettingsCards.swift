@@ -81,7 +81,7 @@ struct LibrarySettings: View {
             .disabled(!model.roots.contains { $0.id == chosen })
             Button(words("Settings_ScanNow.Content")) {
                 Task {
-                    _ = try? await model.link?.read { bridge, _ in bridge.scanNow() }
+                    await model.scan()
                     await progress.read(model)
                 }
             }

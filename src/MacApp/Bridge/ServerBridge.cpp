@@ -191,6 +191,22 @@ TextsOutcome ServerBridge::albumTrackPaths(const Ids& albums, const server::Canc
     return guarded(token, [&] { return server_->albumTrackPaths(albums, token); });
 }
 
+FolderOutcome ServerBridge::browseFolder(FolderId folder, const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->browseFolder(folder, token); });
+}
+
+TrackListOutcome ServerBridge::folderTracks(int64_t folder, const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->folderTracks(folder, token); });
+}
+
+TrackListOutcome ServerBridge::folderTracksFrom(int64_t track, const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->folderTracksFrom(track, token); });
+}
+
+IdsOutcome ServerBridge::fileFolders(int64_t file) const noexcept {
+    return guarded({}, [&] { return server_->fileFolders(file); });
+}
+
 HealthOutcome ServerBridge::libraryHealth(const server::CancellationToken& token) const noexcept {
     return guarded(token, [&] { return server_->libraryHealth(token); });
 }
@@ -341,8 +357,8 @@ DoneOutcome ServerBridge::setOneAtATime(int64_t root, bool oneAtATime) const noe
     return done([&] { server_->setRootOneAtATime(root, oneAtATime); });
 }
 
-ScanStartOutcome ServerBridge::scanNow() const noexcept {
-    return guarded({}, [&] { return server_->scanLibraryNow({}); });
+ScanStartOutcome ServerBridge::scanNow(FolderId folder) const noexcept {
+    return guarded({}, [&] { return server_->scanLibraryNow(folder); });
 }
 
 ScanOutcome ServerBridge::scanProgress() const noexcept {
@@ -486,6 +502,13 @@ EntryIds entryIds(const server::QueueEntries& entries) {
     ids.reserve(entries.size());
     for (const auto& entry : entries) ids.push_back(entry.id);
     return ids;
+}
+
+bool holds(const server::QueueEntries& entries, const Ids& files) {
+    Ids queued;
+    for (const auto& entry : entries)
+        if (!entry.automatic) queued.push_back(entry.file);
+    return queued == files;
 }
 
 int64_t placeOf(const server::QueueEntries& entries, uint64_t entry) {

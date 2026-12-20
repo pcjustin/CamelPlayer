@@ -194,6 +194,15 @@ extension Bridge.LyricsOutcome: ServerOutcome {
 extension Bridge.StatisticsOutcome: ServerOutcome {
     var result: Result<Server.PlayStatistics, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }
+extension Bridge.FolderOutcome: ServerOutcome {
+    var result: Result<Server.LibraryFolderListing, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.TrackListOutcome: ServerOutcome {
+    var result: Result<[Server.LibraryTrackRow], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.IdsOutcome: ServerOutcome {
+    var result: Result<[Int64], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
+}
 extension Bridge.HealthOutcome: ServerOutcome {
     var result: Result<Server.LibraryHealth, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }
@@ -257,6 +266,9 @@ extension Bridge.Revision {
     init(from revision: UInt64?) {
         self = revision.map { Bridge.Revision($0) } ?? Bridge.Revision()
     }
+}
+extension Bridge.FolderId {
+    init(from folder: Int64?) { self = folder.map { Bridge.FolderId($0) } ?? Bridge.FolderId() }
 }
 extension Bridge.ReleaseOutcome: ServerOutcome {
     /// Nothing when there is none.

@@ -39,26 +39,14 @@ struct PageView: View {
         case .person(let person): PersonPage(model: model, person: person)
         case .search(let query): SearchPage(model: model, query: query)
         case .tag(.health): HealthPage(model: model)
-        case .tag(.folders): Placeholder(model: model, title: title) // MAC-R22
+        case .tag(.folders): FoldersPage(model: model, folder: nil)
+        case .folder(let id): FoldersPage(model: model, folder: id)
         case .tag, .tracks, .albums, .genre, .year, .recentlyPlayed, .recentlyAdded, .played: ListPage(model: model, page: model.trail.page)
         }
     }
 
     private var title: String {
         if case .tag(let tag) = model.trail.page { model.words(tag.title) } else { "" }
-    }
-}
-
-private struct Placeholder: View {
-    let model: AppModel
-    let title: String
-    @Environment(\.look) private var look
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: MainWindowSize.PlaceholderPanel.spacing) {
-            PageTitle(text: title)
-            Text(model.words("Placeholder_Text.Text")).foregroundStyle(look.color(.textFillColorSecondary))
-        }
     }
 }
 
@@ -111,7 +99,7 @@ struct IconButton: View {
     }
 }
 
-private struct GoToPlayingButton: View {
+struct GoToPlayingButton: View {
     let model: AppModel
 
     var body: some View {

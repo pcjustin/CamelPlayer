@@ -43,11 +43,11 @@ struct CardActions {
 /// An album's cover over its title and artist, or an artist's picture over their name.
 final class CardView: NSView {
     /// Around the cover, within the view; the part outside `margin` shows nothing of the pointer.
-    static let padding: CGFloat = 10, margin: CGFloat = 2
+    nonisolated static let padding: CGFloat = 10, margin: CGFloat = 2
     /// Beside and between the covers of a wall.
-    static let extra = 2 * padding
+    nonisolated static let extra = 2 * padding
 
-    static func size(cover: CGFloat, round: Bool) -> NSSize {
+    nonisolated static func size(cover: CGFloat, round: Bool) -> NSSize {
         NSSize(width: cover + extra, height: cover + extra + 6 + 20 + (round ? 32 : 16))
     }
 
@@ -85,6 +85,7 @@ final class CardView: NSView {
     private func source(_ row: Row?, _ context: CardContext?) -> Artwork.Source? {
         guard let row, let context else { return nil }
         if context.round { return row.value.isEmpty ? nil : .artist(row.value) }
+        if row.folder { return .folder(row.id) }
         return row.id == 0 ? nil : .album(row.id)
     }
 
@@ -102,7 +103,7 @@ final class CardView: NSView {
 
     private var playing: Bool {
         guard let row, let context, !context.round else { return false }
-        return row.id != 0 && row.id == context.playing.album
+        return row.folder ? context.playing.folders.contains(row.id) : row.id != 0 && row.id == context.playing.album
     }
 
     // MARK: Drawing
@@ -127,7 +128,7 @@ final class CardView: NSView {
                 let line = DrawnLine(text, style, color, within: side)
                 line.draw(x: context.round ? cover.midX - line.width / 2 : cover.minX, middle: middle, in: drawing)
             }
-            line(row.title, .bodyStrong, look.nsColor(.textFillColorPrimary), middle: cover.maxY + 16)
+            line(row.title, .bodyStrong, look.nsColor(playing ? .accentTextFillColorPrimary : .textFillColorPrimary), middle: cover.maxY + 16)
             line(row.subtitle, .caption, secondary, middle: cover.maxY + 34)
             if context.round { line(row.trailing, .caption, secondary, middle: cover.maxY + 50) }
             if playing { badge(context.playing.paused ? .pause : .speaker2, at: CGPoint(x: cover.minX + 18, y: cover.maxY - 18), look, drawing) }
@@ -148,7 +149,8 @@ final class CardView: NSView {
         if let picture { return picture.fill(rect, drawing) }
         look.nsColor(.controlFillColorSecondary).setFill()
         rect.fill(using: .sourceOver)
-        let icon = DrawnLine(.album, size: 40, look.nsColor(.textFillColorPrimary).withAlphaComponent(0.4))
+        let icon = row?.folder == true ? DrawnLine(.folder, size: 72, look.nsColor(.textFillColorSecondary))
+            : DrawnLine(.album, size: 40, look.nsColor(.textFillColorPrimary).withAlphaComponent(0.4))
         icon.draw(x: rect.midX - icon.width / 2, middle: rect.midY, in: drawing)
     }
 
@@ -287,6 +289,42 @@ struct CardRow: View {
                 .foregroundStyle(look.color(enabled ? .textFillColorPrimary : .textFillColorDisabled))
         }
         .buttonStyle(SubtleButtonStyle()).disabled(!enabled).accessibilityLabel(name).help(name)
+    }
+}
+
+/// A few cards as a wall within something that scrolls.
+struct CardGrid: View {
+    let model: AppModel
+    let cards: [Row]
+    let open: (Row) -> Void
+    let menu: (Row) -> NSMenu?
+
+    var body: some View {
+        Wall {
+            ForEach(Array(cards.enumerated()), id: \.offset) { _, row in
+                Card(model: model, row: row, round: false, actions: CardActions(open: open, menu: menu))
+            }
+        }
+    }
+
+    private struct Wall: Layout {
+        private func fit(_ width: CGFloat?) -> (columns: Int, size: CGSize) {
+            let fit = CoverFit(width: width ?? 800, extra: CardView.extra)
+            return (fit.columns, CardView.size(cover: fit.cover, round: false))
+        }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let (columns, size) = fit(proposal.width)
+            return CGSize(width: proposal.width ?? 800, height: CGFloat((subviews.count + columns - 1) / columns) * size.height)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            let (columns, size) = fit(bounds.width)
+            for (index, card) in subviews.enumerated() {
+                card.place(at: CGPoint(x: bounds.minX + CGFloat(index % columns) * size.width,
+                                       y: bounds.minY + CGFloat(index / columns) * size.height), proposal: ProposedViewSize(size))
+            }
+        }
     }
 }
 

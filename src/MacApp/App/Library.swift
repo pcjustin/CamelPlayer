@@ -70,8 +70,15 @@ extension AppModel {
         } catch { NSLog("CamelPlayer: the selection was not read: \(error)") }
     }
 
-    private func queue(_ kind: Server.CommandKind, _ selection: Selection) {
-        Task { await with(selection) { queue(kind, $0.map(\.value).filter { !$0.isEmpty }) } }
+    /// The tracks of the rows; a folder stands for those in it and below it.
+    func queue(_ kind: Server.CommandKind, _ selection: Selection) {
+        Task {
+            await with(selection) { rows in
+                var paths: [String] = []
+                for row in rows { paths += row.folder ? await tracks(below: row.id).map(\.value) : [row.value] }
+                queue(kind, paths.filter { !$0.isEmpty })
+            }
+        }
     }
 
     // MARK: Favorites and statistics
@@ -122,7 +129,7 @@ extension AppModel {
 
     // MARK: Context menus
 
-    private func queueEntries(_ selection: Selection) -> [MenuEntry] {
+    func queueEntries(_ selection: Selection) -> [MenuEntry] {
         [MenuEntry(title: words("Library_MenuPlayNext"), icon: .next) { self.queue(.QueuePlayNext, selection) },
          MenuEntry(title: words("Library_MenuAddQueue"), icon: .add) { self.queue(.QueueAdd, selection) }]
     }
@@ -401,6 +408,13 @@ extension AppModel {
                 let sort = order.albumSort, down = order.albumsDescending
                 let filter = trail.page.filter
                 place = (try? await link.read { $0.albumPosition(sort, down, filter.value, playing.album, $1) }) ?? -1
+            case .tag(.folders), .folder:
+                let folders = playing.folders.isEmpty ? await folders(of: playing.file) : playing.folders
+                guard let last = folders.last, self.playing.file == playing.file else { return }
+                self.playing.folders = folders
+                sought = playing.file
+                if !settings.folderTree { open(.folder(last)) }
+                return
             case .tag(.tracks), .tracks:
                 let sort = order.trackSort, down = order.tracksDescending
                 let filter = trail.page.filter
@@ -414,11 +428,15 @@ extension AppModel {
         }
     }
 
+    func folders(of file: Int64) async -> [Int64] {
+        (try? await link?.read { bridge, _ in bridge.fileFolders(file) }).map { Array($0) } ?? []
+    }
+
     func show(_ index: Int, select: Bool = false) { reveal = Reveal(id: reveal.id + 1, index: index, select: select) }
 }
 
 extension Row {
-    var trackSource: Server.PlaylistSource? { file == 0 ? nil : .init(.Track, file: file) }
+    var trackSource: Server.PlaylistSource? { folder ? .init(.Folder, id: id) : file == 0 ? nil : .init(.Track, file: file) }
     var albumSource: Server.PlaylistSource? { id == 0 ? nil : .init(.Album, id: id) }
     var genreSource: Server.PlaylistSource? { value.isEmpty ? nil : .init(.Genre, value: value) }
     var yearSource: Server.PlaylistSource? { Int64(value).flatMap { $0 == 0 ? nil : .init(.Year, id: $0) } }

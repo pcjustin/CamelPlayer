@@ -43,7 +43,7 @@ final class AppModel {
     private(set) var credit: [CreditPart] = []
     /// The waveform of the track open; empty until it is made, and while stopped.
     private(set) var peaks: [UInt8] = []
-    private(set) var playing = Playing()
+    var playing = Playing()
     private(set) var playlists: [Server.PlaylistSummary] = []
     var notice: Notice?
     /// The playlist just created, whose name is offered for another.
@@ -79,6 +79,8 @@ final class AppModel {
     /// Raised to put the keyboard in the search field.
     private(set) var searchAsked = 0
 
+    /// The last play of a folder; only it adds the folders after it to the queue.
+    @ObservationIgnored var folderPlay = 0
     @ObservationIgnored private(set) var link: ServerLink?
     let artwork = Artwork()
     let position = ListPosition()
@@ -222,7 +224,9 @@ final class AppModel {
         shown = snapshot
         if devices.revision != snapshot.devices.revision { devices = snapshot.devices }
         let track = Bridge.playingTrack(snapshot)
-        let next = Playing(file: track.file, album: track.album, paused: track.paused, albumTitle: String(track.albumTitle))
+        let next = Playing(file: track.file, album: track.album, paused: track.paused, albumTitle: String(track.albumTitle),
+                           folders: track.file == playing.file ? playing.folders : [])
+        if next.file != playing.file, next.file != 0 { readFolders(next.file) }
         if next != playing { playing = next }
         updateLook()
         updateWords()
@@ -236,6 +240,13 @@ final class AppModel {
         if let link { media?.show(now, link.now.playback) }
         let open = snapshot.playback.state == .Stopped ? "" : now.path
         if open != peaksOf { (peaksOf, peaks) = (open, []) }
+    }
+
+    private func readFolders(_ file: Int64) {
+        Task {
+            let folders = await folders(of: file)
+            if playing.file == file, playing.folders != folders { playing.folders = folders }
+        }
     }
 
     private func readCredit(_ artist: String) {
