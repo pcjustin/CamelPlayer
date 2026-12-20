@@ -51,6 +51,25 @@ struct DspSummary {
 };
 DspSummary dspSummary(const server::SettingsDto& settings, uint32_t rate);
 
+// What the EQ's bands do at `rate` to 256 frequencies from 20 Hz to 20 kHz, evenly spaced as they are heard, also while it
+// is off.
+struct EqResponse {
+    std::vector<double> leftDb, rightDb;
+};
+inline constexpr int kMaxEqBands = int(EqSettings::kMaxUiBands);
+EqResponse eqResponse(const EqSettings& eq, uint32_t rate);
+// `settings` with `bands` saved as the preset `name`, in place of one of that name, and chosen.
+server::SettingsDto withEqPreset(const server::SettingsDto& settings, const std::string& name, const std::vector<EqBand>& bands);
+// `settings` playing the filters of an Equalizer APO text, with the numbers of the lines held to the EQ's limits and of those
+// left out; not `read` when it holds none.
+struct EqImport {
+    server::SettingsDto settings;
+    bool read = false;
+    std::vector<int> held, dropped;
+};
+EqImport importEq(const server::SettingsDto& settings, const std::string& file);
+std::string eqText(const EqSettings& eq, uint32_t rate);
+
 // The choices of the output settings, which Swift cannot read from their arrays.
 using Choices = std::vector<uint32_t>;
 inline Choices fixedRates() {

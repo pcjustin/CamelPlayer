@@ -11,6 +11,7 @@
 
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
+#include "Common/settings/EqText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/FolderWalk.h"
 #include "Engine/Dsp.h"
@@ -124,6 +125,46 @@ DspSummary dspSummary(const server::SettingsDto& settings, uint32_t rate) {
     if (!analysis.active) return {levelled ? "Dsp_FlatLevelled" : "Dsp_Flat"};
     const double attenuation = std::round(-analysis.preampDb * 10.0) / 10.0;
     return attenuation <= 0.0 ? DspSummary{"Dsp_NoHeadroom"} : DspSummary{"Dsp_Headroom", attenuation};
+}
+
+EqResponse eqResponse(const EqSettings& eq, uint32_t rate) {
+    std::vector<double> frequencies(256);
+    for (size_t i = 0; i < frequencies.size(); ++i)
+        frequencies[i] = 20.0 * std::pow(1000.0, double(i) / double(frequencies.size() - 1));
+    auto shown = eq;
+    shown.enabled = true;
+    auto analysis = audio::analyzeDsp(audio::eqChain(shown), rate, frequencies);
+    return {std::move(analysis.leftDb), std::move(analysis.rightDb)};
+}
+
+server::SettingsDto withEqPreset(const server::SettingsDto& settings, const std::string& name, const std::vector<EqBand>& bands) {
+    auto changed = settings;
+    auto& presets = changed.eq.presets;
+    if (const auto found = std::ranges::find(presets, name, &EqPreset::name); found != presets.end())
+        found->bands = bands;
+    else
+        presets.push_back({name, bands});
+    changed.eq.bands = bands;
+    changed.eq.preset = name;
+    return changed;
+}
+
+EqImport importEq(const server::SettingsDto& settings, const std::string& file) {
+    const auto path = pathFromUtf8(file);
+    std::ifstream in(path, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), {});
+    EqImportNotes notes;
+    const auto bands = parseEqualizerApo(text, &notes);
+    if (bands.empty()) return {};
+    auto changed = withEqPreset(settings, utf8Of(path.stem()), bands);
+    changed.eq.enabled = true;
+    return {changed, true, notes.held, notes.dropped};
+}
+
+std::string eqText(const EqSettings& eq, uint32_t rate) {
+    auto shown = eq;
+    shown.enabled = true;
+    return formatEqualizerApo(eq.bands, audio::analyzeDsp(audio::eqChain(shown), rate).preampDb);
 }
 
 std::vector<audio::DecoderKind> decoders(audio::AudioFormat format) {

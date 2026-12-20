@@ -209,6 +209,9 @@ extension Bridge.HealthOutcome: ServerOutcome {
 extension Bridge.TextsOutcome: ServerOutcome {
     var result: Result<Bridge.Texts, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }
+extension Bridge.ImpulseOutcome: ServerOutcome {
+    var result: Result<Bridge.ImpulseAbout, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
 extension Bridge.DetailsOutcome: ServerOutcome {
     var result: Result<Server.FileDetails, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }
@@ -256,7 +259,7 @@ extension Bridge.PeaksOutcome: ServerOutcome {
         fault.kind == .None ? .success(value.value.map { Array($0) }) : .failure(ServerFault(fault))
     }
 }
-extension Bridge.ArtworkOutcome: ServerOutcome {
+extension Bridge.PathOutcome: ServerOutcome {
     var result: Result<String?, ServerFault> {
         fault.kind == .None ? .success(value.value.map { String($0) }) : .failure(ServerFault(fault))
     }

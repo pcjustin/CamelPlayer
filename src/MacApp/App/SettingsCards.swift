@@ -308,10 +308,11 @@ struct CrossfadeSettings: View {
     }
 }
 
-/// The chain's switches, presets and order; the curve, the custom values and the impulse response are MAC-R26's.
+/// The chain: its order and each of its parts.
 struct DspSettings: View {
     let model: AppModel
     @State private var summary = ""
+    @State private var impulse = ""
     @Environment(\.look) private var look
 
     var body: some View {
@@ -338,27 +339,59 @@ struct DspSettings: View {
             .buttonStyle(FilledButtonStyle()).disabled(Bridge.dspOrderIsDefault(settings))
         Note(words("Settings_DspOrderNote.Text"), folded: words)
 
-        Switch(name: words("Settings_Eq.Header"), text: words("Settings_Eq.OnContent"), on: model.setting(\.eq.enabled) { $0.eq.enabled = $1 })
-            .padding(.top, 8)
-        if !settings.eq.presets.empty() {
-            let presets = settings.eq.presets.map { String($0.name) }, chosen = String(settings.eq.preset)
-            Choice(name: words("Settings_EqPreset.Header"), width: 240, value: Binding { chosen } set: { name in
-                guard let preset = settings.eq.presets.first(where: { $0.name == std.string(name) }) else { return }
-                model.change { ($0.eq.bands, $0.eq.preset) = (preset.bands, preset.name) }
-            }, choices: (presets.contains(chosen) ? [] : [(chosen, words("Settings_EqPreset.PlaceholderText"))]) + presets.map { ($0, $0) })
-        }
+        EqEditor(model: model, rate: rate)
 
         Switch(name: words("Settings_Crossfeed.Header"), text: words("Settings_Crossfeed.OnContent"),
                on: model.setting(\.crossfeed.enabled) { $0.crossfeed.enabled = $1 }).padding(.top, 8)
-        Choice(name: words("Settings_CrossfeedPreset.Header"), width: 240, value: model.setting(\.crossfeed.preset) { $0.crossfeed.preset = $1 },
-               choices: [(camel.CrossfeedPreset.Default, "Default"), (.ChuMoy, "Chu Moy"), (.JanMeier, "Jan Meier")]
-                   + (settings.crossfeed.preset == .Custom ? [(.Custom, words("Settings_CrossfeedCustom.Content"))] : []))
+        let custom = settings.crossfeed.preset == .Custom, crossfeed = camel.crossfeedValues(settings.crossfeed)
+        Flow(spacing: 8) {
+            Choice(name: words("Settings_CrossfeedPreset.Header"), width: 240, value: model.setting(\.crossfeed.preset) { s, preset in
+                // Custom starts from the preset it replaces.
+                if preset == .Custom { (s.crossfeed.cutoffHz, s.crossfeed.feedDb) = (crossfeed.first, crossfeed.second) }
+                s.crossfeed.preset = preset
+            }, choices: [(camel.CrossfeedPreset.Default, "Default"), (.ChuMoy, "Chu Moy"), (.JanMeier, "Jan Meier"),
+                         (.Custom, words("Settings_CrossfeedCustom.Content"))])
+            NumberField(name: words("Settings_CrossfeedCutoff.Header"),
+                        value: model.setting({ _ in Double(crossfeed.first) }) { $0.crossfeed.cutoffHz = UInt32($1) },
+                        range: 300...2000).disabled(!custom)
+            NumberField(name: words("Settings_CrossfeedFeed.Header"), value: model.setting({ _ in crossfeed.second }) { $0.crossfeed.feedDb = $1 },
+                        range: 1...15, step: 0.1).disabled(!custom)
+        }
         Note(words("Settings_CrossfeedNote.Text"), folded: words)
 
         Switch(name: words("Settings_Convolution.Header"), text: words("Settings_Convolution.OnContent"),
                on: model.setting(\.convolution.enabled) { $0.convolution.enabled = $1 }).padding(.top, 8)
             .disabled(settings.convolution.file.empty())
-        Note(settings.convolution.file.empty() ? words("Convolution_NoFile") : String(settings.convolution.file))
+        let file = String(settings.convolution.file)
+        HStack(spacing: 8) {
+            Button(words("Settings_ConvolutionChoose.Content")) { Task { await chooseImpulse() } }
+            Button(words("Settings_ConvolutionRemove.Content")) { model.change { $0.convolution = .init() } }.disabled(file.isEmpty)
+        }
+        .buttonStyle(FilledButtonStyle())
+        Text(file.isEmpty ? words("Convolution_NoFile") : file).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            .task(id: "\(rate) \(file)") { await readImpulse(file) }
+        if !impulse.isEmpty { Note(impulse) }
+        Note(words("Settings_ConvolutionNote.Text"), folded: words)
+    }
+
+    private func chooseImpulse() async {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.wav, .zip]
+        guard panel.runModal() == .OK, let file = panel.url?.path(percentEncoded: false), let link = model.link else { return }
+        impulse = model.words("Convolution_Loading")
+        do {
+            let kept = try await link.read { bridge, _ in bridge.keepFile(std.string(file)) } ?? file
+            if kept == String(model.settings.convolution.file) { await readImpulse(kept) }
+            model.change { ($0.convolution.file, $0.convolution.enabled) = (std.string(kept), true) }
+        } catch { impulse = model.words("Convolution_NotSent") }
+    }
+
+    private func readImpulse(_ file: String) async {
+        let rate = rate
+        guard !file.isEmpty, let link = model.link else { return impulse = "" }
+        impulse = model.words("Convolution_Loading")
+        let about = try? await link.read { bridge, _ in bridge.impulse(std.string(file), rate) }
+        if !Task.isCancelled { impulse = about.map { model.words.impulse($0, rate) } ?? model.words("Convolution_Unreadable") }
     }
 
     private func move(_ node: camel.audio.DspNode, _ icon: Icon, _ key: String, _ name: String, down: Bool, possible: Bool) -> some View {
@@ -381,6 +414,17 @@ struct DspSettings: View {
         let asked = Handed(value: model.settings), rate = rate
         let found = await Task.detached { Handed(value: Bridge.dspSummary(asked.value, rate)) }.value.value
         if !Task.isCancelled { summary = model.words(String(found.key), String(format: "%.1f", found.attenuationDb)) }
+    }
+}
+
+extension Words {
+    func impulse(_ about: Bridge.ImpulseAbout, _ rate: UInt32) -> String {
+        guard about.problem.empty() else { return self(String(about.problem)) }
+        func kilohertz(_ rate: UInt32) -> String { String(format: "%g", Double(rate) / 1000) }
+        let layout = about.channels == 1 ? "Convolution_Mono" : about.channels == 2 ? "Convolution_Stereo" : "Convolution_TrueStereo"
+        return ([self("Convolution_Info", self(layout), "\(about.frames)", String(format: "%.2f", Double(about.frames) / Double(rate)), kilohertz(rate)),
+                 self("Convolution_Rates", about.rates.map(kilohertz).joined(separator: ", "))]
+            + (about.convertedFrom > 0 ? [self("Convolution_Converted", kilohertz(about.convertedFrom))] : [])).joined(separator: " ")
     }
 }
 
