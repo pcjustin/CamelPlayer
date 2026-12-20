@@ -46,14 +46,14 @@ CFStringEncoding windowsEncodingOfTheUsersLanguage() {
     return encoding;
 }
 
-std::string utf8FromEncoding(std::string_view text, CFStringEncoding encoding) {
-    if (text.empty()) return {};
-    CFStringRef decoded =
+std::optional<std::string> decoded(std::string_view text, CFStringEncoding encoding) {
+    if (text.empty()) return std::string{};
+    CFStringRef string =
         CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(text.data()), CFIndex(text.size()), encoding, false);
-    if (!decoded) return {};
-    std::u16string wide(size_t(CFStringGetLength(decoded)), u'\0');
-    CFStringGetCharacters(decoded, CFRangeMake(0, CFIndex(wide.size())), reinterpret_cast<UniChar*>(wide.data()));
-    CFRelease(decoded);
+    if (!string) return std::nullopt;
+    std::u16string wide(size_t(CFStringGetLength(string)), u'\0');
+    CFStringGetCharacters(string, CFRangeMake(0, CFIndex(wide.size())), reinterpret_cast<UniChar*>(wide.data()));
+    CFRelease(string);
     return utf8FromUtf16(wide);
 }
 
@@ -67,11 +67,15 @@ bool isUtf8(std::string_view text) {
 }
 
 std::string utf8FromSystemEncoding(std::string_view text) {
-    return utf8FromEncoding(text, windowsEncodingOfTheUsersLanguage());
+    return decoded(text, windowsEncodingOfTheUsersLanguage()).value_or(std::string{});
 }
 
 std::string utf8FromDosEncoding(std::string_view text) {
-    return utf8FromEncoding(text, kCFStringEncodingDOSLatinUS);
+    return decoded(text, kCFStringEncodingDOSLatinUS).value_or(std::string{});
+}
+
+std::optional<std::string> utf8FromCodePage(std::string_view text, uint32_t codePage) {
+    return decoded(text, CFStringConvertWindowsCodepageToEncoding(codePage));
 }
 
 std::string utf8FromUtf16(std::u16string_view text) {
