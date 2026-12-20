@@ -60,4 +60,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "dts"
+path = "fuzz_targets/dts.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

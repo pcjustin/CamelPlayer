@@ -2,12 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// C ABI of rust/dts_core, which allows no unsafe code. Keep in sync with dts_abi.h.
+// C ABI of the DTS core decoders, rust/dts_core and camel_codecs' own, which allow no unsafe code. Keep in sync with
+// dts_abi.h.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::slice;
 
+use camel_codecs::dts;
 use dts_core::{find_sync, frame_info, DecodeError, Decoder, Speaker};
 
 const DTS_OK: i32 = 0;
@@ -17,8 +19,13 @@ const DTS_E_UNSUPPORTED: i32 = -3;
 const DTS_E_DECODE: i32 = -4;
 const DTS_E_ARG: i32 = -5;
 
+enum Inner {
+    Core(Decoder),
+    Camel(dts::Decoder),
+}
+
 pub struct DtsDecoder {
-    decoder: Decoder,
+    inner: Inner,
     pcm: Vec<f32>,
 }
 
@@ -65,6 +72,18 @@ fn speaker_bit(speaker: Speaker) -> u32 {
     }
 }
 
+fn camel_code_of(error: camel_codecs::Error) -> i32 {
+    if error == dts::NO_SYNC {
+        DTS_E_NO_SYNC
+    } else if error == dts::CUT {
+        DTS_E_TRUNCATED
+    } else if matches!(error, camel_codecs::Error::Unsupported(_)) {
+        DTS_E_UNSUPPORTED
+    } else {
+        DTS_E_DECODE
+    }
+}
+
 unsafe fn bytes_of<'a>(bytes: *const u8, len: usize) -> &'a [u8] {
     if bytes.is_null() || len == 0 {
         &[]
@@ -73,11 +92,16 @@ unsafe fn bytes_of<'a>(bytes: *const u8, len: usize) -> &'a [u8] {
     }
 }
 
+/// CamelPlayer's own decoder if `camel` is not 0, else dts_core.
 #[no_mangle]
-pub extern "C" fn dts_new() -> *mut DtsDecoder {
+pub extern "C" fn dts_new(camel: u32) -> *mut DtsDecoder {
     catch_unwind(|| {
         Box::into_raw(Box::new(DtsDecoder {
-            decoder: Decoder::new(),
+            inner: if camel != 0 {
+                Inner::Camel(dts::Decoder::new())
+            } else {
+                Inner::Core(Decoder::new())
+            },
             pcm: Vec::new(),
         }))
     })
@@ -98,39 +122,83 @@ pub unsafe extern "C" fn dts_free(decoder: *mut DtsDecoder) {
 #[no_mangle]
 pub unsafe extern "C" fn dts_reset(decoder: *mut DtsDecoder) {
     if let Some(d) = decoder.as_mut() {
-        d.decoder.reset();
+        d.reset();
+    }
+}
+
+impl DtsDecoder {
+    fn reset(&mut self) {
+        match &mut self.inner {
+            Inner::Core(d) => d.reset(),
+            Inner::Camel(d) => d.reset(),
+        }
+    }
+
+    fn camel(&self) -> bool {
+        matches!(self.inner, Inner::Camel(_))
     }
 }
 
 /// # Safety
-/// `bytes` points to `len` readable bytes.
+/// `decoder` comes from `dts_new`, or is null; `bytes` points to `len` readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn dts_find_sync(bytes: *const u8, len: usize, start: usize) -> i64 {
+pub unsafe extern "C" fn dts_find_sync(
+    decoder: *const DtsDecoder,
+    bytes: *const u8,
+    len: usize,
+    start: usize,
+) -> i64 {
+    let Some(d) = decoder.as_ref() else {
+        return -1;
+    };
     let input = bytes_of(bytes, len);
-    catch_unwind(|| find_sync(input, start).map_or(-1, |found| found.offset as i64)).unwrap_or(-1)
+    catch_unwind(|| {
+        if d.camel() {
+            dts::find_sync(input, start).map_or(-1, |(offset, _)| offset as i64)
+        } else {
+            find_sync(input, start).map_or(-1, |found| found.offset as i64)
+        }
+    })
+    .unwrap_or(-1)
 }
 
 /// # Safety
-/// `bytes` points to `len` readable bytes and `info` to a writable `DtsFrameInfo`.
+/// `decoder` comes from `dts_new`, or is null; `bytes` points to `len` readable bytes and `info` to a writable
+/// `DtsFrameInfo`.
 #[no_mangle]
 pub unsafe extern "C" fn dts_frame_info(
+    decoder: *const DtsDecoder,
     bytes: *const u8,
     len: usize,
     info: *mut DtsFrameInfo,
 ) -> i32 {
+    let Some(d) = decoder.as_ref() else {
+        return DTS_E_ARG;
+    };
     if info.is_null() {
         return DTS_E_ARG;
     }
     let input = bytes_of(bytes, len);
-    match catch_unwind(|| frame_info(input)) {
-        Ok(Ok(found)) => {
+    let found = catch_unwind(|| {
+        if d.camel() {
+            dts::frame_info(input)
+                .map(|f| (f.container_bytes, f.sample_rate))
+                .map_err(camel_code_of)
+        } else {
+            frame_info(input)
+                .map(|f| (f.container_bytes, f.sample_rate))
+                .map_err(|e| code_of(&e))
+        }
+    });
+    match found {
+        Ok(Ok((container_bytes, sample_rate))) => {
             *info = DtsFrameInfo {
-                container_bytes: found.container_bytes as u32,
-                sample_rate: found.sample_rate,
+                container_bytes: container_bytes as u32,
+                sample_rate,
             };
             DTS_OK
         }
-        Ok(Err(error)) => code_of(&error),
+        Ok(Err(code)) => code,
         Err(_) => DTS_E_DECODE,
     }
 }
@@ -152,22 +220,49 @@ pub unsafe extern "C" fn dts_decode(
         return DTS_E_ARG;
     }
     let input = bytes_of(bytes, len);
-    match catch_unwind(AssertUnwindSafe(|| d.decoder.decode(input))) {
-        Ok(Ok(decoded)) => {
-            d.pcm = decoded.pcm;
+    let decoded = catch_unwind(AssertUnwindSafe(|| match &mut d.inner {
+        Inner::Core(core) => core
+            .decode(input)
+            .map(|f| {
+                let mask = f.speakers.iter().map(|&s| speaker_bit(s)).sum();
+                (
+                    f.pcm,
+                    f.speakers.len() as u32,
+                    f.samples as u32,
+                    f.sample_rate,
+                    mask,
+                )
+            })
+            .map_err(|e| code_of(&e)),
+        Inner::Camel(camel) => camel
+            .decode(input)
+            .map(|f| {
+                (
+                    f.samples,
+                    f.channels,
+                    f.frames,
+                    f.sample_rate,
+                    f.channel_mask,
+                )
+            })
+            .map_err(camel_code_of),
+    }));
+    match decoded {
+        Ok(Ok((samples, channels, frames, sample_rate, channel_mask))) => {
+            d.pcm = samples;
             *pcm = DtsPcm {
                 struct_size: std::mem::size_of::<DtsPcm>() as u32,
                 samples: d.pcm.as_ptr(),
-                channels: decoded.speakers.len() as u32,
-                frames: decoded.samples as u32,
-                sample_rate: decoded.sample_rate,
-                channel_mask: decoded.speakers.iter().map(|&s| speaker_bit(s)).sum(),
+                channels,
+                frames,
+                sample_rate,
+                channel_mask,
             };
             DTS_OK
         }
-        Ok(Err(error)) => code_of(&error),
+        Ok(Err(code)) => code,
         Err(_) => {
-            d.decoder.reset();
+            d.reset();
             DTS_E_DECODE
         }
     }
@@ -193,44 +288,62 @@ mod tests {
     #[test]
     fn a_frame_names_the_speaker_of_each_channel() {
         let frame = &include_bytes!("../../dts_core/tests/fixtures/dts_51_lfe.bin")[..1024];
-        unsafe {
-            let decoder = dts_new();
-            let mut pcm = empty_pcm();
-            assert_eq!(
-                dts_decode(decoder, frame.as_ptr(), frame.len(), &mut pcm),
-                DTS_OK
-            );
-            assert_eq!(pcm.channels, 6);
-            assert_eq!(pcm.channel_mask, 0x3F);
-            pcm.struct_size = 4;
-            assert_eq!(
-                dts_decode(decoder, frame.as_ptr(), frame.len(), &mut pcm),
-                DTS_E_ARG
-            );
-            dts_free(decoder);
+        for camel in [0, 1] {
+            unsafe {
+                let decoder = dts_new(camel);
+                let mut pcm = empty_pcm();
+                assert_eq!(
+                    dts_decode(decoder, frame.as_ptr(), frame.len(), &mut pcm),
+                    DTS_OK
+                );
+                assert_eq!(pcm.channels, 6);
+                assert_eq!(pcm.channel_mask, 0x3F);
+                pcm.struct_size = 4;
+                assert_eq!(
+                    dts_decode(decoder, frame.as_ptr(), frame.len(), &mut pcm),
+                    DTS_E_ARG
+                );
+                let mut info = DtsFrameInfo {
+                    container_bytes: 0,
+                    sample_rate: 0,
+                };
+                assert_eq!(dts_find_sync(decoder, frame.as_ptr(), frame.len(), 0), 0);
+                assert_eq!(
+                    dts_frame_info(decoder, frame.as_ptr(), frame.len(), &mut info),
+                    DTS_OK
+                );
+                assert_eq!((info.container_bytes, info.sample_rate), (1024, 48000));
+                dts_free(decoder);
+            }
         }
     }
 
     #[test]
     fn nonsense_gets_an_error_and_no_decoder_needs_bytes() {
-        unsafe {
-            let decoder = dts_new();
-            let mut pcm = empty_pcm();
-            assert_eq!(dts_decode(decoder, ptr::null(), 0, &mut pcm), DTS_E_NO_SYNC);
-            assert_eq!(
-                dts_decode(ptr::null_mut(), ptr::null(), 0, &mut pcm),
-                DTS_E_ARG
-            );
-            assert_eq!(
-                dts_decode(decoder, ptr::null(), 0, ptr::null_mut()),
-                DTS_E_ARG
-            );
-            assert_eq!(dts_find_sync(ptr::null(), 0, 0), -1);
-            let zeros = [0_u8; 64];
-            assert_eq!(dts_find_sync(zeros.as_ptr(), zeros.len(), 0), -1);
-            dts_reset(decoder);
-            dts_free(decoder);
-            dts_free(ptr::null_mut());
+        for camel in [0, 1] {
+            unsafe {
+                let decoder = dts_new(camel);
+                let mut pcm = empty_pcm();
+                assert_eq!(dts_decode(decoder, ptr::null(), 0, &mut pcm), DTS_E_NO_SYNC);
+                assert_eq!(
+                    dts_decode(ptr::null_mut(), ptr::null(), 0, &mut pcm),
+                    DTS_E_ARG
+                );
+                assert_eq!(
+                    dts_decode(decoder, ptr::null(), 0, ptr::null_mut()),
+                    DTS_E_ARG
+                );
+                assert_eq!(dts_find_sync(decoder, ptr::null(), 0, 0), -1);
+                let zeros = [0_u8; 64];
+                assert_eq!(dts_find_sync(decoder, zeros.as_ptr(), zeros.len(), 0), -1);
+                assert_eq!(
+                    dts_find_sync(ptr::null(), zeros.as_ptr(), zeros.len(), 0),
+                    -1
+                );
+                dts_reset(decoder);
+                dts_free(decoder);
+                dts_free(ptr::null_mut());
+            }
         }
     }
 }

@@ -24,7 +24,8 @@ std::optional<AudioFormat> formatByContent(const std::filesystem::path& path);
 std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits);
 // Opens another DTS-CD file as `words` was opened, for a neighboring track's bytes.
 using WordsOpener = std::function<std::unique_ptr<IDecoder>(const std::filesystem::path&)>;
-// Decodes the DTS bitstream that `words`, a 16-bit stereo WAVE decoder, reads from a DTS-CD file.
-std::unique_ptr<IDecoder> openDtsStage(std::unique_ptr<IDecoder> words, uint32_t lossyBits, WordsOpener openWords);
+// Decodes the DTS bitstream that `words`, a 16-bit stereo WAVE decoder, reads from a DTS-CD file, with CamelPlayer's own
+// DTS decoder if `camel`, else dts_core.
+std::unique_ptr<IDecoder> openDtsStage(std::unique_ptr<IDecoder> words, uint32_t lossyBits, WordsOpener openWords, bool camel);
 
 } // namespace camel::audio
