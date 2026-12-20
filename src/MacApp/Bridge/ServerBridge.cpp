@@ -178,8 +178,17 @@ DoneOutcome ServerBridge::waitIdle() const noexcept {
     });
 }
 
-PictureOutcome ServerBridge::artistPicture(const std::string& name, const server::CancellationToken& token) const noexcept {
-    return guarded(token, [&] { return server_->artistPicture(name, true, token); });
+PictureOutcome ServerBridge::artistPicture(const std::string& name, bool lookUp,
+                                           const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->artistPicture(name, lookUp, token); });
+}
+
+LyricsOutcome ServerBridge::lyrics(const std::string& path) const noexcept {
+    return guarded({}, [&] { return server_->lyrics(path); });
+}
+
+DetailsOutcome ServerBridge::fileDetails(const std::string& path) const noexcept {
+    return guarded({}, [&] { return server_->fileDetails(path); });
 }
 
 PictureOutcome ServerBridge::setArtistPicture(const std::string& name, const std::string& file) const noexcept {
@@ -476,6 +485,10 @@ std::string formatLabel(const server::LibraryAlbumFormat& format) {
     const bool named = audio::formatFromId(format.format, known);
     const auto text = ui::formatText(named ? std::optional(known) : std::nullopt, format.sampleRate, format.bitsPerSample);
     return utf8Of(std::filesystem::path(text));
+}
+
+std::string playingFormat(audio::AudioFormat format, const audio::SourceInfo& source, Kbps kbps) {
+    return utf8Of(std::filesystem::path(ui::nowPlayingFormat(format, source, kbps)));
 }
 
 std::string dataFolder() {

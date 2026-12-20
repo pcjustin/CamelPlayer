@@ -104,6 +104,8 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(WindowKey.of(space, editing: false, controlFocused: false), .playPause)
         XCTAssertEqual(WindowKey.of(space, editing: true, controlFocused: false), .pass)
         XCTAssertEqual(WindowKey.of(space, editing: false, controlFocused: true), .pass)
+        XCTAssertEqual(WindowKey.of(try key(53, "\u{1B}"), editing: false, controlFocused: true), .escape)
+        XCTAssertEqual(WindowKey.of(try key(53, "\u{1B}"), editing: true, controlFocused: false), .pass, "the search field has it")
         XCTAssertEqual(WindowKey.of(right, editing: true, controlFocused: false), .toText)
         XCTAssertEqual(WindowKey.of(right, editing: false, controlFocused: false), .pass, "the menu has it")
     }

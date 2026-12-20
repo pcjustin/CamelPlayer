@@ -16,6 +16,7 @@
 #include "ControlPoint/AccentShades.h"
 #include "ControlPoint/DitherDepth.h"
 #include "ControlPoint/GroupRows.h"
+#include "ControlPoint/NowPlaying.h"
 #include "ControlPoint/QueueUndo.h"
 #include "MacApp/Bridge/SettingsBridge.h"
 #include "Server/Api/ServerApi.h"
@@ -51,6 +52,8 @@ using CreditsOutcome = Outcome<std::vector<std::vector<server::LibraryNamePart>>
 using AlbumOutcome = Outcome<server::LibraryAlbumDetail>;
 using ArtistOutcome = Outcome<server::LibraryArtistPage>;
 using PictureOutcome = Outcome<server::ArtistPicture>;
+using LyricsOutcome = Outcome<server::Lyrics>;
+using DetailsOutcome = Outcome<server::FileDetails>;
 using MergeOutcome = Outcome<std::vector<server::LibraryAlbumInFolder>>;
 using PlaylistsOutcome = Outcome<std::vector<server::PlaylistSummary>>;
 using PreviewOutcome = Outcome<server::SelectionPreview>;
@@ -79,6 +82,7 @@ struct AlbumFixes {
 };
 using FixesOutcome = Outcome<AlbumFixes>;
 
+using Kbps = std::optional<uint32_t>;
 using Revision = std::optional<uint64_t>;
 using GroupFilter = std::optional<server::LibraryGroupFilter>;
 
@@ -124,7 +128,10 @@ public:
     // Once every command before it was carried out.
     DoneOutcome waitIdle() const noexcept;
 
-    PictureOutcome artistPicture(const std::string& name, const server::CancellationToken& token) const noexcept;
+    // `lookUp` searches for one not found yet, also online where allowed.
+    PictureOutcome artistPicture(const std::string& name, bool lookUp, const server::CancellationToken& token) const noexcept;
+    LyricsOutcome lyrics(const std::string& path) const noexcept;
+    DetailsOutcome fileDetails(const std::string& path) const noexcept;
     PictureOutcome setArtistPicture(const std::string& name, const std::string& file) const noexcept;
     PictureOutcome removeArtistPicture(const std::string& name) const noexcept;
     PictureOutcome chooseArtist(const std::string& name, const std::string& mbid,
@@ -214,6 +221,8 @@ inline std::string backendText(Backend backend) {
 inline std::string formatText(audio::AudioFormat format) {
     return audio::formatName(format);
 }
+// "FLAC · 24-bit / 96 kHz"; a lossy format with its bitrate in place of its depth, once known.
+std::string playingFormat(audio::AudioFormat format, const audio::SourceInfo& source, Kbps kbps);
 inline std::string decoderText(audio::DecoderKind decoder) {
     return audio::decoderName(decoder);
 }

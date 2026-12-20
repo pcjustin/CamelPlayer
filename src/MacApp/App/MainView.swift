@@ -14,7 +14,9 @@ struct MainView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TitleBar(model: model, chosen: $chosen).background(TitleBarHeight(height: Self.titleBar))
+            if model.nowPlaying != .FullScreen {
+                TitleBar(model: model, chosen: $chosen).background(TitleBarHeight(height: Self.titleBar))
+            }
             if !model.movingTo.isEmpty {
                 InfoBar(title: model.words("Move_Progress"), message: model.movingTo, closeName: "", kind: .told, closable: false) {}
             }
@@ -36,10 +38,23 @@ struct MainView: View {
                 page
                 if queueOpen { QueuePanel(model: model) { queueOpen = false } }
             }
+            .disabled(model.nowPlaying != .Closed).accessibilityHidden(model.nowPlaying != .Closed)
+            .overlay {
+                if model.nowPlaying != .Closed {
+                    NowPlayingView(model: model) {
+                        model.showNowPlaying(.Closed)
+                        queueOpen = true
+                    }
+                }
+            }
             .onGeometryChange(for: Bool.self) { $0.size.width < 1200 } action: { narrow = $0 }
             // The page keeps its room beside the queue.
             .onChange(of: queueOpen && narrow, initial: true) { was, compact in if was != compact || compact { model.paneOpen = !compact } }
             PlaybackBar(model: model, queueOpen: $queueOpen)
+        }
+        .onContinuousHover { if case .active = $0, model.nowPlaying == .FullScreen { model.stirs += 1 } }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) {
+            if $0.object as? NSWindow === model.window, model.nowPlaying == .FullScreen { model.nowPlaying = .Open }
         }
         .overlay(alignment: .top) {
             if !model.suggestions.isEmpty {
@@ -127,7 +142,7 @@ private struct TitleBar: View {
     var body: some View {
         ZStack {
             HStack(spacing: 4) {
-                if model.trail.canGoBack {
+                if model.canGoBack {
                     button(.arrowLeft, model.words("Mac_Back")) { model.goBack() }
                 }
                 button(.textAlignJustify, model.words("Mac_Sidebar")) { model.paneOpen.toggle() }

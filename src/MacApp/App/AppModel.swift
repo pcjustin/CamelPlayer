@@ -58,6 +58,10 @@ final class AppModel {
     /// The columns as a divider being dragged has them.
     var dragged: Columns?
     var paneOpen = true
+    /// Set through showNowPlaying, which has the window follow.
+    var nowPlaying = ui.NowPlayingState.Closed
+    /// Raised as the pointer moves or a key is pressed in the full screen.
+    var stirs = 0
     var smartOpen = false
     var guideShown = false
     /// The card of the settings window to show as it opens.
@@ -298,11 +302,13 @@ final class AppModel {
     // MARK: Pages
 
     func choose(_ page: Page) {
+        showNowPlaying(.Closed)
         position.restore = 0
         trail.choose(page)
     }
 
     func open(_ page: Page) {
+        showNowPlaying(.Closed)
         guard page != trail.page else { return }
         let offset = position.offset()
         position.restore = 0
@@ -311,7 +317,9 @@ final class AppModel {
 
     func open(_ name: String, composer: Bool = false) { open(.person(Person(name: name, composer: composer))) }
 
-    func goBack() { position.restore = trail.goBack() }
+    var canGoBack: Bool { nowPlaying != .Closed || trail.canGoBack }
+
+    func goBack() { if !leaveNowPlaying() { position.restore = trail.goBack() } }
 
     /// Waits for the commands sent, then has the page shown read itself again.
     func reload() async {
