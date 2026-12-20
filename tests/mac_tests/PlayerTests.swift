@@ -192,6 +192,17 @@ final class PlayerTests: XCTestCase {
         XCTAssertEqual(HealthPage.numbers([(1, 3), (2, 7)]), "1-3, 2-7")
     }
 
+    func testTheFolderTreesLines() {
+        func folder(_ id: Int64, _ depth: Int) -> Row { Row(id: id, folder: true, depth: depth) }
+        let rows = [folder(1, 0), folder(2, 1), Row(id: 7, depth: 2), Row(id: 8, depth: 1), folder(3, 0)]
+        XCTAssertEqual(FolderTree.below(0, in: rows), 1..<4)
+        XCTAssertEqual(FolderTree.below(1, in: rows), 2..<3)
+        XCTAssertEqual(FolderTree.below(4, in: rows), 5..<5)
+        XCTAssertEqual(FolderTree.parent(2, in: rows), 1)
+        XCTAssertEqual(FolderTree.parent(3, in: rows), 0)
+        XCTAssertNil(FolderTree.parent(4, in: rows))
+    }
+
     func testAWaveformsBarsAreTheirLoudestPeaks() {
         XCTAssertEqual(Waveform.bars([1, 9, 3, 4], 2), [9, 4])
         XCTAssertEqual(Waveform.bars([1, 9], 4), [1, 1, 9, 9])

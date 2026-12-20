@@ -54,6 +54,9 @@ using ArtistOutcome = Outcome<server::LibraryArtistPage>;
 using PictureOutcome = Outcome<server::ArtistPicture>;
 using LyricsOutcome = Outcome<server::Lyrics>;
 using HealthOutcome = Outcome<server::LibraryHealth>;
+using FolderOutcome = Outcome<server::LibraryFolderListing>;
+using TrackListOutcome = Outcome<std::vector<server::LibraryTrackRow>>;
+using IdsOutcome = Outcome<std::vector<int64_t>>;
 using TextsOutcome = Outcome<std::vector<std::string>>;
 using StatisticsOutcome = Outcome<server::PlayStatistics>;
 using DetailsOutcome = Outcome<server::FileDetails>;
@@ -87,6 +90,7 @@ using FixesOutcome = Outcome<AlbumFixes>;
 
 using Kbps = std::optional<uint32_t>;
 using Revision = std::optional<uint64_t>;
+using FolderId = std::optional<int64_t>;
 using GroupFilter = std::optional<server::LibraryGroupFilter>;
 
 // Copies share one Server. Every call may come from any thread; the library's wait on the disk.
@@ -129,6 +133,11 @@ public:
     AlbumOutcome album(int64_t album, const server::CancellationToken& token) const noexcept;
     ArtistOutcome artist(const server::LibraryGroupFilter& artist, const server::CancellationToken& token) const noexcept;
     TextsOutcome albumTrackPaths(const Ids& albums, const server::CancellationToken& token) const noexcept;
+    // No folder: the library folders.
+    FolderOutcome browseFolder(FolderId folder, const server::CancellationToken& token) const noexcept;
+    TrackListOutcome folderTracks(int64_t folder, const server::CancellationToken& token) const noexcept;
+    TrackListOutcome folderTracksFrom(int64_t track, const server::CancellationToken& token) const noexcept;
+    IdsOutcome fileFolders(int64_t file) const noexcept;
     HealthOutcome libraryHealth(const server::CancellationToken& token) const noexcept;
     DoneOutcome hideDuplicates(int64_t keep, const Ids& hide) const noexcept;
     DoneOutcome showDuplicates(const Ids& tracks) const noexcept;
@@ -175,7 +184,7 @@ public:
     // What goes with the folder when it is removed.
     ContentsOutcome rootContents(int64_t root) const noexcept;
     DoneOutcome setOneAtATime(int64_t root, bool oneAtATime) const noexcept;
-    ScanStartOutcome scanNow() const noexcept;
+    ScanStartOutcome scanNow(FolderId folder) const noexcept;
     ScanOutcome scanProgress() const noexcept;
     LoudnessOutcome loudnessProgress() const noexcept;
     DoneOutcome rereadLibrary() const noexcept;
@@ -218,6 +227,8 @@ inline std::vector<audio::DspNode> dspOrder(const server::SettingsDto& settings)
     return {settings.dspOrder.begin(), settings.dspOrder.end()};
 }
 EntryIds entryIds(const server::QueueEntries& entries);
+// Whether the queue holds these library files and no others, those autoplay added aside.
+bool holds(const server::QueueEntries& entries, const Ids& files);
 // The place of the entry in the queue; -1 when it is not there.
 int64_t placeOf(const server::QueueEntries& entries, uint64_t entry);
 // Swift does not see a class's static constexpr double.

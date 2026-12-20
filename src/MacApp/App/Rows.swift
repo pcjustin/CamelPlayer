@@ -32,6 +32,13 @@ struct Row: Equatable, Sendable {
     var current = false
     var automatic = false
     var credit: [CreditPart] = []
+    /// A folder, by its `id`.
+    var folder = false
+    /// Of a track under its title.
+    var fileName = ""
+    /// Of the folder tree: how far below the library folders, and whether the folder is open.
+    var depth = 0
+    var expanded = false
 }
 
 /// What plays now, which the lists mark.
@@ -40,6 +47,8 @@ struct Playing: Equatable {
     var album: Int64 = 0
     var paused = false
     var albumTitle = ""
+    /// From its library folder down to its own, once read.
+    var folders: [Int64] = []
 }
 
 /// m:ss or h:mm:ss
@@ -151,6 +160,8 @@ final class RowStore {
     private(set) var loaded = false
     /// As PagedRows tells it.
     @ObservationIgnored var arrived: ((Range<Int>?) -> Void)?
+    /// Rows that took the place of others: where, and how many.
+    @ObservationIgnored var spliced: ((Range<Int>, Int) -> Void)?
     @ObservationIgnored private var fixed: [Row] = []
     @ObservationIgnored private var make: ((Int) -> Row)?
     @ObservationIgnored private let paged: PagedRows<Row>?
@@ -190,6 +201,12 @@ final class RowStore {
             (fixed, total) = (newValue, newValue.count)
             arrived?(nil)
         }
+    }
+
+    func splice(_ range: Range<Int>, _ rows: [Row]) {
+        fixed.replaceSubrange(range, with: rows)
+        total = fixed.count
+        spliced?(range, rows.count)
     }
 
     /// Shows `total` rows, each made as it is asked for; `same` when they are those shown, perhaps marked otherwise.

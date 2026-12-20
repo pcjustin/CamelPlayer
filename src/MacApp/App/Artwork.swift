@@ -10,6 +10,7 @@ import CamelServer
 final class Artwork {
     enum Source: Hashable {
         case album(Int64)
+        case folder(Int64)
         case artist(String)
         /// The file's own picture, or its album's cover.
         case track(String)
@@ -36,6 +37,7 @@ final class Artwork {
         var request = Server.ArtworkRequest()
         switch source {
         case .album(let id): (request.kind, request.id) = (.Album, id)
+        case .folder(let id): (request.kind, request.id) = (.Folder, id)
         case .artist(let name): (request.kind, request.name) = (.Artist, std.string(name))
         case .track(let path): (request.kind, request.path) = (.Track, std.string(path))
         case .cover(let path): (request.kind, request.path, request.pixels) = (.Track, std.string(path), 1024)
@@ -58,6 +60,7 @@ final class Artwork {
     private func key(_ source: Source) -> NSString {
         switch source {
         case .album(let id): "album:\(id)" as NSString
+        case .folder(let id): "folder:\(id)" as NSString
         case .artist(let name): "artist:\(name)" as NSString
         case .track(let path): "track:\(path)" as NSString
         case .cover(let path): "cover:\(path)" as NSString
