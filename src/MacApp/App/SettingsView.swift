@@ -7,10 +7,10 @@ import SwiftUI
 
 /// The settings window's cards, in the Windows page's order.
 enum SettingsSection: String, CaseIterable {
-    case library, outputs, playback, volume, crossfade, dsp, status, decoders, interface, hotkeys, reset, about
+    case library, outputs, playback, volume, crossfade, dsp, status, decoders, interface, hotkeys, computers, reset, about
 
     /// The links over the cards; the one for DSP opens the three cards from the volume's on.
-    static let linked: [SettingsSection] = [.library, .outputs, .playback, .volume, .status, .decoders, .interface, .hotkeys, .reset, .about]
+    static let linked: [SettingsSection] = [.library, .outputs, .playback, .volume, .status, .decoders, .interface, .hotkeys, .computers, .reset, .about]
 
     var icon: Icon {
         switch self {
@@ -24,6 +24,7 @@ enum SettingsSection: String, CaseIterable {
         case .decoders: .options
         case .interface: .paintBrush
         case .hotkeys: .keyboard
+        case .computers: .desktop
         case .reset: .arrowClockwise
         case .about: .info
         }
@@ -41,6 +42,7 @@ enum SettingsSection: String, CaseIterable {
         case .decoders: "Settings_Decoders.Text"
         case .interface: "Settings_Interface.Text"
         case .hotkeys: "Settings_Hotkeys.Text"
+        case .computers: "Settings_Computers.Text"
         case .reset: "Reset_Title.Text"
         case .about: "Settings_About.Text"
         }
@@ -179,6 +181,7 @@ private struct SettingsCard: View {
         case .decoders: DecoderSettings(model: model)
         case .interface: InterfaceSettings(model: model, progress: progress)
         case .hotkeys: HotkeySettings(model: model)
+        case .computers: ComputersSettings(model: model)
         case .reset: ResetSettings(model: model)
         case .about: AboutSettings(model: model)
         }

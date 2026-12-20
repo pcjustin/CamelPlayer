@@ -220,7 +220,7 @@ struct InfoBar: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             marks.icon.text(size: 16).foregroundStyle(look.color(marks.color)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(TextStyle.bodyStrong.font)
+                if !title.isEmpty { Text(title).font(TextStyle.bodyStrong.font) }
                 if !message.isEmpty { Text(message).font(TextStyle.body.font).textSelection(.enabled) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

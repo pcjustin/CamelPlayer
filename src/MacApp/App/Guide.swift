@@ -5,18 +5,21 @@
 import CamelServer
 import SwiftUI
 
-/// The first-run guide: the look, the music folders and the output. Its first step takes the computer's role with MAC-R30.
+/// The first-run guide: this Mac's role, who may control it, the look, the music folders and the output.
 struct GuideView: View {
     let model: AppModel
     @Environment(\.look) private var look
     @State private var step = Step.welcome
     @State private var backend = camel.Backend.CoreAudio
     @State private var device = ""
-    @State private var choosing = false
+    @State private var controls = false
+    @State private var allows = false
 
     private enum Step: Int, CaseIterable {
-        case welcome, theme, folders, output, done
-        var title: String { ["Guide_WelcomeTitle", "Guide_ThemeTitle", "Guide_FoldersTitle", "Guide_OutputTitle", "Guide_DoneTitle"][rawValue] }
+        case welcome, control, theme, folders, output, done
+        var title: String {
+            ["Guide_WelcomeTitle", "Guide_ControlTitle", "Guide_ThemeTitle", "Guide_FoldersTitle", "Guide_OutputTitle", "Guide_DoneTitle"][rawValue]
+        }
     }
 
     var body: some View {
@@ -51,6 +54,7 @@ struct GuideView: View {
         .font(TextStyle.body.font)
         .foregroundStyle(look.color(.textFillColorPrimary))
         .onAppear {
+            allows = model.settings.allowControl
             backend = model.settings.backend
             device = saved(backend)
         }
@@ -61,17 +65,20 @@ struct GuideView: View {
     @ViewBuilder private var content: some View {
         let words = model.words
         switch step {
-        case .welcome: Text(words("Guide_Welcome"))
+        case .welcome:
+            Text(words("Guide_Welcome"))
+            Text(words("Guide_Role")).accessibilityHidden(true)
+            either("Guide_Role", $controls, "Guide_RolePlay", "Guide_RoleControl")
+            Text(words("Guide_RoleNote"))
+        case .control:
+            Text(words("Guide_Control"))
+            either("Guide_Control", $allows, "Guide_ControlNo", "Guide_ControlYes")
         case .theme:
             Text(words("Guide_Theme"))
             ThemePicker(model: model).pickerStyle(.radioGroup).labelsHidden()
         case .folders:
             Text(words("Guide_Folders"))
-            Button(words("Settings_AddFolder.Content")) { choosing = true }
-                .buttonStyle(FilledButtonStyle(accent: true))
-                .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder], allowsMultipleSelection: true) { chosen in
-                    if case .success(let folders) = chosen { Task { await model.addFolders(folders) } }
-                }
+            AddFolderButton(model: model)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(model.roots.map { (id: $0.id, name: String($0.name), location: String($0.location)) }, id: \.id) { root in
@@ -108,6 +115,14 @@ struct GuideView: View {
         }
     }
 
+    private func either(_ key: String, _ on: Binding<Bool>, _ no: String, _ yes: String) -> some View {
+        Picker(model.words(key), selection: on) {
+            Text(model.words(no)).tag(false)
+            Text(model.words(yes)).tag(true)
+        }
+        .pickerStyle(.radioGroup).labelsHidden()
+    }
+
     private func labelled(_ key: String, @ViewBuilder _ control: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(model.words(key))
@@ -136,12 +151,17 @@ struct GuideView: View {
     }
 
     private func forward() {
+        if step == .welcome, controls {
+            model.afterGuide = { [model] in model.pairing = PairAsk() }
+            return finish()
+        }
         guard step == .done else {
             step = Step(rawValue: step.rawValue + 1)!
             return
         }
         // A network output with nothing chosen keeps the output in use.
         if listed.contains(where: { $0.id == device }) || backend == .CoreAudio && device.isEmpty { model.chooseOutput(backend, device) }
+        if allows, !model.settings.allowControl { model.afterGuide = { [model] in Task { await model.allowControl() } } }
         finish()
     }
 

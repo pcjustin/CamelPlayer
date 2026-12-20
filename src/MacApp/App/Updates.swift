@@ -156,7 +156,7 @@ final class Updates {
     /// repair it.
     private func restart(_ release: Server.update.Release, _ files: Server.update.Prepared) async {
         let version = String(release.version), repair = version == appVersion
-        if !model.zonesPlaying.isEmpty {
+        if !model.zonesStopping.isEmpty {
             guard await Dialog.ask(words(repair ? "Repair_ConfirmTitle" : "Update_ConfirmTitle"),
                                    repair ? words("Repair_ConfirmText") : words("Update_ConfirmText", version),
                                    primary: words(repair ? "Repair_ConfirmPrimary" : "Update_ConfirmPrimary"),

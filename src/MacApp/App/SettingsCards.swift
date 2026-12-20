@@ -15,7 +15,6 @@ struct LibrarySettings: View {
     let model: AppModel
     let progress: SettingsProgress
     @State private var chosen: Int64?
-    @State private var adding = false
     @Environment(\.look) private var look
 
     var body: some View {
@@ -36,7 +35,7 @@ struct LibrarySettings: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(words("Settings_Library.Text"))
         }
-        if let root = model.roots.first(where: { $0.id == chosen }) {
+        if model.serves("oneAtATime"), let root = model.roots.first(where: { $0.id == chosen }) {
             Switch(name: words("Settings_OneAtATime.Header"),
                    text: words(root.oneAtATime ? "Settings_OneAtATime.OnContent" : "Settings_OneAtATime.OffContent"),
                    on: Binding { root.oneAtATime } set: { on in
@@ -71,10 +70,7 @@ struct LibrarySettings: View {
         .disabled(anyTime)
         Note(words("Settings_AnalysisNote.Text"))
         HStack(spacing: 8) {
-            Button(words("Settings_AddFolder.Content")) { adding = true }.buttonStyle(FilledButtonStyle(accent: true))
-                .fileImporter(isPresented: $adding, allowedContentTypes: [.folder], allowsMultipleSelection: true) { chosen in
-                    if case .success(let folders) = chosen { Task { await model.addFolders(folders) } }
-                }
+            AddFolderButton(model: model)
             Button(words("Settings_RemoveFolder.Content")) {
                 if let root = model.roots.first(where: { $0.id == chosen }) { Task { await model.askRemove(root) } }
             }
@@ -88,7 +84,7 @@ struct LibrarySettings: View {
             .disabled(progress.scan.scans > 0)
         }
         .buttonStyle(FilledButtonStyle())
-        files
+        if model.serves("fileCheck") { files }
     }
 
     private func line(_ root: Server.LibraryRootInfo) -> some View {
@@ -146,7 +142,7 @@ struct LibrarySettings: View {
                                 NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
                             }
                             .buttonStyle(FilledButtonStyle())
-                            .accessibilityLabel("\(words("FileDetails_OpenFolder")), \(path)")
+                            .accessibilityLabel("\(words("FileDetails_OpenFolder")), \(path)").disabled(model.elsewhere)
                         }
                         .padding(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                     }
@@ -279,7 +275,7 @@ struct VolumeSettings: View {
         default:
             // A device without a level of its own has none to offer.
             let own = model.shown.playback.playerVolume.value != nil || settings.volume.mode == .Player
-            return [fixed, software] + (own ? [(.Player, words("Mac_VolumeDevice"))] : [])
+            return [fixed, software] + (own ? [(.Player, words("Volume_ModeDevice"))] : [])
         }
     }
 
@@ -412,7 +408,7 @@ struct DspSettings: View {
 
     private func summarize() async {
         let asked = Handed(value: model.settings), rate = rate
-        let found = await Task.detached { Handed(value: Bridge.dspSummary(asked.value, rate)) }.value.value
+        guard let found = await model.link?.dspSummary(asked, rate).value else { return }
         if !Task.isCancelled { summary = model.words(String(found.key), String(format: "%.1f", found.attenuationDb)) }
     }
 }
@@ -510,7 +506,7 @@ struct InterfaceSettings: View {
         accent
         Choice(name: words("Settings_CloseAction.Header"), value: model.setting(\.closeAction) { $0.closeAction = $1 },
                choices: [(camel.CloseAction.Tray, words("Close_Tray")), (.Exit, words("Close_Exit"))])
-        LoginSettings(words: words)
+        LoginSettings(words: words, asked: model.settings.startWithWindowsAsked)
         Switch(name: words("Settings_AutoUpdate.Header"), text: words("Settings_AutoUpdate.OnContent"),
                on: model.setting(\.checkUpdates) { $0.checkUpdates = $1 })
         Switch(name: words("Settings_ArtistPictures.Header"), text: words("Settings_ArtistPictures.OnContent"),
@@ -728,7 +724,7 @@ extension AppModel {
         let version = appVersion
         do {
             _ = try await link?.read { bridge, _ in bridge.writeDiagnostics(std.string(file), paths, std.string(version)) }
-            return (true, file)
+            return (true, elsewhere ? "\(file)\n\(Bridge.ownDiagnostics(std.string(file)))" : file)
         } catch {
             Bridge.logLine(std.string("diagnostic bundle: \(error)"))
             return (false, file)

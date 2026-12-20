@@ -97,8 +97,9 @@ private struct FileDetailsView: View {
                 if FileManager.default.fileExists(atPath: path) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
                 else { NSWorkspace.shared.open(file.deletingLastPathComponent()) }
             } label: { IconLabel(icon: .folderOpen, text: words("FileDetails_OpenFolder")) }
-                .buttonStyle(FilledButtonStyle()).disabled(!details.folderPresent)
+                .buttonStyle(FilledButtonStyle()).disabled(!details.folderPresent || model.elsewhere)
         }
+        if model.elsewhere { Note(words("FileDetails_OnServer", String(model.settings.controlled.name))) }
         if details.problem != .None {
             InfoBar(title: details.problem == .Missing ? words("FileDetails_Missing") : words("FileDetails_Unreadable", String(details.reason)),
                     message: "", closeName: "", closable: false) {}

@@ -24,6 +24,12 @@ struct MainView: View {
                 InfoBar(title: model.words("Recovery_Title"), message: model.recovery,
                         closeName: model.words("Error_LibraryClose"), close: model.closeRecovery)
             }
+            if let lost = model.computers.lost {
+                InfoBar(title: lost.title, message: lost.text, closeName: "", closable: false) {}
+            }
+            if let said = model.computers.said {
+                InfoBar(title: "", message: said, closeName: model.words("Error_LibraryClose"), kind: .told) { model.computers.said = nil }
+            }
             if let line = model.updates.line {
                 InfoBar(title: line.title, message: line.message, closeName: model.words("Error_LibraryClose"), kind: line.kind,
                         percent: line.percent, actions: line.actions, closable: line.closable, close: model.updates.close)
@@ -77,15 +83,25 @@ struct MainView: View {
         .foregroundStyle(model.look.color(.textFillColorPrimary))
         .tint(model.look.color(.accentFillColorDefault))
         .environment(\.look, model.look)
+        .navigationTitle(model.title)
         .sheet(isPresented: Bindable(model).guideShown) {
-            GuideView(model: model).environment(\.look, model.look)
-        }
+            let after = model.afterGuide
+            model.afterGuide = nil
+            after?()
+        } content: { GuideView(model: model).environment(\.look, model.look) }
+        .pairs(model, Bindable(model).pairing)
         // What is connected, beside the outputs remembered.
         .onChange(of: model.opening, initial: true) { if model.opening == .open { model.submit(.RefreshDevices) } }
         .sheet(item: Bindable(model).grouping) { GroupSheet(model: model, zone: $0.id).environment(\.look, model.look) }
         .sheet(item: Bindable(model).merging) { MergeSheet(model: model, merging: $0).environment(\.look, model.look) }
         .alert(failure.title, isPresented: .constant(failure.shown)) {
             if failure.retry { Button(model.words("Error_LibraryRetry")) { Task { await model.open() } } }
+            if failure.control {
+                Button(model.words("Control_PlayHere")) { Task { await model.startOver() } }
+                ForEach(model.computers.others.map(Handed.init), id: \.value.announced.id) { found in
+                    Button(model.words("Control_ControlFound", String(found.value.announced.name))) { Task { await model.startOver(found.value) } }
+                }
+            }
             Button(model.words("Error_LibraryClose"), role: .cancel) { NSApp.terminate(nil) }
         } message: {
             Text(failure.text)
@@ -116,18 +132,25 @@ struct MainView: View {
             .clipShape(corner)
     }
 
-    private var failure: (shown: Bool, title: String, text: String, retry: Bool) {
-        guard case .failed(let fault) = model.opening else { return (false, "", "", false) }
-        let words = model.words
+    private var failure: (shown: Bool, title: String, text: String, retry: Bool, control: Bool) {
+        guard case .failed(let fault) = model.opening else { return (false, "", "", false, false) }
+        let words = model.words, sought = model.computers.sought
         return switch fault {
         case .libraryBusy(let detail):
-            (true, words("Error_LibraryUnavailableTitle"), words("Error_LibraryUnavailable", detail), true)
+            (true, words("Error_LibraryUnavailableTitle"), words("Error_LibraryUnavailable", detail), true, false)
         case .settingsBusy(let detail):
-            (true, words("Error_SettingsUnavailableTitle"), words("Error_SettingsUnavailable", detail), true)
-        case .newer: (true, "CamelPlayer", words("Error_NewerData"), false)
+            (true, words("Error_SettingsUnavailableTitle"), words("Error_SettingsUnavailable", detail), true, false)
+        case .newer: (true, "CamelPlayer", words("Error_NewerData"), false, false)
         case .other(let detail):
-            (true, "CamelPlayer", words("Error_DataFailed", detail, String(Bridge.dataFolder()) + "/logs"), false)
-        case .cancelled, .changed: (false, "", "", false)
+            (true, "CamelPlayer", words("Error_DataFailed", detail, String(Bridge.dataFolder()) + "/logs"), false, false)
+        case .unreached: (true, words("Control_UnreachedTitle", sought), words("Control_UnreachedText"), true, true)
+        case .notPaired: (true, words("Control_NotPairedTitle", sought), words("Control_NotPairedText"), false, true)
+        case .needsCode: (true, words("Control_NeedsCodeTitle", sought), words("Control_NeedsCodeText"), false, true)
+        case .serverTooOld(let theirs):
+            (true, words("Control_ServerTooOldTitle", sought), words("Control_ServerTooOldText", theirs, appVersion), false, true)
+        case .thisTooOld(let theirs):
+            (true, words("Control_ThisTooOldTitle", sought), words("Control_ThisTooOldText", theirs, appVersion), false, true)
+        case .cancelled, .changed: (false, "", "", false, false)
         }
     }
 }
@@ -149,7 +172,7 @@ private struct TitleBar: View {
                 if width >= 1000 { // a narrower window's search field would lie over the name
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 20, height: 20)
                         .padding(.horizontal, 8).accessibilityHidden(true)
-                    Text(verbatim: "CamelPlayer").font(TextStyle.caption.font)
+                    Text(verbatim: model.title).font(TextStyle.caption.font).lineLimit(1)
                 }
                 Spacer()
             }

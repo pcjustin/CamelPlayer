@@ -132,9 +132,9 @@ enum Dialog {
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
 
-    static func tell(_ title: String, _ text: String, close: String) async {
+    static func tell(_ title: String, _ text: String, close: String, accessory: NSView? = nil) async {
         let alert = NSAlert()
-        (alert.messageText, alert.informativeText) = (title, text)
+        (alert.messageText, alert.informativeText, alert.accessoryView) = (title, text, accessory)
         alert.addButton(withTitle: close)
         guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return }
         await alert.beginSheetModal(for: window)

@@ -55,7 +55,7 @@ final class MenuBar: NSObject, NSWindowDelegate {
             MenuEntry(title: words("Tray_Open")) { self.show() }, .separator,
             MenuEntry(title: words(playing ? "Tip_Pause" : "Tip_Play"), enabled: ready) { model.submit(.TogglePause) },
             MenuEntry(title: words("Zone_PauseAll"), enabled: !model.zonesPlaying.isEmpty) { model.submit(.PauseAll) },
-            MenuEntry(title: words("Sleep_Menu.Text"), enabled: ready, children: model.sleepMenu(other: false)), .separator,
+            MenuEntry(title: words("Sleep_Menu.Text"), enabled: ready && model.serves("sleepTimer"), children: model.sleepMenu(other: false)), .separator,
             MenuEntry(title: words("Tray_Exit")) { NSApp.terminate(nil) },
         ]
     }
@@ -104,7 +104,7 @@ final class MenuBar: NSObject, NSWindowDelegate {
         window?.orderOut(nil)
         leaveDock()
         // The music here pauses, unless other computers may control this one: it then plays on, as a Server.
-        let pauses = !model.settings.allowControl
+        let pauses = !model.elsewhere && !model.settings.allowControl
         if pauses, model.shown.playback.state == .Playing { model.submit(.Pause) }
         if !model.settings.trayNoticeShown {
             tell(model.words("Tray_NoticeTitle"), model.words(pauses ? "Tray_NoticeText" : "Tray_NoticePlaysOn"))
@@ -179,6 +179,8 @@ extension AppModel {
 /// CamelPlayer among the Mac's login items.
 struct LoginSettings: View {
     let words: Words
+    /// Allowing control asked whether to open at login.
+    let asked: Bool
     @State private var status = SMAppService.mainApp.status
     @State private var failed = false
 
@@ -196,6 +198,7 @@ struct LoginSettings: View {
             if refused { Note(words("Settings_StartWithWindowsDisabled.Text")) }
             if failed { Note(words("Settings_StartWithWindowsFailed.Text")) }
         }
+        .onChange(of: asked) { status = SMAppService.mainApp.status }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             status = SMAppService.mainApp.status
         }

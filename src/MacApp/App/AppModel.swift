@@ -65,6 +65,10 @@ final class AppModel {
     var stirs = 0
     var smartOpen = false
     var guideShown = false
+    /// What the guide leaves to be done once it has closed.
+    @ObservationIgnored var afterGuide: (() -> Void)?
+    /// The CamelPlayer to control being chosen over the main window.
+    var pairing: PairAsk?
     /// The card of the settings window to show as it opens.
     var settingsAsked: SettingsSection?
     /// The output whose settings are open, or to open with the settings window.
@@ -90,6 +94,7 @@ final class AppModel {
     let hotkeys = Hotkeys()
     let fileDetails = FileDetailsWindow()
     @ObservationIgnored private(set) lazy var updates = Updates(self)
+    @ObservationIgnored private(set) lazy var computers = Computers(self)
     @ObservationIgnored var media: MediaControls?
     /// Brings the window forward, also from the menu bar.
     @ObservationIgnored var showWindow: (() -> Void)?
@@ -121,6 +126,7 @@ final class AppModel {
             artwork.link = link
             link.changed = { [weak self] in self?.take() }
             link.heard = { [weak self] in if let self { alerts.hear($0.playback, words) } }
+            link.updated = { [weak self] in self?.quit() }
             link.tellDiscord(words)
             take()
             following = Task { [weak self] in await self?.follow() }
@@ -132,9 +138,21 @@ final class AppModel {
             guideShown = !settings.firstRunDone && roots.isEmpty
             updates.start()
         } catch {
-            opening = .failed(error as? ServerFault ?? .other(error.localizedDescription))
+            let fault = error as? ServerFault ?? .other(error.localizedDescription)
+            switch fault {
+            case .unreached, .notPaired, .serverTooOld, .thisTooOld:
+                settings = Bridge.ownSettings()
+                computers.sought = String(settings.controlled.name)
+                updateWords()
+                // Another CamelPlayer may be controlled instead.
+                await computers.find()
+            default: break
+            }
+            fail(fault)
         }
     }
+
+    func fail(_ fault: ServerFault) { opening = .failed(fault) }
 
     /// Carries out what the last run left to do with the data, before the Server opens it.
     func settleData() async {
@@ -234,6 +252,7 @@ final class AppModel {
         time.take(snapshot)
         alerts.take(snapshot, words)
         queue.take(snapshot)
+        computers.take(snapshot)
         let now = BarTrack(snapshot)
         if now.artist != self.track.artist { readCredit(now.artist) }
         if now != self.track { self.track = now }
@@ -261,6 +280,7 @@ final class AppModel {
     private func follow() async {
         var asked = ContinuousClock.now
         while !Task.isCancelled, let link {
+            computers.watch()
             if shown.playback.state != .Stopped, NSApp?.occlusionState.contains(.visible) != false { time.take(link.now) }
             if peaks.isEmpty, !peaksOf.isEmpty, settings.waveform.enabled, asked <= .now {
                 asked = .now + .seconds(2)
@@ -352,11 +372,11 @@ final class AppModel {
         roots = found
     }
 
-    func addFolders(_ folders: [URL]) async {
+    func addFolders(_ folders: [String]) async {
         for folder in folders {
             var command = Server.Command()
             command.kind = .AddLibraryRoot
-            command.path = std.string(folder.path(percentEncoded: false))
+            command.path = std.string(folder)
             submit(command)
         }
         // The folders are added beside the Server's command thread, so the list is read until they are there.

@@ -21,12 +21,32 @@
 #include "MacApp/Bridge/SettingsBridge.h"
 #include "Server/Api/ServerApi.h"
 #include "Server/Playback/Outputs.h"
+#include "Server/Remote/Discovery.h"
+
+namespace camel::server {
+class DevicePairing;
+class RemoteAccess;
+class RemoteServer;
+} // namespace camel::server
 
 namespace camel::mac {
 
 // Changed: the library changed since the listing's revision. Newer: a newer CamelPlayer wrote the data. LibraryBusy and
-// SettingsBusy: the file cannot be opened right now, and trying again may do.
-enum class FaultKind : uint8_t { None, Cancelled, Changed, Newer, LibraryBusy, SettingsBusy, Other };
+// SettingsBusy: the file cannot be opened right now, and trying again may do. Unreached to ThisTooOld: the CamelPlayer
+// this Mac controls does not answer, no longer knows this Mac, or shares no API version with it, its own in `detail`.
+enum class FaultKind : uint8_t {
+    None,
+    Cancelled,
+    Changed,
+    Newer,
+    LibraryBusy,
+    SettingsBusy,
+    Unreached,
+    NotPaired,
+    ServerTooOld,
+    ThisTooOld,
+    Other
+};
 
 struct Fault {
     FaultKind kind = FaultKind::None;
@@ -103,17 +123,64 @@ struct ImpulseAbout {
 };
 using ImpulseOutcome = Outcome<ImpulseAbout>;
 
+// A computer that may control this CamelPlayer, or the one it controls.
+struct PairedDevice {
+    std::string id, name;
+    int64_t paired = 0; // ms since 1970
+    bool connected = false;
+    std::string zone; // the one it follows while connected
+    bool own = false; // this Mac, on the CamelPlayer it controls
+};
+using DevicesOutcome = Outcome<std::vector<PairedDevice>>;
+using FoldersOutcome = Outcome<std::vector<server::ServerFolder>>;
+
+// What an update of the CamelPlayer controlled would be; an empty release is none.
+struct ServerUpdate {
+    std::string version, release;
+    bool administrator = false;
+    Texts playing, connected;
+};
+using ServerUpdateOutcome = Outcome<ServerUpdate>;
+
+// How the connection to the CamelPlayer controlled stands; the own Server is always connected.
+enum class LinkState : uint8_t { Connected, Lost, Refused, ServerTooOld, ThisTooOld };
+
 // Copies share one Server. Every call may come from any thread; the library's wait on the disk.
 class ServerBridge {
 public:
-    explicit ServerBridge(std::shared_ptr<server::IServer> server);
+    explicit ServerBridge(std::shared_ptr<server::IServer> server, std::shared_ptr<server::RemoteAccess> access = nullptr);
 
     StampOutcome submit(const server::Command& command) const noexcept;
     server::Snapshot snapshot() const { return server_->snapshot(); }
     // `event` runs on the Server's worker with `context`, and not for one that moves only the position. A null `event`
     // ends it; none runs once this returns.
     void listen(void* context, void (*event)(void* context, const server::Snapshot* snapshot)) const;
-    void shutdown() const { server_->shutdown(); }
+    void shutdown() const;
+
+    // Another computer's CamelPlayer is controlled while false: its files, library and outputs are there.
+    bool filesHere() const { return server_->filesHere(); }
+    bool serves(const std::string& feature) const { return server_->serves(feature); }
+    LinkState linkState() const { return LinkState(server_->link()); }
+    // Of the CamelPlayer controlled, empty for the own one: this Mac's ID there, its version, and its name.
+    std::string ownDevice() const;
+    std::string serverVersion() const;
+    std::string serverName() const;
+    // The addresses other computers reach this one at, as "192.168.1.5:9440, ..."; empty while it is not served, which
+    // is waited for, as it begins a moment after the setting.
+    std::string reach() const;
+    DevicesOutcome pairedDevices() const noexcept;
+    PathOutcome pairingCode() const noexcept;
+    DoneOutcome revokeDevice(const std::string& device) const noexcept;
+    DoneOutcome resetOwner() const noexcept;
+    // This Mac's name on the CamelPlayer controlled: empty once taken, or a free one when another device has it.
+    PathOutcome renameDevice(const std::string& name) const noexcept;
+    // Update Server, from here and to here: `quit` runs on a thread of the Server once the updater waits for this app.
+    ServerUpdateOutcome serverUpdate() const noexcept;
+    DoneOutcome updateServer() const noexcept;
+    void onUpdate(void* context, void (*quit)(void* context)) const;
+    // The folders of the computer that plays: an empty path gives where they begin.
+    FoldersOutcome serverFolders(const std::string& path) const noexcept;
+    DspSummary dspSummary(const server::SettingsDto& settings, uint32_t rate) const;
 
     TrackRowsOutcome trackRows(server::TrackSort sort, bool descending, const GroupFilter& filter, int64_t offset, int64_t limit,
                                Revision revision, const server::CancellationToken& token) const noexcept;
@@ -213,12 +280,34 @@ public:
 
 private:
     std::shared_ptr<server::IServer> server_;
+    std::shared_ptr<server::RemoteAccess> access_; // of the own Server
+    std::shared_ptr<server::RemoteServer> remote_; // server_, while another computer is controlled
+    server::DevicePairing& pairing() const;
     struct Listener;
     std::shared_ptr<Listener> listener_;
 };
 
 using BridgeOutcome = Outcome<ServerBridge>;
+// This Mac's own Server, or the one it controls, as its settings say (docs/Plan.md §17.8).
 BridgeOutcome openServer() noexcept;
+
+// What pairing came to: the CamelPlayer as it names itself, or why it refused, "codeNeeded", "wrongCode", "stopped"
+// (until `until`), "nameTaken" (`suggestion` is free) or "self" for this Mac's own, `device` to be revoked there.
+struct Pairing {
+    ControlledServer server;
+    std::string refused, suggestion, device;
+    int64_t until = 0;
+};
+using PairingOutcome = Outcome<Pairing>;
+// One this Mac paired with before, or that trusts it, needs no code.
+PairingOutcome pairWith(const ControlledServer& target, const std::string& name, const std::string& code) noexcept;
+using FoundOutcome = Outcome<std::vector<server::FoundServer>>;
+// The CamelPlayers on the network, by name, this Mac's own aside; about 1.5 s.
+FoundOutcome findComputers() noexcept;
+std::string computerName();
+// The settings as the file has them, and the role in it, for a start that did not reach the CamelPlayer controlled.
+server::SettingsDto ownSettings();
+DoneOutcome saveRole(Role role, const ControlledServer& controlled) noexcept;
 
 // `settings` with that output in use.
 server::SettingsDto withOutput(const server::SettingsDto& settings, Backend backend, const std::string& id,
@@ -281,6 +370,8 @@ inline Texts initialLabels() {
 // An album's format badge, as "FLAC · 16-bit / 44.1 kHz".
 std::string formatLabel(const server::LibraryAlbumFormat& format);
 std::string dataFolder();
+// Where a Control point's bundle puts this Mac's own part.
+std::string ownDiagnostics(const std::string& file);
 // The program's log and crash reports, kept in the data folder's logs and crashdumps; once, before openServer().
 void startLogs() noexcept;
 void logLine(const std::string& line) noexcept;
