@@ -125,7 +125,7 @@ if(WIN32)
         windowscodecs ws2_32 bcrypt advapi32 ole32 oleaut32 uuid secur32 ncrypt crypt32 shlwapi winhttp)
 else()
     target_link_libraries(Common PUBLIC ICU::uc ICU::data xml2 curl "-framework CoreFoundation" "-framework CoreServices"
-        "-framework ImageIO" "-framework CoreGraphics" "-framework IOKit"
+        "-framework Security" "-framework ImageIO" "-framework CoreGraphics" "-framework IOKit"
         "-framework SystemConfiguration")
 endif()
 
@@ -172,7 +172,8 @@ target_compile_definitions(camelcli PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
 target_link_libraries(camelcli PRIVATE FLAC::FLAC)
 
 if(APPLE)
-    add_library(Bridge STATIC src/MacApp/Bridge/ServerBridge.cpp src/MacApp/Bridge/SettingsBridge.cpp)
+    add_library(Bridge STATIC src/MacApp/Bridge/ServerBridge.cpp src/MacApp/Bridge/SettingsBridge.cpp src/MacApp/Bridge/UpdateBridge.cpp)
+    target_compile_definitions(Bridge PRIVATE CAMEL_VERSION=${CAMEL_VERSION})
     target_link_libraries(Bridge PUBLIC Server)
     camel_output(Bridge Bridge)
 
@@ -210,6 +211,15 @@ if(APPLE)
     target_compile_options(CamelPlayer PRIVATE ${mac_interop})
     target_link_libraries(CamelPlayer PRIVATE Bridge)
 
+    add_executable(Updater src/Updater/mac/Install.cpp src/Updater/mac/main.cpp src/Common/platform/mac/ChildProcess.cpp)
+    set_target_properties(Updater PROPERTIES OUTPUT_NAME CamelUpdater)
+    camel_output(Updater Updater)
+    add_dependencies(CamelPlayer Updater)
+    add_custom_command(TARGET CamelPlayer POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:CamelPlayer>/Helpers"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:Updater>" "$<TARGET_BUNDLE_CONTENT_DIR:CamelPlayer>/Helpers"
+        VERBATIM)
+
     file(GLOB mac_tests CONFIGURE_DEPENDS tests/mac_tests/*.swift)
     list(FILTER app_swift EXCLUDE REGEX "/CamelPlayerApp\\.swift$")
     add_library(BridgeTests MODULE ${mac_tests} ${app_swift} ${mac_swift} "${look}/Tokens.swift" ${mac_resources})
@@ -225,7 +235,8 @@ endif()
 file(GLOB_RECURSE tests_sources CONFIGURE_DEPENDS tests/*.cpp tests/*.c)
 if(APPLE)
     # Of Windows alone: ASIO, WASAPI and Kernel Streaming devices, the taskbar, start-up at sign-in, the WinUI window,
-    # PE hardening and the zip updater's install step.
+    # and PE hardening.
+    list(APPEND tests_sources src/Updater/mac/Install.cpp)
     list(FILTER tests_sources EXCLUDE REGEX "/(AsioCallbacks|OutputBoundary|HardwarePlayback|TaskbarIcon|StartWithWindows|BuildHardening|WindowPlace|ZoneHardware)Test\\.cpp$")
 else()
     list(FILTER tests_sources EXCLUDE REGEX "/mac_tests/")

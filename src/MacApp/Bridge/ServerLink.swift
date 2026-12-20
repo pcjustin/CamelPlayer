@@ -105,7 +105,7 @@ final class ServerLink {
         return try await Self.answer { call(bridge.value, $0) }
     }
 
-    private nonisolated static func answer<Outcome: ServerOutcome>(
+    nonisolated static func answer<Outcome: ServerOutcome>(
         _ call: @escaping @Sendable (Server.CancellationToken) -> Outcome
     ) async throws -> Outcome.Answer {
         let token = Handed(value: Server.CancellationToken())
@@ -242,4 +242,19 @@ extension Bridge.Revision {
     init(from revision: UInt64?) {
         self = revision.map { Bridge.Revision($0) } ?? Bridge.Revision()
     }
+}
+extension Bridge.ReleaseOutcome: ServerOutcome {
+    /// Nothing when there is none.
+    var result: Result<Server.update.Release?, ServerFault> {
+        fault.kind == .None ? .success(value.value) : .failure(ServerFault(fault))
+    }
+}
+extension Bridge.CheckOutcome: ServerOutcome {
+    /// Nothing for a build without a list to check against.
+    var result: Result<Server.update.InstallCheck?, ServerFault> {
+        fault.kind == .None ? .success(value.value) : .failure(ServerFault(fault))
+    }
+}
+extension Bridge.PreparedOutcome: ServerOutcome {
+    var result: Result<Server.update.Prepared, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }

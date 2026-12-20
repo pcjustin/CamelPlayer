@@ -372,6 +372,10 @@ uint32_t camel_dsd_to_pcm_rate_v1(void);
 CamelEngineStatus camel_dsd_to_pcm_process_v1(CamelDsdToPcm* converter, const uint8_t* input, size_t frames, float* output,
                                               size_t capacity, size_t* produced);
 void camel_dsd_to_pcm_destroy_v1(CamelDsdToPcm* converter);
+// A whole signal of `frames` interleaved frames resampled at the very high quality into `output`, which holds `capacity`
+// frames.
+CamelEngineStatus camel_resample_v1(const double* input, size_t frames, uint32_t channels, uint32_t input_rate,
+                                    uint32_t output_rate, double* output, size_t capacity, size_t* produced);
 // A group follower's resampler (docs/Plan.md §5.12): interleaved doubles at a ratio of input to output frames that may
 // change while it plays, reached over `slew_frames` output frames. Null when it cannot be made.
 typedef struct CamelDriftResampler CamelDriftResampler;

@@ -27,8 +27,8 @@
 #include "Server/Remote/RemoteAccess.h"
 #include "Server/Remote/RemoteServer.h"
 #include "Server/Support/Updates.h"
-#include "Server/Support/ZipWriter.h"
 #include "TestUtil.h"
+#include "UpdatePackage.h"
 
 using namespace camel;
 using namespace camel::server;
@@ -180,23 +180,18 @@ protected:
         return *points.back();
     }
 
-    // A release `version` on the fake GitHub, its zip and sums checking out.
+    // A release `version` on the fake GitHub, its package and sums checking out.
     void publish(const std::string& version) {
         const auto base = github.base();
         github.route("/repos/pcjustin/CamelPlayer/releases/latest",
                      R"({"tag_name":"v)" + version + R"(","draft":false,"prerelease":false,"body":"Notes","assets":[)" +
-                         R"({"name":"CamelPlayer-)" + version + R"(-win-x64.zip","browser_download_url":")" + base +
-                         R"(/zip"},{"name":"CamelPlayer-)" + version + R"(-SHA256SUMS.txt","browser_download_url":")" + base +
+                         R"({"name":"CamelPlayer-)" + version + update::kPackage + R"(","browser_download_url":")" + base +
+                         R"(/zip"},{"name":"CamelPlayer-)" + version + update::kSums + R"(","browser_download_url":")" + base +
                          R"(/sums"}]})");
         const auto zipFile = dir / "release.zip";
-        {
-            ZipWriter zip(zipFile);
-            zip.add("CamelPlayer.exe", "new");
-            zip.add("install-manifest.txt", "the list");
-            zip.finish();
-        }
-        github.route("/zip", readText(zipFile));
-        github.route("/sums", update::sha256File(zipFile) + "  CamelPlayer-" + version + "-win-x64.zip\n");
+        github.route("/zip", testutil::makePackage(zipFile, {{testutil::packageEntry(updatefiles::kPlayer), "new"},
+                                                             {testutil::packageEntry(updatefiles::kManifest), "the list"}}));
+        github.route("/sums", update::sha256File(zipFile) + "  CamelPlayer-" + version + update::kPackage + "\n");
     }
 };
 
@@ -282,7 +277,7 @@ TEST_F(ServerUpdateTest, AControlPointHasTheServerFindAndInstallTheRelease) {
     std::lock_guard lock(mutex);
     ASSERT_TRUE(installed);
     EXPECT_EQ(installed->first.version, "0.6.1");
-    EXPECT_EQ(readText(installed->second.files / "CamelPlayer.exe"), "new") << "downloaded and checked on the Server";
+    EXPECT_EQ(readText(installed->second.files / camel::updatefiles::kPlayer), "new") << "downloaded and checked on the Server";
 }
 
 TEST_F(ServerUpdateTest, AServerUpToDateHasNothingToInstall) {

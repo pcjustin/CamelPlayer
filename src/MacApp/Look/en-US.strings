@@ -47,3 +47,7 @@
 "Settings_StartWithWindows.OnContent" = "Open CamelPlayer at login, in the menu bar";
 "Settings_StartWithWindowsFailed.Text" = "macOS did not let CamelPlayer change its login item.";
 "Settings_StartWithWindowsDisabled.Text" = "Turned off in System Settings › General › Login Items & Extensions. Turn it on there to open CamelPlayer at login.";
+"Update_CancelledText" = "Nothing was changed.";
+"Repair_GoneText" = "Download CamelPlayer again from the project’s GitHub Releases page and put it in the place of this one.";
+"Mac_UpdatePlaceTitle" = "CamelPlayer cannot be updated where it is";
+"Mac_UpdatePlaceText" = "It runs from the disk image, or from a folder you may not change. Put CamelPlayer in Applications, or, without an administrator’s account, in the Applications folder of your home folder, and open it there.";

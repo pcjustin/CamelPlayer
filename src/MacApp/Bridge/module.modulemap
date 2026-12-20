@@ -1,5 +1,6 @@
 module CamelServer {
     header "ServerBridge.h"
+    header "UpdateBridge.h"
     requires cplusplus
     export *
 }

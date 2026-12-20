@@ -12,6 +12,7 @@ Every CamelPlayer file that can hold a comment starts with the MPL-2.0 header. F
 
 - `CamelPlayer-<version>-win-x64.zip`: the program, `LICENSE.txt` (MPL-2.0), this guide, `dependencies.json` and the complete `licenses` folder.
 - `CamelPlayer-<version>-win-x64-third-party-source.zip`: the exact upstream source archives and vcpkg port trees (with their patches) of the LGPL and MPL libraries linked into the program, and the Symphonia crates. See [Source access and relinking](#source-access-and-relinking).
+- `CamelPlayer-<version>-macos-arm64.dmg`: the Mac app, with the same files in its `Contents/Resources`. Its libraries are built from the same versions, sources and patches, so the third-party source zip is the Mac's as well.
 - CamelPlayer's own source is the repository at the release tag; GitHub's archive of the tag supplies it.
 
 ## Native libraries

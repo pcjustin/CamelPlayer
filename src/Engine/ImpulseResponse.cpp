@@ -5,7 +5,6 @@
 #include "Engine/ImpulseResponse.h"
 
 #include <sndfile.h>
-#include <soxr.h>
 
 #include <algorithm>
 #include <cmath>
@@ -152,7 +151,7 @@ void writeCache(const std::filesystem::path& file, const Wav& wav, uint32_t sour
     std::filesystem::rename(temporary, file, error);
 }
 
-// `wav` at `rate` through soxr. Silence around the response gives the resampler's ringing room before the first tap
+// `wav` at `rate` through libsoxr. Silence around the response gives the resampler's ringing room before the first tap
 // and after the last, and is trimmed back to where the result reaches -140 dB of its peak, so a response that starts
 // at once keeps its level. An impulse response keeps its gain, so its taps scale with the rate change.
 Wav resample(const Wav& wav, uint32_t rate) {
@@ -163,12 +162,9 @@ Wav resample(const Wav& wav, uint32_t rate) {
     const size_t inputFrames = padded.size() / wav.channels;
     const size_t capacity = size_t(std::ceil(double(inputFrames) * ratio)) + 1;
     std::vector<double> out(capacity * wav.channels);
-    const soxr_io_spec_t io = soxr_io_spec(SOXR_FLOAT64_I, SOXR_FLOAT64_I);
-    const soxr_quality_spec_t quality = soxr_quality_spec(SOXR_VHQ, 0);
     size_t done = 0;
-    if (const soxr_error_t error = soxr_oneshot(wav.rate, rate, wav.channels, padded.data(), inputFrames, nullptr, out.data(),
-                                                capacity, &done, &io, &quality, nullptr))
-        throw ImpulseError(ImpulseProblem::Unreadable, std::string("cannot convert the rate: ") + error);
+    if (camel_resample_v1(padded.data(), inputFrames, wav.channels, wav.rate, rate, out.data(), capacity, &done) != CAMEL_ENGINE_OK)
+        throw ImpulseError(ImpulseProblem::Unreadable, "cannot convert the rate");
     out.resize(done * wav.channels);
     double peak = 0.0;
     for (const double v : out) peak = std::max(peak, std::abs(v));

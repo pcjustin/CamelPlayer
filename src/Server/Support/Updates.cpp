@@ -6,6 +6,11 @@
 
 #include <nlohmann/json.hpp>
 
+#if defined(__APPLE__)
+#include <Security/Security.h>
+#include <copyfile.h>
+#endif
+
 #include <algorithm>
 #include <charconv>
 #include <fstream>
@@ -122,8 +127,8 @@ std::optional<Release> releaseFrom(const std::string& json, bool allowHttp, cons
     Release release;
     release.version = versionText(*tagged);
     release.notes = textOf(j, "body");
-    release.zipName = "CamelPlayer-" + release.version + "-win-x64.zip";
-    const std::string sumsName = "CamelPlayer-" + release.version + "-SHA256SUMS.txt";
+    release.zipName = "CamelPlayer-" + release.version + kPackage;
+    const std::string sumsName = "CamelPlayer-" + release.version + kSums;
     const auto usable = [allowHttp](const std::string& url) {
         return url.starts_with("https://") || (allowHttp && url.starts_with("http://"));
     };
@@ -273,6 +278,46 @@ std::filesystem::path tempDirectory() {
     return temp / L"CamelPlayer-update";
 }
 
+#if defined(__APPLE__)
+namespace {
+
+// Copies the app out of the disk image to `app`.
+void unpackImage(const std::filesystem::path& image, const std::filesystem::path& app) {
+    const auto disk = app.parent_path() / "disk";
+    const auto hdiutil = [](const std::string& arguments) {
+        const auto finished = platform::runForItsOutput("/usr/bin/hdiutil " + arguments);
+        return finished && finished->exitCode == 0;
+    };
+    const std::string quotedDisk = "\"" + utf8Of(disk) + "\"";
+    std::filesystem::create_directories(disk);
+    hdiutil("detach -quiet -force " + quotedDisk); // left by one that was ended midway
+    if (!hdiutil("attach -quiet -nobrowse -readonly -noautoopen -mountpoint " + quotedDisk + " \"" + utf8Of(image) + "\""))
+        throw std::runtime_error("the disk image cannot be opened");
+    const bool copied =
+        copyfile((disk / "CamelPlayer.app").c_str(), app.c_str(), nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE) == 0;
+    hdiutil("detach -quiet -force " + quotedDisk);
+    if (!copied) throw std::runtime_error("CamelPlayer.app cannot be copied from the disk image");
+}
+
+// Whether the program is as it was signed; the manifest covers the other files.
+bool signatureHolds(const std::filesystem::path& app) {
+    const std::string path = utf8Of(app);
+    const CFURLRef url =
+        CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(path.data()), CFIndex(path.size()), true);
+    SecStaticCodeRef code = nullptr;
+    bool holds = false;
+    if (SecStaticCodeCreateWithPath(url, kSecCSDefaultFlags, &code) == errSecSuccess) {
+        holds = SecStaticCodeCheckValidity(code, kSecCSDoNotValidateResources | kSecCSCheckAllArchitectures, nullptr) ==
+                errSecSuccess;
+        CFRelease(code);
+    }
+    CFRelease(url);
+    return holds;
+}
+
+} // namespace
+#endif
+
 Prepared prepare(const Release& release, const Progress& progress, const CancellationToken& token) {
     const auto folder = tempDirectory() / pathFromUtf8(release.version);
     std::filesystem::create_directories(folder);
@@ -292,16 +337,20 @@ Prepared prepare(const Release& release, const Progress& progress, const Cancell
     }
     const auto files = folder / L"files";
     std::filesystem::remove_all(files, error);
+#if defined(__APPLE__)
+    unpackImage(zip, files);
+#else
     extractZip(zip, files);
-    if (!std::filesystem::exists(files / files::kPlayer, error)) throw std::runtime_error("the zip has no CamelPlayer.exe");
-    if (!std::filesystem::exists(files / files::kManifest, error))
-        throw std::runtime_error("the zip has no install-manifest.txt");
+#endif
+    for (const auto* needed : {files::kPlayer, files::kManifest})
+        if (!std::filesystem::exists(files / needed, error))
+            throw std::runtime_error("the package has no " + utf8Of(std::filesystem::path(needed).filename()));
     return {files, sha256File(files / files::kManifest)};
 }
 
 void startUpdater(const std::filesystem::path& programDirectory, const Prepared& prepared,
                   const std::filesystem::path& dataDirectory, std::string_view version, std::string_view current) {
-    const auto updater = tempDirectory() / files::kUpdater;
+    const auto updater = tempDirectory() / std::filesystem::path(files::kUpdater).filename();
     std::filesystem::copy_file(programDirectory / files::kUpdater, updater, std::filesystem::copy_options::overwrite_existing);
     const auto quoted = [](const std::filesystem::path& path) {
         std::string text = utf8Of(path);
@@ -353,6 +402,14 @@ bool signalStarted(const std::filesystem::path& dataDirectory) {
     }
     std::ofstream(dataDirectory / files::kStarted) << 1;
     return true;
+}
+
+std::filesystem::path programDirectory() {
+    const auto folder = platform::programPath().parent_path();
+#if defined(__APPLE__)
+    if (const auto app = folder.parent_path().parent_path(); app.extension() == ".app") return app;
+#endif
+    return folder;
 }
 
 std::vector<ManifestEntry> parseManifest(std::string_view text) {
@@ -410,6 +467,15 @@ std::optional<InstallCheck> checkInstallation(const std::filesystem::path& progr
         }
         if (!same) check.damaged.push_back(entry.path);
     }
+#if defined(__APPLE__)
+    if (programDirectory.extension() == ".app") {
+        ++check.files;
+        if (!std::filesystem::exists(programDirectory / files::kPlayer, error))
+            check.missing.emplace_back(files::kPlayer);
+        else if (full && !signatureHolds(programDirectory))
+            check.damaged.emplace_back(files::kPlayer);
+    }
+#endif
     return check;
 }
 
