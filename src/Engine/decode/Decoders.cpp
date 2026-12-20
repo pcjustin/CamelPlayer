@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Common/DecoderRegistry.h"
+#include "Common/TrackPart.h"
 
 #include "Engine/decode/FlacStreamInfo.h"
 #include "Engine/decode/FormatProbe.h"
@@ -84,6 +85,53 @@ public:
 private:
     std::unique_ptr<IDecoder> inner_;
     SourceInfo info_;
+    uint64_t position_ = 0;
+};
+
+// A part of a file as a track of its own: frame 0 is the part's first, and it ends at the part's end. The neighbor it
+// plays on into is told nothing, as the decoder reads the same file past the cut itself.
+class PartOfFile final : public IDecoder {
+public:
+    PartOfFile(std::unique_ptr<IDecoder> inner, const TrackPart& part)
+        : inner_(std::move(inner)), info_(inner_->info()), first_(part.first) {
+        info_.md5.reset(); // the checksum is the whole file's
+        const uint64_t whole = info_.totalFrames;
+        if (whole && first_ >= whole) throw Error(ErrorCode::DecodeFailed, "the track starts past the file's end");
+        info_.totalFrames = part.end ? (whole ? std::min(*part.end, whole) : *part.end) - first_ : whole ? whole - first_ : 0;
+        if (first_) inner_->seekExactly(first_);
+    }
+    const SourceInfo& info() const override {
+        if (!info_.totalFrames)
+            if (const auto whole = inner_->info().totalFrames; whole > first_) info_.totalFrames = whole - first_;
+        return info_;
+    }
+    uint64_t estimatedFrames() const override {
+        const auto whole = inner_->estimatedFrames();
+        return whole > first_ ? whole - first_ : 0;
+    }
+    size_t read(int32_t* dst, size_t frames) override { return counted(inner_->read(dst, left(frames))); }
+    bool readsFloat() const override { return inner_->readsFloat(); }
+    size_t readFloat(float* dst, size_t frames) override { return counted(inner_->readFloat(dst, left(frames))); }
+    void seek(uint64_t frame) override {
+        if (const auto total = info().totalFrames; total && frame >= total)
+            throw Error(ErrorCode::SeekFailed, "seek target is past the end");
+        inner_->seekExactly(first_ + frame);
+        position_ = frame;
+    }
+
+private:
+    size_t left(size_t frames) const {
+        const auto total = info().totalFrames;
+        return total ? size_t(std::min<uint64_t>(frames, total - std::min(total, position_))) : frames;
+    }
+    size_t counted(size_t got) {
+        position_ += got;
+        return got;
+    }
+
+    std::unique_ptr<IDecoder> inner_;
+    mutable SourceInfo info_;
+    uint64_t first_;
     uint64_t position_ = 0;
 };
 
@@ -255,6 +303,7 @@ void registerBuiltinOpeners() {
 namespace {
 
 std::unique_ptr<IDecoder> openProbed(std::string_view decoder, const std::filesystem::path& path, AudioFormat format) {
+    if (const auto part = trackPart(path)) return std::make_unique<PartOfFile>(openProbed(decoder, part->file, format), *part);
     // A lossy stream has no source depth; it decodes to 24-bit PCM (docs/Plan.md §3.1).
     constexpr uint32_t kLossyBits = 24;
     registerBuiltinOpeners();

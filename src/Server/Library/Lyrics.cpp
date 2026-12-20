@@ -16,12 +16,10 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <vector>
 
-#include "Common/platform/TextEncoding.h"
 #include "Server/Library/LegacyText.h"
 
 namespace camel::server {
@@ -73,20 +71,9 @@ void add(std::vector<Lyrics>& found, Lyrics lyrics) {
     if (!lyrics.lines.empty()) found.push_back(std::move(lyrics));
 }
 
-// A .lrc in UTF-8 or UTF-16 of either order with a byte order mark, else UTF-8, else the encoding it looks like.
 std::string readText(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
-    std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    if (bytes.starts_with("\xEF\xBB\xBF")) return bytes.substr(3);
-    const bool little = bytes.starts_with("\xFF\xFE"), big = bytes.starts_with("\xFE\xFF");
-    if (little || big) {
-        std::u16string units((bytes.size() - 2) / 2, u'\0');
-        std::memcpy(units.data(), bytes.data() + 2, units.size() * 2);
-        if (big)
-            for (auto& c : units) c = char16_t(((c & 0xFF) << 8) | (c >> 8));
-        return platform::utf8FromUtf16(units);
-    }
-    return platform::isUtf8(bytes) ? bytes : utf8FromLegacy(bytes);
+    return utf8FromText({std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
 }
 
 TagLib::ID3v2::Tag* id3Of(TagLib::File* file) {

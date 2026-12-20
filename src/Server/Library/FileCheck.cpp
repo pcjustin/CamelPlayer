@@ -9,6 +9,7 @@
 #include <set>
 #include <utility>
 
+#include "Common/TrackPart.h"
 #include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
 #include "Engine/decode/FormatProbe.h"
@@ -110,7 +111,8 @@ std::vector<FileProblem> fileProblems(const LibraryStore& store) {
         problems.push_back(std::move(problem));
     }
     rows.reset();
-    for (auto& problem : problems) problem.path = libraryStoredPath(db, problem.file).value_or(std::string());
+    for (auto& problem : problems)
+        problem.path = utf8Of(audioFileOf(pathFromUtf8(libraryStoredPath(db, problem.file).value_or(std::string()))));
     return problems;
 }
 
@@ -244,7 +246,8 @@ bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool m
         }
         if (verdict.cancelled) return false;
         std::error_code error;
-        if (verdict.kind == FileProblemKind::Unreadable && !std::filesystem::exists(file.path, error)) verdict.kind.reset();
+        if (verdict.kind == FileProblemKind::Unreadable && !std::filesystem::exists(audioFileOf(file.path), error))
+            verdict.kind.reset();
         if (verdict.kind) log::warn("file check: %s: %s", utf8Of(file.path).c_str(), verdict.detail.c_str());
         store_
             .write([&](sqlite::Database& db) {

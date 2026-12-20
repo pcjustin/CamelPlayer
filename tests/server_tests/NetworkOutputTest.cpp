@@ -20,6 +20,7 @@
 #include <optional>
 #include <thread>
 
+#include "Common/TrackPart.h"
 #include "Common/platform/Paths.h"
 #include "FakeRenderer.h"
 #include "Server/Network/NetworkOutput.h"
@@ -1377,6 +1378,23 @@ TEST_F(StreamingTest, MatchingTracksAreGaplessOnTwoUrls) {
     EXPECT_EQ(received.at(played[0]).size(), 44 + audio::testaudio::referenceDecode(first).samples.size() * 2);
     EXPECT_EQ(received.at(played[1]).size(), 44 + audio::testaudio::referenceDecode(second).samples.size() * 2);
     EXPECT_TRUE(waitFor([&] { return server->snapshot().queueEntryId == server->snapshot().queue.entries.back().id; }));
+    server->shutdown();
+}
+
+TEST_F(StreamingTest, TheTracksOfACueSheetFollowEachOtherBitForBit) {
+    const auto file = testutil::generatedFile({"network-cue", 44100, 16, 2, 1.5});
+    const auto reference = audio::testaudio::referenceDecode(file);
+    const uint64_t cut = 30000, frames = reference.samples.size() / 2;
+    renderer_.limitFetch(4ULL * 44100);
+    auto server = serverFor();
+    server->submit(queue({TrackPart{file, 1, 0, cut, frames}.path(), TrackPart{file, 2, cut, std::nullopt, frames}.path()}));
+    ASSERT_TRUE(waitFor([&] { return renderer_.played().size() == 2; })) << server->snapshot().playback.errorDetail;
+    const auto received = renderer_.received();
+    std::string body;
+    for (const auto& uri : renderer_.played()) body += received.at(uri).substr(44);
+    ASSERT_EQ(body.size(), reference.samples.size() * 2);
+    for (size_t i = 0; i < reference.samples.size(); ++i)
+        ASSERT_EQ(int32_t(*reinterpret_cast<const int16_t*>(body.data() + i * 2)), reference.samples[i]) << i;
     server->shutdown();
 }
 

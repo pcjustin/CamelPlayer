@@ -479,7 +479,7 @@ TEST_F(LibraryScannerTest, IndexesSidecarsAndEnforcesContentAndDepthScope) {
     EXPECT_TRUE(report.complete);
     EXPECT_EQ(report.updated, 1);
     EXPECT_EQ(report.diagnostics.size(), 2);
-    EXPECT_EQ(count(store), 5); // CUE sheets are not indexed
+    EXPECT_EQ(count(store), 6);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks WHERE format='flac'"), 1);
 }
 
@@ -952,22 +952,6 @@ TEST_F(LibraryScannerTest, AppleDoubleFilesAreNotAudio) {
     const auto track = audio();
     std::ofstream(track.parent_path() / ("._" + track.filename().string()), std::ios::binary)
         << std::string("\0\5\x16\7\0\2\0\0Mac OS X        ", 24);
-    LibraryStore store(dir / "db");
-    LibraryScanner scanner(store);
-    const auto report = scanner.scan(scanner.addRoot(dir / "music"));
-    ASSERT_TRUE(report.complete);
-    EXPECT_TRUE(report.diagnostics.empty());
-    EXPECT_EQ(count(store), 1);
-    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks"), 1);
-}
-
-TEST_F(LibraryScannerTest, CueSheetsAreIgnoredAndEachFileIsOneTrack) {
-    const auto source = audio();
-    std::ofstream(source.parent_path() / "disc.cue") << "FILE \"one.flac\" WAVE\n"
-                                                        "  TRACK 01 AUDIO\n"
-                                                        "    INDEX 01 00:00:00\n"
-                                                        "  TRACK 02 AUDIO\n"
-                                                        "    INDEX 01 00:01:00\n";
     LibraryStore store(dir / "db");
     LibraryScanner scanner(store);
     const auto report = scanner.scan(scanner.addRoot(dir / "music"));

@@ -7,12 +7,14 @@
 #include <algorithm>
 #include <cwctype>
 
+#include "Common/TrackPart.h"
 #include "Common/platform/Storage.h"
 #include "Server/Library/LibraryIdentity.h"
 
 namespace camel::server::library {
 
-DiskTurns::Drive& DiskTurns::drive(const std::filesystem::path& file) {
+DiskTurns::Drive& DiskTurns::drive(const std::filesystem::path& given) {
+    const auto file = audioFileOf(given);
     const auto key = storage_(file);
     std::lock_guard lock(mutex_);
     auto [found, added] = drives_.try_emplace(key);
