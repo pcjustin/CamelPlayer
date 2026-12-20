@@ -223,7 +223,7 @@ private struct NavigationPane: View {
                 }
                 .padding(.vertical, 4)
             }
-            .scrollIndicators(.automatic)
+            .scrollIndicators(model.paneOpen ? .automatic : .never) // an always shown bar would push the icons aside
             row(.settings, "Settings_Title.Text") { openSettings() }
                 .padding(.bottom, 4)
         }

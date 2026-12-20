@@ -129,7 +129,20 @@ CAMEL_JSON_ENUM(DiscordCover, {{DiscordCover::Off, "off"},
                                {DiscordCover::Failed, "failed"}})
 
 CAMEL_JSON_STRUCT(LibraryTrackKey, file)
-CAMEL_JSON_STRUCT(LibraryTrack, id, title, artist, album, path, file)
+inline void to_json(nlohmann::json& j, const LibraryTrack& t) {
+    j = {{"id", t.id},     {"title", t.title}, {"artist", t.artist},        {"album", t.album},
+         {"path", t.path}, {"file", t.file},   {"durationMs", t.durationMs}};
+}
+// A Server before 0.7.0 sends no durationMs.
+inline void from_json(const nlohmann::json& j, LibraryTrack& t) {
+    j.at("id").get_to(t.id);
+    j.at("title").get_to(t.title);
+    j.at("artist").get_to(t.artist);
+    j.at("album").get_to(t.album);
+    j.at("path").get_to(t.path);
+    j.at("file").get_to(t.file);
+    t.durationMs = j.value("durationMs", int64_t{0});
+}
 CAMEL_JSON_STRUCT(LibraryTrackPage, revision, total, tracks)
 CAMEL_JSON_STRUCT(LibraryAlbumResult, id, title, artist)
 CAMEL_JSON_STRUCT(LibrarySearchResults, revision, tracks, totalAlbums, totalArtists, albums, artists)

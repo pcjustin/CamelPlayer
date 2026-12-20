@@ -89,7 +89,7 @@ extension Words {
 
     func row(_ t: Server.LibraryTrack) -> Row {
         Row(id: t.id, value: String(t.path), title: title(t.title, file: t.path), subtitle: String(t.artist),
-            detail: String(t.album), file: t.file)
+            detail: String(t.album), trailing: t.durationMs > 0 ? clock(t.durationMs) : "", file: t.file, durationMs: t.durationMs)
     }
 
     func row(_ a: Server.LibraryAlbum) -> Row {

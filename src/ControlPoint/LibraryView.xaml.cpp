@@ -924,7 +924,8 @@ void LibraryView::startCollection() {
             const auto page = server->searchTracks(query, offset, limit, revision);
             ui::BrowsePage out{page.revision, page.total, {}};
             for (const auto& t : page.tracks) {
-                out.rows.push_back({t.id, t.path, titleOf(t.title, t.path, texts), ui::utf8(t.artist), ui::utf8(t.album), {}});
+                out.rows.push_back({t.id, t.path, titleOf(t.title, t.path, texts), ui::utf8(t.artist), ui::utf8(t.album),
+                                    t.durationMs > 0 ? duration(t.durationMs) : hstring{}});
                 out.rows.back().file = t.file;
             }
             return out;
