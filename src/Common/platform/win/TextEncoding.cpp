@@ -14,12 +14,12 @@ namespace {
 
 constexpr UINT kDosCodePage = 437;
 
-std::string utf8FromCodePage(std::string_view text, UINT codePage) {
-    if (text.empty()) return {};
-    const int length = MultiByteToWideChar(codePage, 0, text.data(), int(text.size()), nullptr, 0);
-    if (length <= 0) return {};
+std::optional<std::string> decoded(std::string_view text, UINT codePage, DWORD flags) {
+    if (text.empty()) return std::string{};
+    const int length = MultiByteToWideChar(codePage, flags, text.data(), int(text.size()), nullptr, 0);
+    if (length <= 0) return std::nullopt;
     std::wstring wide(size_t(length), L'\0');
-    MultiByteToWideChar(codePage, 0, text.data(), int(text.size()), wide.data(), length);
+    MultiByteToWideChar(codePage, flags, text.data(), int(text.size()), wide.data(), length);
     return toUtf8(wide);
 }
 
@@ -30,11 +30,15 @@ bool isUtf8(std::string_view text) {
 }
 
 std::string utf8FromSystemEncoding(std::string_view text) {
-    return utf8FromCodePage(text, CP_ACP);
+    return decoded(text, CP_ACP, 0).value_or(std::string{});
 }
 
 std::string utf8FromDosEncoding(std::string_view text) {
-    return utf8FromCodePage(text, kDosCodePage);
+    return decoded(text, kDosCodePage, 0).value_or(std::string{});
+}
+
+std::optional<std::string> utf8FromCodePage(std::string_view text, uint32_t codePage) {
+    return decoded(text, codePage, MB_ERR_INVALID_CHARS);
 }
 
 std::string utf8FromUtf16(std::u16string_view text) {

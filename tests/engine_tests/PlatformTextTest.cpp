@@ -45,6 +45,8 @@ TEST(PlatformTextEncoding, Utf16GoesToUtf8AndBack) {
 TEST(PlatformTextEncoding, OlderEncodingsBecomeUtf8) {
     EXPECT_EQ(platform::utf8FromDosEncoding("Caf\x82"), "Caf\xC3\xA9");
     EXPECT_EQ(platform::utf8FromDosEncoding(""), "");
+    EXPECT_EQ(platform::utf8FromCodePage("\xAD\xB7", 950), "\xE9\xA2\xA8");
+    EXPECT_EQ(platform::utf8FromCodePage("\xAD\xB7\xAD", 950), std::nullopt);
     EXPECT_EQ(platform::utf8FromSystemEncoding("plain"), "plain");
     EXPECT_EQ(platform::utf8FromSystemEncoding(""), "");
 }

@@ -196,3 +196,60 @@ TEST(LyricsTest, ALrcInUtf16IsReadInEitherByteOrder) {
         EXPECT_EQ(texts(readLyrics(file)), (std::vector<std::string>{"活在自己的世界裡"})) << "big-endian " << bigEndian;
     }
 }
+
+// Read alike on every platform, whatever its language.
+TEST(LyricsTest, ALegacyLrcIsReadInTheEncodingItLooksLike) {
+    const auto dir = freshDir("legacy");
+    const auto file = flacIn(dir);
+    const struct {
+        const char* name;
+        std::string bytes;
+        std::vector<std::string> lines;
+    } files[] = {
+        {"Big5",
+         "[00:01.00]\xA4\xB5\xA4\xD1\xAA\xBA\xAD\xB7\xAB\xDC\xBB\xB4\n"
+         "[00:02.00]\xA7\xDA\xAD\xCC\xAAu\xB5\xDB\xAA"
+         "e\xC3\xE4\xBA"
+         "C\xBA"
+         "C\xA8\xAB\n"
+         "[00:03.00]\xA8S\xA6\xB3\xA4H\xAA\xBE\xB9"
+         "D\xA9\xFA\xA4\xD1\xA6"
+         "b\xAD\xFE\xB8\xCC\n"
+         "[00:04.00]\xA5u\xC5\xA5\xA8\xA3\xBB\xB7\xA4\xE8\xAA\xBA\xC4\xC1\xC1n\n",
+         {"今天的風很輕", "我們沿著河邊慢慢走", "沒有人知道明天在哪裡", "只聽見遠方的鐘聲"}},
+        {"Gbk",
+         "[00:01.00]\xBD\xF1\xCC\xEC\xB5\xC4\xB7\xE7\xBA\xDC\xC7\xE1\n"
+         "[00:02.00]\xCE\xD2\xC3\xC7\xD1\xD8\xD7\xC5\xBA\xD3\xB1\xDF\xC2\xFD\xC2\xFD\xD7\xDF\n"
+         "[00:03.00]\xC3\xBB\xD3\xD0\xC8\xCB\xD6\xAA\xB5\xC0\xC3\xF7\xCC\xEC\xD4\xDA\xC4\xC4\xC0\xEF\n"
+         "[00:04.00]\xD6\xBB\xCC\xFD\xBC\xFB\xD4\xB6\xB7\xBD\xB5\xC4\xD6\xD3\xC9\xF9\n",
+         {"今天的风很轻", "我们沿着河边慢慢走", "没有人知道明天在哪里", "只听见远方的钟声"}},
+        {"ShiftJis",
+         "[00:01.00]\x8D\xA1\x93\xFA\x82\xCD\x95\x97\x82\xAA\x82\xE2\x82\xB3\x82\xB5\x82\xA2\n"
+         "[00:02.00]\x90\xEC\x82\xCC\x82\xBB\x82\xCE\x82\xF0\x82\xE4\x82\xC1\x82\xAD\x82\xE8\x95\xE0\x82\xAD\n"
+         "[00:03.00]\x82\xA0\x82\xB5\x82\xBD\x82\xCC\x82\xB1\x82\xC6\x82\xCD\x92N\x82\xE0\x92m\x82\xE7\x82\xC8\x82\xA2\n"
+         "[00:04.00]\x89\x93\x82\xAD\x82\xC5\x8F\xE0\x82\xAA\x96\xC2\x82\xC1\x82\xC4\x82\xA2\x82\xE9\n",
+         {"今日は風がやさしい", "川のそばをゆっくり歩く", "あしたのことは誰も知らない", "遠くで鐘が鳴っている"}},
+        {"Korean",
+         "[00:01.00]\xBF\xC0\xB4\xC3\xC0\xBA \xB9\xD9\xB6\xF7\xC0\xCC \xBA\xCE\xB5\xE5\xB7\xB4\xB4\xD9\n"
+         "[00:02.00]\xBF\xEC\xB8\xAE\xB4\xC2 \xB0\xAD\xB0\xA1\xB8\xA6 \xC3\xB5\xC3\xB5\xC8\xF7 \xB0\xC8\xB4\xC2\xB4\xD9\n"
+         "[00:03.00]\xB3\xBB\xC0\xCF\xC0\xBA \xBE\xC6\xB9\xAB\xB5\xB5 \xB8\xF0\xB8\xA5\xB4\xD9\n"
+         "[00:04.00]\xB8\xD6\xB8\xAE\xBC\xAD \xC1\xBE\xBC\xD2\xB8\xAE\xB0\xA1 \xB5\xE9\xB8\xB0\xB4\xD9\n",
+         {"오늘은 바람이 부드럽다", "우리는 강가를 천천히 걷는다", "내일은 아무도 모른다", "멀리서 종소리가 들린다"}},
+        {"Latin",
+         "[00:01.00]Le vent est tr\xE8s l\xE9ger aujourd'hui\n"
+         "[00:02.00]Nous marchons pr\xE8s de la rivi\xE8re\n"
+         "[00:03.00]Personne ne sait o\xF9 sera demain\n"
+         "[00:04.00]On entend les cloches l\xE0-bas\n",
+         {"Le vent est très léger aujourd'hui", "Nous marchons près de la rivière", "Personne ne sait où sera demain",
+          "On entend les cloches là-bas"}},
+        {"TooShort",
+         "[00:01.00]\xA4\xB5\xA4\xD1\xAA\xBA\xAD\xB7\n"
+         "[00:02.00]\xA9\xFA\xA4\xD1\xA8\xA3\n",
+         {"今天的風", "明天見"}},
+        {"LatinTooShort", "[00:01.00]Caf\xE9\n", {"Café"}},
+    };
+    for (const auto& [name, bytes, lines] : files) {
+        writeLrc(dir / "track.lrc", bytes);
+        EXPECT_EQ(texts(readLyrics(file)), lines) << name;
+    }
+}
