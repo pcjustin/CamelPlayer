@@ -12,6 +12,7 @@ mod dsd;
 pub mod dts;
 mod flac;
 mod input;
+pub mod mp3;
 mod mp4;
 mod pcm;
 mod probe;
@@ -107,6 +108,7 @@ pub fn open(source: Box<dyn Source>, format: Format) -> Result<Box<dyn Stream>> 
         Format::Aiff => pcm::open_aiff(source),
         Format::Adpcm => Ok(Box::new(adpcm::Adpcm::wave(source)?)),
         Format::Dsd => Ok(Box::new(dsd::Dsd::open(source)?)),
+        Format::Mp3 => mp3::open(source),
         _ => Err(Error::Unsupported(
             c"the set does not decode this format yet",
         )),

@@ -17,6 +17,7 @@
 
 #include "Common/platform/FileHandle.h"
 #include "Common/platform/Paths.h"
+#include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/Quantize.h"
 
 namespace camel::audio {
@@ -89,16 +90,19 @@ public:
         info_.totalFrames = found.total_frames == UINT64_MAX ? 0 : found.total_frames;
         info_.channelMask = found.channel_mask;
         if (found.has_md5) info_.md5 = std::to_array(found.md5);
+        // An MP3 without a Xing, Info or VBRI header is measured as it plays.
+        if (!info_.totalFrames && format == AudioFormat::Mp3) estimate_ = headerlessSamples(path);
     }
 
     const SourceInfo& info() const override { return info_; }
+    uint64_t estimatedFrames() const override { return info_.totalFrames ? info_.totalFrames : estimate_; }
 
     size_t read(int32_t* dst, size_t frames) override {
         size_t got = 0;
         const char* why = "";
         if (!float_) {
             check(codec_read(stream_.get(), dst, frames, &got, &why), why);
-            return got;
+            return counted(got, frames);
         }
         samples_.resize(frames * info_.channels);
         got = readFloat(samples_.data(), frames);
@@ -112,21 +116,30 @@ public:
         size_t got = 0;
         const char* why = "";
         check(codec_read_float(stream_.get(), dst, frames, &got, &why), why);
-        return got;
+        return counted(got, frames);
     }
 
     void seek(uint64_t frame) override {
         const char* why = "";
         if (codec_seek(stream_.get(), frame, &why) != CODEC_OK)
             throw Error(ErrorCode::SeekFailed, std::string("camel_codecs: ") + why);
+        position_ = frame;
     }
 
 private:
+    size_t counted(size_t got, size_t asked) {
+        position_ += got;
+        if (!got && asked && !info_.totalFrames) info_.totalFrames = position_;
+        return got;
+    }
+
     platform::FileHandle file_; // the stream reads it until it closes
     std::unique_ptr<CodecStream, CloseCodec> stream_;
     SourceInfo info_;
     bool float_ = false;
     std::vector<float> samples_;
+    uint64_t estimate_ = 0;
+    uint64_t position_ = 0;
 };
 
 } // namespace

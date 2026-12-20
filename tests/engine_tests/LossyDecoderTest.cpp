@@ -520,6 +520,10 @@ TEST(LossyDecoderPolicy, AnMp3DeclaringTooFewFramesPlaysToItsEnd) {
     const uint64_t frames = decodeAll(*decoder).size() / kChannels;
     EXPECT_EQ(decoder->info().totalFrames, frames);
     EXPECT_NEAR(double(frames), double(declared + appended), 3 * 1152.0); // delay and padding meet in the middle
+    auto camel = openDecoder(DecoderKind::Camel, file);
+    const uint64_t played = decodeAll(*camel).size() / kChannels;
+    EXPECT_EQ(camel->info().totalFrames, played);
+    EXPECT_NEAR(double(played), double(frames), 3 * 1152.0);
 }
 
 // Cut short after encoding, the file holds less than its LAME frame declares: its length is what is there.
@@ -532,6 +536,10 @@ TEST(LossyDecoderPolicy, AnMp3DeclaringTooManyFramesEndsWhereItsAudioDoes) {
     const uint64_t frames = decodeAll(*decoder).size() / kChannels;
     EXPECT_LT(frames, declared);
     EXPECT_EQ(decoder->info().totalFrames, frames);
+    auto camel = openDecoder(DecoderKind::Camel, file);
+    const uint64_t played = decodeAll(*camel).size() / kChannels;
+    EXPECT_EQ(camel->info().totalFrames, played);
+    EXPECT_NEAR(double(played), double(frames), 1152.0);
 }
 
 // A seek waits for the scan and lands exactly where a linear decode does.
@@ -603,9 +611,11 @@ TEST(LossyDecoderPolicy, Mpg123EndsAtALastFrameCutShort) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
     const auto file = writeFile("cut-last-frame.mp3", plain.substr(0, plain.size() - 300) + "TAG" + std::string(125, '\0'));
-    std::vector<int32_t> decoded;
-    EXPECT_NO_THROW(decoded = decodeAll(*openDecoder(DecoderKind::Mpg123, file)));
-    EXPECT_GT(decoded.size(), size_t(0));
+    for (const auto kind : decodersFor(AudioFormat::Mp3)) {
+        std::vector<int32_t> decoded;
+        EXPECT_NO_THROW(decoded = decodeAll(*openDecoder(kind, file))) << decoderName(kind);
+        EXPECT_GT(decoded.size(), size_t(0)) << decoderName(kind);
+    }
     const auto out = testutil::tempDir() / "lossy-cut-last-frame.raw";
     CaptureOptions options;
     options.file = out;
@@ -821,6 +831,9 @@ TEST(LossyDecoderPolicy, AnMp3FrameThatDoesNotDecodePlaysToItsEnd) {
     mp3.replace(4, side.size(), side); // after the header of a frame without CRC
     const auto file = writeFile("undecodable-frame.mp3", mp3);
     const auto expected = decodeAll(*openDecoder(DecoderKind::Mpg123, file));
+    std::vector<int32_t> camel;
+    EXPECT_NO_THROW(camel = decodeAll(*openDecoder(DecoderKind::Camel, file)));
+    EXPECT_EQ(camel.size(), decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[3]))).size());
     const auto out = testutil::tempDir() / "lossy-undecodable.raw";
     CaptureOptions options;
     options.file = out;

@@ -99,7 +99,7 @@ struct Builtins {
         builtin(DecoderKind::Mpg123, {"mp3"});
         builtin(DecoderKind::DsdNexus, {"dsd"});
         builtin(DecoderKind::Camel,
-                {"flac", "alac", "wav", "aiff", "dts", "dsd", "adpcm"}); // each format joins as its decoder passes
+                {"flac", "alac", "wav", "aiff", "mp3", "dts", "dsd", "adpcm"}); // each format joins as its decoder passes
         for (const char* format : {"flac", "wav", "aiff", "dts", "adpcm"}) r.setDefault(format, decoderId(DecoderKind::Sndfile));
         for (const char* format : {"alac", "aac"}) r.setDefault(format, decoderId(DecoderKind::Symphonia));
         r.setDefault("mp3", decoderId(DecoderKind::Mpg123));
