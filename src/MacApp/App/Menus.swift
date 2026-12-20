@@ -137,6 +137,20 @@ enum Dialog {
         await alert.beginSheetModal(for: window)
     }
 
+    /// A text of any length, such as a release's notes.
+    static func read(_ title: String, _ text: String, close: String) async {
+        let scroll = NSTextView.scrollableTextView(), alert = NSAlert()
+        scroll.frame = NSRect(x: 0, y: 0, width: 460, height: 300)
+        if let view = scroll.documentView as? NSTextView {
+            (view.string, view.isEditable, view.font) = (text, false, .systemFont(ofSize: NSFont.systemFontSize))
+            view.textContainerInset = NSSize(width: 4, height: 8)
+        }
+        (alert.messageText, alert.accessoryView) = (title, scroll)
+        alert.addButton(withTitle: close)
+        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return }
+        await alert.beginSheetModal(for: window)
+    }
+
     /// A line of text, or nothing when it was cancelled. `usable` says whether the primary button takes what is typed.
     static func text(_ title: String, _ text: String = "", label: String, value: String = "", placeholder: String = "",
                      primary: String, cancel: String, usable: @escaping @Sendable (String) -> Bool = { _ in true }) async -> String? {

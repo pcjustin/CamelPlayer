@@ -5,12 +5,12 @@
 # The Mac's build.cmd: build.sh [-Configuration Release|Debug] [-Test] [-NoPackage] [-Asan] [-Ubsan] [-Sanitizers]
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
-configuration=Release test=0 sanitizers=
+configuration=Release test=0 package=1 sanitizers=
 while [ $# -gt 0 ]; do
     case $1 in
     -Configuration) configuration=$2; shift ;;
     -Test) test=1 ;;
-    -NoPackage) ;;
+    -NoPackage) package=0 ;;
     -Asan) sanitizers=asan ;;
     -Ubsan) sanitizers=ubsan ;;
     -Sanitizers) sanitizers="asan ubsan tsan" ;;
@@ -56,3 +56,4 @@ if [ "$test" = 1 ]; then
     "build/$preset/tests/tests" --gtest_brief=1
     bridge_tests "$preset" ""
 fi
+if [ "$configuration" = Release ] && [ "$package" = 1 ]; then sh src/MacApp/package.sh; fi

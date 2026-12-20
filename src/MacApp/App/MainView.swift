@@ -22,6 +22,10 @@ struct MainView: View {
                 InfoBar(title: model.words("Recovery_Title"), message: model.recovery,
                         closeName: model.words("Error_LibraryClose"), close: model.closeRecovery)
             }
+            if let line = model.updates.line {
+                InfoBar(title: line.title, message: line.message, closeName: model.words("Error_LibraryClose"), kind: line.kind,
+                        percent: line.percent, actions: line.actions, closable: line.closable, close: model.updates.close)
+            }
             if let notice = model.notice {
                 InfoBar(title: notice.title, message: notice.message, closeName: model.words("Error_LibraryClose"),
                         kind: notice.kind == .done ? .done : notice.kind == .warning ? .warning : .failed,

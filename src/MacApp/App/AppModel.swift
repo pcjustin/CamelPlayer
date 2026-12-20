@@ -68,6 +68,8 @@ final class AppModel {
     private(set) var movingTo = ""
     /// CamelPlayer starts again once it has quit.
     @ObservationIgnored private(set) var restarts = false
+    /// Quitting was already agreed to.
+    @ObservationIgnored private(set) var quits = false
     var searchText = ""
     /// Raised to put the keyboard in the search field.
     private(set) var searchAsked = 0
@@ -79,6 +81,7 @@ final class AppModel {
     let alerts = Alerts()
     let queue = PlayQueue()
     let hotkeys = Hotkeys()
+    @ObservationIgnored private(set) lazy var updates = Updates(self)
     @ObservationIgnored var media: MediaControls?
     /// Brings the window forward, also from the menu bar.
     @ObservationIgnored var showWindow: (() -> Void)?
@@ -119,6 +122,7 @@ final class AppModel {
             await readPlaylists()
             // Only a new installation sees the guide by itself: never finished or skipped, and no folder yet.
             guideShown = !settings.firstRunDone && roots.isEmpty
+            updates.start()
         } catch {
             opening = .failed(error as? ServerFault ?? .other(error.localizedDescription))
         }
@@ -144,6 +148,11 @@ final class AppModel {
 
     func restart() {
         restarts = true
+        quit()
+    }
+
+    func quit() {
+        quits = true
         // From the run loop: quitting waits for close(), which a task of the main actor would hold up.
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }

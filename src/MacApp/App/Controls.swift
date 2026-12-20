@@ -198,6 +198,8 @@ struct InfoBar: View {
     let message: String
     let closeName: String
     var kind = Kind.warning
+    /// Of something under way; negative while it cannot be told.
+    var percent: Int?
     var actions: [(title: String, act: () -> Void)] = []
     var closable = true
     let close: () -> Void
@@ -222,6 +224,10 @@ struct InfoBar: View {
                 if !message.isEmpty { Text(message).font(TextStyle.body.font).textSelection(.enabled) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let percent {
+                ProgressView(value: percent < 0 ? nil : Double(percent), total: 100).progressViewStyle(.linear).frame(width: 240)
+                    .accessibilityLabel(title)
+            }
             ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
                 Button(action.title, action: action.act).buttonStyle(FilledButtonStyle())
             }

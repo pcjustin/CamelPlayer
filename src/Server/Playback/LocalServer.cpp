@@ -44,7 +44,7 @@
 #include "Common/util/Measure.h"
 #include "Common/platform/Environment.h"
 #include "Common/platform/Paths.h"
-#include "Common/platform/Process.h"
+#include "Server/Support/Updates.h"
 #include "Common/platform/TextFolding.h"
 #include "Common/platform/Threads.h"
 #include "Common/util/ScopeExit.h"
@@ -498,7 +498,7 @@ public:
     void writeDiagnosticBundle(const std::filesystem::path& file, bool includePaths, const std::string& appVersion) const {
         DiagnosticInput input;
         input.dataDirectory = std::filesystem::absolute(settingsFile_).parent_path();
-        input.programDirectory = platform::programPath().parent_path();
+        input.programDirectory = update::programDirectory();
         input.includePaths = includePaths;
         input.appVersion = appVersion;
         input.snapshot = snapshot();

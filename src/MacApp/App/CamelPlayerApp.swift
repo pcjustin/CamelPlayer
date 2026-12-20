@@ -46,6 +46,7 @@ final class Program: NSObject, NSApplicationDelegate {
         model.media = MediaControls(model)
         model.hotkeys.start { [model] in model.submit($0.command) }
         Task {
+            Bridge.signalStarting() // before the data is opened, and perhaps migrated
             await model.settleData()
             await model.open()
             if case .failed = model.opening { menuBar.show() }
@@ -64,7 +65,7 @@ final class Program: NSObject, NSApplicationDelegate {
         if !model.movingTo.isEmpty { return .terminateCancel }
         // The Mac logging out or shutting down says why it quits the app, and is not held up.
         let loggingOut = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason) != nil
-        if !confirmed, !loggingOut, !model.restarts, !model.zonesPlaying.isEmpty {
+        if !confirmed, !loggingOut, !model.quits, !model.zonesPlaying.isEmpty {
             if !asking { Task { await askToQuit() } }
             return .terminateCancel
         }

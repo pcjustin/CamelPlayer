@@ -727,6 +727,16 @@ struct AboutSettings: View {
                 .foregroundStyle(look.color(.accentTextFillColorPrimary))
             Note(words("Settings_AboutAirPlay.Text"))
         }
+        HStack(spacing: 12) {
+            Button(words("Settings_CheckUpdates.Content")) { Task { await model.updates.check(asked: true) } }
+                .buttonStyle(FilledButtonStyle()).disabled(model.updates.checking)
+            Note(model.updates.checkSaid)
+        }
+        HStack(spacing: 12) {
+            Button(words("Settings_CheckInstall.Content")) { Task { await model.updates.inspect(asked: true) } }
+                .buttonStyle(FilledButtonStyle()).disabled(model.updates.inspecting)
+            Note(model.updates.installSaid)
+        }
         GroupHeader(words("Settings_Diagnostics.Text"))
         Note(words("Settings_DiagnosticsText.Text"))
         Toggle(words("Settings_DiagnosticPaths.Content"), isOn: $paths)

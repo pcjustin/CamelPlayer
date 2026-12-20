@@ -17,9 +17,8 @@
 #include "Server/Support/Updates.h"
 #include "Server/Support/ZipWriter.h"
 #include "TestUtil.h"
-#if defined(_WIN32)
+#include "UpdatePackage.h"
 #include "Updater/Install.h"
-#endif
 #include "Updater/UpdateFiles.h"
 
 using namespace camel::server;
@@ -87,8 +86,9 @@ private:
 std::string releaseJson(const std::string& base, const std::string& tag, bool prerelease = false) {
     const std::string version = tag.substr(1);
     return R"({"tag_name":")" + tag + R"(","draft":false,"prerelease":)" + (prerelease ? "true" : "false") +
-           R"(,"body":"Notes","assets":[{"name":"CamelPlayer-)" + version + R"(-win-x64.zip","browser_download_url":")" + base +
-           R"(/zip"},{"name":"CamelPlayer-)" + version + R"(-SHA256SUMS.txt","browser_download_url":")" + base + R"(/sums"}]})";
+           R"(,"body":"Notes","assets":[{"name":"CamelPlayer-)" + version + update::kPackage + R"(","browser_download_url":")" +
+           base + R"(/zip"},{"name":"CamelPlayer-)" + version + update::kSums + R"(","browser_download_url":")" + base +
+           R"(/sums"}]})";
 }
 
 std::string makeZip(const fs::path& file, const std::map<std::string, std::string>& entries) {
@@ -116,7 +116,7 @@ TEST(Update, OffersOnlyNewerStableReleasesWithBothAssets) {
     ASSERT_TRUE(release);
     EXPECT_EQ(release->version, "0.1.1");
     EXPECT_EQ(release->notes, "Notes");
-    EXPECT_EQ(release->zipName, "CamelPlayer-0.1.1-win-x64.zip");
+    EXPECT_EQ(release->zipName, std::string("CamelPlayer-0.1.1") + update::kPackage);
     EXPECT_EQ(release->zipUrl, base + "/zip");
     EXPECT_EQ(release->sumsUrl, base + "/sums");
     EXPECT_FALSE(update::newerRelease(releaseJson(base, "v0.1.0"), "0.1.0"));
@@ -199,8 +199,9 @@ TEST(Update, ChecksDownloadsAndVerifiesAgainstAFakeGitHub) {
     const auto release = update::check("0.1.0");
     ASSERT_TRUE(release);
 
-    const std::string zip = makeZip(
-        dir / L"source.zip", {{"CamelPlayer.exe", "new"}, {"CamelUpdater.exe", "updater"}, {"install-manifest.txt", "the list"}});
+    const auto player = testutil::packageEntry(camel::updatefiles::kPlayer);
+    const std::string zip = testutil::makePackage(
+        dir / L"source.zip", {{player, "new"}, {testutil::packageEntry(camel::updatefiles::kManifest), "the list"}});
     fs::create_directories(dir / L"hash");
     writeText(dir / L"hash" / L"z", zip);
     const auto hash = update::sha256File(dir / L"hash" / L"z");
@@ -211,16 +212,16 @@ TEST(Update, ChecksDownloadsAndVerifiesAgainstAFakeGitHub) {
     const auto prepared =
         update::prepare(*release, [&](uint64_t done, uint64_t total) { lastDone = done, lastTotal = total; }, {});
     EXPECT_EQ(prepared.files, dir / L"temp" / L"CamelPlayer-update" / L"0.1.1" / L"files");
-    EXPECT_EQ(readText(prepared.files / L"CamelPlayer.exe"), "new");
+    EXPECT_EQ(readText(prepared.files / player), "new");
     EXPECT_EQ(prepared.manifestSha256, update::sha256File(dir / L"hash" / L"list")) << "what the updater checks the files by";
     EXPECT_EQ(lastDone, zip.size());
     EXPECT_EQ(lastTotal, zip.size());
 
-    const std::string unlisted = makeZip(dir / L"unlisted.zip", {{"CamelPlayer.exe", "new"}});
+    const std::string unlisted = testutil::makePackage(dir / L"unlisted.zip", {{player, "new"}});
     writeText(dir / L"hash" / L"u", unlisted);
     github.route("/zip", unlisted);
     github.route("/sums", update::sha256File(dir / L"hash" / L"u") + "  " + release->zipName + "\n");
-    EXPECT_THROW(update::prepare(*release, {}, {}), std::runtime_error) << "a zip without install-manifest.txt";
+    EXPECT_THROW(update::prepare(*release, {}, {}), std::runtime_error) << "a package without install-manifest.txt";
     github.route("/zip", zip);
 
     github.route("/sums", std::string(64, '0') + "  " + release->zipName + "\n");
@@ -707,7 +708,7 @@ TEST(Update, FindsTheRunningVersionsReleaseForARepair) {
     const auto release = update::releaseOf("0.1.0");
     ASSERT_TRUE(release);
     EXPECT_EQ(release->version, "0.1.0");
-    EXPECT_EQ(release->zipName, "CamelPlayer-0.1.0-win-x64.zip");
+    EXPECT_EQ(release->zipName, std::string("CamelPlayer-0.1.0") + update::kPackage);
     EXPECT_FALSE(update::exactRelease(releaseJson("http://example.com", "v0.1.0"), "0.1.0"));
 }
 
@@ -767,5 +768,117 @@ TEST(Update, TheUpdatersArgumentsArePathsReadAsTheyAreWritten) {
     EXPECT_EQ(args[L"manifest"], L"ab12");
     EXPECT_EQ(args[L"pid"], L"12");
     EXPECT_TRUE(elevated);
+}
+#endif
+
+#if defined(__APPLE__)
+namespace {
+
+// The app installed, the new one and a data folder; the new app starts by signalling unless it is `broken`.
+struct MacInstall {
+    fs::path dir, app, files, data;
+    camel::updater::Options options;
+    camel::updater::Host host;
+    std::vector<std::string> started;
+    bool broken = false;
+    std::optional<update::Result> resultSeen;
+
+    explicit MacInstall(const char* name) : dir(testutil::tempDir() / name) {
+        fs::remove_all(dir);
+        app = dir / "Applications" / "CamelPlayer.app";
+        files = dir / "files";
+        data = dir / "data";
+        writeText(app / camel::updatefiles::kPlayer, "old");
+        writeText(app / "Contents" / "old-only", "old");
+        writeText(files / camel::updatefiles::kPlayer, "new");
+        writeText(data / "settings.json", "settings-old");
+        writeText(data / "library.db", "db-old");
+        options = {app, files, data, dir / "temp" / "data-backup", L"0.1.1", L"0.1.0", {}};
+        host.startTimeout = std::chrono::milliseconds(500);
+        host.launchGrace = std::chrono::milliseconds(0);
+        host.playerRunning = [] { return true; };
+        host.endPlayer = [] {};
+        host.startPlayer = [this](const fs::path& program) {
+            started.push_back(readText(program));
+            if (started.back() != "new") return;
+            resultSeen = update::readResult(data);
+            writeText(data / "settings.json", "settings-new");
+            writeText(data / "library.db-wal", "wal-new");
+            if (!broken) update::signalStarted(data);
+        };
+    }
+
+    void expectNothingLeft() const {
+        EXPECT_EQ(std::distance(fs::directory_iterator(app.parent_path()), {}), 1) << "only the app";
+        EXPECT_FALSE(fs::exists(options.dataBackup));
+        EXPECT_FALSE(fs::exists(data / camel::updatefiles::kStarted));
+    }
+    void expectOldVersion(update::Result::Kind kind) const {
+        EXPECT_EQ(readText(app / camel::updatefiles::kPlayer), "old");
+        EXPECT_EQ(readText(app / "Contents" / "old-only"), "old");
+        EXPECT_EQ(readText(data / "settings.json"), "settings-old");
+        EXPECT_FALSE(fs::exists(data / "library.db-wal"));
+        const auto result = update::readResult(data);
+        ASSERT_TRUE(result);
+        EXPECT_EQ(result->kind, kind);
+        EXPECT_EQ(result->version, "0.1.1");
+        expectNothingLeft();
+    }
+};
+
+} // namespace
+
+TEST(MacUpdate, TheNewAppTakesTheOldOnesPlace) {
+    MacInstall f("mac-update");
+    writeText(f.app.parent_path() / ".CamelPlayer-update.app" / "Contents" / "x", "left by an update ended midway");
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::Installed);
+    EXPECT_EQ(f.started, std::vector<std::string>{"new"});
+    ASSERT_TRUE(f.resultSeen);
+    EXPECT_EQ(f.resultSeen->kind, update::Result::Kind::Installed);
+    EXPECT_EQ(f.resultSeen->previous, "0.1.0");
+    EXPECT_EQ(readText(f.app / camel::updatefiles::kPlayer), "new");
+    EXPECT_FALSE(fs::exists(f.app / "Contents" / "old-only"));
+    EXPECT_EQ(readText(f.data / "settings.json"), "settings-new");
+    EXPECT_FALSE(update::readResult(f.data));
+    f.expectNothingLeft();
+}
+
+TEST(MacUpdate, AnAppThatDoesNotStartGivesWayToTheOldOneAndItsData) {
+    MacInstall f("mac-update-broken");
+    f.broken = true;
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(f.started, (std::vector<std::string>{"new", "old"}));
+    f.expectOldVersion(update::Result::Kind::Failed);
+}
+
+TEST(MacUpdate, AnAppThatCannotBeCopiedLeavesTheOldOne) {
+    MacInstall f("mac-update-no-files");
+    fs::remove_all(f.files);
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(f.started, std::vector<std::string>{"old"});
+    f.expectOldVersion(update::Result::Kind::Undone);
+}
+
+// The list leaves out the program, which its own signature answers for.
+TEST(MacUpdate, TheCheckFindsAProgramChangedSinceItWasSigned) {
+    const auto app = testutil::tempDir() / "mac-check" / "CamelPlayer.app";
+    fs::remove_all(app);
+    const auto program = app / camel::updatefiles::kPlayer;
+    fs::create_directories(program.parent_path());
+    fs::copy_file("/usr/bin/true", program);
+    writeText(app / camel::updatefiles::kManifest, "");
+    writeText(app / "Contents" / "Info.plist",
+              "<plist><dict><key>CFBundleExecutable</key><string>CamelPlayer</string></dict></plist>");
+    ASSERT_EQ(camel::platform::runForItsOutput("/usr/bin/codesign --force -s - \"" + app.string() + "\"")->exitCode, 0u);
+    EXPECT_TRUE(update::checkInstallation(app, true)->intact());
+    {
+        std::fstream file(program, std::ios::binary | std::ios::in | std::ios::out);
+        file.seekp(std::streamoff(fs::file_size(program) / 4));
+        file << "changed";
+    }
+    EXPECT_TRUE(update::checkInstallation(app, false)->intact()) << "the quick check looks at sizes only";
+    EXPECT_EQ(update::checkInstallation(app, true)->damaged, std::vector<fs::path>{camel::updatefiles::kPlayer});
+    fs::remove(program);
+    EXPECT_EQ(update::checkInstallation(app, false)->missing, std::vector<fs::path>{camel::updatefiles::kPlayer});
 }
 #endif

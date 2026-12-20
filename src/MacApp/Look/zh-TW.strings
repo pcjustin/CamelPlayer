@@ -44,3 +44,7 @@
 "Settings_StartWithWindows.OnContent" = "登入時在選單列打開 CamelPlayer";
 "Settings_StartWithWindowsFailed.Text" = "macOS 不允許 CamelPlayer 變更它的登入項目。";
 "Settings_StartWithWindowsDisabled.Text" = "已在「系統設定 › 一般 › 登入項目與延伸功能」中關閉。請在那裡開啟，CamelPlayer 才會在登入時打開。";
+"Update_CancelledText" = "沒有變更任何內容。";
+"Repair_GoneText" = "請從專案的 GitHub Releases 頁面重新下載 CamelPlayer，取代現在這個。";
+"Mac_UpdatePlaceTitle" = "CamelPlayer 在目前的位置無法更新";
+"Mac_UpdatePlaceText" = "它是從磁碟映像檔打開的，或放在你無法變更的檔案夾裡。請把 CamelPlayer 放進「應用程式」；沒有管理者帳號時，放進個人專屬檔案夾裡的「應用程式」，再從那裡打開。";
