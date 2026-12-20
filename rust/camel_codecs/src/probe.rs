@@ -4,6 +4,7 @@
 
 //! Which format a file holds, by its contents alone.
 
+use crate::mp4::{self, Span};
 use crate::{Error, Format, Input, Source};
 
 /// Why a file has no format to play.
@@ -242,91 +243,17 @@ fn mpeg_frame_length(header: &[u8; 4]) -> Option<usize> {
     })
 }
 
-/// An MP4 box's payload.
-#[derive(Clone, Copy)]
-struct Span {
-    start: u64,
-    end: u64,
-}
-
-/// The first box of `kind` in `within`.
-fn find_box(file: &mut File, within: Span, kind: &[u8; 4]) -> Result<Option<Span>> {
-    let mut at = within.start;
-    while within.end.saturating_sub(at) >= 8 {
-        let Some(header) = file.at::<8>(at)? else {
-            break;
-        };
-        let (size, header_size) = match u32::from_be_bytes(part(&header, 0)) {
-            0 => (within.end - at, 8),
-            1 => match file.at(at + 8)? {
-                Some(size) => (u64::from_be_bytes(size), 16),
-                None => break,
-            },
-            size => (u64::from(size), 8),
-        };
-        if size < header_size || size > within.end - at {
-            break;
-        }
-        if header.ends_with(kind) {
-            return Ok(Some(Span {
-                start: at + header_size,
-                end: at + size,
-            }));
-        }
-        at += size;
-    }
-    Ok(None)
-}
-
-/// The box that `path` leads to, the first of each kind on the way.
-fn find_path(file: &mut File, mut within: Span, path: &[&[u8; 4]]) -> Result<Option<Span>> {
-    for kind in path {
-        match find_box(file, within, kind)? {
-            Some(found) => within = found,
-            None => return Ok(None),
-        }
-    }
-    Ok(Some(within))
-}
-
 fn mp4_format(file: &mut File) -> Result<Format> {
-    let whole = Span {
-        start: 0,
-        end: file.0.size(),
-    };
-    let Some(mut movie) = find_box(file, whole, b"moov")? else {
+    let Some(movie) = mp4::movie(&mut file.0)? else {
         return unsupported("MP4 file has no movie box");
     };
-    while let Some(track) = find_box(file, movie, b"trak")? {
-        movie.start = track.end;
-        let Some(media) = find_box(file, track, b"mdia")? else {
-            continue;
-        };
-        let handler = match find_box(file, media, b"hdlr")? {
-            Some(hdlr) => file.at::<12>(hdlr.start)?,
-            None => None,
-        };
-        if handler.is_some_and(|handler| handler.ends_with(b"soun")) {
-            return sound_track_format(file, media);
-        }
-    }
-    unsupported("MP4 file has no audio track")
-}
-
-fn sound_track_format(file: &mut File, media: Span) -> Result<Format> {
-    let Some(descriptions) = find_path(file, media, &[b"minf", b"stbl", b"stsd"])? else {
-        return unsupported("MP4 audio track has no sample description");
+    let Some((_, media)) = mp4::sound_track(&mut file.0, movie)? else {
+        return unsupported("MP4 file has no audio track");
     };
-    let start = descriptions.start + 8;
-    let Some(entry) = file.at::<18>(start)? else {
-        return unsupported("MP4 audio track has no sample description");
+    let Some((codec, children)) = mp4::sound_entry(&mut file.0, media)? else {
+        return unsupported("MP4 audio track has no valid sample description");
     };
-    let size = u64::from(u32::from_be_bytes(part(&entry, 0)));
-    let end = start + size;
-    if size < 36 || end > descriptions.end {
-        return unsupported("MP4 audio track has an invalid sample description");
-    }
-    match &part(&entry, 4) {
+    match &codec {
         b"alac" => return Ok(Format::Alac),
         b"mp4a" => {}
         codec => {
@@ -336,21 +263,8 @@ fn sound_track_format(file: &mut File, media: Span) -> Result<Format> {
             ))
         }
     }
-    // QuickTime's sound description versions 1 and 2 have more fixed fields before the child boxes.
-    let fields = match u16::from_be_bytes(part(&entry, 16)) {
-        1 => 52,
-        2 => 72,
-        _ => 36,
-    };
-    if fields > size {
-        return unsupported("MP4 audio track has an invalid sample description");
-    }
-    let children = Span {
-        start: start + fields,
-        end,
-    };
-    let esds = match find_box(file, children, b"esds")? {
-        None => find_path(file, children, &[b"wave", b"esds"])?,
+    let esds = match mp4::find_box(&mut file.0, children, b"esds")? {
+        None => mp4::find_path(&mut file.0, children, &[b"wave", b"esds"])?,
         found => found,
     };
     match esds {

@@ -131,7 +131,7 @@ CamelPlayer needs 64-bit Windows 10 version 1809 or later, or Windows 11. Settin
 | WAV, AIFF | libsndfile, Symphonia, dr_wav, CamelPlayer's own | |
 | ADPCM WAV (IMA, Microsoft) | libsndfile | A lossy source decoded to exact 16-bit PCM. |
 | DTS-CD WAV | CamelPlayer's Rust DTS core | The decoder chosen for WAV reads the bitstream, which the DTS core decodes. Played and downmixed only when conversion is allowed. |
-| ALAC | Symphonia | Symphonia alone. |
+| ALAC | Symphonia, CamelPlayer's own | |
 | AAC-LC | Symphonia | Decoded to 24-bit PCM with encoder delay and padding trimmed. The sound of an MP4 video plays as a track. |
 | MP3 | mpg123 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end; while it plays, the estimate becomes exact. MP3 inside an MP4 file is not supported. |
 | DSF, DSDIFF | DSD Nexus, CamelPlayer's own | Raw DSD; DST-compressed DSDIFF is not supported. |

@@ -6,9 +6,11 @@
 //! opens through `open` and plays through `Stream`, reading its file through a `Source`.
 #![forbid(unsafe_code)]
 
+mod alac;
 mod dsd;
 mod flac;
 mod input;
+mod mp4;
 mod pcm;
 mod probe;
 mod trim;
@@ -97,6 +99,7 @@ pub trait Stream: Send {
 /// Opens a file whose format is known.
 pub fn open(source: Box<dyn Source>, format: Format) -> Result<Box<dyn Stream>> {
     match format {
+        Format::Alac => alac::open(source),
         Format::Flac => Ok(Box::new(flac::Flac::open(source)?)),
         Format::Wav => Ok(Box::new(pcm::Pcm::wave(source)?)),
         Format::Aiff => Ok(Box::new(pcm::Pcm::aiff(source)?)),
