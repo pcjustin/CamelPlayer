@@ -61,7 +61,7 @@ TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
         EXPECT_EQ(ids(format), (std::vector<std::string>{"symphonia", "sndfile", "drwav", "camel"})) << format;
     EXPECT_EQ(ids("aac"), (std::vector<std::string>{"symphonia"}));
     EXPECT_EQ(ids("mp3"), (std::vector<std::string>{"mpg123"}));
-    EXPECT_EQ(ids("adpcm"), (std::vector<std::string>{"sndfile"}));
+    EXPECT_EQ(ids("adpcm"), (std::vector<std::string>{"sndfile", "camel"}));
     EXPECT_EQ(ids("dsd"), (std::vector<std::string>{"dsdnexus", "camel"}));
     EXPECT_TRUE(ids("opus").empty());
     EXPECT_EQ(defaultDecoder(AudioFormat::Flac), DecoderKind::Sndfile);
@@ -76,8 +76,8 @@ TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
 TEST(DecoderRegistry, TheCodecSetIsOfferedForTheFormatsItDecodes) {
     ASSERT_TRUE(decoderRegistry().find("camel"));
     EXPECT_EQ(abiDecoder("camel"), CAMEL_DECODER_CAMEL);
-    const std::set<AudioFormat> decoded{AudioFormat::Flac, AudioFormat::Alac, AudioFormat::Wav, AudioFormat::Aiff, AudioFormat::Dts,
-                                        AudioFormat::Dsd};
+    const std::set<AudioFormat> decoded{AudioFormat::Flac, AudioFormat::Alac, AudioFormat::Wav,  AudioFormat::Aiff,
+                                        AudioFormat::Dts,  AudioFormat::Dsd,  AudioFormat::Adpcm};
     for (const AudioFormat format : kAllFormats)
         EXPECT_EQ(supports(format, DecoderKind::Camel), decoded.contains(format)) << formatName(format);
 }

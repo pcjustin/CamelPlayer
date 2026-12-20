@@ -53,4 +53,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "adpcm"
+path = "fuzz_targets/adpcm.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

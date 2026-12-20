@@ -494,7 +494,7 @@ mod tests {
             assert_eq!(open(ptr::null(), 1, &mut info), CODEC_E_ARG);
             assert_eq!(open(&source, 0, &mut info), CODEC_E_ARG);
             assert_eq!(open(&source, 1, ptr::null_mut()), CODEC_E_ARG);
-            assert_eq!(open(&source, 8, &mut info), CODEC_E_UNSUPPORTED);
+            assert_eq!(open(&source, 9, &mut info), CODEC_E_UNSUPPORTED); // AAC, which stays with Symphonia
             info.struct_size = 4;
             assert_eq!(open(&source, 1, &mut info), CODEC_E_ARG);
             assert!(stream.is_null());

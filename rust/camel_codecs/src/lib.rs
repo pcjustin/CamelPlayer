@@ -6,6 +6,7 @@
 //! opens through `open` and plays through `Stream`, reading its file through a `Source`.
 #![forbid(unsafe_code)]
 
+mod adpcm;
 mod alac;
 mod dsd;
 mod flac;
@@ -102,7 +103,8 @@ pub fn open(source: Box<dyn Source>, format: Format) -> Result<Box<dyn Stream>> 
         Format::Alac => alac::open(source),
         Format::Flac => Ok(Box::new(flac::Flac::open(source)?)),
         Format::Wav => Ok(Box::new(pcm::Pcm::wave(source)?)),
-        Format::Aiff => Ok(Box::new(pcm::Pcm::aiff(source)?)),
+        Format::Aiff => pcm::open_aiff(source),
+        Format::Adpcm => Ok(Box::new(adpcm::Adpcm::wave(source)?)),
         Format::Dsd => Ok(Box::new(dsd::Dsd::open(source)?)),
         _ => Err(Error::Unsupported(
             c"the set does not decode this format yet",
