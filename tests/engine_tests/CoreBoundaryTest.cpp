@@ -241,7 +241,7 @@ TEST(SettingsBoundary, RegistryDefaultsFollowThePlan) {
     EXPECT_EQ(decoderFor(none, AudioFormat::Aac), DecoderKind::Symphonia);
     EXPECT_EQ(decoderFor(none, AudioFormat::Mp3), DecoderKind::Mpg123);
     EXPECT_EQ(decoderFor(none, AudioFormat::Dsd), DecoderKind::DsdNexus);
-    EXPECT_EQ(decodersFor(AudioFormat::Dsd).size(), 1u);
+    EXPECT_EQ(decodersFor(AudioFormat::Dsd).size(), 2u);
 }
 
 TEST(SettingsBoundary, ConversionIsOnByDefaultWithHighQualityResampling) {
