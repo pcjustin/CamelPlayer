@@ -32,15 +32,15 @@ struct PageView: View {
     @ViewBuilder private var page: some View {
         switch model.trail.page {
         case .tag(.home): HomePage(model: model)
-        case .tag(.albums), .tag(.artists), .tag(.composers), .tag(.tracks), .tracks, .albums, .recentlyPlayed, .recentlyAdded, .played:
-            ListPage(model: model, page: model.trail.page)
         case .listening: ListeningPage(model: model)
         case .tag(.playlists): PlaylistsPage(model: model)
         case .playlist(let id): PlaylistPage(model: model, playlist: id)
         case .album(let id, let title): AlbumPage(model: model, album: id, title: title)
         case .person(let person): PersonPage(model: model, person: person)
         case .search(let query): SearchPage(model: model, query: query)
-        case .tag: Placeholder(model: model, title: title) // MAC-R21 to R24
+        case .tag(.health): HealthPage(model: model)
+        case .tag(.folders): Placeholder(model: model, title: title) // MAC-R22
+        case .tag, .tracks, .albums, .genre, .year, .recentlyPlayed, .recentlyAdded, .played: ListPage(model: model, page: model.trail.page)
         }
     }
 
@@ -183,7 +183,7 @@ extension AppModel {
 
 /// A whole list of the library: albums, artists, composers or tracks, as rows or as cards.
 private struct ListPage: View {
-    enum Kind { case albums, tracks, artists, composers }
+    enum Kind { case albums, tracks, artists, composers, genres, years }
 
     let model: AppModel
     let page: Page
@@ -194,19 +194,27 @@ private struct ListPage: View {
 
     private var kind: Kind {
         switch page {
-        case .tag(.artists), .played(.topArtists, _): .artists
+        case .tag(.artists), .tag(.favoriteArtists), .played(.topArtists, _): .artists
+        case .tag(.genres): .genres
+        case .tag(.years): .years
         case .tag(.composers): .composers
         case .tag(.tracks), .tracks, .played(.topTracks, _), .played(.history, _): .tracks
+        case .tag(let tag) where tag.smart != nil: .tracks
         default: .albums
         }
     }
     private var people: Bool { kind == .artists || kind == .composers }
     private var played: Bool { if case .played = page { true } else { false } }
-    /// The lists behind Home's and Listening's keep their own order.
-    private var own: Bool { played || page == .recentlyPlayed || page == .recentlyAdded }
-    private var sortable: Bool { !people && !own }
+    /// The smart lists and those behind Home's and Listening's View all keep their own order.
+    private var own: Bool {
+        if case .tag(let tag) = page { return PageTag.smart.contains(tag) }
+        return played || page == .recentlyPlayed || page == .recentlyAdded
+    }
+    private var sortable: Bool { !own && (kind == .albums || kind == .tracks) }
+    /// Has Play all, Shuffle and Save as playlist.
+    private var smart: Bool { if case .tag(let tag) = page { tag.smart != nil || tag == .favoriteAlbums } else { false } }
     private var grid: Bool {
-        kind == .albums || kind == .artists && model.settings.artistGrid || kind == .composers && model.settings.composerGrid
+        kind == .albums || !own && (kind == .artists && model.settings.artistGrid || kind == .composers && model.settings.composerGrid)
     }
 
     private struct Order: Equatable {
@@ -230,6 +238,7 @@ private struct ListPage: View {
                 Spacer(minLength: 12)
                 controls
             }
+            if smart, let rows { actions(rows) }
             if kind == .tracks {
                 ColumnHeader(model: model, style: played ? .played : .tracks, marks: !played, sorted: model.settings.libraryOrder.tracks.rawValue,
                              descending: order.tracksDown, sort: sortable ? { sortTracks($0) } : nil)
@@ -258,6 +267,7 @@ private struct ListPage: View {
         switch page {
         case .tag(let tag): model.words(tag.title)
         case .tracks(let person), .albums(let person, _): person.name
+        case .genre(let name), .year(let name): name
         case .recentlyPlayed: model.words("Home_RecentlyPlayed.Text")
         case .played(let list, let choice): model.words(list.title) + " · " + model.words(choice.period.title)
         default: model.words("Home_RecentlyAdded.Text")
@@ -266,25 +276,31 @@ private struct ListPage: View {
 
     private var detail: String {
         if case .albums(_, let guest) = page { return model.words(guest ? "Artist_AppearsOn" : "Search_Albums") }
+        if case .genre = page { return model.words(PageTag.genres.title) }
+        if case .year = page { return model.words(PageTag.years.title) }
         guard let rows, rows.loaded, !own else { return "" }
         let key = switch kind {
         case .albums: "Library_Albums"
         case .tracks: "Library_Tracks"
         case .artists: "Search_ArtistCount"
         case .composers: "Library_ComposerCount"
+        case .genres: "Library_GenreCount"
+        case .years: "Library_YearCount"
         }
         return model.words.counted(key, rows.total)
     }
 
     private var empty: String {
         if played { return model.words("Home_NoPlaysInPeriod.Text") }
-        if favoritesOnly { return model.words("Smart_Empty") }
+        if favoritesOnly || smart || page == .tag(.favoriteArtists) { return model.words("Smart_Empty") }
         if model.roots.isEmpty { return model.words("Library_Empty.Text") }
         let key = switch kind {
         case .albums: page == .recentlyPlayed ? "Home_NoPlays.Text" : "Library_AlbumsPending"
         case .tracks: "Library_TracksPending"
         case .artists: "Library_ArtistsPending"
         case .composers: "Library_ComposersNone"
+        case .genres: "Library_GenresNone"
+        case .years: "Library_YearsNone"
         }
         return model.words(key)
     }
@@ -328,13 +344,25 @@ private struct ListPage: View {
             }
             .buttonStyle(FilledButtonStyle(accent: favoritesOnly))
             .accessibilityAddTraits(favoritesOnly ? .isSelected : [])
-        }
-        if people {
             IconButton(icon: grid ? .textBulletListLtr : .grid, name: words(grid ? "Library_ShowList" : "Library_ShowGrid")) {
                 model.change { if kind == .artists { $0.artistGrid.toggle() } else { $0.composerGrid.toggle() } }
             }
         }
         GoToPlayingButton(model: model)
+    }
+
+    private func actions(_ rows: RowStore) -> some View {
+        let words = model.words, albums = kind == .albums
+        return HStack(spacing: 8) {
+            Button { model.play(all: rows, albums: albums, shuffled: false) } label: { IconLabel(icon: .play, text: words("Smart_PlayAll.Text")) }
+                .buttonStyle(FilledButtonStyle(accent: true))
+            Button { model.play(all: rows, albums: albums, shuffled: true) } label: {
+                IconLabel(icon: .arrowShuffle, text: words("Smart_Shuffle.Text"))
+            }
+            .buttonStyle(FilledButtonStyle())
+            Button { model.save(all: rows, albums: albums, named: title) } label: { IconLabel(icon: .folderAdd, text: words("Smart_Save.Text")) }
+                .buttonStyle(FilledButtonStyle())
+        }
     }
 
     private func orderWords(_ key: String, _ down: Bool, albums: Bool) -> String {
@@ -363,9 +391,10 @@ private struct ListPage: View {
             .padding(.leading, -CardView.padding)
         } else {
             RowTable(model: model, rows: rows, style: people ? .groups : played ? .played : .tracks, name: title, reveal: model.reveal, actions: RowActions(
-                open: { _, row in if people { open(row) } else { model.play(row) } },
+                open: { _, row in if kind == .tracks { model.play(row) } else { open(row) } },
                 menu: { row, indexes in
                     if people { return row.value.isEmpty ? nil : NSMenu(model.personMenu(row, rows, indexes)) }
+                    if kind != .tracks { return row.value.isEmpty ? nil : NSMenu(model.groupMenu(rows, indexes, years: kind == .years)) }
                     return NSMenu(model.trackMenu(Selection(store: rows, indexes: indexes)))
                 },
                 heart: { model.heart($0, in: rows) }))
@@ -373,18 +402,24 @@ private struct ListPage: View {
     }
 
     private func open(_ row: Row) {
-        if !people { model.open(.album(row.id, title: row.title)) } else if !row.value.isEmpty { model.open(row.value, composer: row.composer) }
+        switch kind {
+        case .albums, .tracks: model.open(.album(row.id, title: row.title))
+        case _ where row.value.isEmpty: break
+        case .genres: model.open(.genre(row.value))
+        case .years: model.open(.year(row.value))
+        case .artists, .composers: model.open(row.value, composer: row.composer)
+        }
     }
 
     /// Whole lists in a name order have the jump bar.
     private func readInitials() async {
         let order = order
-        guard let link = model.link, !favoritesOnly, case .tag = page,
-              people || kind == .albums && (order.albums == .Title || order.albums == .Artist)
+        guard let link = model.link, !favoritesOnly, !own, case .tag = page,
+              people || kind == .genres || kind == .albums && (order.albums == .Title || order.albums == .Artist)
         else { return initials = nil }
-        let composers = kind == .composers, albums = kind == .albums
+        let field: Server.LibraryGroupField = kind == .composers ? .Composer : kind == .genres ? .Genre : .Artist, albums = kind == .albums
         let found = try? await link.read {
-            albums ? $0.albumInitials(order.albums, order.albumsDown, $1) : $0.groupInitials(composers ? .Composer : .Artist, $1)
+            albums ? $0.albumInitials(order.albums, order.albumsDown, $1) : $0.groupInitials(field, $1)
         }
         guard let found, order == self.order else { return }
         let offsets = Dictionary(found.map { (String($0.label), Int($0.offset)) }) { first, _ in first }
@@ -414,6 +449,22 @@ extension AppModel {
         switch page {
         case .tag(.artists): return groups(.Artist)
         case .tag(.composers): return groups(.Composer)
+        case .tag(.genres): return groups(.Genre)
+        case .tag(.years): return groups(.Year)
+        case .tag(.favoriteArtists):
+            return RowStore { offset, limit, revision in
+                let page = try await link.read { $0.favoriteArtists(Int64(offset), Int64(limit), .init(from: revision), $1) }
+                return RowPage(revision: page.revision, total: Int(page.total), rows: page.groups.map(words.favoriteRow))
+            }
+        case .tag(.favoriteAlbums):
+            return RowStore { offset, limit, revision in
+                RowPage(try await link.read { $0.favoriteAlbums(Int64(offset), Int64(limit), .init(from: revision), $1) }, words)
+            }
+        case .tag(let tag) where tag.smart != nil:
+            let list = tag.smart!
+            return RowStore { offset, limit, revision in
+                RowPage(try await link.read { $0.smartTracks(list, Int64(offset), Int64(limit), .init(from: revision), $1) }, words)
+            }
         case .tag(.tracks), .tracks:
             let sort = order.trackSort, down = order.tracksDescending
             return RowStore { offset, limit, revision in

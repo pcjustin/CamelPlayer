@@ -64,7 +64,7 @@ extension AppModel {
     }
 
     /// What the rows hold, once read; a library changed since they were selected refuses them.
-    private func with(_ selection: Selection, _ act: ([Row]) async -> Void) async {
+    func with(_ selection: Selection, _ act: ([Row]) async -> Void) async {
         do { await act(try await selection.rows()) } catch ServerFault.changed {
             show(Notice(kind: .warning, title: words("Library_SelectionChangedTitle"), message: words("Library_SelectionChangedText")))
         } catch { NSLog("CamelPlayer: the selection was not read: \(error)") }
@@ -198,6 +198,37 @@ extension AppModel {
             }
     }
 
+    /// A genre or a year.
+    func groupMenu(_ store: RowStore, _ indexes: IndexSet, years: Bool) -> [MenuEntry] {
+        playlistEntries(Selection(store: store, indexes: indexes), years ? \.yearSource : \.genreSource)
+    }
+
+    // MARK: Smart lists
+
+    /// Replaces the queue with the whole list: its tracks, or those of its albums in album order.
+    func play(all rows: RowStore, albums: Bool, shuffled: Bool) {
+        Task {
+            await with(Selection(store: rows, indexes: IndexSet(0..<rows.total))) { rows in
+                var paths = rows.map(\.value).filter { !$0.isEmpty }
+                if albums {
+                    let ids = rows.map(\.id)
+                    let found = try? await link?.read { $0.albumTrackPaths(Bridge.Ids(ids), $1) }
+                    paths = (found ?? Bridge.Texts()).map { String($0) }
+                }
+                queue(.QueueReplace, shuffled ? paths.shuffled() : paths)
+            }
+        }
+    }
+
+    /// A playlist named after the list, holding what it lists now.
+    func save(all rows: RowStore, albums: Bool, named name: String) {
+        Task {
+            await with(Selection(store: rows, indexes: IndexSet(0..<rows.total))) {
+                await add(Bridge.Sources($0.compactMap { albums ? $0.albumSource : $0.trackSource }), to: nil, named: name)
+            }
+        }
+    }
+
     // MARK: Albums put right by hand
 
     /// Runs a change of the library's albums and has the page read itself again.
@@ -272,7 +303,7 @@ extension AppModel {
         ]
     }
 
-    private func add(_ sources: Bridge.Sources, to playlist: Int64?, named name: String) async {
+    func add(_ sources: Bridge.Sources, to playlist: Int64?, named name: String) async {
         guard let link else { return }
         let sources = Handed(value: sources)
         do {
@@ -366,7 +397,7 @@ extension AppModel {
         Task {
             var place: Int64 = -1
             switch trail.page {
-            case .tag(.albums), .albums:
+            case .tag(.albums), .albums, .genre, .year:
                 let sort = order.albumSort, down = order.albumsDescending
                 let filter = trail.page.filter
                 place = (try? await link.read { $0.albumPosition(sort, down, filter.value, playing.album, $1) }) ?? -1
@@ -389,6 +420,8 @@ extension AppModel {
 extension Row {
     var trackSource: Server.PlaylistSource? { file == 0 ? nil : .init(.Track, file: file) }
     var albumSource: Server.PlaylistSource? { id == 0 ? nil : .init(.Album, id: id) }
+    var genreSource: Server.PlaylistSource? { value.isEmpty ? nil : .init(.Genre, value: value) }
+    var yearSource: Server.PlaylistSource? { Int64(value).flatMap { $0 == 0 ? nil : .init(.Year, id: $0) } }
     var personSource: Server.PlaylistSource? { value.isEmpty ? nil : .init(composer ? .Composer : .Artist, value: value) }
 }
 
@@ -406,6 +439,8 @@ extension Page {
         switch self {
         case .tracks(let person): Handed(value: .init(person.filter))
         case .albums(let person, let guest): Handed(value: .init(person.filter(guest ? .Guest : .Own)))
+        case .genre(let name): Handed(value: .init(.init(field: .Genre, value: std.string(name), role: .Any)))
+        case .year(let name): Handed(value: .init(.init(field: .Year, value: std.string(name), role: .Any)))
         default: Handed(value: .init())
         }
     }

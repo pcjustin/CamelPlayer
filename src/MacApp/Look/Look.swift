@@ -100,7 +100,23 @@ struct Icon {
         CTFontCreateWithFontDescriptor(Self.faces[font]!, size, nil)
     }
 
-    func text(size: CGFloat) -> Text { Text(verbatim: character).font(Font(ctFont(size: size))) }
+    func text(size: CGFloat) -> some View { Outline(icon: self, size: size).frame(width: size, height: size) }
+
+    /// Filled as a shape: drawn as text, macOS thickens some contours of these fonts and thins others.
+    private struct Outline: Shape {
+        let icon: Icon
+        let size: CGFloat
+
+        nonisolated func path(in rect: CGRect) -> Path {
+            let font = icon.ctFont(size: size)
+            var units = Array(icon.character.utf16), glyphs = [CGGlyph](repeating: 0, count: units.count)
+            CTFontGetGlyphsForCharacters(font, &units, &glyphs, units.count)
+            // The middle of the line in the middle of the frame, as text has it.
+            var place = CGAffineTransform(scaleX: 1, y: -1)
+                .translatedBy(x: rect.midX - size / 2, y: -rect.midY - (CTFontGetAscent(font) - CTFontGetDescent(font)) / 2)
+            return Path(CTFontCreatePathForGlyph(font, glyphs[0], &place) ?? CGPath(rect: .zero, transform: nil))
+        }
+    }
 
     nonisolated(unsafe) private static let faces: [Face: CTFontDescriptor] = [Face.regular, .filled].reduce(into: [:]) {
         let file = lookBundle.url(forResource: "FluentSystemIcons-\($1.rawValue)", withExtension: "ttf")!

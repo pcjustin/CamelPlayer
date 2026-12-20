@@ -96,6 +96,13 @@ extension Words {
             trailing: counted("Library_Tracks", Int(g.tracks)), favorite: g.favorite, composer: g.field == .Composer)
     }
 
+    /// In a list that holds both artists and composers.
+    func favoriteRow(_ g: Server.LibraryGroup) -> Row {
+        var row = row(g)
+        row.detail = self(row.composer ? "Library_RoleComposer" : "Library_RoleArtist")
+        return row
+    }
+
     func row(_ p: Server.PlaylistSummary) -> Row {
         Row(id: p.id, title: String(p.name), trailing: counted("Library_Tracks", Int(p.tracks)))
     }

@@ -183,6 +183,15 @@ final class PlayerTests: XCTestCase {
         XCTAssertEqual(Bar.ticks(31, slot: 10, label: 28, width: 310, months: false).map(\.bar), [0, 7, 14, 21, 28])
     }
 
+    func testAGroupsSourceAndTheNumbersThatLack() {
+        XCTAssertEqual(Row(value: "Rock").genreSource?.kind, .Genre)
+        XCTAssertEqual(Row(value: "1977").yearSource?.id, 1977)
+        XCTAssertNil(Row(value: "0").yearSource)
+        XCTAssertNil(Row(value: "").genreSource)
+        XCTAssertEqual(HealthPage.numbers([(1, 3), (1, 7)]), "3, 7")
+        XCTAssertEqual(HealthPage.numbers([(1, 3), (2, 7)]), "1-3, 2-7")
+    }
+
     func testAWaveformsBarsAreTheirLoudestPeaks() {
         XCTAssertEqual(Waveform.bars([1, 9, 3, 4], 2), [9, 4])
         XCTAssertEqual(Waveform.bars([1, 9], 4), [1, 1, 9, 9])

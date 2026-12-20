@@ -194,6 +194,12 @@ extension Bridge.LyricsOutcome: ServerOutcome {
 extension Bridge.StatisticsOutcome: ServerOutcome {
     var result: Result<Server.PlayStatistics, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }
+extension Bridge.HealthOutcome: ServerOutcome {
+    var result: Result<Server.LibraryHealth, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.TextsOutcome: ServerOutcome {
+    var result: Result<Bridge.Texts, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
 extension Bridge.DetailsOutcome: ServerOutcome {
     var result: Result<Server.FileDetails, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }

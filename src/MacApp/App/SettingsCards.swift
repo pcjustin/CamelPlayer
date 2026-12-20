@@ -171,7 +171,7 @@ struct LibrarySettings: View {
     }
 }
 
-private extension Server.FileProblemKind {
+extension Server.FileProblemKind {
     var key: String {
         switch self {
         case .Unreadable: "FileCheck_Unreadable"
