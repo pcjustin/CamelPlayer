@@ -805,7 +805,7 @@ struct Cut {
 
 Cut cutOf(const CueSheet& sheet, size_t sheetFile, const Path& path, Metadata whole) {
     Cut cut;
-    auto parts = cueParts(sheet, sheetFile, uint32_t(whole.info.sampleRate), whole.info.totalFrames);
+    auto parts = cueParts(sheet, sheetFile, whole.info.sampleRate, whole.info.totalFrames);
     // A sheet of one track to a file lists files that are tracks already; only one without a title needs it.
     if (parts.empty() || (parts.size() == 1 && !tag(whole, "TITLE").empty())) {
         cut.whole = std::move(whole);
@@ -2070,13 +2070,13 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
         auto db = store_.openReader();
         if (partial && !rebuildOwed && !report.moved) {
             scanned.emplace();
-            auto folders =
+            auto folderRows =
                 db.prepare("SELECT id FROM folders WHERE root_id=?1 AND (path=?2 OR (path>?2||'" CAMEL_LIBRARY_SEPARATOR
                            "' AND path<?2||'" CAMEL_LIBRARY_PAST_SEPARATOR "'))");
             for (const auto& folder : subtrees) {
-                folders.reset();
-                folders.bind(1, root).bind(2, key(folder));
-                while (folders.step()) scanned->insert(folders.integer(0));
+                folderRows.reset();
+                folderRows.bind(1, root).bind(2, key(folder));
+                while (folderRows.step()) scanned->insert(folderRows.integer(0));
             }
         }
         // ponytail: files are cut when the scan ends, so a long first scan shows them whole until then; cutting per batch
