@@ -20,6 +20,7 @@
 #include "Common/platform/ChildProcess.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Process.h"
+#include "Common/platform/Storage.h"
 #include "Common/platform/Threads.h"
 
 using namespace camel;
@@ -54,13 +55,44 @@ bool recognized(const std::filesystem::path& path) {
 
 } // namespace
 
-// bench-one <decoder> <file>: prints one JSON object.
+// How long a file outside the file cache, as one on a NAS, takes to give its first quarter second, and then the one at its
+// middle.
+json coldTimes(DecoderKind kind, const std::filesystem::path& file) {
+    json r{{"decoder", decoderName(kind)}, {"file", utf8Of(file.filename())}, {"format", formatName(probeFormat(file))}};
+    platform::dropFromCache(file);
+    try {
+        double t0 = nowMs();
+        const auto dec = openDecoder(kind, file);
+        const SourceInfo in = dec->info();
+        const size_t quarter = in.sampleRate / 4;
+        std::vector<int32_t> buf(quarter * in.channels);
+        const auto play = [&] {
+            for (size_t got = 0, n = 1; got < quarter && n; got += n) n = dec->read(buf.data(), quarter - got);
+        };
+        play();
+        r["startMs"] = nowMs() - t0;
+        const uint64_t frames = in.totalFrames ? in.totalFrames : dec->estimatedFrames();
+        t0 = nowMs();
+        dec->seek(frames / 2);
+        play();
+        r["middleMs"] = nowMs() - t0;
+    } catch (const Error& e) {
+        r["openError"] = std::string(errorCodeName(e.code())) + ": " + e.what();
+    }
+    return r;
+}
+
+// bench-one <decoder> <file> [--cold]: prints one JSON object.
 int cmdBenchOne(const Args& args) {
     auto pos = positional(args);
     if (pos.size() < 2) return 2;
     DecoderKind kind;
     if (!decoderFromId(pos[0], kind)) return 2;
     const std::filesystem::path file = pathFromUtf8(pos[1]);
+    if (flag(args, "--cold")) {
+        std::printf("%s\n", coldTimes(kind, file).dump().c_str());
+        return 0;
+    }
     json r;
     r["decoder"] = decoderName(kind);
     r["file"] = utf8Of(file.filename());
@@ -188,7 +220,7 @@ int cmdBenchOne(const Args& args) {
     return 0;
 }
 
-// bench-decoders <dir|files...> [--runs N] [--out results.json]
+// bench-decoders <dir|files...> [--runs N] [--out results.json] [--cold]
 int cmdBenchDecoders(const Args& args) {
     std::vector<std::filesystem::path> files;
     for (const auto& name : positional(args)) {
@@ -202,7 +234,7 @@ int cmdBenchDecoders(const Args& args) {
     }
     std::sort(files.begin(), files.end());
     if (files.empty()) {
-        std::puts("usage: bench-decoders <dir|files...> [--runs N] [--out results.json]");
+        std::puts("usage: bench-decoders <dir|files...> [--runs N] [--out results.json] [--cold]");
         return 2;
     }
     const int runs = option(args, "--runs") ? std::stoi(*option(args, "--runs")) : 3;
@@ -210,6 +242,8 @@ int cmdBenchDecoders(const Args& args) {
         std::puts("bench-decoders: --runs must be 1 or more");
         return 2;
     }
+    const bool cold = flag(args, "--cold");
+    const char* const measure = cold ? "startMs" : "decodeMs";
     const auto self = platform::programPath();
     json all = json::array();
     for (auto& f : files) {
@@ -218,7 +252,7 @@ int cmdBenchDecoders(const Args& args) {
             for (int run = 0; run < runs; run++) {
                 const auto finished =
                     platform::runForItsOutput("\"" + utf8Of(self) + "\" bench-one " + std::string(decoderId(k)) + " \"" +
-                                              utf8Of(std::filesystem::absolute(f)) + "\"");
+                                              utf8Of(std::filesystem::absolute(f)) + (cold ? "\" --cold" : "\""));
                 if (!finished) throw std::runtime_error("cannot run bench-one");
                 json j;
                 try {
@@ -231,11 +265,11 @@ int cmdBenchDecoders(const Args& args) {
                 }
                 results.push_back(j);
             }
-            // Keep the run with the median decode time, or the first crash: a crash sorts first, with no decode time,
+            // Keep the run with the median decode or start time, or the first crash: a crash sorts first, with no decode time,
             // and the median would hide it.
             const auto crashes = std::ranges::count_if(results, [](const json& j) { return j.contains("crash"); });
             std::sort(results.begin(), results.end(),
-                      [](const json& a, const json& b) { return a.value("decodeMs", 0.0) < b.value("decodeMs", 0.0); });
+                      [&](const json& a, const json& b) { return a.value(measure, 0.0) < b.value(measure, 0.0); });
             const auto crashed = std::ranges::find_if(results, [](const json& j) { return j.contains("crash"); });
             json best = crashed != results.end() ? *crashed : results[results.size() / 2];
             best["runs"] = runs;
@@ -246,6 +280,8 @@ int cmdBenchDecoders(const Args& args) {
                             static_cast<long long>(crashes), runs);
             else if (best.contains("openError"))
                 std::printf("open: %s\n", best["openError"].get<std::string>().c_str());
+            else if (cold)
+                std::printf("start %8.1f ms  middle %8.1f ms\n", best.value("startMs", 0.0), best.value("middleMs", 0.0));
             else {
                 double secs = framesToSeconds(best.value("framesDecoded", 0ull), best.value("rate", 1u));
                 std::printf("%8.1f ms (%5.0fx) cpu %8.1f ms  mem %6.1f MB  md5 %-8s", best.value("decodeMs", 0.0),

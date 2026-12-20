@@ -1,0 +1,133 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// CamelPlayer's own decoders (rust/camel_codecs, docs/Plan.md §3.1, Rust codec set), which seek exactly, trim encoder
+// delay and give exact lengths themselves.
+#include "Engine/decode/DecoderImpl.h"
+
+#include <codecs_abi.h>
+
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "Common/platform/FileHandle.h"
+#include "Common/platform/Paths.h"
+#include "Engine/decode/Quantize.h"
+
+namespace camel::audio {
+namespace {
+
+uint32_t codecOf(AudioFormat format) {
+    switch (format) {
+    case AudioFormat::Flac:
+        return CODEC_FLAC;
+    case AudioFormat::Alac:
+        return CODEC_ALAC;
+    case AudioFormat::Wav:
+        return CODEC_WAV;
+    case AudioFormat::Aiff:
+        return CODEC_AIFF;
+    case AudioFormat::Mp3:
+        return CODEC_MP3;
+    case AudioFormat::Dsd:
+        return CODEC_DSD;
+    case AudioFormat::Dts:
+        return CODEC_DTS;
+    case AudioFormat::Adpcm:
+        return CODEC_ADPCM;
+    case AudioFormat::Aac:
+        break; // stays with Symphonia
+    }
+    return 0;
+}
+
+void check(int32_t code, const char* why) {
+    if (code == CODEC_OK) return;
+    const auto kind = code == CODEC_E_IO            ? ErrorCode::FileOpen
+                      : code == CODEC_E_UNSUPPORTED ? ErrorCode::UnsupportedStream
+                      : code == CODEC_E_PAST_END    ? ErrorCode::SeekFailed
+                                                    : ErrorCode::DecodeFailed;
+    throw Error(kind, std::string("camel_codecs: ") + why);
+}
+
+struct CloseCodec {
+    void operator()(CodecStream* stream) const { codec_close(stream); }
+};
+
+class CamelCodec final : public IDecoder {
+public:
+    CamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits)
+        : file_(platform::pathOfAnyLength(path), platform::OpenFor::ScatteredReading) {
+        const auto size = file_.size();
+        if (!size) throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
+        const CodecSource source{&file_, *size, &readAt};
+        CodecInfo found{};
+        found.struct_size = sizeof found;
+        CodecStream* stream = nullptr;
+        const char* why = "";
+        const int32_t code = codec_open(&source, codecOf(format), &stream, &found, &why);
+        stream_.reset(stream);
+        check(code, why);
+        float_ = found.encoding == CODEC_FLOAT;
+        info_.sampleRate = found.sample_rate;
+        info_.channels = found.channels;
+        info_.bitsPerSample = float_ ? lossyBits : found.bits_per_sample;
+        info_.totalFrames = found.total_frames == UINT64_MAX ? 0 : found.total_frames;
+        info_.channelMask = found.channel_mask;
+        if (found.has_md5) info_.md5 = std::to_array(found.md5);
+    }
+
+    const SourceInfo& info() const override { return info_; }
+
+    size_t read(int32_t* dst, size_t frames) override {
+        size_t got = 0;
+        const char* why = "";
+        if (!float_) {
+            check(codec_read(stream_.get(), dst, frames, &got, &why), why);
+            return got;
+        }
+        samples_.resize(frames * info_.channels);
+        got = readFloat(samples_.data(), frames);
+        std::transform(samples_.begin(), samples_.begin() + ptrdiff_t(got * info_.channels), dst,
+                       [this](float sample) { return quantize(sample, info_.bitsPerSample); });
+        return got;
+    }
+
+    bool readsFloat() const override { return float_; }
+    size_t readFloat(float* dst, size_t frames) override {
+        size_t got = 0;
+        const char* why = "";
+        check(codec_read_float(stream_.get(), dst, frames, &got, &why), why);
+        return got;
+    }
+
+    void seek(uint64_t frame) override {
+        const char* why = "";
+        if (codec_seek(stream_.get(), frame, &why) != CODEC_OK)
+            throw Error(ErrorCode::SeekFailed, std::string("camel_codecs: ") + why);
+    }
+
+private:
+    static int64_t readAt(void* context, uint64_t offset, uint8_t* out, size_t len) {
+        const auto got = static_cast<const platform::FileHandle*>(context)->readAt(offset, out, len);
+        return got ? int64_t(*got) : CODEC_E_IO;
+    }
+
+    platform::FileHandle file_; // the stream reads it until it closes
+    std::unique_ptr<CodecStream, CloseCodec> stream_;
+    SourceInfo info_;
+    bool float_ = false;
+    std::vector<float> samples_;
+};
+
+} // namespace
+
+std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits) {
+    return std::make_unique<CamelCodec>(path, format, lossyBits);
+}
+
+} // namespace camel::audio

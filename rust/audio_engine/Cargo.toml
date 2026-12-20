@@ -13,6 +13,7 @@ publish = false
 crate-type = ["staticlib"]
 
 [dependencies]
+camel_codecs = { path = "../camel_codecs" }
 dts_core = { path = "../dts_core" }
 symphonia_ffi = { path = "../symphonia_ffi" }
 

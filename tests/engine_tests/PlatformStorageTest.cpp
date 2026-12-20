@@ -63,3 +63,12 @@ TEST_F(PlatformStorage, TheReadRateOfAFileIsMeasuredAndAMissingFileHasNone) {
     EXPECT_GT(*rate, 0.0);
     EXPECT_FALSE(platform::uncachedBytesPerSecond(folder() / "none", 0, kBytes));
 }
+
+TEST_F(PlatformStorage, AFileDroppedFromTheCacheReadsTheSame) {
+    const std::string content(300'000, 'x');
+    write(folder() / "file", content);
+    platform::dropFromCache(folder() / "file");
+    std::ifstream in(folder() / "file", std::ios::binary);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(in), {}), content);
+    platform::dropFromCache(folder() / "none");
+}

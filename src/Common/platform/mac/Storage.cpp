@@ -9,6 +9,7 @@
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOStorageDeviceCharacteristics.h>
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -98,6 +99,20 @@ std::string storageIdentity(const std::filesystem::path& path) {
 std::string volumeLabel(const std::filesystem::path& root) {
     const auto mount = mountOf(root);
     return mount ? volumeName(*mount) : std::string();
+}
+
+void dropFromCache(const std::filesystem::path& file) {
+    const int opened = open(file.c_str(), O_RDONLY | O_CLOEXEC);
+    if (opened < 0) return;
+    struct stat status{};
+    if (fstat(opened, &status) == 0 && status.st_size > 0) {
+        const auto size = size_t(status.st_size);
+        if (void* mapped = mmap(nullptr, size, PROT_READ, MAP_SHARED, opened, 0); mapped != MAP_FAILED) {
+            msync(mapped, size, MS_INVALIDATE);
+            munmap(mapped, size);
+        }
+    }
+    close(opened);
 }
 
 std::optional<double> uncachedBytesPerSecond(const std::filesystem::path& file, uint64_t offset, uint64_t bytes) {

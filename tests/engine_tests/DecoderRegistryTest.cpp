@@ -71,6 +71,14 @@ TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
     for (const DecoderKind kind : kAllDecoders) EXPECT_EQ(decoderRegistry().find(decoderId(kind))->builtin, kind);
 }
 
+// The Rust codec set is there for settings and tools, and offered for a format once its decoder passes.
+TEST(DecoderRegistry, TheCodecSetIsOfferedForNoFormatYet) {
+    ASSERT_TRUE(decoderRegistry().find("camel"));
+    EXPECT_EQ(abiDecoder("camel"), CAMEL_DECODER_CAMEL);
+    for (const AudioFormat format : kAllFormats) EXPECT_FALSE(supports(format, DecoderKind::Camel)) << formatName(format);
+    EXPECT_THROW(openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k")), Error);
+}
+
 TEST(DecoderRegistry, RejectsDuplicateAndUnknownIds) {
     EXPECT_THROW(decoderRegistry().add({"sndfile", "again", {"flac"}, std::nullopt, {}}), std::invalid_argument);
     EXPECT_THROW(decoderRegistry().setOpener("no-such-decoder", {}), std::invalid_argument);

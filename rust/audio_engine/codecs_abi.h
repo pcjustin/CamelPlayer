@@ -1,0 +1,66 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// C ABI of rust/camel_codecs (docs/Plan.md §3.1, Rust codec set). Keep in sync with rust/audio_engine/src/codecs_abi.rs.
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+    CODEC_OK = 0,
+    CODEC_E_IO = -1,
+    CODEC_E_CANCELLED = -2,
+    CODEC_E_UNSUPPORTED = -3,
+    CODEC_E_CORRUPT = -4,
+    CODEC_E_PAST_END = -5,
+    CODEC_E_ARG = -6,
+    CODEC_E_PANIC = -7 // the stream is of no more use
+};
+enum {
+    CODEC_FLAC = 1,
+    CODEC_ALAC = 2,
+    CODEC_WAV = 3,
+    CODEC_AIFF = 4,
+    CODEC_MP3 = 5,
+    CODEC_DSD = 6,
+    CODEC_DTS = 7,
+    CODEC_ADPCM = 8
+};
+enum { CODEC_INTEGER = 0, CODEC_FLOAT = 1, CODEC_RAW_DSD = 2 };
+
+typedef struct CodecStream CodecStream;
+typedef struct CodecSource {
+    void* context; // valid until codec_close
+    uint64_t size;
+    // Reads up to `len` bytes at `offset` and returns the bytes read, fewer only at the end, or CODEC_E_IO or
+    // CODEC_E_CANCELLED. Called on the thread of the codec_* call that reads.
+    int64_t (*read_at)(void* context, uint64_t offset, uint8_t* out, size_t len);
+} CodecSource;
+typedef struct CodecInfo {
+    uint32_t struct_size; // set by the caller: sizeof(CodecInfo)
+    uint32_t sample_rate; // frames a second; for DSD the bit rate / 8
+    uint32_t channels;
+    uint32_t bits_per_sample; // 1 for DSD, 0 for a lossy stream
+    uint32_t encoding;        // CODEC_INTEGER, CODEC_FLOAT or CODEC_RAW_DSD
+    uint32_t channel_mask;    // WAVE SPEAKER_* positions, 0 for the default of the count
+    uint64_t total_frames;    // UINT64_MAX while unknown
+    uint32_t has_md5;
+    uint8_t md5[16];
+} CodecInfo;
+
+// `why`, never null afterwards, is a static text: empty without an error. One thread at a time uses a stream.
+int32_t codec_open(const CodecSource* source, uint32_t format, CodecStream** stream, CodecInfo* info, const char** why);
+void codec_close(CodecStream* stream);
+// `out` holds `frames` frames of interleaved samples; `*got` is 0 only at the end.
+int32_t codec_read(CodecStream* stream, int32_t* out, size_t frames, size_t* got, const char** why);
+int32_t codec_read_float(CodecStream* stream, float* out, size_t frames, size_t* got, const char** why);
+int32_t codec_seek(CodecStream* stream, uint64_t frame, const char** why);
+
+#ifdef __cplusplus
+}
+#endif

@@ -20,6 +20,8 @@ const char* decoderName(DecoderKind k) {
         return "mpg123";
     case DecoderKind::DsdNexus:
         return "DSD Nexus";
+    case DecoderKind::Camel:
+        return "CamelPlayer";
     }
     return "?";
 }
@@ -38,6 +40,8 @@ const char* decoderId(DecoderKind k) {
         return "mpg123";
     case DecoderKind::DsdNexus:
         return "dsdnexus";
+    case DecoderKind::Camel:
+        return "camel";
     }
     return "?";
 }

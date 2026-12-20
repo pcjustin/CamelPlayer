@@ -19,6 +19,7 @@ std::unique_ptr<IDecoder> openMpg123(const std::filesystem::path& path, uint32_t
 // Raw DSD: SourceInfo counts byte frames (DSD rate / 8) and reports 1 bit per sample; read() returns one byte
 // per channel per frame, oldest sample in the MSB.
 std::unique_ptr<IDecoder> openDsdNexus(const std::filesystem::path& path);
+std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits);
 // Opens another DTS-CD file as `words` was opened, for a neighboring track's bytes.
 using WordsOpener = std::function<std::unique_ptr<IDecoder>(const std::filesystem::path&)>;
 // Decodes the DTS bitstream that `words`, a 16-bit stereo WAVE decoder, reads from a DTS-CD file.
