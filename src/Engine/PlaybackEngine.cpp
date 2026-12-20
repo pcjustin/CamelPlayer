@@ -29,6 +29,7 @@
 #include "Engine/SlowSource.h"
 #include "OutputBridge/OutputBridge.h"
 #include "OutputBridge/OutputChoices.h"
+#include "Common/TrackPart.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
 #include "Common/platform/LogOutput.h"
@@ -1123,8 +1124,9 @@ private:
     // The bytes per second `file` plays at, from its size and length; 0 when either is unknown.
     static double playedBytesPerSecond(const std::filesystem::path& file, uint64_t frames, uint32_t rate) {
         std::error_code error;
-        const uint64_t bytes = std::filesystem::file_size(file, error);
-        const double seconds = framesToSeconds(frames, rate);
+        const auto part = trackPart(file);
+        const uint64_t bytes = std::filesystem::file_size(part ? part->file : file, error);
+        const double seconds = framesToSeconds(part ? part->fileFrames : frames, rate);
         return error || !bytes || seconds <= 0 ? 0.0 : double(bytes) / seconds;
     }
 
@@ -1150,8 +1152,11 @@ private:
         if (needed < kMeasuredBytesPerSecond) return configured;
         const uint64_t from = std::min(startFrame, shown);
         std::error_code error;
-        const uint64_t size = std::filesystem::file_size(file_, error);
-        const uint64_t at = error ? 0 : uint64_t(double(size) * double(from) / double(shown));
+        const auto part = trackPart(file_);
+        const uint64_t size = std::filesystem::file_size(part ? part->file : file_, error);
+        const double before =
+            part && part->fileFrames ? double(part->first + from) / double(part->fileFrames) : double(from) / double(shown);
+        const uint64_t at = error ? 0 : uint64_t(double(size) * before);
         // A seek in the file measured when it started uses that rate: measuring takes up to 4 MB from the share, as it
         // would from the others reading it, whose rate was measured when the first of them started.
         const bool kept = measuredFile_ == file_ && measuredRate_;
@@ -1779,7 +1784,7 @@ private:
         }
         teardown();
         std::error_code unreachable;
-        if (err && !std::filesystem::exists(std::filesystem::symlink_status(file_, unreachable))) {
+        if (err && !std::filesystem::exists(std::filesystem::symlink_status(audioFileOf(file_), unreachable))) {
             waitingForSource_ = true;
             return fail(Error(err->code(), std::string("Source unavailable: ") + err->what()), PlayState::Paused);
         }

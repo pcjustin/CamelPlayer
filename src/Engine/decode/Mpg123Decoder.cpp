@@ -258,6 +258,12 @@ public:
         ended_ = false;
     }
 
+    void seekExactly(uint64_t frame) override {
+        if (deferScan_ && !scanStarted_ && frame > 0) startScan();
+        if (scan_.joinable()) useScanned();
+        seek(frame);
+    }
+
 private:
     void startScan() {
         scanStarted_ = true;

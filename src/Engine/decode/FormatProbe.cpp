@@ -16,6 +16,7 @@
 
 #include "Common/AudioTypes.h"
 #include "Common/DecoderRegistry.h"
+#include "Common/TrackPart.h"
 #include "Common/platform/FileHandle.h"
 #include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
@@ -328,6 +329,7 @@ std::optional<AudioFormat> builtinFormat(const std::filesystem::path& path) {
 } // namespace
 
 AudioFormat probeFormat(const std::filesystem::path& path) {
+    if (const auto part = trackPart(path)) return probeFormat(part->file);
     static std::once_flag once;
     std::call_once(once, [] {
         decoderRegistry().addProbe({"builtin", [](const std::filesystem::path& p) -> std::optional<std::string> {

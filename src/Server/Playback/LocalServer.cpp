@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Server/Library/FileDetails.h"
+#include "Common/TrackPart.h"
 #include "Common/platform/Firewall.h"
 #include "Server/Library/Waveform.h"
 #include "Server/Library/Lyrics.h"
@@ -416,7 +417,7 @@ public:
         discord_ = std::make_unique<DiscordPresence>(
             settingsFile_.empty() ? std::filesystem::path() : settingsFile_.parent_path() / L"tools" / L"cloudflared.exe",
             [](const std::string& path, const CancellationToken& token) -> std::vector<uint8_t> {
-                const std::filesystem::path file = pathFromUtf8(path);
+                const std::filesystem::path file = audioFileOf(pathFromUtf8(path));
                 ArtworkQuery query;
                 query.albumFolder = file.parent_path();
                 query.firstTrack = file;
@@ -1552,15 +1553,13 @@ private:
         if (c.source) {
             if (pending.restore) {
                 std::error_code ec;
-                if (!std::filesystem::exists(pathFromUtf8(c.source->pathUtf8()), ec)) return;
+                if (!std::filesystem::exists(audioFileOf(pathFromUtf8(c.source->pathUtf8())), ec)) return;
             }
-            const auto ids = replaceQueue(z, {*c.source});
-            startEntry(z, z.q.policy.select(ids.front()), c.kind == CommandKind::OpenAndPlay);
+            startEntry(z, z.q.policy.select(replaceQueue(z, {*c.source})), c.kind == CommandKind::OpenAndPlay);
         } else {
             switch (c.kind) {
             case CommandKind::QueueReplace: {
-                const auto ids = replaceQueue(z, c.sources, size_t(c.index));
-                startEntry(z, z.q.policy.select(ids[size_t(c.index)]), true);
+                startEntry(z, z.q.policy.select(replaceQueue(z, c.sources, size_t(c.index))), true);
                 break;
             }
             case CommandKind::QueueReorder:
@@ -1817,9 +1816,10 @@ private:
             for (auto& zone : zones_) waitForEngine(*zone);
     }
 
-    std::vector<uint64_t> replaceQueue(Zone& z, const std::vector<TrackSource>& sources, size_t selected = 0) {
+    // Returns the entry of the source at `selected`.
+    uint64_t replaceQueue(Zone& z, const std::vector<TrackSource>& sources, size_t selected = 0) {
         z.q.libraryEntries.clear();
-        auto entries = buildQueueEntries(z, sources);
+        auto entries = buildQueueEntries(z, cutSources(sources, selected));
         std::vector<uint64_t> ids;
         ids.reserve(entries.size());
         for (const auto& e : entries) ids.push_back(e.id);
@@ -1836,7 +1836,90 @@ private:
             z.chain.clear();
             throw std::invalid_argument("queue entry is unavailable");
         }
-        return ids;
+        return ids[selected];
+    }
+
+    // The tracks a CUE sheet cuts `file` into, in order; nothing for any other file.
+    std::vector<TrackSource> tracksOfCut(int64_t file, std::optional<audio::DecoderKind> decoder) {
+        std::vector<TrackSource> tracks;
+        auto rows = libraryReader_->prepare("SELECT path FROM files WHERE parent_id=? AND available=1 ORDER BY subsong");
+        rows.bind(1, file);
+        while (rows.step()) tracks.emplace_back(rows.text(0), FrameRange{}, decoder);
+        return tracks;
+    }
+
+    // Whole files the library has cut give their tracks; `selected` follows the source it pointed at.
+    std::vector<TrackSource> cutSources(const std::vector<TrackSource>& sources, size_t& selected) {
+        if (!library_) return sources;
+        std::vector<TrackSource> out;
+        out.reserve(sources.size());
+        size_t chosen = selected;
+        try {
+            if (!libraryReader_) libraryReader_.emplace(library_->openReader());
+            std::unordered_map<std::string, int64_t> cut;
+            auto rows = libraryReader_->prepare("SELECT path,id FROM files WHERE available=1 AND id IN (SELECT parent_id FROM "
+                                                "files WHERE parent_id IS NOT NULL AND available=1)");
+            while (rows.step()) cut.emplace(rows.text(0), rows.integer(1));
+            if (cut.empty()) return sources;
+            for (size_t i = 0; i < sources.size(); ++i) {
+                if (i == selected) chosen = out.size();
+                const auto found = cut.find(utf8Of(spelledLibraryPath(pathFromUtf8(sources[i].pathUtf8()))));
+                auto tracks = found == cut.end() ? std::vector{sources[i]} : tracksOfCut(found->second, sources[i].decoder());
+                std::ranges::move(tracks, std::back_inserter(out));
+            }
+        } catch (const std::exception& e) {
+            log::warn("library queue source: %s", e.what());
+            return sources;
+        }
+        selected = chosen;
+        return out;
+    }
+
+    // Entries of files a CUE sheet has cut since they were queued become their tracks. The one being played stays whole
+    // until another is current; one only restored goes on in the track it was left in.
+    void expandCut(Zone& z) {
+        std::unordered_set<int64_t> cut;
+        auto parents =
+            libraryReader_->prepare("SELECT DISTINCT parent_id FROM files WHERE parent_id IS NOT NULL AND available=1");
+        while (parents.step()) cut.insert(parents.integer(0));
+        if (cut.empty()) return;
+        if (const auto current = z.q.libraryEntries.find(z.q.entryId);
+            !z.q.restored && current != z.q.libraryEntries.end() && cut.contains(current->second.file))
+            if (const auto playback = z.engine->snapshot();
+                playback.state == audio::PlayState::Stopped && playback.trackEnds == z.seenTrackEnds)
+                z.q.restored = currentTrack(z, playback); // stopped, it starts as one just restored does
+        std::vector<std::pair<uint64_t, int64_t>> whole;
+        for (const auto& [id, binding] : z.q.libraryEntries)
+            if (binding.file && cut.contains(binding.file) && (id != z.q.entryId || z.q.restored))
+                whole.emplace_back(id, binding.file);
+        if (whole.empty()) return;
+        discardPreloads(z, [&](uint64_t id) { return std::ranges::count(whole, id, &std::pair<uint64_t, int64_t>::first) != 0; });
+        for (const auto& [id, file] : whole) {
+            const auto at = std::ranges::find(z.q.entries, id, &QueueEntry::id);
+            if (at == z.q.entries.end() || (id == z.q.entryId && !z.q.restored)) continue;
+            auto entries = buildQueueEntries(z, tracksOfCut(file, at->source.decoder()));
+            std::vector<uint64_t> ids;
+            auto current = entries.begin();
+            for (auto entry = entries.begin(); entry != entries.end(); ++entry) {
+                entry->automatic = at->automatic;
+                ids.push_back(entry->id);
+                const auto part = trackPart(pathFromUtf8(entry->source.pathUtf8()));
+                if (id == z.q.entryId && part && part->first <= z.q.restored->position) current = entry;
+            }
+            z.q.policy.expand(id, ids, current->id);
+            if (id == z.q.entryId) {
+                const auto part = trackPart(pathFromUtf8(current->source.pathUtf8()));
+                z.q.restored->position -= std::min(z.q.restored->position, part->first);
+                z.q.restored->total = part->end.value_or(part->fileFrames) - part->first;
+                if (z.q.restored->source) z.q.restored->source->totalFrames = z.q.restored->total;
+                z.q.entryId = current->id;
+                z.q.track = current->source;
+            }
+            z.q.libraryEntries.erase(id);
+            z.q.entries.insert(z.q.entries.erase(at), std::make_move_iterator(entries.begin()),
+                               std::make_move_iterator(entries.end()));
+        }
+        z.queueChanged = true;
     }
 
     std::vector<QueueEntry> buildQueueEntries(Zone& z, const std::vector<TrackSource>& sources) {
@@ -1919,7 +2002,8 @@ private:
         for (auto it = playing == z.q.entries.end() ? z.q.entries.begin() : playing + 1; it != z.q.entries.end(); ++it)
             if (it->automatic) pending.push_back(it->id);
         if (!pending.empty()) removeQueue(z, pending);
-        auto entries = buildQueueEntries(z, sources);
+        size_t none = 0;
+        auto entries = buildQueueEntries(z, cutSources(sources, none));
         std::vector<uint64_t> ids;
         ids.reserve(entries.size());
         for (const auto& e : entries) ids.push_back(e.id);
@@ -2005,6 +2089,7 @@ private:
                 z.queueChanged = true;
             }
         }
+        expandCut(z);
         std::vector<std::string> removed;
         auto roots = reader.prepare("SELECT path FROM roots WHERE removed IS NOT NULL");
         while (roots.step()) {

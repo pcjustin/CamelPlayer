@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <mutex>
 
+#include "Common/TrackPart.h"
 #include "Common/platform/Storage.h"
 #include "Common/platform/TextFolding.h"
 #include "Common/util/AsciiCase.h"
@@ -50,16 +51,16 @@ std::filesystem::path shareOf(const std::filesystem::path& path) {
         std::scoped_lock lock(slowShare().mutex);
         return platform::lowercasedPath(slowShare().folder);
     }
-    return platform::networkServerOf(path);
+    return platform::networkServerOf(audioFileOf(path));
 }
 
 bool onNetworkShare(const std::filesystem::path& path) {
-    return slowShareRate(path) || platform::isSpelledOnNetwork(path);
+    return slowShareRate(path) || platform::isSpelledOnNetwork(audioFileOf(path));
 }
 
 std::optional<double> measureReadRate(const std::filesystem::path& path, uint64_t offset, uint64_t bytes) {
     if (const auto rate = slowShareRate(path)) return *rate;
-    return platform::uncachedBytesPerSecond(path, offset, bytes);
+    return platform::uncachedBytesPerSecond(audioFileOf(path), offset, bytes);
 }
 
 double bufferSeconds(double remainingSeconds, double fillRatio) {

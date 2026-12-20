@@ -12,6 +12,7 @@
 #include <set>
 #include <thread>
 #include <utility>
+#include "Common/TrackPart.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Pictures.h"
 #include "Common/platform/Threads.h"
@@ -221,7 +222,7 @@ std::optional<ArtworkReference> ArtworkCache::get(const LibraryStore* store, con
         Path folder, first;
         int64_t album = request.id;
         if (request.kind == ArtworkKind::Track) {
-            first = pathFromUtf8(request.path);
+            first = audioFileOf(pathFromUtf8(request.path));
             if (auto ref = track(first)) return ref;
             folder = first.parent_path();
             album = trackAlbum;
@@ -252,7 +253,7 @@ std::optional<ArtworkReference> ArtworkCache::get(const LibraryStore* store, con
                            "ORDER BY t.disc_number,t.track_number,t.id LIMIT 1");
             source.bind(1, album);
             if (source.step()) {
-                first = pathFromUtf8(source.text(0));
+                first = audioFileOf(pathFromUtf8(source.text(0)));
                 folder = first.parent_path();
             }
         }

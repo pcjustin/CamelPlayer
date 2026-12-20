@@ -109,6 +109,19 @@ public:
         return revision_;
     }
 
+    // New entries take the place of one, in the queue's order and in the shuffled one; a current one becomes `current`.
+    void expand(uint64_t entryId, const std::vector<uint64_t>& into, uint64_t current) {
+        validateUnique(into);
+        for (auto* list : {&entries_, &order_})
+            if (const auto at = std::find(list->begin(), list->end(), entryId); at != list->end())
+                list->insert(list->erase(at), into.begin(), into.end());
+        std::erase(history_, entryId);
+        failed_.erase(entryId);
+        unavailable_.erase(entryId);
+        if (current_ == entryId) current_ = current;
+        ++revision_;
+    }
+
     void setShuffle(bool enabled) {
         if (shuffle_ == enabled) return;
         shuffle_ = enabled;

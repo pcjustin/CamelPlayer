@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <utility>
 
@@ -52,6 +53,19 @@ std::string utf8FromLegacy(std::string_view bytes) {
         at = end;
     }
     return text;
+}
+
+std::string utf8FromText(std::string bytes) {
+    if (bytes.starts_with("\xEF\xBB\xBF")) return bytes.substr(3);
+    const bool little = bytes.starts_with("\xFF\xFE"), big = bytes.starts_with("\xFE\xFF");
+    if (little || big) {
+        std::u16string units((bytes.size() - 2) / 2, u'\0');
+        std::memcpy(units.data(), bytes.data() + 2, units.size() * 2);
+        if (big)
+            for (auto& c : units) c = char16_t(((c & 0xFF) << 8) | (c >> 8));
+        return platform::utf8FromUtf16(units);
+    }
+    return platform::isUtf8(bytes) ? bytes : utf8FromLegacy(bytes);
 }
 
 } // namespace camel::server

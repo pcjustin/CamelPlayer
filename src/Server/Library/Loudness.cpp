@@ -15,6 +15,7 @@
 #include <limits>
 #include <memory>
 
+#include "Common/TrackPart.h"
 #include "Common/platform/LocalTime.h"
 #include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
@@ -329,7 +330,7 @@ std::vector<LoudnessAnalyzer::Track> LoudnessAnalyzer::nextAlbum(bool queuedOnly
 // A file that is not there went away with its storage; any other that cannot be read stays failed for the session.
 void LoudnessAnalyzer::fail(std::set<int64_t>& failed, const Track& track) {
     std::error_code error;
-    if (std::filesystem::exists(track.path, error))
+    if (std::filesystem::exists(audioFileOf(track.path), error))
         failed.insert(track.file);
     else
         away_[track.file] = track.root;

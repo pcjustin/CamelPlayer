@@ -19,6 +19,7 @@
 #include <utility>
 #include <sqlite3.h>
 
+#include "Common/TrackPart.h"
 #include "Common/platform/FileHandle.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Storage.h"
@@ -44,7 +45,7 @@ constexpr const char* kTrackColumns =
     "coalesce(t.year,0),CASE WHEN t.disc_shift>0 OR t.disc_set IS NOT NULL OR (coalesce(t.disc_number,0)=0 AND "
     "(SELECT disc_count FROM albums WHERE id=t.album_id)>1) THEN "
     "coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift ELSE coalesce(t.disc_number,0) END,"
-    "coalesce(t.track_number,0),coalesce(f.name,''),coalesce(s.favorite,0),";
+    "coalesce(t.track_number,0),coalesce(f.name,'')||iif(f.subsong,printf(' #%02d',f.subsong),''),coalesce(s.favorite,0),";
 constexpr const char* kStats = " LEFT JOIN stats s ON s.file_id=t.file_id ";
 
 // A reader transaction with cancellation; the revision check makes every page of one listing come from one library state.
@@ -234,13 +235,15 @@ std::string albumCondition(const LibraryStore& store, Query& q, const LibraryGro
 
 std::string libraryDisplayPath(const std::string& key) {
     const auto path = pathFromUtf8(key);
+    if (const auto part = trackPart(path))
+        return libraryDisplayPath(utf8Of(part->file)) + CAMEL_LIBRARY_SEPARATOR + utf8Of(path.filename());
     const platform::FileHandle file(path, platform::OpenFor::Attributes);
     return utf8Of(platform::usualSpelling(file ? file.finalPath().value_or(path) : path));
 }
 
 std::optional<std::string> libraryStoredPath(sqlite::Database& db, int64_t file) {
-    auto row = db.prepare("SELECT f.name,f.folder_id,coalesce(r.display,'') FROM files f JOIN roots r ON r.id=f.root_id "
-                          "WHERE f.id=? AND f.name IS NOT NULL");
+    auto row = db.prepare("SELECT f.name,f.folder_id,coalesce(r.display,''),f.path FROM files f JOIN roots r ON "
+                          "r.id=f.root_id WHERE f.id=? AND f.name IS NOT NULL");
     if (!row.bind(1, file).step() || row.text(2).empty()) return std::nullopt;
     std::vector<std::string> names{row.text(0)};
     // The root's own folder has no parent; its spelling is the root's display path.
@@ -254,6 +257,7 @@ std::optional<std::string> libraryStoredPath(sqlite::Database& db, int64_t file)
     }
     std::string path = row.text(2);
     for (const auto& name : std::views::reverse(names)) path += CAMEL_LIBRARY_SEPARATOR + name;
+    if (const auto key = pathFromUtf8(row.text(3)); trackPart(key)) path += CAMEL_LIBRARY_SEPARATOR + utf8Of(key.filename());
     return path;
 }
 
@@ -1185,7 +1189,8 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
         });
     }
 
-    const std::string unread = " AND f.kind='audio' AND NOT EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id)";
+    const std::string unread = " AND f.kind='audio' AND NOT EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id) AND "
+                               "NOT EXISTS(SELECT 1 FROM files c WHERE c.parent_id=f.id AND c.available=1)";
     const std::string damaged = " AND EXISTS(SELECT 1 FROM file_checks c WHERE c.file_id=f.id AND c.problem IS NOT NULL)";
     const auto fromFiles = std::string(" FROM files f JOIN roots r ON r.id=f.root_id WHERE") + kVisible;
     health.unreadableCount =
@@ -1245,11 +1250,13 @@ LibraryHealth libraryHealth(const LibraryStore& store, int64_t limit, const Canc
             for (auto& group : *groups)
                 if (std::cmp_less(health.duplicates.size(), limit)) health.duplicates.push_back(std::move(group));
     }
+    const auto onDisk = [&](int64_t file, const std::string& otherwise) {
+        return utf8Of(audioFileOf(pathFromUtf8(libraryStoredPath(q.db, file).value_or(otherwise))));
+    };
     for (auto& group : health.duplicates)
-        for (auto& copy : group.copies)
-            copy.track.path = libraryStoredPath(q.db, copy.track.track.file).value_or(copy.track.path);
-    for (auto& file : health.unreadable) file.path = libraryStoredPath(q.db, file.file).value_or(std::string());
-    for (auto& t : health.untagged) t.track.path = libraryStoredPath(q.db, t.track.track.file).value_or(t.track.path);
+        for (auto& copy : group.copies) copy.track.path = onDisk(copy.track.track.file, copy.track.path);
+    for (auto& file : health.unreadable) file.path = onDisk(file.file, {});
+    for (auto& t : health.untagged) t.track.path = onDisk(t.track.track.file, t.track.path);
     return health;
 }
 

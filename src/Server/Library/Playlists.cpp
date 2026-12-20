@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <sqlite3.h>
 
+#include "Common/TrackPart.h"
 #include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/TextEncoding.h"
@@ -459,6 +460,7 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
     // their root; those are read only when a line is not found among the available ones.
     auto db = store.openReader();
     auto available = db.prepare("SELECT id FROM files WHERE path=? AND kind='audio' AND available=1");
+    auto cut = db.prepare("SELECT id,path FROM files WHERE parent_id=? AND available=1 ORDER BY subsong");
     std::optional<std::unordered_map<std::string, int64_t>> away;
     const auto find = [&](const std::string& path) -> std::optional<int64_t> {
         available.reset();
@@ -495,8 +497,14 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
             } catch (const std::exception&) {
             }
         }
-        entries.push_back({found ? std::optional(LibraryTrackKey{*found}) : std::nullopt, utf8Of(path)});
+        // A file a CUE sheet has cut is listed as its tracks.
+        cut.reset();
+        bool tracks = false;
+        for (cut.bind(1, found.value_or(0)); cut.step(); tracks = true)
+            entries.push_back({LibraryTrackKey{cut.integer(0)}, cut.text(1)});
+        if (!tracks) entries.push_back({found ? std::optional(LibraryTrackKey{*found}) : std::nullopt, utf8Of(path)});
     }
+    cut.reset();
     available.reset(); // no read stays open over the write
     auto change = savePlaylist(store, utf8Of(file.stem()), entries);
     change.skippedUnavailable = urls;
@@ -513,8 +521,8 @@ void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::
             // The stored path is case-folded; a library file is spelled as it is on disk, its folders included.
             const auto onDisk = item.track ? libraryStoredPath(db, item.track->file) : std::nullopt;
             auto path = platform::usualSpelling(pathFromUtf8(onDisk.value_or(item.path)));
-            if (!onDisk && !item.name.empty()) path.replace_filename(pathFromUtf8(item.name));
-            auto title = item.title.empty() ? utf8Of(path.stem()) : item.title;
+            if (!onDisk && !item.name.empty() && !trackPart(path)) path.replace_filename(pathFromUtf8(item.name));
+            auto title = item.title.empty() ? utf8Of(audioFileOf(path).stem()) : item.title;
             if (!item.artist.empty()) title.insert(0, item.artist + " - ");
             std::replace_if(title.begin(), title.end(), [](char c) { return c == '\r' || c == '\n'; }, ' ');
             out += "#EXTINF:" + std::to_string(item.durationMs > 0 ? (item.durationMs + 500) / 1000 : -1) + "," + title + "\r\n";

@@ -14,4 +14,7 @@ namespace camel::server {
 // a line that cannot be read is left empty.
 std::string utf8FromLegacy(std::string_view bytes);
 
+// A text file's bytes in UTF-8 or UTF-16 of either order with a byte order mark, else UTF-8, else as utf8FromLegacy.
+std::string utf8FromText(std::string bytes);
+
 } // namespace camel::server

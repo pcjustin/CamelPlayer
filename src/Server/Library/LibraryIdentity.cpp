@@ -12,6 +12,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "Common/TrackPart.h"
 #include "Common/platform/FileHandle.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Sha256.h"
@@ -78,12 +79,13 @@ void merge(sqlite::Database& db, int64_t prior, int64_t current) {
     for (const auto* table : {"covers", "playlist_items", "queue"})
         db.prepare(std::string("UPDATE ") + table + " SET file_id=? WHERE file_id=?").bind(1, prior).bind(2, current).run();
     db.prepare("UPDATE files SET available=0 WHERE id=?").bind(1, current).run();
-    db.prepare("UPDATE files SET (folder_id,root_id,path,name,kind,size,mtime,volume_serial,file_index,created,volume_key,"
-               "last_seen)=(SELECT folder_id,root_id,path,name,kind,size,mtime,volume_serial,file_index,created,volume_key,"
-               "last_seen FROM files WHERE id=?),content_hash=CASE WHEN size=(SELECT size FROM files WHERE id=?) "
-               "AND mtime=(SELECT mtime FROM files WHERE id=?) THEN COALESCE((SELECT content_hash FROM files WHERE "
-               "id=?),content_hash) "
-               "ELSE (SELECT content_hash FROM files WHERE id=?) END,available=1 WHERE id=?")
+    db.prepare(
+          "UPDATE files SET (folder_id,root_id,path,name,kind,size,mtime,volume_serial,file_index,created,volume_key,"
+          "last_seen,cue_sheet)=(SELECT folder_id,root_id,path,name,kind,size,mtime,volume_serial,file_index,created,volume_key,"
+          "last_seen,cue_sheet FROM files WHERE id=?),content_hash=CASE WHEN size=(SELECT size FROM files WHERE id=?) "
+          "AND mtime=(SELECT mtime FROM files WHERE id=?) THEN COALESCE((SELECT content_hash FROM files WHERE "
+          "id=?),content_hash) "
+          "ELSE (SELECT content_hash FROM files WHERE id=?) END,available=1 WHERE id=?")
         .bind(1, current)
         .bind(2, current)
         .bind(3, current)
@@ -108,8 +110,9 @@ FileVersion fileVersion(const std::filesystem::path& path) {
 
 // Kept a minute for each path: background work asks for the storage of the file it reads and of each playing file
 // between its chunks, every 20 ms while it waits, and a local file's takes two system calls, 1.5 ms a check.
-std::string storageKey(const std::filesystem::path& path) {
-    if (path.empty()) return {};
+std::string storageKey(const std::filesystem::path& track) {
+    if (track.empty()) return {};
+    const auto path = audioFileOf(track);
     struct Known {
         std::string key;
         std::chrono::steady_clock::time_point at;

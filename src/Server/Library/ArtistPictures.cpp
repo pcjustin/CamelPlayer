@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <thread>
 
+#include "Common/TrackPart.h"
 #include "Common/platform/Paths.h"
 #include "Server/Artwork/ArtworkCache.h"
 #include "Server/Library/LibraryViews.h"
@@ -203,7 +204,7 @@ std::optional<Local> localPicture(const LibraryStore& store, const std::string& 
                                    "f.id=t.file_id JOIN roots r ON r.id=f.root_id WHERE v.field='artist' AND v.value=? AND "
                                    "f.available=1 AND r.online=1 AND r.removed IS NULL GROUP BY t.album_id LIMIT 3");
         credited.bind(1, name);
-        while (credited.step()) tracks.push_back(pathFromUtf8(credited.text(0)));
+        while (credited.step()) tracks.push_back(audioFileOf(pathFromUtf8(credited.text(0))));
     }
     for (const auto* wanted : {L"artist.jpg", L"artist.jpeg", L"artist.png", L"artist.webp"})
         for (const auto& image : images) {

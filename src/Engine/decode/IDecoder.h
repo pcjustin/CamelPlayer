@@ -33,6 +33,8 @@ public:
 
     // Positions the stream so the next read() starts exactly at `frame`. Throws Error (SeekFailed).
     virtual void seek(uint64_t frame) = 0;
+    // The same for a decoder whose seek() may land near the target rather than wait for where it is exactly.
+    virtual void seekExactly(uint64_t frame) { seek(frame); }
 
     // Lossy decoders also offer their float output (full scale +-1), which the Engine quantizes once with dither;
     // read() returns the same samples rounded to info().bitsPerSample. Mixing the two reads is allowed.

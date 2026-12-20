@@ -41,6 +41,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Common/TrackPart.h"
 #include "Common/AudioFormat.h"
 #include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
@@ -391,7 +392,8 @@ std::vector<FileTag> libraryFields(const LibraryRow& row) {
 
 FileDetails readFileDetails(const std::string& pathUtf8, sqlite::Database* db) {
     FileDetails details;
-    const std::filesystem::path path = pathFromUtf8(pathUtf8);
+    const bool part = trackPart(pathFromUtf8(pathUtf8)).has_value(); // a track of a CUE sheet: what is read is its file
+    const std::filesystem::path path = audioFileOf(pathFromUtf8(pathUtf8));
     std::optional<LibraryRow> row;
     if (db)
         if (const auto file = libraryFile(*db, pathUtf8)) {
@@ -400,6 +402,7 @@ FileDetails readFileDetails(const std::string& pathUtf8, sqlite::Database* db) {
             details.path = libraryStoredPath(*db, *file).value_or("");
         }
     if (details.path.empty()) details.path = libraryDisplayPath(pathUtf8);
+    if (part) details.path = utf8Of(audioFileOf(pathFromUtf8(details.path)));
     std::error_code error;
     details.folderPresent = std::filesystem::is_directory(path.parent_path(), error);
     const auto file = platform::sizeAndTimeOf(path);
@@ -434,7 +437,7 @@ FileDetails readFileDetails(const std::string& pathUtf8, sqlite::Database* db) {
     details.analysisTrackPeak = row->analysis[1];
     details.analysisAlbumGain = row->analysis[2];
     details.analysisAlbumPeak = row->analysis[3];
-    if (details.problem == FileDetails::Problem::None) {
+    if (details.problem == FileDetails::Problem::None && !part) {
         markDifferences(details.sections, *row);
         return details;
     }
