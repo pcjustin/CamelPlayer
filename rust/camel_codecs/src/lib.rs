@@ -6,6 +6,7 @@
 //! opens through `open` and plays through `Stream`, reading its file through a `Source`.
 #![forbid(unsafe_code)]
 
+mod flac;
 mod input;
 mod probe;
 mod trim;
@@ -91,8 +92,11 @@ pub trait Stream: Send {
 }
 
 /// Opens a file whose format is known.
-pub fn open(_source: Box<dyn Source>, _format: Format) -> Result<Box<dyn Stream>> {
-    Err(Error::Unsupported(
-        c"the set does not decode this format yet",
-    ))
+pub fn open(source: Box<dyn Source>, format: Format) -> Result<Box<dyn Stream>> {
+    match format {
+        Format::Flac => Ok(Box::new(flac::Flac::open(source)?)),
+        _ => Err(Error::Unsupported(
+            c"the set does not decode this format yet",
+        )),
+    }
 }

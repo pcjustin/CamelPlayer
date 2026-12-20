@@ -476,7 +476,7 @@ TEST(FormatDecoderPolicy, RealSamplesAgreeAcrossDecoders) {
 
 TEST(FormatDecoderPolicy, EveryFlacDecoderEndsAtStreamInfosCountBeforeBytesAfterTheLastFrame) {
     const auto expected = readAll(*openDecoder(DecoderKind::DrFlac, testutil::testFile("24-96k")));
-    for (const auto kind : {DecoderKind::Symphonia, DecoderKind::DrFlac, DecoderKind::Sndfile}) {
+    for (const auto kind : decodersFor(AudioFormat::Flac)) {
         auto decoder = openDecoder(kind, testutil::testFile("trailing"));
         EXPECT_TRUE(decoder->info().md5) << decoderName(kind);
         std::vector<int32_t> got;
@@ -508,7 +508,7 @@ TEST(FormatDecoderPolicy, LibsndfileAndSymphoniaOpenAFlacWithoutReadingItsCover)
     std::ofstream(covered, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
 
     const auto expected = testaudio::makeSignal(spec);
-    for (const auto kind : {DecoderKind::Sndfile, DecoderKind::Symphonia, DecoderKind::DrFlac}) {
+    for (const auto kind : decodersFor(AudioFormat::Flac)) {
         IO_COUNTERS before{}, after{};
         GetProcessIoCounters(GetCurrentProcess(), &before);
         auto decoder = openDecoder(kind, covered);

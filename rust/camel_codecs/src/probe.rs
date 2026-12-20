@@ -44,7 +44,8 @@ pub fn probe(source: Box<dyn Source>) -> Result<Option<Format>> {
         _ => {}
     }
 
-    let start = file.after_id3_tags()?;
+    file.0.skip_id3_tags()?;
+    let start = file.0.position();
     let Some(mut header) = file.at::<4>(start)? else {
         return unsupported("file has an ID3 tag but no audio");
     };
@@ -99,22 +100,6 @@ impl File {
         let mut out = vec![0; length.min(usize::try_from(left).unwrap_or(length))];
         self.fill(offset, &mut out)?;
         Ok(out)
-    }
-
-    /// Where the data after the ID3v2 tags at the start begins: some taggers leave two in a row, and a tag may end in a
-    /// 10-byte footer.
-    fn after_id3_tags(&mut self) -> Result<u64> {
-        let mut at = 0;
-        while let Some(tag) = self.at::<10>(at)? {
-            if !tag.starts_with(b"ID3") {
-                break;
-            }
-            let size = tag[6..]
-                .iter()
-                .fold(0, |size, byte| size << 7 | u64::from(byte & 0x7F));
-            at += 10 + size + if tag[5] & 0x10 != 0 { 10 } else { 0 };
-        }
-        Ok(at)
     }
 
     /// The first MPEG frame header within 64 KiB of `start` that the next frame's header confirms (same version, layer
