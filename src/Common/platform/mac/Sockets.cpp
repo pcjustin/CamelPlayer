@@ -22,7 +22,10 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <condition_variable>
 #include <cstring>
+#include <mutex>
+#include <set>
 #include <thread>
 
 namespace camel::platform {
@@ -93,6 +96,59 @@ ip_mreq membershipOf(Ipv4 group, Ipv4 local) {
     return membership;
 }
 
+// close() can hang when it meets a thread just entering accept() on the same socket: the kernel may lose the wake-up, and
+// both wait forever. So closeSocket() first wakes the threads waiting here for a connection, and waits until they left.
+// It closes under the lock, so that none enters in between.
+struct Accepting {
+    int listener;
+    int wake;
+};
+std::mutex acceptingMutex;
+std::condition_variable acceptingEnded;
+std::vector<Accepting> accepting;
+std::set<int> listeners;
+
+bool listenOn(int socket, int connectionsWaiting) {
+    std::scoped_lock lock(acceptingMutex);
+    if (listen(socket, connectionsWaiting) != 0) return false;
+    listeners.insert(socket);
+    return true;
+}
+
+void closeOnceNoneAccepts(int socket) {
+    const auto onListener = [&](const Accepting& each) { return each.listener == socket; };
+    std::unique_lock lock(acceptingMutex);
+    for (const Accepting& each : accepting)
+        if (onListener(each)) write(each.wake, "", 1);
+    acceptingEnded.wait(lock, [&] { return std::ranges::none_of(accepting, onListener); });
+    listeners.erase(socket);
+    close(socket);
+}
+
+// False once the listener is being closed.
+bool waitForConnection(int listener) {
+    int wake[2];
+    {
+        std::scoped_lock lock(acceptingMutex);
+        // One closed already may have left its number to the pipe, or to another file.
+        if (!listeners.contains(listener)) return false;
+        if (pipe(wake) != 0) return true;
+        accepting.push_back({listener, wake[1]});
+    }
+    for (const int end : wake) fcntl(end, F_SETFD, FD_CLOEXEC);
+    pollfd either[]{{listener, POLLIN, 0}, {wake[0], POLLIN, 0}};
+    while (poll(either, 2, -1) < 0 && errno == EINTR) {
+    }
+    {
+        std::scoped_lock lock(acceptingMutex);
+        std::erase_if(accepting, [&](const Accepting& each) { return each.wake == wake[1]; });
+    }
+    acceptingEnded.notify_all();
+    close(wake[0]);
+    close(wake[1]);
+    return either[1].revents == 0;
+}
+
 } // namespace
 
 SocketsInUse::SocketsInUse() = default;
@@ -127,7 +183,7 @@ Socket openUdp() {
 }
 
 void closeSocket(Socket socket) {
-    close(fdOf(socket));
+    closeOnceNoneAccepts(fdOf(socket));
 }
 
 std::optional<SystemError> bindTo(Socket socket, Endpoint local) {
@@ -144,14 +200,15 @@ std::optional<Endpoint> boundTo(Socket socket) {
 }
 
 bool listenAt(Socket socket, int connectionsWaiting) {
-    return listen(fdOf(socket), connectionsWaiting) == 0;
+    return listenOn(fdOf(socket), connectionsWaiting);
 }
 
 bool listenForMany(Socket socket) {
-    return listen(fdOf(socket), SOMAXCONN) == 0;
+    return listenOn(fdOf(socket), SOMAXCONN);
 }
 
 Socket acceptFrom(Socket listener, Endpoint* peer) {
+    if (!waitForConnection(fdOf(listener))) return kNoSocket;
     sockaddr_in native{};
     socklen_t size = sizeof(native);
     const Socket accepted = withoutSigpipe(accept(fdOf(listener), reinterpret_cast<sockaddr*>(&native), &size));
