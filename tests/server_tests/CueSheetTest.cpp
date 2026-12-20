@@ -66,7 +66,7 @@ constexpr const char* kSheet = "REM GENRE \"Alternative Rock\"\r\n"
                                "    TITLE Unquoted title\r\n"
                                "    INDEX 01 00:01:15\r\n";
 // The tracks' starts in the 2 s of testFile("16-44.1k").
-constexpr uint64_t kSecond = 60 * 588, kThird = 90 * 588, kEnd = 88200;
+constexpr uint64_t kSecond = uint64_t{60} * 588, kThird = uint64_t{90} * 588, kEnd = 88200;
 
 TEST(CueSheet, TracksAlbumValuesAndRemarksAreRead) {
     const auto sheet = parseCue(kSheet);
@@ -241,7 +241,7 @@ protected:
         ASSERT_TRUE(report.complete);
         EXPECT_TRUE(report.diagnostics.empty()) << report.diagnostics.front();
     }
-    int64_t value(const std::string& sql) const { return store->openReader().scalar(sql.c_str()).value_or(-1); }
+    int64_t value(const std::string& sql) const { return store->openReader().scalar(sql).value_or(-1); }
     // "number title | artist | album | length" of each track, in order.
     std::vector<std::string> tracks() const {
         auto db = store->openReader();

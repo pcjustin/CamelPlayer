@@ -1842,7 +1842,7 @@ private:
     // The tracks a CUE sheet cuts `file` into, in order; nothing for any other file.
     std::vector<TrackSource> tracksOfCut(int64_t file, std::optional<audio::DecoderKind> decoder) {
         std::vector<TrackSource> tracks;
-        auto rows = libraryReader_->prepare("SELECT path FROM files WHERE parent_id=? AND available=1 ORDER BY subsong");
+        auto rows = libraryReader_.value().prepare("SELECT path FROM files WHERE parent_id=? AND available=1 ORDER BY subsong");
         rows.bind(1, file);
         while (rows.step()) tracks.emplace_back(rows.text(0), FrameRange{}, decoder);
         return tracks;
@@ -1880,7 +1880,7 @@ private:
     void expandCut(Zone& z) {
         std::unordered_set<int64_t> cut;
         auto parents =
-            libraryReader_->prepare("SELECT DISTINCT parent_id FROM files WHERE parent_id IS NOT NULL AND available=1");
+            libraryReader_.value().prepare("SELECT DISTINCT parent_id FROM files WHERE parent_id IS NOT NULL AND available=1");
         while (parents.step()) cut.insert(parents.integer(0));
         if (cut.empty()) return;
         if (const auto current = z.q.libraryEntries.find(z.q.entryId);
@@ -1898,20 +1898,21 @@ private:
             const auto at = std::ranges::find(z.q.entries, id, &QueueEntry::id);
             if (at == z.q.entries.end() || (id == z.q.entryId && !z.q.restored)) continue;
             auto entries = buildQueueEntries(z, tracksOfCut(file, at->source.decoder()));
+            if (entries.empty()) continue;
+            auto& restored = z.q.restored;
             std::vector<uint64_t> ids;
             auto current = entries.begin();
             for (auto entry = entries.begin(); entry != entries.end(); ++entry) {
                 entry->automatic = at->automatic;
                 ids.push_back(entry->id);
                 const auto part = trackPart(pathFromUtf8(entry->source.pathUtf8()));
-                if (id == z.q.entryId && part && part->first <= z.q.restored->position) current = entry;
+                if (id == z.q.entryId && restored && part && part->first <= restored->position) current = entry;
             }
             z.q.policy.expand(id, ids, current->id);
-            if (id == z.q.entryId) {
-                const auto part = trackPart(pathFromUtf8(current->source.pathUtf8()));
-                z.q.restored->position -= std::min(z.q.restored->position, part->first);
-                z.q.restored->total = part->end.value_or(part->fileFrames) - part->first;
-                if (z.q.restored->source) z.q.restored->source->totalFrames = z.q.restored->total;
+            if (const auto part = trackPart(pathFromUtf8(current->source.pathUtf8())); id == z.q.entryId && restored && part) {
+                restored->position -= std::min(restored->position, part->first);
+                restored->total = part->end.value_or(part->fileFrames) - part->first;
+                if (restored->source) restored->source->totalFrames = restored->total;
                 z.q.entryId = current->id;
                 z.q.track = current->source;
             }

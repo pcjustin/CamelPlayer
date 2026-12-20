@@ -173,7 +173,7 @@ std::string difference(Side& a, Side& b, std::string& note) {
 } // namespace
 
 int cmdCompareDecoders(const Args& args) {
-    DecoderKind kind{};
+    DecoderKind kind = DecoderKind::Camel;
     const auto named = option(args, "--decoder");
     if (positional(args).empty() || !named) {
         std::puts("usage: compare-decoders <dir|files...> --decoder id [--against id]");

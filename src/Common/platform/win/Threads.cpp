@@ -5,21 +5,37 @@
 #include "Common/platform/Threads.h"
 
 #include <windows.h>
+#include <intrin.h>
 #include <objbase.h>
+
+#include <chrono>
 
 #pragma comment(lib, "ole32.lib")
 
 namespace camel::platform {
+
+namespace {
+
+double measuredCyclesPerMillisecond() {
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    const uint64_t startCycles = __rdtsc();
+    std::chrono::duration<double, std::milli> passed{};
+    while (passed.count() < 10.0) passed = Clock::now() - start;
+    return double(__rdtsc() - startCycles) / passed.count();
+}
+
+} // namespace
 
 uint32_t threadId() {
     return GetCurrentThreadId();
 }
 
 double threadCpuMilliseconds() {
-    FILETIME created{}, exited{}, kernel{}, user{};
-    GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
-    const auto milliseconds = [](FILETIME t) { return (double(t.dwHighDateTime) * 4294967296.0 + t.dwLowDateTime) / 10000.0; };
-    return milliseconds(kernel) + milliseconds(user);
+    static const double cyclesPerMillisecond = measuredCyclesPerMillisecond();
+    ULONG64 cycles = 0;
+    QueryThreadCycleTime(GetCurrentThread(), &cycles);
+    return double(cycles) / cyclesPerMillisecond;
 }
 
 void raiseThreadPriority(RaisedPriority priority) {

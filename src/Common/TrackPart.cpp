@@ -29,7 +29,11 @@ std::optional<TrackPart> trackPart(const std::filesystem::path& path) {
         at = parsed.ptr;
         return parsed.ec == std::errc{};
     };
-    const auto sign = [&](char c) { return at != end && *at++ == c; };
+    const auto sign = [&](char c) {
+        if (at == end || *at != c) return false;
+        ++at;
+        return true;
+    };
     TrackPart part;
     uint64_t last = 0;
     if (!number(part.number) || part.number < 1 || !sign('@') || !number(part.first) || !sign('-')) return std::nullopt;

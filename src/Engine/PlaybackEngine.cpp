@@ -2040,7 +2040,7 @@ PlaybackEngine::PlaybackEngine(const Settings& s, OutputFactory f, DeviceWatcher
 // set until it ends: std::unique_ptr's own destructor may clear it first, as libc++'s does.
 PlaybackEngine::~PlaybackEngine() {
     impl_.get_deleter()(impl_.get());
-    static_cast<void>(impl_.release());
+    [[maybe_unused]] const Impl* const deleted = impl_.release();
 }
 
 void PlaybackEngine::openAndPlay(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb,

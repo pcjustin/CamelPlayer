@@ -24,11 +24,12 @@ inline std::optional<std::string> readWholeFile(const std::filesystem::path& fil
         if (!platform::meansHeldByAnother(opened->error())) return std::nullopt;
         platform::sleepForOneTimerWait(std::chrono::milliseconds(20));
     }
-    if (!*opened) return std::nullopt;
+    auto& source = opened.value();
+    if (!source) return std::nullopt;
     std::string bytes;
     char buffer[65536];
-    auto got = opened->read(buffer, sizeof(buffer));
-    for (; got && *got > 0; got = opened->read(buffer, sizeof(buffer))) bytes.append(buffer, *got);
+    auto got = source.read(buffer, sizeof(buffer));
+    for (; got && *got > 0; got = source.read(buffer, sizeof(buffer))) bytes.append(buffer, *got);
     if (!got) return std::nullopt;
     return bytes;
 }

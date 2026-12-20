@@ -157,6 +157,18 @@ TEST(PlatformThreadTime, WorkCountsAndSleepDoesNot) {
     });
 }
 
+TEST(PlatformThreadTime, StepsAreFarShorterThanOneRead) {
+    onAThreadOfItsOwn([] {
+        using Clock = std::chrono::steady_clock;
+        const double start = platform::threadCpuMilliseconds();
+        const auto limit = Clock::now() + std::chrono::seconds(20);
+        double now = start;
+        while (now == start && Clock::now() < limit) now = platform::threadCpuMilliseconds();
+        EXPECT_GT(now, start);
+        EXPECT_LT(now - start, 0.05);
+    });
+}
+
 TEST(PlatformSleep, AWaitLastsAboutTheTimeAsked) {
     constexpr double kTimerTickMs = 16.0;
     const auto start = std::chrono::steady_clock::now();
