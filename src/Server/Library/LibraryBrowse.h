@@ -17,6 +17,7 @@ struct LibraryTrack {
     int64_t id = 0;
     std::string title, artist, album, path;
     int64_t file = 0;
+    int64_t durationMs = 0; // 0 from a Server before 0.7.0
 };
 
 struct LibraryTrackPage {

@@ -161,9 +161,11 @@ LibraryTrackPage tracks(sqlite::Database& db, const Search& search, int64_t offs
     const bool walk = search.plan == Search::Plan::Walk;
     // A search counts its matches while ordering them; browsing and walking count separately.
     const bool windowTotal = totals && !walk && search.plan != Search::Plan::Browse;
-    const std::string columns = std::string("SELECT t.id,coalesce(t.title,''),coalesce(t.artist,''),coalesce(t.album,''),"
-                                            "f.path,t.file_id") +
-                                (windowTotal ? ",count(*) OVER()" : "");
+    const std::string columns =
+        std::string("SELECT t.id,coalesce(t.title,''),coalesce(t.artist,''),coalesce(t.album,''),"
+                    "f.path,t.file_id,CASE WHEN t.sample_rate>0 THEN "
+                    "(coalesce(t.end_frame,t.total_frames,0)-t.start_frame)*1000/t.sample_rate ELSE 0 END") +
+        (windowTotal ? ",count(*) OVER()" : "");
     const std::string select = walk ? columns +
                                           " FROM tracks t INDEXED BY tracks_title_sort JOIN files f ON f.id=t.file_id "
                                           "JOIN roots r ON r.id=f.root_id WHERE" +
@@ -177,7 +179,7 @@ LibraryTrackPage tracks(sqlite::Database& db, const Search& search, int64_t offs
     rows.bind(2, limit).bind(3, offset);
     if (ranked) rows.bind(4, search.text);
     bool hasRow = rows.step();
-    if (hasRow && windowTotal) result.total = rows.integer(6);
+    if (hasRow && windowTotal) result.total = rows.integer(7);
     if (totals && !(hasRow && windowTotal)) {
         const auto all = search.counting();
         auto count = db.prepare(std::string("SELECT count(*)") + all.from() + " WHERE" + kVisible + all.filter());
@@ -186,7 +188,8 @@ LibraryTrackPage tracks(sqlite::Database& db, const Search& search, int64_t offs
     }
     for (; hasRow; hasRow = rows.step()) {
         if (token.cancelled()) throw std::runtime_error("library query cancelled");
-        result.tracks.push_back({rows.integer(0), rows.text(1), rows.text(2), rows.text(3), rows.text(4), rows.integer(5)});
+        result.tracks.push_back(
+            {rows.integer(0), rows.text(1), rows.text(2), rows.text(3), rows.text(4), rows.integer(5), rows.integer(6)});
     }
     return result;
 }

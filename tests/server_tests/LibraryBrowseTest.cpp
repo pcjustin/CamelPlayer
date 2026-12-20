@@ -38,8 +38,9 @@ TEST(LibraryBrowse, PagesSearchesCancelsAndRejectsStaleRevisions) {
                     "VALUES(1,1,1,'C:/music/one.flac','audio',1,1);"
                     "INSERT INTO albums(id,folder_id,grouping_key,title,album_artist,added,title_norm,artist_norm) "
                     "VALUES(1,1,'album','Café album','Artist',0,'café album','artist');"
-                    "INSERT INTO tracks(id,file_id,title,title_norm,title_sort,artist,artist_norm,album,album_norm,album_id) "
-                    "VALUES(1,1,'Café orchestra','café orchestra',X'01','Artist','artist','Café album','café album',1);"
+                    "INSERT INTO tracks(id,file_id,title,title_norm,title_sort,artist,artist_norm,album,album_norm,album_id,"
+                    "sample_rate,total_frames) VALUES(1,1,'Café orchestra','café orchestra',X'01','Artist','artist',"
+                    "'Café album','café album',1,44100,110250);"
                     "INSERT INTO track_values(track_id,field,position,value,value_norm) "
                     "VALUES(1,'artist',0,'Artist','artist');");
         })
@@ -51,7 +52,10 @@ TEST(LibraryBrowse, PagesSearchesCancelsAndRejectsStaleRevisions) {
     ASSERT_EQ(first.tracks.size(), 1u);
     EXPECT_EQ(first.tracks.front().title, "Café orchestra");
     EXPECT_TRUE(browseTracks(store, 1, 1, first.revision).tracks.empty());
-    EXPECT_EQ(searchTracks(store, "Café orchestra", 0, 10, first.revision).total, 1);
+    const auto found = searchTracks(store, "Café orchestra", 0, 10, first.revision);
+    EXPECT_EQ(found.total, 1);
+    ASSERT_EQ(found.tracks.size(), 1u);
+    EXPECT_EQ(found.tracks.front().durationMs, 2500);
     auto grouped = searchLibrary(store, "Artist", 0, 10, first.revision);
     EXPECT_EQ(grouped.revision, first.revision);
     EXPECT_EQ(grouped.tracks.total, 1);
