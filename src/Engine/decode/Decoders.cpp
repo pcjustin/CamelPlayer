@@ -251,7 +251,7 @@ std::unique_ptr<IDecoder> openAdapter(DecoderKind kind, const std::filesystem::p
     case DecoderKind::DsdNexus:
         return openDsdNexus(path);
     case DecoderKind::Camel:
-        break; // openBuiltin opens it with its format
+        return openCamelCodec(path, AudioFormat::Wav, lossyBits); // for the DTS stage alone
     }
     throw Error(ErrorCode::UnsupportedStream, "unknown decoder selection");
 }
@@ -263,7 +263,7 @@ namespace {
 // A built-in decoder with the corrections it needs for `format` (docs/Plan.md §3.1).
 std::unique_ptr<IDecoder> openBuiltin(DecoderKind kind, const std::filesystem::path& path, AudioFormat format,
                                       uint32_t lossyBits) {
-    if (kind == DecoderKind::Camel) return openCamelCodec(path, format, lossyBits);
+    if (kind == DecoderKind::Camel && format != AudioFormat::Dts) return openCamelCodec(path, format, lossyBits);
     if (format == AudioFormat::Dsd) return openAdapter(kind, path, 0); // raw DSD, not PCM
     // ADPCM decodes to exact 16-bit samples, which libsndfile seeks exactly.
     if (format == AudioFormat::Adpcm) return openAdapter(kind, path, lossyBits);

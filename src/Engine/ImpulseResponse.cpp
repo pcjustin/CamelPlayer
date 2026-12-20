@@ -4,7 +4,7 @@
 
 #include "Engine/ImpulseResponse.h"
 
-#include <sndfile.h>
+#include <codecs_abi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -25,41 +25,6 @@ namespace {
 constexpr uint32_t kCacheMagic = 0x52495043; // "CPIR"
 constexpr size_t kMemoryEntries = 4;
 
-// libsndfile reading a .wav held in memory.
-class MemoryFile {
-public:
-    explicit MemoryFile(const std::string& data) : data_(data) {}
-
-    SNDFILE* open(SF_INFO& info) {
-        static SF_VIRTUAL_IO io = [] {
-            SF_VIRTUAL_IO callbacks{};
-            callbacks.get_filelen = [](void* self) { return sf_count_t(static_cast<MemoryFile*>(self)->data_.size()); };
-            callbacks.seek = [](sf_count_t offset, int whence, void* self) {
-                auto& file = *static_cast<MemoryFile*>(self);
-                const sf_count_t base = whence == SEEK_CUR ? file.at_ : whence == SEEK_END ? sf_count_t(file.data_.size()) : 0;
-                file.at_ = std::clamp<sf_count_t>(base + offset, 0, sf_count_t(file.data_.size()));
-                return file.at_;
-            };
-            callbacks.read = [](void* dst, sf_count_t count, void* self) {
-                auto& file = *static_cast<MemoryFile*>(self);
-                const sf_count_t n = std::clamp<sf_count_t>(sf_count_t(file.data_.size()) - file.at_, 0, count);
-                std::memcpy(dst, file.data_.data() + file.at_, size_t(n));
-                file.at_ += n;
-                return n;
-            };
-            callbacks.write = [](const void*, sf_count_t, void*) { return sf_count_t(0); };
-            callbacks.tell = [](void* self) { return static_cast<MemoryFile*>(self)->at_; };
-            return callbacks;
-        }();
-        info = {};
-        return sf_open_virtual(&io, SFM_READ, &info, this);
-    }
-
-private:
-    const std::string& data_;
-    sf_count_t at_ = 0;
-};
-
 struct Wav {
     uint32_t rate = 0;
     uint32_t channels = 0;
@@ -67,21 +32,25 @@ struct Wav {
     std::vector<double> samples; // interleaved
 };
 
+int64_t readAt(void* data, uint64_t offset, uint8_t* out, size_t length) {
+    const auto& bytes = *static_cast<const std::string*>(data);
+    return int64_t(bytes.copy(reinterpret_cast<char*>(out), length, std::min(size_t(offset), bytes.size())));
+}
+
 // The .wav in `data`: its format, and its samples when `withSamples`.
 std::optional<Wav> readWav(const std::string& data, bool withSamples) {
-    MemoryFile file(data);
-    SF_INFO info;
-    SNDFILE* handle = file.open(info);
-    if (!handle) return std::nullopt;
-    Wav wav{uint32_t(info.samplerate), uint32_t(info.channels), uint64_t(info.frames), {}};
+    const CodecSource source{const_cast<std::string*>(&data), data.size(), &readAt};
+    CodecInfo info{};
+    info.struct_size = sizeof info;
+    size_t read = 0;
+    if (codec_impulse(&source, &info, nullptr, 0, &read, nullptr) != CODEC_OK) return std::nullopt;
+    Wav wav{info.sample_rate, info.channels, info.total_frames, {}};
     if (withSamples) {
-        wav.samples.resize(size_t(info.frames) * size_t(info.channels));
-        const sf_count_t read = sf_readf_double(handle, wav.samples.data(), info.frames);
-        wav.frames = uint64_t(std::max<sf_count_t>(read, 0));
         wav.samples.resize(size_t(wav.frames) * wav.channels);
+        if (codec_impulse(&source, &info, wav.samples.data(), wav.samples.size(), &read, nullptr) != CODEC_OK)
+            return std::nullopt;
     }
-    sf_close(handle);
-    if (wav.rate == 0 || wav.frames == 0) return std::nullopt;
+    if (wav.frames == 0) return std::nullopt;
     return wav;
 }
 
@@ -163,7 +132,8 @@ Wav resample(const Wav& wav, uint32_t rate) {
     const size_t capacity = size_t(std::ceil(double(inputFrames) * ratio)) + 1;
     std::vector<double> out(capacity * wav.channels);
     size_t done = 0;
-    if (camel_resample_v1(padded.data(), inputFrames, wav.channels, wav.rate, rate, out.data(), capacity, &done) != CAMEL_ENGINE_OK)
+    if (camel_resample_v1(padded.data(), inputFrames, wav.channels, wav.rate, rate, out.data(), capacity, &done) !=
+        CAMEL_ENGINE_OK)
         throw ImpulseError(ImpulseProblem::Unreadable, "cannot convert the rate");
     out.resize(done * wav.channels);
     double peak = 0.0;

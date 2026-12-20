@@ -124,6 +124,7 @@ if ($Run -eq 'All') {
     $checks['Fuzz the DTS frame reader'] = { Test-CargoFuzz 'dts_core' 'frames' 65536 }
     $checks['Fuzz the format probe'] = { Test-CargoFuzz 'camel_codecs' 'probe' 131072 }
     $checks['Fuzz the FLAC decoder'] = { Test-CargoFuzz 'camel_codecs' 'flac' 65536 'fuzz/seeds/flac' }
+    $checks['Fuzz the WAVE and AIFF decoder'] = { Test-CargoFuzz 'camel_codecs' 'pcm' 4096 'fuzz/seeds/pcm' }
     $checks['Fuzz the network messages'] = { Test-CppFuzz 'network' (Join-Path $root 'src\Tools\fuzz\seeds\network') }
     $checks['Fuzz the zip reader'] = { Test-CppFuzz 'zip' (Join-Path $root 'src\Tools\fuzz\seeds\zip') }
 }

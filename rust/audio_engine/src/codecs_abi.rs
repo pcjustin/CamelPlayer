@@ -8,7 +8,9 @@ use std::ffi::{c_char, c_void, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::{mem, ptr, slice};
 
-use camel_codecs::{open, probe, Encoding, Error, Format, Refused, Result, Source, Stream};
+use camel_codecs::{
+    open, probe, Encoding, Error, Format, Impulse, Refused, Result, Source, Stream, StreamInfo,
+};
 
 const CODEC_OK: i32 = 0;
 const CODEC_E_IO: i32 = -1;
@@ -156,8 +158,7 @@ unsafe fn read_into<T>(
     })
 }
 
-unsafe fn describe_stream(decoder: &dyn Stream, info: *mut CodecInfo) {
-    let found = decoder.info();
+unsafe fn describe_stream(found: &StreamInfo, info: *mut CodecInfo) {
     *info = CodecInfo {
         struct_size: mem::size_of::<CodecInfo>() as u32,
         sample_rate: found.sample_rate,
@@ -236,7 +237,7 @@ pub unsafe extern "C" fn codec_open(
     let source = CallerSource(*source);
     let opened = catch_unwind(AssertUnwindSafe(|| {
         let decoder = open(Box::new(source), format).map_err(describe)?;
-        describe_stream(decoder.as_ref(), info);
+        describe_stream(decoder.info(), info);
         *stream = Box::into_raw(Box::new(CodecStream {
             channels: decoder.info().channels as usize,
             stream: Some(decoder),
@@ -300,6 +301,45 @@ pub unsafe extern "C" fn codec_seek(
     on_stream(stream, why, |decoder, _| {
         decoder.seek(frame).map_err(describe)
     })
+}
+
+/// # Safety
+/// `source` points to a `CodecSource` as codecs_abi.h describes it, or is null, `info`, `got` and `why` to writable
+/// places, the last or null, and `out` to `samples` samples, or is null.
+#[no_mangle]
+pub unsafe extern "C" fn codec_impulse(
+    source: *const CodecSource,
+    info: *mut CodecInfo,
+    out: *mut f64,
+    samples: usize,
+    got: *mut usize,
+    why: *mut *const c_char,
+) -> i32 {
+    let Some(source) = source.as_ref() else {
+        return answer(Err((CODEC_E_ARG, c"no source")), why);
+    };
+    if info.is_null()
+        || got.is_null()
+        || (*info).struct_size < mem::size_of::<CodecInfo>() as u32
+        || samples > isize::MAX as usize / mem::size_of::<f64>()
+    {
+        return answer(Err((CODEC_E_ARG, c"no place for the response")), why);
+    }
+    *got = 0;
+    let source = CallerSource(*source);
+    let read = catch_unwind(AssertUnwindSafe(|| {
+        let mut impulse = Impulse::open(Box::new(source)).map_err(describe)?;
+        describe_stream(&impulse.info(), info);
+        if !out.is_null() {
+            let out = slice::from_raw_parts_mut(out, samples);
+            *got = impulse.read(out).map_err(describe)?;
+        }
+        Ok(())
+    }));
+    answer(
+        read.unwrap_or(Err((CODEC_E_PANIC, c"the reader failed"))),
+        why,
+    )
 }
 
 #[cfg(test)]

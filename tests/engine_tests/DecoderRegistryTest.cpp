@@ -8,6 +8,7 @@
 
 #include <mutex>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -57,7 +58,7 @@ TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
     EXPECT_EQ(ids("flac"), (std::vector<std::string>{"symphonia", "drflac", "sndfile", "camel"}));
     EXPECT_EQ(ids("alac"), (std::vector<std::string>{"symphonia"}));
     for (const char* format : {"wav", "aiff"})
-        EXPECT_EQ(ids(format), (std::vector<std::string>{"symphonia", "sndfile", "drwav"})) << format;
+        EXPECT_EQ(ids(format), (std::vector<std::string>{"symphonia", "sndfile", "drwav", "camel"})) << format;
     EXPECT_EQ(ids("aac"), (std::vector<std::string>{"symphonia"}));
     EXPECT_EQ(ids("mp3"), (std::vector<std::string>{"mpg123"}));
     EXPECT_EQ(ids("adpcm"), (std::vector<std::string>{"sndfile"}));
@@ -75,8 +76,9 @@ TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
 TEST(DecoderRegistry, TheCodecSetIsOfferedForTheFormatsItDecodes) {
     ASSERT_TRUE(decoderRegistry().find("camel"));
     EXPECT_EQ(abiDecoder("camel"), CAMEL_DECODER_CAMEL);
+    const std::set<AudioFormat> decoded{AudioFormat::Flac, AudioFormat::Wav, AudioFormat::Aiff, AudioFormat::Dts};
     for (const AudioFormat format : kAllFormats)
-        EXPECT_EQ(supports(format, DecoderKind::Camel), format == AudioFormat::Flac) << formatName(format);
+        EXPECT_EQ(supports(format, DecoderKind::Camel), decoded.contains(format)) << formatName(format);
 }
 
 TEST(DecoderRegistry, RejectsDuplicateAndUnknownIds) {

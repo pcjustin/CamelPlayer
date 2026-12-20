@@ -36,6 +36,56 @@ pub fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i3
     by_width::<[i32; 4], [i64; 4]>(coefficients, shift, narrow, samples);
 }
 
+/// Turns packed 24-bit samples, `BIG` with their top byte first, into words.
+///
+/// # Panics
+/// Unless `bytes` holds three bytes for each of `out`.
+pub fn widen<const BIG: bool>(bytes: &[u8], out: &mut [i32]) {
+    assert!(bytes.len() == out.len() * 3);
+    #[cfg(all(target_arch = "x86_64", not(miri)))]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: the processor has AVX2.
+        return unsafe { lanes::avx2::widen::<BIG>(bytes, out) };
+    }
+    #[cfg(all(target_arch = "aarch64", not(miri)))]
+    return in_fours::<BIG>(bytes, out, lanes::neon::shuffle);
+    #[cfg(any(miri, not(target_arch = "aarch64")))]
+    in_fours::<BIG>(bytes, out, |bytes, places| {
+        std::array::from_fn(|at| {
+            let byte = |place: usize| bytes.get(usize::from(places[at * 4 + place]));
+            i32::from_le_bytes(std::array::from_fn(|p| byte(p).copied().unwrap_or(0)))
+        })
+    });
+}
+
+/// `shuffle` gives the bytes at the places named, 0 for a place past them.
+#[inline(always)]
+fn in_fours<const BIG: bool>(
+    bytes: &[u8],
+    out: &mut [i32],
+    shuffle: impl Fn(&[u8; 16], &[u8; 16]) -> [i32; 4],
+) {
+    const NONE: u8 = 0x80;
+    const PLACES: [[u8; 16]; 2] = [
+        [NONE, 0, 1, 2, NONE, 3, 4, 5, NONE, 6, 7, 8, NONE, 9, 10, 11],
+        [NONE, 2, 1, 0, NONE, 5, 4, 3, NONE, 8, 7, 6, NONE, 11, 10, 9],
+    ];
+    let places = &PLACES[usize::from(BIG)];
+    // Sixteen bytes are read for each twelve, so the last samples are left over.
+    let fours = out.len().saturating_sub(2) / 4;
+    let (most, rest) = out.split_at_mut(fours * 4);
+    for (at, four) in most.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let Some(group) = bytes[at * 12..].first_chunk() else {
+            return;
+        };
+        *four = shuffle(group, places).map(|top| top >> 8);
+    }
+    for (sample, &[a, b, c]) in rest.iter_mut().zip(bytes[fours * 12..].as_chunks().0) {
+        let bytes = if BIG { [0, c, b, a] } else { [0, a, b, c] };
+        *sample = i32::from_le_bytes(bytes) >> 8;
+    }
+}
+
 #[inline(always)]
 fn by_width<N: Lanes<Sum = i32>, W: Lanes<Sum = i64>>(
     c: &[i32],
@@ -142,6 +192,24 @@ mod tests {
         for at in LONGEST + coefficients.len()..samples.len() {
             samples[at] =
                 samples[at].wrapping_add(sum::<S>(coefficients, &samples[..at]).shifted(shift));
+        }
+    }
+
+    #[test]
+    fn packed_samples_keep_their_value() {
+        let mut next = numbers();
+        for length in (0..40).chain([1000]) {
+            let wanted: Vec<i32> = (0..length).map(|_| next() as i32 >> 8).collect();
+            let little: Vec<u8> =
+                (wanted.iter().flat_map(|v| v.to_le_bytes()[..3].to_vec())).collect();
+            let big: Vec<u8> =
+                (wanted.iter().flat_map(|v| v.to_be_bytes()[1..].to_vec())).collect();
+            let mut got = vec![0; length];
+            widen::<false>(&little, &mut got);
+            assert_eq!(got, wanted);
+            got.fill(0);
+            widen::<true>(&big, &mut got);
+            assert_eq!(got, wanted);
         }
     }
 
