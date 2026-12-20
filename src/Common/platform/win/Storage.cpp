@@ -129,9 +129,9 @@ std::string volumeLabel(const std::filesystem::path& root) {
 }
 
 void dropFromCache(const std::filesystem::path& file) {
-    // Windows drops a file's cached pages when it is opened unbuffered.
-    const wil::unique_hfile opened(CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                               nullptr, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, nullptr));
+    constexpr DWORD kSharedWithNobodySoThatNetworkPagesGoToo = 0;
+    const wil::unique_hfile opened(CreateFileW(file.c_str(), GENERIC_READ, kSharedWithNobodySoThatNetworkPagesGoToo, nullptr,
+                                               OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, nullptr));
 }
 
 std::optional<double> uncachedBytesPerSecond(const std::filesystem::path& file, uint64_t offset, uint64_t bytes) {
