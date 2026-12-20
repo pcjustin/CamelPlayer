@@ -24,7 +24,11 @@ fn source(bytes: &[u8]) -> Box<dyn Source> {
 
 fn open(bytes: &[u8]) -> Result<Pcm> {
     match bytes.starts_with(b"FORM") {
-        true => Pcm::aiff(source(bytes)),
+        true => {
+            let mut input = Input::new(source(bytes));
+            let sound = aiff(&mut input)?;
+            Pcm::new(input, sound)
+        }
         false => Pcm::wave(source(bytes)),
     }
 }

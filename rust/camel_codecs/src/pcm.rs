@@ -2,11 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Uncompressed audio: WAVE, RF64, AIFF and AIFF-C.
+//! Uncompressed audio: WAVE, RF64, AIFF and AIFF-C, whose `ima4` goes on to `Adpcm`.
 
+use crate::adpcm::Adpcm;
 use crate::{Encoding, Error, Input, Result, Source, Stream, StreamInfo};
 
-const ENDS_EARLY: Error = Error::Corrupt(c"the file ends early");
+pub(crate) const ENDS_EARLY: Error = Error::Corrupt(c"the file ends early");
 const MOST_CHANNELS: u32 = 1024;
 
 /// How a sample is stored.
@@ -17,6 +18,8 @@ enum Sample {
     Big(usize),
     Float32,
     Float64,
+    /// A packet of IMA ADPCM, which `Adpcm` decodes: a frame is then one packet a channel.
+    Ima4,
 }
 
 impl Sample {
@@ -25,6 +28,7 @@ impl Sample {
             Self::Little(bytes) | Self::Big(bytes) => bytes,
             Self::Float32 => 4,
             Self::Float64 => 8,
+            Self::Ima4 => 34,
         }
     }
 }
@@ -69,16 +73,12 @@ pub struct Pcm {
 
 impl Pcm {
     pub fn wave(source: Box<dyn Source>) -> Result<Self> {
-        Self::open(source, wave)
-    }
-
-    pub fn aiff(source: Box<dyn Source>) -> Result<Self> {
-        Self::open(source, aiff)
-    }
-
-    fn open(source: Box<dyn Source>, header: fn(&mut Input) -> Result<Sound>) -> Result<Self> {
         let mut input = Input::new(source);
-        let sound = header(&mut input)?;
+        let sound = wave(&mut input)?;
+        Self::new(input, sound)
+    }
+
+    fn new(mut input: Input, sound: Sound) -> Result<Self> {
         if matches!(sound.sample, Sample::Float32 | Sample::Float64) {
             return Err(Error::Unsupported(c"float samples"));
         }
@@ -95,6 +95,22 @@ impl Pcm {
             position: 0,
         })
     }
+}
+
+/// An AIFF or AIFF-C file.
+pub fn open_aiff(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
+    let mut input = Input::new(source);
+    let sound = aiff(&mut input)?;
+    Ok(match sound.sample {
+        Sample::Ima4 => Box::new(Adpcm::ima4(
+            input,
+            sound.rate,
+            sound.channels,
+            sound.start,
+            sound.frames,
+        )?),
+        _ => Box::new(Pcm::new(input, sound)?),
+    })
 }
 
 /// Fills `out` as far as `left` frames go, each run of bytes turned into samples by `convert`, and returns the frames.
@@ -214,7 +230,7 @@ fn scaled(bytes: [u8; 4]) -> f64 {
 }
 
 /// The chunk at the input's position: its name and what `size` makes of its length. The input moves to its contents.
-fn chunk(input: &mut Input, size: fn([u8; 4]) -> u32) -> Result<Option<([u8; 4], u64)>> {
+pub(crate) fn chunk(input: &mut Input, size: fn([u8; 4]) -> u32) -> Result<Option<([u8; 4], u64)>> {
     let mut head = [0; 8];
     if input.read(&mut head)? < head.len() {
         return Ok(None);
@@ -224,7 +240,7 @@ fn chunk(input: &mut Input, size: fn([u8; 4]) -> u32) -> Result<Option<([u8; 4],
 }
 
 /// Moves from the start of a chunk's contents to the next chunk: false when the chunk reaches past the file.
-fn pass(input: &mut Input, start: u64, length: u64) -> bool {
+pub(crate) fn pass(input: &mut Input, start: u64, length: u64) -> bool {
     let next = start.saturating_add(length).saturating_add(length & 1);
     input.seek(next);
     next < input.size()
@@ -232,7 +248,7 @@ fn pass(input: &mut Input, start: u64, length: u64) -> bool {
 
 /// The bytes a sound chunk holds. Writers that cannot go back leave the largest number there instead, and some count
 /// the header in; any other length past the end of the file means that its end is missing.
-fn sound_bytes(input: &Input, start: u64, declared: u64) -> u64 {
+pub(crate) fn sound_bytes(input: &Input, start: u64, declared: u64) -> u64 {
     let held = input.size().saturating_sub(start);
     let unknown = (0x7FFF_0000..=0xFFFF_FFFF).contains(&declared) || declared >> 62 != 0;
     if declared > held && (unknown || declared - held <= start) {
@@ -241,7 +257,7 @@ fn sound_bytes(input: &Input, start: u64, declared: u64) -> u64 {
     declared
 }
 
-fn number<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
+pub(crate) fn number<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
     std::array::from_fn(|byte| bytes[at + byte])
 }
 
@@ -391,6 +407,7 @@ fn aiff(input: &mut Input) -> Result<Sound> {
             // The chunk may hold more than the sound, but it is right when the count is 0 or too large.
             sound.frames = match sound.frames {
                 0 => held,
+                _ if sound.sample == Sample::Ima4 => held, // writers count its packets in more than one way
                 counted => counted.min(held),
             };
             return Ok(sound);
@@ -411,7 +428,9 @@ fn aiff_format(input: &mut Input, length: u64, compressed: bool) -> Result<Sound
     }
     input.read_exact(&mut fields[..size])?;
     let bits = u32::from(u16::from_be_bytes(number(&fields, 6)));
+    let codec: [u8; 4] = number(&fields, 18);
     let bytes = match bits.div_ceil(8) {
+        _ if codec == *b"ima4" => 0, // a size of its own, whatever the header says
         bytes @ 2..=3 => bytes as usize,
         _ => {
             return Err(Error::Unsupported(
@@ -419,10 +438,11 @@ fn aiff_format(input: &mut Input, length: u64, compressed: bool) -> Result<Sound
             ))
         }
     };
-    let sample = match &number(&fields, 18) {
+    let sample = match &codec {
         _ if !compressed => Sample::Big(bytes),
         b"NONE" | b"twos" => Sample::Big(bytes),
         b"sowt" => Sample::Little(bytes),
+        b"ima4" => Sample::Ima4,
         b"in24" => Sample::Big(3), // as macOS writes it
         _ => return Err(Error::Unsupported(c"an AIFF-C codec other than PCM")),
     };

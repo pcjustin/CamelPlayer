@@ -279,7 +279,7 @@ TEST(SettingsBoundary, DecoderChoicesKeepOnlyIntegratedPairs) {
     EXPECT_EQ(settings.decoderByFormat, expected);
     EXPECT_EQ(fromJson(R"({"schema":3,"decoderByFormat":{"flac":"mpg123"}})").decoderByFormat, DecoderByFormat{});
     EXPECT_EQ(fromJson(R"({"schema":3,"decoderByFormat":["flac"]})").decoderByFormat, DecoderByFormat{});
-    // MP3, AAC and ADPCM play with one decoder each: a choice made when there were others plays with it.
+    // A choice of a decoder that MP3, AAC and ADPCM no longer have plays with the default.
     const std::tuple<const char*, const char*, DecoderKind> alone[] = {
         {"mp3", "ffmpeg", DecoderKind::Mpg123},    {"mp3", "symphonia", DecoderKind::Mpg123},
         {"mp3", "drmp3", DecoderKind::Mpg123},     {"mp3", "minimp3", DecoderKind::Mpg123},

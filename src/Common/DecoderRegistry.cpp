@@ -89,8 +89,8 @@ struct Builtins {
             r.add({decoderId(kind), decoderName(kind), std::move(formats), kind, {}});
         };
         // Registration order is the order settings list decoders in.
-        // DTS-CD is read by the WAVE decoders. AAC plays with Symphonia alone and ADPCM with libsndfile alone. MP3 plays
-        // with mpg123 alone, chosen from five MP3 decoders measured from a NAS: it alone measures an MP3's exact length
+        // DTS-CD is read by the WAVE decoders. AAC plays with Symphonia alone and MP3 with
+        // mpg123 alone, chosen from five MP3 decoders measured from a NAS: it alone measures an MP3's exact length
         // while it plays, and seeks exactly once it has (docs/Plan.md §3.1).
         builtin(DecoderKind::Symphonia, {"flac", "alac", "wav", "aiff", "aac", "dts"});
         builtin(DecoderKind::DrFlac, {"flac"});
@@ -98,7 +98,8 @@ struct Builtins {
         builtin(DecoderKind::DrWav, {"wav", "aiff", "dts"});
         builtin(DecoderKind::Mpg123, {"mp3"});
         builtin(DecoderKind::DsdNexus, {"dsd"});
-        builtin(DecoderKind::Camel, {"flac", "alac", "wav", "aiff", "dts", "dsd"}); // each format joins as its decoder passes
+        builtin(DecoderKind::Camel,
+                {"flac", "alac", "wav", "aiff", "dts", "dsd", "adpcm"}); // each format joins as its decoder passes
         for (const char* format : {"flac", "wav", "aiff", "dts", "adpcm"}) r.setDefault(format, decoderId(DecoderKind::Sndfile));
         for (const char* format : {"alac", "aac"}) r.setDefault(format, decoderId(DecoderKind::Symphonia));
         r.setDefault("mp3", decoderId(DecoderKind::Mpg123));
