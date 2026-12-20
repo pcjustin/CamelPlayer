@@ -53,6 +53,8 @@ using AlbumOutcome = Outcome<server::LibraryAlbumDetail>;
 using ArtistOutcome = Outcome<server::LibraryArtistPage>;
 using PictureOutcome = Outcome<server::ArtistPicture>;
 using LyricsOutcome = Outcome<server::Lyrics>;
+using HealthOutcome = Outcome<server::LibraryHealth>;
+using TextsOutcome = Outcome<std::vector<std::string>>;
 using StatisticsOutcome = Outcome<server::PlayStatistics>;
 using DetailsOutcome = Outcome<server::FileDetails>;
 using MergeOutcome = Outcome<std::vector<server::LibraryAlbumInFolder>>;
@@ -126,6 +128,10 @@ public:
     CreditsOutcome creditParts(const Texts& credits, const server::CancellationToken& token) const noexcept;
     AlbumOutcome album(int64_t album, const server::CancellationToken& token) const noexcept;
     ArtistOutcome artist(const server::LibraryGroupFilter& artist, const server::CancellationToken& token) const noexcept;
+    TextsOutcome albumTrackPaths(const Ids& albums, const server::CancellationToken& token) const noexcept;
+    HealthOutcome libraryHealth(const server::CancellationToken& token) const noexcept;
+    DoneOutcome hideDuplicates(int64_t keep, const Ids& hide) const noexcept;
+    DoneOutcome showDuplicates(const Ids& tracks) const noexcept;
     // Once every command before it was carried out.
     DoneOutcome waitIdle() const noexcept;
 

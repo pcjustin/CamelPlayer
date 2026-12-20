@@ -11,6 +11,8 @@ struct DrawnLine {
     let line: CTLine
     let width: CGFloat
     let cut: Bool
+    /// An icon, whose contours smoothing would thicken unevenly.
+    private var plain = false
 
     init(_ text: String, _ font: CTFont, _ color: NSColor, within room: CGFloat = .infinity) {
         let attributes: [NSAttributedString.Key: Any] = [
@@ -32,7 +34,10 @@ struct DrawnLine {
         self.init(text, style.nsFont, color, within: room)
     }
 
-    init(_ icon: Icon, size: CGFloat, _ color: NSColor) { self.init(icon.character, icon.ctFont(size: size), color) }
+    init(_ icon: Icon, size: CGFloat, _ color: NSColor) {
+        self.init(icon.character, icon.ctFont(size: size), color)
+        plain = true
+    }
 
     /// In a flipped view, its middle at `y`.
     func draw(x: CGFloat, middle y: CGFloat, in context: CGContext) {
@@ -40,7 +45,9 @@ struct DrawnLine {
         _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         context.textPosition = CGPoint(x: x, y: y + (ascent - descent) / 2)
+        if plain { context.setShouldSmoothFonts(false) }
         CTLineDraw(line, context)
+        if plain { context.setShouldSmoothFonts(true) }
     }
 }
 

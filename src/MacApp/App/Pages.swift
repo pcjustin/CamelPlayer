@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import CamelServer
 import Foundation
 
 /// The navigation pane's pages, under the Windows app's tags.
@@ -15,6 +16,18 @@ enum PageTag: String, CaseIterable {
     case favoriteArtists = "smart:favoriteArtists"
     case neverPlayed = "smart:neverPlayed"
     case health = "smart:health"
+
+    /// The server's list of tracks behind it.
+    var smart: Server.SmartList? {
+        switch self {
+        case .added: .RecentlyAdded
+        case .mostPlayed: .MostPlayed
+        case .recentlyPlayed: .RecentlyPlayed
+        case .favorites: .Favorites
+        case .neverPlayed: .NeverPlayed
+        default: nil
+        }
+    }
 
     static let library: [PageTag] = [.home, .albums, .artists, .composers, .genres, .years, .tracks, .folders]
     static let smart: [PageTag] = [
@@ -65,6 +78,7 @@ enum Page: Equatable {
     /// The whole lists behind a page's View all.
     case tracks(of: Person)
     case albums(of: Person, guest: Bool)
+    case genre(String), year(String)
     case recentlyPlayed, recentlyAdded
     case listening
     case played(PlayedList, ListeningChoice)

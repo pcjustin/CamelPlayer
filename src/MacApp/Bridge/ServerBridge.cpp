@@ -187,6 +187,22 @@ LyricsOutcome ServerBridge::lyrics(const std::string& path) const noexcept {
     return guarded({}, [&] { return server_->lyrics(path); });
 }
 
+TextsOutcome ServerBridge::albumTrackPaths(const Ids& albums, const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->albumTrackPaths(albums, token); });
+}
+
+HealthOutcome ServerBridge::libraryHealth(const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->libraryHealth(token); });
+}
+
+DoneOutcome ServerBridge::hideDuplicates(int64_t keep, const Ids& hide) const noexcept {
+    return done([&] { server_->hideDuplicates(keep, hide); });
+}
+
+DoneOutcome ServerBridge::showDuplicates(const Ids& tracks) const noexcept {
+    return done([&] { server_->showDuplicates(tracks); });
+}
+
 StatisticsOutcome ServerBridge::playStatistics(const server::PlayStatisticsQuery& query,
                                                const server::CancellationToken& token) const noexcept {
     return guarded(token, [&] { return server_->playStatistics(query, token); });
