@@ -262,7 +262,8 @@ TEST(RustEngineHost, RegisteredDecoderNumberDecodesThroughTheHost) {
 }
 
 TEST(RustEngineHost, AllFlacDecodersMatchIndependentReferenceAndSeekExactly) {
-    constexpr std::array<uint32_t, 3> decoders = {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE};
+    constexpr std::array<uint32_t, 4> decoders = {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE,
+                                                  CAMEL_DECODER_CAMEL};
     for (const auto* name : {"16-44.1k", "24-96k"}) {
         const auto path = testutil::testFile(name);
         const auto reference = camel::audio::testaudio::referenceDecode(path);
@@ -318,7 +319,8 @@ TEST(RustEngineHost, AllFlacDecodersMatchIndependentReferenceAndSeekExactly) {
 }
 
 TEST(RustEngineHost, ReportsIncompleteUnavailableAndFailedFlacIntegrity) {
-    constexpr std::array<uint32_t, 3> decoders = {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE};
+    constexpr std::array<uint32_t, 4> decoders = {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE,
+                                                  CAMEL_DECODER_CAMEL};
     for (const auto decoderKind : decoders) {
         auto* engine = createEngine(rateOf(testutil::testFile("no-md5")));
         ASSERT_NE(engine, nullptr);
@@ -385,7 +387,8 @@ TEST(RustEngineHost, FullTrackRangeFinalizesIntegrityAndMissingMd5StaysUnavailab
 }
 
 TEST(RustEngineHost, CorruptAndTruncatedFlacFailIntegrityForEveryDecoder) {
-    constexpr std::array<uint32_t, 3> decoders = {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE};
+    constexpr std::array<uint32_t, 4> decoders = {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE,
+                                                  CAMEL_DECODER_CAMEL};
     for (const auto* name : {"damaged", "truncated"}) {
         for (const auto decoderKind : decoders) {
             auto* engine = createEngine();
@@ -409,7 +412,7 @@ TEST(RustEngineHost, BytesAfterTheLastFlacFrameEndTheTrackWholeForEveryDecoder) 
     const auto path = testutil::testFile("trailing");
     camel::audio::SourceInfo parsed;
     ASSERT_TRUE(camel::audio::readFlacStreamInfo(path, parsed));
-    for (const auto decoderKind : {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE}) {
+    for (const auto decoderKind : {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE, CAMEL_DECODER_CAMEL}) {
         auto* engine = createEngine();
         ASSERT_NE(engine, nullptr);
         ASSERT_EQ(loadSource(engine, path, decoderKind), CAMEL_ENGINE_OK) << decoderKind;

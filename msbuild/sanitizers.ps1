@@ -88,15 +88,17 @@ function Test-Loom {
 }
 
 function Test-Miri {
+    Invoke-Logged 'miri-simd' 'cargo' @('+nightly', 'miri', 'test', '--locked', '--manifest-path', "`"$rust`"",
+        '-p', 'camel_simd')
     foreach ($module in 'ring', 'dts_abi', 'dsd_pcm_abi', 'codecs_abi') {
         Invoke-Logged "miri-$module" 'cargo' @('+nightly', 'miri', 'test', '--locked', '--manifest-path', "`"$rust`"",
             '-p', 'camel_audio_engine', "${module}::")
     }
 }
 
-function Test-CargoFuzz([string] $Crate, [string] $Target, [int] $MaxLength) {
+function Test-CargoFuzz([string] $Crate, [string] $Target, [int] $MaxLength, [string] $Seeds = '../../tests/fixtures') {
     Invoke-Logged "fuzz-$Target" 'cargo' @('+nightly', 'fuzz', 'run', $Target, '--sanitizer', 'none', '--target-dir',
-        '../../build/cargo-fuzz', "fuzz/corpus/$Target", '../../tests/fixtures', '--', "-max_total_time=$fuzzSeconds",
+        '../../build/cargo-fuzz', "fuzz/corpus/$Target", $Seeds, '--', "-max_total_time=$fuzzSeconds",
         '-timeout=10', '-rss_limit_mb=1500', "-max_len=$MaxLength") (Join-Path $root "rust\$Crate")
 }
 
@@ -121,6 +123,7 @@ if ($Run -ne 'Asan') { $checks['Suite under UBSan'] = { Test-Ubsan } }
 if ($Run -eq 'All') {
     $checks['Fuzz the DTS frame reader'] = { Test-CargoFuzz 'dts_core' 'frames' 65536 }
     $checks['Fuzz the format probe'] = { Test-CargoFuzz 'camel_codecs' 'probe' 131072 }
+    $checks['Fuzz the FLAC decoder'] = { Test-CargoFuzz 'camel_codecs' 'flac' 65536 'fuzz/seeds/flac' }
     $checks['Fuzz the network messages'] = { Test-CppFuzz 'network' (Join-Path $root 'src\Tools\fuzz\seeds\network') }
     $checks['Fuzz the zip reader'] = { Test-CppFuzz 'zip' (Join-Path $root 'src\Tools\fuzz\seeds\zip') }
 }

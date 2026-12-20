@@ -127,7 +127,7 @@ CamelPlayer needs 64-bit Windows 10 version 1809 or later, or Windows 11. Settin
 
 | Format | Decoders (default first) | Notes |
 | --- | --- | --- |
-| FLAC | libsndfile, Symphonia, dr_flac | Complete decodes verify the STREAMINFO MD5. |
+| FLAC | libsndfile, Symphonia, dr_flac, CamelPlayer's own | Complete decodes verify the STREAMINFO MD5. |
 | WAV, AIFF | libsndfile, Symphonia, dr_wav | |
 | ADPCM WAV (IMA, Microsoft) | libsndfile | A lossy source decoded to exact 16-bit PCM. |
 | DTS-CD WAV | CamelPlayer's Rust DTS core | The decoder chosen for WAV reads the bitstream, which the DTS core decodes. Played and downmixed only when conversion is allowed. |

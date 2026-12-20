@@ -32,6 +32,13 @@ dependencies = [
 [[package]]
 name = "camel_codecs"
 version = "0.1.0"
+dependencies = [
+ "camel_simd",
+]
+
+[[package]]
+name = "camel_simd"
+version = "0.1.0"
 
 [[package]]
 name = "dts_core"

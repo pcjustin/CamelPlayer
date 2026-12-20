@@ -14,7 +14,7 @@ pub trait Source: Send {
 }
 
 // Each request to a NAS costs a round trip.
-const REQUEST: usize = 64 * 1024;
+const REQUEST: usize = 32 * 1024;
 
 /// A source read in order through a buffer.
 pub struct Input {
@@ -61,12 +61,61 @@ impl Input {
         if self.position < self.start || self.position >= end {
             self.filled = 0;
             self.start = self.position;
-            self.filled = self.source.read_at(self.position, &mut self.buffer)?;
+            self.filled = self
+                .source
+                .read_at(self.position, &mut self.buffer[..REQUEST])?;
             if self.filled == 0 {
                 return Err(Error::Io); // shorter than it said
             }
         }
         Ok(&self.buffer[(self.position - self.start) as usize..self.filled])
+    }
+
+    /// At least `wanted` bytes from the position on in one piece, fewer only where the file ends. They stay unread until
+    /// `consume`.
+    pub fn peek(&mut self, wanted: usize) -> Result<&[u8]> {
+        let left = self.size.saturating_sub(self.position);
+        let wanted = wanted.min(usize::try_from(left).unwrap_or(usize::MAX));
+        if self.position < self.start || self.position > self.start + self.filled as u64 {
+            self.filled = 0;
+            self.start = self.position;
+        }
+        let at = (self.position - self.start) as usize;
+        if self.filled - at >= wanted {
+            return Ok(&self.buffer[at..self.filled]);
+        }
+        self.buffer.copy_within(at..self.filled, 0);
+        self.start = self.position;
+        self.filled -= at;
+        if self.buffer.len() < wanted.saturating_mul(2) {
+            self.buffer.resize(wanted * 2, 0);
+        }
+        while self.filled < wanted {
+            let offset = self.start + self.filled as u64;
+            let got = self
+                .source
+                .read_at(offset, &mut self.buffer[self.filled..])?;
+            if got == 0 {
+                return Err(Error::Io); // shorter than it said
+            }
+            self.filled += got;
+        }
+        Ok(&self.buffer[..self.filled])
+    }
+
+    /// Moves behind the ID3v2 tags at the start: some taggers leave two in a row, and a tag may end in a 10-byte footer.
+    pub fn skip_id3_tags(&mut self) -> Result<()> {
+        self.position = 0;
+        loop {
+            let tag = self.peek(10)?;
+            if tag.len() < 10 || !tag.starts_with(b"ID3") {
+                return Ok(());
+            }
+            let size = tag[6..10]
+                .iter()
+                .fold(0, |size, byte| size << 7 | u64::from(byte & 0x7F));
+            self.position += 10 + size + if tag[5] & 0x10 != 0 { 10 } else { 0 };
+        }
     }
 
     pub fn consume(&mut self, bytes: usize) {
@@ -165,6 +214,22 @@ pub(crate) mod tests {
         assert_eq!(out, bytes[REQUEST * 2 + 5..REQUEST * 2 + 9]);
         input.seek(u64::MAX);
         assert_eq!(input.read(&mut out), Ok(0));
+    }
+
+    #[test]
+    fn a_peek_holds_what_was_asked_in_one_piece() {
+        let (mut input, bytes, watch) = input(REQUEST * 2 + 100);
+        assert_eq!(input.peek(10).unwrap(), &bytes[..REQUEST]);
+        input.consume(REQUEST - 5);
+        assert_eq!(input.peek(5).unwrap().len(), 5);
+        assert_eq!(watch.reads.load(Ordering::Relaxed), 1);
+        assert_eq!(input.peek(6).unwrap(), &bytes[REQUEST - 5..][..REQUEST]);
+        assert_eq!(input.peek(usize::MAX).unwrap(), &bytes[REQUEST - 5..]);
+        let mut out = [0; 3];
+        input.read_exact(&mut out).unwrap();
+        assert_eq!(out, bytes[REQUEST - 5..REQUEST - 2]);
+        input.seek(bytes.len() as u64);
+        assert!(input.peek(1).unwrap().is_empty());
     }
 
     #[test]

@@ -1,0 +1,196 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// A sum of products, wrapping at 32 or 64 bits.
+pub trait Sum: Copy + Default {
+    fn plus(self, sample: i32, coefficient: i32) -> Self;
+    fn shifted(self, shift: u32) -> i32;
+}
+
+impl Sum for i32 {
+    #[inline(always)]
+    fn plus(self, sample: i32, coefficient: i32) -> Self {
+        self.wrapping_add(sample.wrapping_mul(coefficient))
+    }
+    #[inline(always)]
+    fn shifted(self, shift: u32) -> i32 {
+        self >> shift
+    }
+}
+
+impl Sum for i64 {
+    #[inline(always)]
+    fn plus(self, sample: i32, coefficient: i32) -> Self {
+        self.wrapping_add(i64::from(sample) * i64::from(coefficient))
+    }
+    #[inline(always)]
+    fn shifted(self, shift: u32) -> i32 {
+        (self >> shift) as i32
+    }
+}
+
+/// Four sums at once.
+pub trait Lanes: Copy {
+    type Sum: Sum;
+    /// Four coefficients.
+    type Row: Copy;
+    fn none() -> Self;
+    fn row(coefficients: [i32; 4]) -> Self::Row;
+    /// Adds the sample times the row's first coefficient to the first sum, and so on.
+    fn add(self, sample: i32, row: Self::Row) -> Self;
+    fn lanes(self) -> [Self::Sum; 4];
+}
+
+impl<S: Sum> Lanes for [S; 4] {
+    type Sum = S;
+    type Row = [i32; 4];
+    #[inline(always)]
+    fn none() -> Self {
+        [S::default(); 4]
+    }
+    #[inline(always)]
+    fn row(coefficients: [i32; 4]) -> Self::Row {
+        coefficients
+    }
+    #[inline(always)]
+    fn add(self, sample: i32, row: Self::Row) -> Self {
+        std::array::from_fn(|at| self[at].plus(sample, row[at]))
+    }
+    #[inline(always)]
+    fn lanes(self) -> [S; 4] {
+        self
+    }
+}
+
+#[cfg(all(target_arch = "aarch64", not(miri)))]
+pub mod neon {
+    use super::Lanes;
+    use std::arch::aarch64::*;
+    use std::mem::transmute;
+
+    // SAFETY, for the whole module: every aarch64 processor this is built for has NEON, and the vectors are as large as the
+    // arrays they are made from and turned into.
+
+    #[derive(Clone, Copy)]
+    pub struct Narrow4(int32x4_t);
+
+    impl Lanes for Narrow4 {
+        type Sum = i32;
+        type Row = int32x4_t;
+        #[inline(always)]
+        fn none() -> Self {
+            Self(unsafe { vdupq_n_s32(0) })
+        }
+        #[inline(always)]
+        fn row(coefficients: [i32; 4]) -> Self::Row {
+            unsafe { transmute::<[i32; 4], int32x4_t>(coefficients) }
+        }
+        #[inline(always)]
+        fn add(self, sample: i32, row: Self::Row) -> Self {
+            Self(unsafe { vmlaq_n_s32(self.0, row, sample) })
+        }
+        #[inline(always)]
+        fn lanes(self) -> [i32; 4] {
+            unsafe { transmute::<int32x4_t, [i32; 4]>(self.0) }
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct Wide4(int64x2_t, int64x2_t);
+
+    impl Lanes for Wide4 {
+        type Sum = i64;
+        type Row = int32x4_t;
+        #[inline(always)]
+        fn none() -> Self {
+            unsafe { Self(vdupq_n_s64(0), vdupq_n_s64(0)) }
+        }
+        #[inline(always)]
+        fn row(coefficients: [i32; 4]) -> Self::Row {
+            Narrow4::row(coefficients)
+        }
+        #[inline(always)]
+        fn add(self, sample: i32, row: Self::Row) -> Self {
+            unsafe {
+                let sample = vdupq_n_s32(sample);
+                Self(
+                    vmlal_s32(self.0, vget_low_s32(row), vget_low_s32(sample)),
+                    vmlal_high_s32(self.1, row, sample),
+                )
+            }
+        }
+        #[inline(always)]
+        fn lanes(self) -> [i64; 4] {
+            unsafe { transmute::<[int64x2_t; 2], [i64; 4]>([self.0, self.1]) }
+        }
+    }
+}
+
+#[cfg(all(target_arch = "x86_64", not(miri)))]
+pub mod avx2 {
+    use super::Lanes;
+    use std::arch::x86_64::*;
+    use std::mem::transmute;
+
+    /// # Safety
+    /// The processor has AVX2.
+    #[target_feature(enable = "avx2")]
+    pub unsafe fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i32]) {
+        crate::by_width::<Narrow4, Wide4>(coefficients, shift, narrow, samples);
+    }
+
+    // SAFETY, for what follows: private to this module, so only `predict` uses it. The vectors are as large as the arrays
+    // they are made from and turned into.
+
+    #[derive(Clone, Copy)]
+    struct Narrow4(__m128i);
+
+    impl Lanes for Narrow4 {
+        type Sum = i32;
+        type Row = __m128i;
+        #[inline(always)]
+        fn none() -> Self {
+            Self(unsafe { _mm_setzero_si128() })
+        }
+        #[inline(always)]
+        fn row(coefficients: [i32; 4]) -> Self::Row {
+            unsafe { transmute::<[i32; 4], __m128i>(coefficients) }
+        }
+        #[inline(always)]
+        fn add(self, sample: i32, row: Self::Row) -> Self {
+            Self(unsafe { _mm_add_epi32(self.0, _mm_mullo_epi32(row, _mm_set1_epi32(sample))) })
+        }
+        #[inline(always)]
+        fn lanes(self) -> [i32; 4] {
+            unsafe { transmute::<__m128i, [i32; 4]>(self.0) }
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct Wide4(__m256i);
+
+    impl Lanes for Wide4 {
+        type Sum = i64;
+        /// Each in the low half of 64 bits, which is all the multiplication reads.
+        type Row = __m256i;
+        #[inline(always)]
+        fn none() -> Self {
+            Self(unsafe { _mm256_setzero_si256() })
+        }
+        #[inline(always)]
+        fn row(coefficients: [i32; 4]) -> Self::Row {
+            unsafe { _mm256_cvtepi32_epi64(Narrow4::row(coefficients)) }
+        }
+        #[inline(always)]
+        fn add(self, sample: i32, row: Self::Row) -> Self {
+            Self(unsafe {
+                _mm256_add_epi64(self.0, _mm256_mul_epi32(row, _mm256_set1_epi32(sample)))
+            })
+        }
+        #[inline(always)]
+        fn lanes(self) -> [i64; 4] {
+            unsafe { transmute::<__m256i, [i64; 4]>(self.0) }
+        }
+    }
+}

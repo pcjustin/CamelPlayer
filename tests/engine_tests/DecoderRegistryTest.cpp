@@ -54,7 +54,7 @@ std::vector<int32_t> decodeAll(IDecoder& d) {
 } // namespace
 
 TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
-    EXPECT_EQ(ids("flac"), (std::vector<std::string>{"symphonia", "drflac", "sndfile"}));
+    EXPECT_EQ(ids("flac"), (std::vector<std::string>{"symphonia", "drflac", "sndfile", "camel"}));
     EXPECT_EQ(ids("alac"), (std::vector<std::string>{"symphonia"}));
     for (const char* format : {"wav", "aiff"})
         EXPECT_EQ(ids(format), (std::vector<std::string>{"symphonia", "sndfile", "drwav"})) << format;
@@ -72,11 +72,11 @@ TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
 }
 
 // The Rust codec set is there for settings and tools, and offered for a format once its decoder passes.
-TEST(DecoderRegistry, TheCodecSetIsOfferedForNoFormatYet) {
+TEST(DecoderRegistry, TheCodecSetIsOfferedForTheFormatsItDecodes) {
     ASSERT_TRUE(decoderRegistry().find("camel"));
     EXPECT_EQ(abiDecoder("camel"), CAMEL_DECODER_CAMEL);
-    for (const AudioFormat format : kAllFormats) EXPECT_FALSE(supports(format, DecoderKind::Camel)) << formatName(format);
-    EXPECT_THROW(openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k")), Error);
+    for (const AudioFormat format : kAllFormats)
+        EXPECT_EQ(supports(format, DecoderKind::Camel), format == AudioFormat::Flac) << formatName(format);
 }
 
 TEST(DecoderRegistry, RejectsDuplicateAndUnknownIds) {
@@ -89,7 +89,7 @@ TEST(DecoderRegistry, RejectsDuplicateAndUnknownIds) {
 TEST(DecoderRegistry, RegisteredDecoderOpensLikeABuiltInOnlyForItsFormats) {
     const char* alias = registerAlias();
     EXPECT_EQ(ids("flac").back(), alias);
-    EXPECT_EQ(decodersFor(AudioFormat::Flac).size(), 3u); // the built-in choice list is unchanged
+    EXPECT_EQ(decodersFor(AudioFormat::Flac).size(), 4u); // the built-in choice list is unchanged
     const auto file = testutil::testFile("16-44.1k");
     auto viaAlias = openDecoder(std::string_view(alias), file);
     auto direct = openDecoder(DecoderKind::Sndfile, file);
