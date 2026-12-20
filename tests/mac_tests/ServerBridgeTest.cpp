@@ -4,10 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
@@ -16,6 +19,7 @@
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Network/AirPlay.h"
 #include "Server/Playback/LocalServer.h"
+#include "Server/Remote/RemoteAccess.h"
 #include "TestUtil.h"
 
 using namespace camel;
@@ -229,6 +233,73 @@ TEST_F(ServerBridgeTest, TheDiagnosticBundleIsWrittenWhereAsked) {
     ASSERT_TRUE(bridge_->writeDiagnostics(utf8Of(file), false, "test").value);
     EXPECT_GT(std::filesystem::file_size(file), 0U);
     EXPECT_FALSE(bridge_->writeDiagnostics(utf8Of(dir_ / "missing" / "bundle.zip"), false, "test").value);
+}
+
+// One computer controls the other: both are this process, each with its own data folder, which the environment names.
+TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacRoles", 1), 0);
+    ASSERT_EQ(setenv("CAMELPLAYER_DATA", (dir_ / "control").c_str(), 1), 0);
+    std::filesystem::create_directories(dir_ / "control");
+    const RemoteAccess::Options options{.data = dir_, .name = "Music Mac", .port = 0, .loopbackOnly = true, .announce = false};
+    const ServerBridge plays(server_, std::make_shared<RemoteAccess>(*server_, options));
+    EXPECT_TRUE(plays.filesHere());
+    EXPECT_FALSE(plays.pairedDevices().value);
+    Command allow;
+    allow.kind = CommandKind::ApplySettings;
+    allow.settings = plays.snapshot().settings;
+    allow.settings->allowControl = true;
+    ASSERT_TRUE(plays.submit(allow).value);
+    const auto reach = plays.reach();
+    ASSERT_FALSE(reach.empty());
+
+    ControlledServer target{.host = "127.0.0.1", .port = uint16_t(std::stoi(reach.substr(reach.rfind(':') + 1)))};
+    const auto first = pairWith(target, "Study", "");
+    ASSERT_TRUE(first.value) << first.fault.detail;
+    EXPECT_EQ(first.value->refused, "");
+    EXPECT_EQ(first.value->server.name, "Music Mac");
+    EXPECT_EQ(first.value->server.id, serverIdIn(dir_));
+    EXPECT_EQ(pairWith(target, "Kitchen", "").value->refused, "codeNeeded");
+    EXPECT_EQ(pairWith(target, "Kitchen", "000000").value->refused, "wrongCode");
+    const auto code = plays.pairingCode();
+    ASSERT_TRUE(code.value) << code.fault.detail;
+    EXPECT_EQ(pairWith(target, "Kitchen", *code.value).value->refused, "");
+    EXPECT_EQ(pairWith(first.value->server, "Study", "").value->refused, ""); // the token kept opens it
+
+    ASSERT_TRUE(saveRole(Role::Control, first.value->server).value);
+    EXPECT_EQ(ownSettings().controlled.name, "Music Mac");
+    {
+        const auto opened = openServer();
+        ASSERT_TRUE(opened.value) << opened.fault.detail;
+        const auto& controls = *opened.value;
+        EXPECT_FALSE(controls.filesHere());
+        EXPECT_EQ(controls.linkState(), LinkState::Connected);
+        EXPECT_EQ(controls.serverName(), "Music Mac");
+        EXPECT_EQ(controls.libraryRoots().value->front().name, "music");
+        const auto folders = controls.serverFolders(dir_.string());
+        ASSERT_TRUE(folders.value) << folders.fault.detail;
+        EXPECT_EQ(std::ranges::count(*folders.value, "music", &ServerFolder::name), 1);
+        EXPECT_FALSE(controls.serverFolders((dir_ / "none").string()).value);
+
+        const auto devices = controls.pairedDevices();
+        ASSERT_EQ(devices.value->size(), 2u);
+        const auto own = std::ranges::find(*devices.value, true, &PairedDevice::own);
+        ASSERT_NE(own, devices.value->end());
+        EXPECT_TRUE(own->connected);
+        EXPECT_EQ(controls.renameDevice("Study").value, own->name == "Study" ? "" : "Study (2)");
+        EXPECT_EQ(controls.renameDevice("Garden").value, "");
+        EXPECT_EQ(std::ranges::count(*plays.pairedDevices().value, "Garden", &PairedDevice::name), 1);
+
+        EXPECT_TRUE(plays.revokeDevice(controls.ownDevice()).value);
+        for (int i = 0; i < 100 && controls.linkState() != LinkState::Refused; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        EXPECT_EQ(controls.linkState(), LinkState::Refused);
+        controls.shutdown();
+    }
+    EXPECT_EQ(openServer().fault.kind, FaultKind::NotPaired);
+    plays.shutdown();
+    EXPECT_EQ(openServer().fault.kind, FaultKind::Unreached);
+    unsetenv("CAMELPLAYER_DATA");
+    unsetenv("CAMELPLAYER_KEY");
 }
 
 TEST(SettingsBridge, AnOutputNotInUseKeepsItsOwnSettings) {

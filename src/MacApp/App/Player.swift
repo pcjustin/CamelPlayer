@@ -292,7 +292,7 @@ extension AppModel {
     /// The play button's own menu.
     func playMenu() -> [MenuEntry] {
         [MenuEntry(title: words("Tip_Stop"), icon: .stop) { self.submit(.Stop) },
-         MenuEntry(title: words("Sleep_Menu.Text"), icon: .weatherMoon, children: sleepMenu(other: true))]
+         MenuEntry(title: words("Sleep_Menu.Text"), icon: .weatherMoon, enabled: serves("sleepTimer"), children: sleepMenu(other: true))]
     }
 
     private func askSleep() async {

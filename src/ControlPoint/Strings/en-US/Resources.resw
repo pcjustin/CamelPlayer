@@ -1067,6 +1067,7 @@ Details: {0}</value></data>
   <data name="Settings_NetworkGaplessNote.Text" xml:space="preserve"><value>Off, this player gets one track at a time, with a short pause at each change. Turn it off only if the player handles the next track badly.</value></data>
   <data name="Volume_ModePlayer" xml:space="preserve"><value>The player's volume</value></data>
   <data name="Volume_ModeSoftware" xml:space="preserve"><value>Software</value></data>
+  <data name="Volume_ModeDevice" xml:space="preserve"><value>The device's volume</value></data>
   <data name="Volume_NotePlayer" xml:space="preserve"><value>The player's volume moves the player's own level and follows its remote and app, and the stream stays bit-perfect. CamelPlayer writes it only when you move the slider or mute.</value></data>
   <data name="Volume_PlayerUnknown" xml:space="preserve"><value>The player's volume cannot be read</value></data>
   <data name="Volume_ModeHQPlayerItem.Content" xml:space="preserve"><value>HQPlayer's volume</value></data>

@@ -4,7 +4,6 @@
 
 "Theme_System" = "Use the Mac’s setting";
 "Lang_System" = "Follow the Mac";
-"Guide_Welcome" = "A few quick steps: how CamelPlayer looks, where your music is and how it plays. You can skip and change all of it later in Settings.";
 "Guide_Theme" = "Light, dark, or the same as the Mac. The window changes as you choose.";
 "Guide_Output" = "CoreAudio following the Mac’s default output works everywhere. Pick a fixed device for your DAC, or a network player or AirPlay receiver on your network.";
 "Device_Default" = "Mac default output (CoreAudio)";
@@ -36,7 +35,6 @@
 "Settings_WindowKeysText.Text" = "Space play / pause · ⌘→ next track · ⌘← previous track · ⇧⌘→ forward 10 s · ⇧⌘← back 10 s · ⌘[ or the mouse back button: back in the library pages · ⌘F search · ⌘L go to playing. The playback keys do nothing while you type in a text box or a dialog or menu is open.";
 "Share_Shared" = "Shared (the Mac’s mixer, converted)";
 "Volume_NoteLocal" = "Fixed leaves the level to your DAC or amplifier. Software adds a volume slider and mute to the player bar, from −80 to 0 dB; at 0 dB playback stays bit-perfect. The device’s volume, offered where it has one, moves the device’s own level, and the stream stays bit-perfect. The Mac’s volume keys keep controlling the system volume.";
-"Mac_VolumeDevice" = "The device’s volume";
 "Tray_Exit" = "Quit CamelPlayer";
 "Tray_NoticeText" = "Playback is paused and the library keeps updating. Click the icon to open CamelPlayer, or right-click it and choose Quit CamelPlayer.";
 "Tray_NoticePlaysOn" = "The music plays on and the library keeps updating. Click the icon to open CamelPlayer, or right-click it and choose Quit CamelPlayer.";
@@ -52,3 +50,11 @@
 "Repair_GoneText" = "Download CamelPlayer again from the project’s GitHub Releases page and put it in the place of this one.";
 "Mac_UpdatePlaceTitle" = "CamelPlayer cannot be updated where it is";
 "Mac_UpdatePlaceText" = "It runs from the disk image, or from a folder you may not change. Put CamelPlayer in Applications, or, without an administrator’s account, in the Applications folder of your home folder, and open it there.";
+"Control_StartTitle" = "Open CamelPlayer at login?";
+"Control_StartText" = "Other computers can control CamelPlayer only while it runs. Opened at login, it starts once someone logs in, so after a restart, such as one for a macOS update, it is back only after that.";
+"Control_StartButton" = "Open at login";
+"Mac_ControlNetwork" = "macOS may ask whether CamelPlayer may find devices on the local network and, with its firewall on, accept incoming connections. Other computers reach CamelPlayer only when both are allowed; System Settings changes the answers, under Privacy & Security › Local Network and Network › Firewall.";
+"Settings_OwnNameText.Text" = "Empty, it is the Mac’s name. Control points connected now reconnect under the new name.";
+"FileDetails_OnServer" = "The file is on {0}, so Finder on this Mac cannot show it.";
+"ServerFolder_Note" = "The folders of the computer that plays, as its user reaches them, NAS shares included. On a Windows PC, type \\\\computer to see a computer’s shares; no password is asked for.";
+"ServerFolder_PathPlaceholder" = "D:\\Music, \\\\NAS\\Music or /Volumes/Music";

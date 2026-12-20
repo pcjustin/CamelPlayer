@@ -115,7 +115,7 @@ final class AppTests: XCTestCase {
         await first.open()
         XCTAssertEqual(first.opening, .open)
         XCTAssertTrue(first.guideShown)
-        await first.addFolders([folder.appending(path: "music")])
+        await first.addFolders([folder.appending(path: "music").path])
         XCTAssertEqual(first.roots.map { String($0.name) }, ["music"])
         first.change {
             $0.theme = .Black

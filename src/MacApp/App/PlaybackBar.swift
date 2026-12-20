@@ -12,7 +12,7 @@ struct PlaybackBar: View {
     @Environment(\.look) private var look
 
     private var words: Words { model.words }
-    private var hasTrack: Bool { !model.track.path.isEmpty }
+    private var hasTrack: Bool { model.answers && !model.track.path.isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,7 +25,7 @@ struct PlaybackBar: View {
                     HStack(spacing: 16) {
                         TrackLinks(model: model)
                         HStack(spacing: 8) {
-                            toggle(.arrowShuffle, "Tip_Shuffle", on: model.shown.queue.shuffle) { model.shuffle() }
+                            toggle(.arrowShuffle, "Tip_Shuffle", on: model.shown.queue.shuffle) { model.shuffle() }.disabled(!model.answers)
                             button(.previous, "Tip_Previous") { model.submit(.Previous) }.disabled(!hasTrack)
                         }
                     }
@@ -36,11 +36,11 @@ struct PlaybackBar: View {
                         let mode = model.shown.queue.repeat
                         toggle(mode == .One ? .arrowRepeat1 : .arrowRepeatAll,
                                mode == .Off ? "Tip_RepeatOff" : mode == .One ? "Tip_RepeatOne" : "Tip_RepeatAll",
-                               on: mode != .Off) { model.nextRepeat() }
+                               on: mode != .Off) { model.nextRepeat() }.disabled(!model.answers)
                         Status(model: model).frame(maxWidth: .infinity, alignment: .trailing)
                         HStack(spacing: 12) {
                             ZoneButton(model: model)
-                            VolumeButton(model: model)
+                            VolumeButton(model: model).disabled(!model.answers)
                             favorite
                             toggle(.textBulletListLtr, "Tip_Queue", on: queueOpen) { queueOpen.toggle() }
                         }
@@ -78,7 +78,7 @@ struct PlaybackBar: View {
         return Button { model.setFavorite(!on, files: [model.track.file]) } label: {
             if on { Icon.heartFilled.text(size: 20).foregroundStyle(look.color(.accentTextFillColorPrimary)) } else { Icon.heart.text(size: 20) }
         }
-        .buttonStyle(RoundButtonStyle(size: 48)).help(name).accessibilityLabel(name).disabled(model.track.file == 0)
+        .buttonStyle(RoundButtonStyle(size: 48)).help(name).accessibilityLabel(name).disabled(model.track.file == 0 || !model.answers)
     }
 }
 
@@ -91,7 +91,7 @@ private struct Timeline: View {
 
     var body: some View {
         let total = model.time.total, position = min(dragged ?? model.time.position, max(total, 1))
-        let enabled = !model.track.path.isEmpty && total > 0, words = model.words
+        let enabled = model.answers && !model.track.path.isEmpty && total > 0, words = model.words
         HStack(spacing: 12) {
             GeometryReader { geometry in
                 let travel = max(1, geometry.size.width - 20), x = total > 0 ? travel * position / total : 0

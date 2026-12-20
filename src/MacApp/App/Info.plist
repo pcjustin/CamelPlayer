@@ -19,6 +19,6 @@
     <key>LSMinimumSystemVersion</key><string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSLocalNetworkUsageDescription</key><string>CamelPlayer finds and plays to network players, AirPlay receivers and HQPlayer on your network.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>CamelPlayer finds and plays to network players, AirPlay receivers and HQPlayer on your network, and controls CamelPlayer on other computers or lets them control it.</string>
 </dict>
 </plist>

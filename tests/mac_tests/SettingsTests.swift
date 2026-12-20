@@ -16,6 +16,42 @@ final class SettingsTests: XCTestCase {
         XCTAssertNil(Note.firstSentence("只有一句。"))
     }
 
+    func testAnAddressTypedAndTheFolderAbove() {
+        XCTAssertEqual(typedAddress(" 192.168.1.20 ").map { "\($0.host) \($0.port)" }, "192.168.1.20 9440")
+        XCTAssertEqual(typedAddress("study.local:9441").map { "\($0.host) \($0.port)" }, "study.local 9441")
+        for wrong in ["", " ", ":9440", "study:", "study:0", "study:70000", "study:x"] { XCTAssertNil(typedAddress(wrong), wrong) }
+        let above = ["/": "", "/Volumes": "", "/Volumes/Music": "/Volumes", "/Volumes/Music/": "/Volumes", "C:\\": "", "C:\\Music": "C:\\",
+                     "C:\\Music\\Jazz": "C:\\Music", "\\\\NAS\\Music": "\\\\NAS", "\\\\NAS": ""]
+        for (path, folder) in above { XCTAssertEqual(folderAbove(path), folder, path) }
+    }
+
+    func testWhatAnotherDeviceDidIsSaidOnce() {
+        func zone(_ id: String, _ serial: UInt64, _ kind: String, by device: String) -> Server.ZoneSnapshot {
+            var zone = Server.ZoneSnapshot()
+            (zone.id, zone.name) = (std.string(id), std.string("Zone \(id)"))
+            (zone.change.serial, zone.change.kind, zone.change.device, zone.change.name) = (serial, std.string(kind), std.string(device), "Study")
+            return zone
+        }
+        var changes = Changes(), told = Server.Snapshot()
+        (told.selectedZone, told.zones) = ("a", .init([zone("a", 3, "paused", by: "study"), zone("b", 0, "", by: "")]))
+        XCTAssertNil(changes.take(told, own: "me")) // before the window opened
+        told.zones = .init([zone("a", 4, "stopped", by: "study"), zone("b", 0, "", by: "")])
+        XCTAssertEqual(changes.take(told, own: "me")?.key, "Change_stopped")
+        XCTAssertNil(changes.take(told, own: "me"))
+        told.zones = .init([zone("a", 5, "paused", by: "me"), zone("b", 0, "", by: "")])
+        XCTAssertNil(changes.take(told, own: "me"))
+        told.zones = .init([zone("a", 6, "transferred", by: "study"), zone("b", 0, "", by: "")])
+        (told.transfer.serial, told.transfer.from, told.transfer.to, told.selectedZone) = (1, "a", "b", "b")
+        let moved = changes.take(told, own: "me")
+        XCTAssertEqual([moved?.key, moved?.name], ["Change_moved", "Zone b"])
+        (told.notice.serial, told.notice.kind, told.notice.device, told.notice.zone) = (1, "deleted", "study", "DAC")
+        let gone = changes.take(told, own: "me")
+        XCTAssertEqual([gone?.key, gone?.name], ["Change_deleted", "DAC"])
+        for key in ["paused", "stopped", "replaced", "transferred", "moved", "deleted", "statisticsReset", "libraryRebuilt", "playbackReset"] {
+            XCTAssertNotEqual(words("Change_\(key)"), "Change_\(key)")
+        }
+    }
+
     func testWhatAnOutputsChoicesLeaveToOthers() {
         var settings = camel.CoreAudioSettings()
         settings.dsdOutput = .Dop

@@ -1067,6 +1067,7 @@
   <data name="Settings_NetworkGaplessNote.Text" xml:space="preserve"><value>關閉後，這台播放器會一次收到一首，每次換曲有短暫停頓。只有在播放器處理下一首有問題時才需要關閉。</value></data>
   <data name="Volume_ModePlayer" xml:space="preserve"><value>播放器音量</value></data>
   <data name="Volume_ModeSoftware" xml:space="preserve"><value>軟體</value></data>
+  <data name="Volume_ModeDevice" xml:space="preserve"><value>裝置的音量</value></data>
   <data name="Volume_NotePlayer" xml:space="preserve"><value>播放器音量調整的是播放器自己的音量，會跟著它的遙控器和 App 變動，串流維持 bit-perfect。只有你移動滑桿或按靜音時，CamelPlayer 才會寫入。</value></data>
   <data name="Volume_PlayerUnknown" xml:space="preserve"><value>無法讀取播放器音量</value></data>
   <data name="Volume_ModeHQPlayerItem.Content" xml:space="preserve"><value>HQPlayer 音量</value></data>

@@ -65,7 +65,7 @@ final class Program: NSObject, NSApplicationDelegate {
         if !model.movingTo.isEmpty { return .terminateCancel }
         // The Mac logging out or shutting down says why it quits the app, and is not held up.
         let loggingOut = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason) != nil
-        if !confirmed, !loggingOut, !model.quits, !model.zonesPlaying.isEmpty {
+        if !confirmed, !loggingOut, !model.quits, !model.zonesStopping.isEmpty || model.link?.connected.isEmpty == false {
             if !asking { Task { await askToQuit() } }
             return .terminateCancel
         }
@@ -78,13 +78,15 @@ final class Program: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    /// Names the zones playing, and quits once confirmed.
+    /// Names the zones playing and the Control points cut off, and quits once confirmed.
     private func askToQuit() async {
         asking = true
         defer { asking = false }
         menuBar?.show()
-        let words = model.words, playing = model.zonesPlaying.joined(separator: "\n")
-        confirmed = await Dialog.ask(words("Exit_Title"), words("Exit_ZonesPlaying", playing), primary: words("Exit_Confirm"),
+        let words = model.words
+        let text = [("Exit_ZonesPlaying", model.zonesStopping), ("Exit_ControlPoints", model.link?.connected ?? [])]
+            .filter { !$0.1.isEmpty }.map { words($0.0, $0.1.joined(separator: "\n")) }.joined(separator: "\n\n")
+        confirmed = await Dialog.ask(words("Exit_Title"), text, primary: words("Exit_Confirm"),
                                      cancel: words("Reset_Cancel"), safe: true)
         if confirmed { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }
     }

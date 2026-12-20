@@ -14,6 +14,9 @@ enum ServerFault: Error, Equatable {
     case newer(String)
     case libraryBusy(String)
     case settingsBusy(String)
+    /// The CamelPlayer controlled: see the bridge's FaultKind. `needsCode` is another one tried in its place.
+    case unreached, notPaired, needsCode
+    case serverTooOld(String), thisTooOld(String)
     case other(String)
 
     init(_ fault: Bridge.Fault) {
@@ -23,6 +26,10 @@ enum ServerFault: Error, Equatable {
         case .Newer: self = .newer(String(fault.detail))
         case .LibraryBusy: self = .libraryBusy(String(fault.detail))
         case .SettingsBusy: self = .settingsBusy(String(fault.detail))
+        case .Unreached: self = .unreached
+        case .NotPaired: self = .notPaired
+        case .ServerTooOld: self = .serverTooOld(String(fault.detail))
+        case .ThisTooOld: self = .thisTooOld(String(fault.detail))
         default: self = .other(String(fault.detail))
         }
     }
@@ -53,6 +60,12 @@ private func tellLink(context: UnsafeMutableRawPointer?, snapshot: UnsafePointer
     }
 }
 
+/// On a thread of the Server, once the updater waits for this app to quit.
+private func quitForUpdate(context: UnsafeMutableRawPointer?) {
+    let relay = Unmanaged<Relay>.fromOpaque(context!).takeUnretainedValue()
+    DispatchQueue.main.async { MainActor.assumeIsolated { relay.link?.updated?() } }
+}
+
 /// The window's end of the Server: commands go out, and what the Server tells arrives on the main actor.
 @MainActor
 final class ServerLink {
@@ -61,6 +74,11 @@ final class ServerLink {
     /// Every snapshot told, also those from before the last command sent was carried out.
     var heard: ((Server.Snapshot) -> Void)?
 
+    /// A Control point updated this app: it is to quit for the updater.
+    var updated: (() -> Void)?
+    /// Another computer's CamelPlayer is controlled while false.
+    let filesHere: Bool
+
     private nonisolated let bridge: Handed<Bridge.ServerBridge>
     private nonisolated let relay = Relay()
     private var cursor = Server.SnapshotCursor()
@@ -68,10 +86,12 @@ final class ServerLink {
 
     init(_ bridge: Bridge.ServerBridge) {
         self.bridge = Handed(value: bridge)
+        filesHere = bridge.filesHere()
         snapshot = bridge.snapshot()
         _ = cursor.accept(snapshot)
         relay.link = self
         bridge.listen(Unmanaged.passUnretained(relay).toOpaque(), tellLink)
+        bridge.onUpdate(Unmanaged.passUnretained(relay).toOpaque(), quitForUpdate)
     }
 
     /// Opens the player's own Server, which may take seconds on a large library.
@@ -83,6 +103,27 @@ final class ServerLink {
     var now: Server.Snapshot { bridge.value.snapshot() }
     var dataRecovery: Server.DataRecovery { bridge.value.dataRecovery() }
     var discord: Server.DiscordStatus { bridge.value.discordStatus() }
+
+    func serves(_ feature: String) -> Bool { bridge.value.serves(std.string(feature)) }
+    var state: Bridge.LinkState { bridge.value.linkState() }
+    var device: String { String(bridge.value.ownDevice()) }
+    var serverVersion: String { String(bridge.value.serverVersion()) }
+    var serverName: String { String(bridge.value.serverName()) }
+    /// The Control points connected to this Mac's own Server.
+    var connected: [String] {
+        guard filesHere, snapshot.settings.allowControl else { return [] }
+        return ((try? bridge.value.pairedDevices().result.get()) ?? []).filter(\.connected).map { String($0.name) }
+    }
+
+    nonisolated func reach() async -> String {
+        let bridge = bridge
+        return await Task.detached { String(bridge.value.reach()) }.value
+    }
+
+    nonisolated func dspSummary(_ settings: Handed<Server.SettingsDto>, _ rate: UInt32) async -> Handed<Bridge.DspSummary> {
+        let bridge = bridge
+        return await Task.detached { Handed(value: bridge.value.dspSummary(settings.value, rate)) }.value
+    }
 
     func tellDiscord(_ words: Words) {
         func text(_ key: String) -> std.string { std.string(words("Lamp_\(key)")) }
@@ -146,6 +187,21 @@ final class ServerLink {
 
 extension Bridge.BridgeOutcome: ServerOutcome {
     var result: Result<Bridge.ServerBridge, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.DevicesOutcome: ServerOutcome {
+    var result: Result<[Bridge.PairedDevice], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.FoldersOutcome: ServerOutcome {
+    var result: Result<[Server.ServerFolder], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.ServerUpdateOutcome: ServerOutcome {
+    var result: Result<Bridge.ServerUpdate, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.PairingOutcome: ServerOutcome {
+    var result: Result<Bridge.Pairing, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
+extension Bridge.FoundOutcome: ServerOutcome {
+    var result: Result<[Server.FoundServer], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
 }
 extension Bridge.StampOutcome: ServerOutcome {
     var result: Result<Server.CommandStamp, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }

@@ -4,26 +4,40 @@
 
 #include "MacApp/Bridge/ServerBridge.h"
 
+#include <algorithm>
+#include <chrono>
 #include <exception>
 #include <fstream>
 #include <iterator>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 
 #include "Common/platform/Paths.h"
+#include "Common/Version.h"
 #include "Common/util/CrashDump.h"
 #include "Common/util/Log.h"
 #include "ControlPoint/FormatText.h"
 #include "ControlPoint/SnapshotForward.h"
 #include "Engine/ImpulseResponse.h"
+#include "MacApp/Bridge/UpdateBridge.h"
 #include "Server/Artwork/ArtworkProvider.h"
 #include "Server/Library/LibraryStore.h"
 #include "OutputBridge/PaceCheck.h"
 #include "Server/Network/AirPlay.h"
+#include "Server/Playback/LocalServer.h"
+#include "Server/Remote/RemoteAccess.h"
+#include "Server/Remote/RemoteServer.h"
+#include "Server/Remote/ServerTokens.h"
+#include "Server/Support/DiagnosticBundle.h"
 
 namespace camel::mac {
 
 namespace {
+
+class Unreached : public std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 
 Fault faultOf(const server::CancellationToken& token) {
     const auto fault = [&token](FaultKind kind, const char* detail) {
@@ -41,6 +55,12 @@ Fault faultOf(const server::CancellationToken& token) {
         return fault(FaultKind::LibraryBusy, e.what());
     } catch (const SettingsUnavailableError& e) {
         return fault(FaultKind::SettingsBusy, e.what());
+    } catch (const Unreached& e) {
+        return fault(FaultKind::Unreached, e.what());
+    } catch (const server::NotPaired& e) {
+        return fault(FaultKind::NotPaired, e.what());
+    } catch (const server::VersionMismatch& e) {
+        return fault(e.serverOlder ? FaultKind::ServerTooOld : FaultKind::ThisTooOld, e.serverVersion.c_str());
     } catch (const std::exception& e) {
         return fault(FaultKind::Other, e.what());
     } catch (...) {
@@ -73,8 +93,14 @@ struct ServerBridge::Listener {
     void (*event)(void*, const server::Snapshot*) = nullptr;
 };
 
-ServerBridge::ServerBridge(std::shared_ptr<server::IServer> server)
-    : server_(std::move(server)), listener_(std::make_shared<Listener>()) {}
+ServerBridge::ServerBridge(std::shared_ptr<server::IServer> server, std::shared_ptr<server::RemoteAccess> access)
+    : server_(std::move(server)), access_(std::move(access)), remote_(std::dynamic_pointer_cast<server::RemoteServer>(server_)),
+      listener_(std::make_shared<Listener>()) {}
+
+void ServerBridge::shutdown() const {
+    if (access_) access_->stop();
+    server_->shutdown();
+}
 
 StampOutcome ServerBridge::submit(const server::Command& command) const noexcept {
     return guarded({}, [&] { return server_->submit(command); });
@@ -357,8 +383,7 @@ PlaylistOutcome ServerBridge::playlistItems(int64_t playlist, int64_t offset, in
     return guarded({}, [&] { return server_->playlistItems(playlist, offset, limit); });
 }
 
-PathOutcome ServerBridge::artwork(const server::ArtworkRequest& request,
-                                     const server::CancellationToken& token) const noexcept {
+PathOutcome ServerBridge::artwork(const server::ArtworkRequest& request, const server::CancellationToken& token) const noexcept {
     auto found = guarded(token, [&] { return server_->artwork(request, token); });
     if (!found.value || !*found.value) return {std::nullopt, std::move(found.fault)};
     return {utf8Of((*found.value)->path), {}};
@@ -414,11 +439,263 @@ DoneOutcome ServerBridge::checkFilesMonthly(bool monthly) const noexcept {
 
 DoneOutcome ServerBridge::writeDiagnostics(const std::string& file, bool includePaths,
                                            const std::string& version) const noexcept {
-    return done([&] { server_->writeDiagnosticBundle(pathFromUtf8(file), includePaths, version); });
+    return done([&] {
+        const auto zip = pathFromUtf8(file);
+        server_->writeDiagnosticBundle(zip, includePaths, version);
+        if (filesHere()) return;
+        // That was the Server's; this Mac's own logs and settings go beside it.
+        server::DiagnosticInput input;
+        input.dataDirectory = dataDirectory();
+        input.programDirectory = server::update::programDirectory();
+        input.includePaths = includePaths;
+        input.appVersion = version;
+        input.snapshot = server_->snapshot();
+        input.capabilities = "This computer controls another CamelPlayer and plays nothing itself.\n";
+        server::writeDiagnosticBundle(pathFromUtf8(ownDiagnostics(file)), input);
+    });
 }
 
+std::string ServerBridge::ownDevice() const {
+    return remote_ ? remote_->device() : std::string();
+}
+
+std::string ServerBridge::serverVersion() const {
+    return remote_ ? remote_->serverVersion() : std::string();
+}
+
+std::string ServerBridge::serverName() const {
+    return remote_ ? remote_->serverName() : std::string();
+}
+
+std::string ServerBridge::reach() const {
+    if (!access_) return {};
+    auto port = access_->port();
+    for (int i = 0; i < 30 && !port; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        port = access_->port();
+    }
+    std::string reach;
+    if (port)
+        for (const auto& address : server::lanAddresses())
+            reach += (reach.empty() ? "" : ", ") + address + ":" + std::to_string(*port);
+    return reach;
+}
+
+server::DevicePairing& ServerBridge::pairing() const {
+    if (access_) return *access_;
+    if (remote_) return *remote_;
+    throw std::logic_error("no pairing");
+}
+
+DevicesOutcome ServerBridge::pairedDevices() const noexcept {
+    return guarded({}, [&] {
+        const auto own = ownDevice();
+        std::vector<PairedDevice> devices;
+        for (const auto& device : pairing().pairedDevices()) {
+            const auto id = device.value("id", std::string());
+            devices.push_back({id, device.value("name", std::string()), device.value("paired", int64_t{0}),
+                               device.value("connected", false), device.value("zone", std::string()), !own.empty() && id == own});
+        }
+        return devices;
+    });
+}
+
+PathOutcome ServerBridge::pairingCode() const noexcept {
+    return guarded({}, [&] { return pairing().pairingCode(); });
+}
+
+DoneOutcome ServerBridge::revokeDevice(const std::string& device) const noexcept {
+    return done([&] { pairing().revokeDevice(device); });
+}
+
+DoneOutcome ServerBridge::resetOwner() const noexcept {
+    return done([&] { pairing().resetOwner(); });
+}
+
+PathOutcome ServerBridge::renameDevice(const std::string& name) const noexcept {
+    return guarded({}, [&] {
+        if (!remote_) throw std::logic_error("this computer controls no other");
+        const auto answer = remote_->renameDevice(name);
+        return answer.contains("error") ? answer.value("suggestion", name) : std::string();
+    });
+}
+
+ServerUpdateOutcome ServerBridge::serverUpdate() const noexcept {
+    return guarded({}, [&] {
+        if (!remote_) throw std::logic_error("this computer controls no other");
+        const auto state = remote_->serverUpdate();
+        ServerUpdate update;
+        update.version = state.value("version", std::string());
+        if (const auto release = state.find("release"); release != state.end() && release->is_object())
+            update.release = release->value("version", std::string());
+        update.administrator = state.value("administrator", false);
+        update.playing = state.value("playing", Texts{});
+        update.connected = state.value("connected", Texts{});
+        return update;
+    });
+}
+
+DoneOutcome ServerBridge::updateServer() const noexcept {
+    return done([&] {
+        if (!remote_) throw std::logic_error("this computer controls no other");
+        remote_->updateServer();
+    });
+}
+
+void ServerBridge::onUpdate(void* context, void (*quit)(void*)) const {
+    if (access_)
+        access_->setInstall([context, quit](const server::update::Release& release, const server::update::Prepared& prepared) {
+            if (startUpdater(release, prepared).value) quit(context);
+        });
+}
+
+FoldersOutcome ServerBridge::serverFolders(const std::string& path) const noexcept {
+    return guarded({}, [&] { return server_->serverFolders(path); });
+}
+
+DspSummary ServerBridge::dspSummary(const server::SettingsDto& settings, uint32_t rate) const {
+    auto shown = settings;
+    if (shown.convolution.enabled && !shown.convolution.file.empty()) try {
+            shown.convolution.file = utf8Of(server_->readableFile(shown.convolution.file));
+        } catch (const std::exception& e) {
+            log::warn("impulse response: %s", e.what());
+        }
+    return mac::dspSummary(shown, rate);
+}
+
+namespace {
+
+std::filesystem::path tokensPath() {
+    return dataDirectory() / "server-tokens";
+}
+
+server::RemoteServer::Options optionsFor(const ControlledServer& target) {
+    server::RemoteServer::Options options;
+    options.host = target.host;
+    options.port = target.port;
+    options.cache = dataDirectory() / "remote-cache";
+    return options;
+}
+
+// Looked for by its ID when it no longer answers at its address.
+std::shared_ptr<server::IServer> reachControlled(Settings& own) {
+    auto options = optionsFor(own.controlled);
+    options.token = server::ServerTokens(tokensPath()).token(own.controlled.id).value_or("");
+    options.ownSettings = settingsPath();
+    const auto reach = [&]() -> std::shared_ptr<server::IServer> {
+        try {
+            return std::make_shared<server::RemoteServer>(options);
+        } catch (const server::NotPaired&) {
+            throw;
+        } catch (const server::VersionMismatch&) {
+            throw;
+        } catch (const std::exception& e) {
+            log::warn("control: %s:%u not reached: %s", options.host.c_str(), unsigned(options.port), e.what());
+            return nullptr;
+        }
+    };
+    if (auto server = reach()) return server;
+    for (const auto& found : server::findServers(std::chrono::milliseconds(1500))) {
+        if (found.announced.id != own.controlled.id) continue;
+        options.host = found.address;
+        options.port = found.announced.port;
+        auto server = reach();
+        if (!server) break;
+        own.controlled.host = options.host;
+        own.controlled.port = options.port;
+        saveSettings(own);
+        return server;
+    }
+    throw Unreached("the CamelPlayer controlled does not answer");
+}
+
+} // namespace
+
 BridgeOutcome openServer() noexcept {
-    return guarded({}, [] { return ServerBridge(server::createLocalServer()); });
+    return guarded({}, [] {
+        // A Control point runs no library, output or background work of its own.
+        if (auto own = readSettingsForTool(settingsPath()); own.role == Role::Control && !own.controlled.id.empty())
+            return ServerBridge(reachControlled(own));
+        auto server = server::createLocalServer();
+        server::RemoteAccess::Options options;
+        options.data = dataDirectory();
+        options.name = server::computerName();
+        options.appVersion = CAMEL_VERSION_STRING;
+        options.programDirectory = server::update::programDirectory().parent_path();
+        auto access = std::make_shared<server::RemoteAccess>(dynamic_cast<server::LocalServer&>(*server), options);
+        return ServerBridge(server, access);
+    });
+}
+
+PairingOutcome pairWith(const ControlledServer& target, const std::string& name, const std::string& code) noexcept {
+    return guarded({}, [&] {
+        Pairing pairing{target};
+        server::ServerTokens tokens(tokensPath());
+        auto options = optionsFor(target);
+        if (const auto kept = target.id.empty() ? std::nullopt : tokens.token(target.id)) {
+            options.token = *kept;
+            try {
+                server::RemoteServer(options).shutdown();
+                return pairing;
+            } catch (const server::NotPaired&) {
+                tokens.forget(target.id);
+            }
+        }
+        try {
+            const auto paired = server::RemoteServer::pair(target.host, target.port, name, code,
+                                                           server::RemoteServer::introduction(dataDirectory(), target.id));
+            options.token = paired.token;
+            pairing.device = paired.device;
+        } catch (const server::PairingRefused& e) {
+            log::warn("pairing with %s: %s", target.host.c_str(), e.what());
+            pairing.refused = e.code;
+            pairing.suggestion = e.suggestion;
+            pairing.until = e.until;
+            return pairing;
+        }
+        server::RemoteServer probe(options);
+        const auto hello = probe.hello();
+        pairing.server.id = hello.at("server").value("id", std::string());
+        pairing.server.name = hello.at("server").value("name", target.host);
+        probe.shutdown();
+        if (pairing.server.id == server::serverIdIn(dataDirectory()))
+            pairing.refused = "self";
+        else
+            tokens.set(pairing.server.id, options.token);
+        return pairing;
+    });
+}
+
+FoundOutcome findComputers() noexcept {
+    return guarded({}, [] {
+        auto found = server::findServers(std::chrono::milliseconds(1500));
+        const auto own = server::serverIdIn(dataDirectory());
+        std::erase_if(found, [&](const server::FoundServer& s) { return s.announced.id == own; });
+        std::ranges::sort(found, {}, [](const server::FoundServer& s) { return s.announced.name; });
+        return found;
+    });
+}
+
+std::string ownDiagnostics(const std::string& file) {
+    const auto zip = pathFromUtf8(file);
+    return utf8Of(zip.parent_path() / (zip.stem().string() + "-this-computer.zip"));
+}
+
+std::string computerName() {
+    return server::computerName();
+}
+
+server::SettingsDto ownSettings() {
+    return server::settingsDto(readSettingsForTool(settingsPath()));
+}
+
+DoneOutcome saveRole(Role role, const ControlledServer& controlled) noexcept {
+    return done([&] {
+        auto own = readSettingsForTool(settingsPath());
+        own.role = role;
+        own.controlled = controlled;
+        saveSettings(own);
+    });
 }
 
 server::SettingsDto withOutput(const server::SettingsDto& settings, Backend backend, const std::string& id,

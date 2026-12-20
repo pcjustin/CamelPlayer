@@ -41,7 +41,7 @@ struct HealthPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(EdgeInsets(top: 0, leading: 0, bottom: 16, trailing: 20))
                 }
-            } else { ProgressView().accessibilityLabel(words("Library_Loading.AutomationProperties.Name")) }
+            } else if !model.serves("libraryHealth") { Text(words("Health_OlderServer")) } else { ProgressView().accessibilityLabel(words("Library_Loading.AutomationProperties.Name")) }
         }
         .rereading(model, read)
     }
@@ -51,7 +51,7 @@ struct HealthPage: View {
     }
 
     private func read() async {
-        guard let link = model.link else { return }
+        guard let link = model.link, model.serves("libraryHealth") else { return }
         if let health, let now = try? await link.read({ $0.albums(.Added, false, .init(), 0, 1, .init(from: nil), $1) }).revision,
            now == health.value.revision { return }
         if let found = try? await link.read({ $0.libraryHealth($1) }) { health = Handed(value: found) }
@@ -95,9 +95,8 @@ struct HealthPage: View {
 
     private func unreadable(_ found: Server.LibraryUnreadable) -> Line {
         let path = String(found.path)
-        return Line(title: path, detail: model.words(found.damaged.value?.key ?? "Health_ScanUnread")) {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
-        }
+        let show = { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)]) }
+        return Line(title: path, detail: model.words(found.damaged.value?.key ?? "Health_ScanUnread"), act: model.elsewhere ? nil : show)
     }
 
     private func header(_ key: String, _ count: Int64) -> some View {

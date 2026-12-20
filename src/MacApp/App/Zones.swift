@@ -233,6 +233,9 @@ struct ZonePicker: View {
     var body: some View {
         let words = model.words, zones = Zones(model.shown, words), listed = zones.all.filter { zones.output(of: $0) != nil }
         VStack(alignment: .leading, spacing: 0) {
+            if model.elsewhere {
+                Text(model.title).font(TextStyle.bodyStrong.font).padding(EdgeInsets(top: 4, leading: 11, bottom: 0, trailing: 11))
+            }
             ForEach(Array(listed.enumerated()), id: \.element.id) { index, zone in
                 let selected = zone.id == model.shown.selectedZone
                 if index < 2 {
@@ -252,12 +255,46 @@ struct ZonePicker: View {
                     openSettings()
                 }
             }
+            others
         }
         .padding(4)
         .frame(width: 360)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(words("Zone_PickerName"))
         .task { await model.askSameNames() }
+        .task { await model.computers.find() }
+    }
+
+    /// The other CamelPlayers to control and, on a Control point, playing here again.
+    @ViewBuilder private var others: some View {
+        let words = model.words, found = model.computers.others.map { (id: String($0.announced.id), name: String($0.announced.name)) }
+        if !found.isEmpty || model.elsewhere {
+            Rectangle().fill(look.color(.dividerStrokeColorDefault)).frame(height: 1).padding(.vertical, 4)
+            if !found.isEmpty {
+                Text(words("Zone_OtherComputers")).font(TextStyle.caption.font).foregroundStyle(look.color(.textFillColorSecondary))
+                    .padding(EdgeInsets(top: 4, leading: 11, bottom: 4, trailing: 11)).accessibilityAddTraits(.isHeader)
+            }
+            ForEach(found, id: \.id) { other in
+                row(.desktop, other.name) { model.pairing = PairAsk(preferred: other.id) }
+                    .accessibilityLabel(words("Zone_ControlComputer", other.name))
+            }
+            if model.elsewhere { row(.home, words("Control_PlayHere")) { Task { await model.playHere() } } }
+        }
+    }
+
+    private func row(_ icon: Icon, _ text: String, _ act: @escaping () -> Void) -> some View {
+        Button {
+            shown = false
+            act()
+        } label: {
+            HStack(spacing: 12) {
+                icon.text(size: 16).frame(width: 20).accessibilityHidden(true)
+                Text(text).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(EdgeInsets(top: 8, leading: 11, bottom: 9, trailing: 11))
+        }
+        .buttonStyle(SubtleButtonStyle())
     }
 
     private func foot(_ icon: Icon, _ key: String, enabled: Bool, _ act: @escaping () -> Void) -> some View {
