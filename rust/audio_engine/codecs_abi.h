@@ -29,7 +29,8 @@ enum {
     CODEC_MP3 = 5,
     CODEC_DSD = 6,
     CODEC_DTS = 7,
-    CODEC_ADPCM = 8
+    CODEC_ADPCM = 8,
+    CODEC_AAC = 9 // codec_probe only
 };
 enum { CODEC_INTEGER = 0, CODEC_FLOAT = 1, CODEC_RAW_DSD = 2 };
 
@@ -54,6 +55,9 @@ typedef struct CodecInfo {
 } CodecInfo;
 
 // `why`, never null afterwards, is a static text: empty without an error. One thread at a time uses a stream.
+// Tells a file's format by its contents: CODEC_OK with `*format` 0 for a file of no known kind, or CODEC_E_UNSUPPORTED for
+// one known not to play. `why` gets the reason, cut to its `why_size` bytes with the zero that ends it.
+int32_t codec_probe(const CodecSource* source, uint32_t* format, char* why, size_t why_size);
 int32_t codec_open(const CodecSource* source, uint32_t format, CodecStream** stream, CodecInfo* info, const char** why);
 void codec_close(CodecStream* stream);
 // `out` holds `frames` frames of interleaved samples; `*got` is 0 only at the end.

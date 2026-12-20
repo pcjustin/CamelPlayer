@@ -12,7 +12,6 @@
 #include <optional>
 #include <sstream>
 #include <string>
-#include <string_view>
 
 #include "Common/AudioTypes.h"
 #include "Common/DecoderRegistry.h"
@@ -20,6 +19,7 @@
 #include "Common/platform/FileHandle.h"
 #include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
+#include "Engine/decode/DecoderImpl.h"
 #include "Engine/decode/Id3Tags.h"
 
 namespace camel::audio {
@@ -48,75 +48,8 @@ uint32_t be32(const uint8_t* p) {
     return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3];
 }
 
-uint32_t le32(const uint8_t* p) {
-    return (uint32_t(p[3]) << 24) | (uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | p[0];
-}
-
 bool tagIs(const uint8_t* p, const char* tag) {
     return std::memcmp(p, tag, 4) == 0;
-}
-
-// Where the payload of a WAVE file's first `id` chunk starts; nullopt when it is missing or a chunk before it is damaged.
-std::optional<uint64_t> waveChunk(const File& f, const char* id) {
-    for (uint64_t pos = 12; f.size() - pos >= 8;) {
-        uint8_t chunk[8];
-        if (!f.readAt(pos, chunk, sizeof chunk)) return std::nullopt;
-        if (tagIs(chunk, id)) return pos + 8;
-        const uint64_t size = le32(chunk + 4);
-        if (size > f.size() - pos - 8) return std::nullopt;
-        pos += 8 + size + (size & 1);
-    }
-    return std::nullopt;
-}
-
-// Microsoft (0x0002) and IMA (0x0011) ADPCM, whose 4-bit codes decode to 16-bit samples.
-bool adpcmWave(const File& f) {
-    const auto fmt = waveChunk(f, "fmt ");
-    uint8_t tag[2];
-    if (!fmt || !f.readAt(*fmt, tag, sizeof tag)) return false;
-    const unsigned formatTag = tag[0] | (unsigned(tag[1]) << 8);
-    return formatTag == 0x0002 || formatTag == 0x0011;
-}
-
-// DTS-CD stores a DTS bitstream as 16-bit PCM, usually packed 14 bits to a word, which a PCM decoder plays as loud
-// noise. The data chunk then starts with a DTS sync word (14- or 16-bit, either byte order) repeating every frame;
-// three at one spacing rule out PCM that happens to contain the pattern.
-bool dtsInWave(const File& f) {
-    const auto data = waveChunk(f, "data");
-    if (!data) return false;
-    // A rip's digital silence before the first frame is passed over, up to a minute at the CD rate, at a word's start.
-    constexpr uint64_t kLeadingSilenceBytes = uint64_t{44100} * 4 * 60;
-    uint64_t start = *data;
-    std::string chunk(size_t{64} * 1024, '\0');
-    for (uint64_t pos = *data, end = std::min(f.size(), *data + kLeadingSilenceBytes); pos < end;) {
-        const auto length = size_t(std::min<uint64_t>(chunk.size(), end - pos));
-        if (!f.readAt(pos, chunk.data(), length)) return false;
-        if (const size_t sound = std::string_view(chunk.data(), length).find_first_not_of('\0');
-            sound != std::string_view::npos) {
-            start = pos + sound;
-            break;
-        }
-        pos += length;
-    }
-    start -= (start - *data) % 2;
-    std::string window(size_t(std::min<uint64_t>(32768, f.size() - start)), '\0');
-    if (!f.readAt(start, window.data(), window.size())) return false;
-    static constexpr std::string_view kSyncs[] = {
-        {"\xFF\x1F\x00\xE8", 4}, {"\x1F\xFF\xE8\x00", 4}, {"\xFE\x7F\x01\x80", 4}, {"\x7F\xFE\x80\x01", 4}};
-    const auto nextWord = [&](std::string_view sync, size_t from) {
-        size_t at = window.find(sync, from);
-        while (at != std::string::npos && at % 2) at = window.find(sync, at + 1);
-        return at;
-    };
-    for (const auto sync : kSyncs) {
-        const size_t first = nextWord(sync, 0);
-        if (first == std::string::npos) continue;
-        const size_t second = nextWord(sync, first + 2);
-        if (second == std::string::npos) continue;
-        const size_t third = 2 * second - first;
-        if (third + sync.size() <= window.size() && window.compare(third, sync.size(), sync) == 0) return true;
-    }
-    return false;
 }
 
 [[noreturn]] void unsupported(const std::string& detail) {
@@ -208,124 +141,6 @@ std::optional<Box> findBox(const File& f, uint64_t begin, uint64_t end, const ch
     return std::nullopt;
 }
 
-// MPEG-4 descriptor length: up to four bytes of 7 bits each.
-bool descriptor(const File& f, uint64_t& pos, uint64_t end, uint8_t tag, uint64_t& length) {
-    uint8_t b = 0;
-    if (pos >= end || !f.readAt(pos, &b, 1) || b != tag) return false;
-    ++pos;
-    length = 0;
-    for (int i = 0; i < 4; ++i) {
-        if (pos >= end || !f.readAt(pos, &b, 1)) return false;
-        ++pos;
-        length = (length << 7) | (b & 0x7f);
-        if (!(b & 0x80)) return length <= end - pos;
-    }
-    return false;
-}
-
-// The esds box selects the codec inside an mp4a sample entry: only AAC-LC is played. MPEG audio is refused, since
-// mpg123, the one MP3 decoder, reads MPEG audio streams only.
-AudioFormat esdsFormat(const File& f, const Box& esds) {
-    uint64_t pos = esds.start + 4; // version and flags
-    uint64_t length = 0;
-    if (!descriptor(f, pos, esds.end, 0x03, length)) unsupported("MP4 audio has no valid ES descriptor");
-    uint8_t es[3];
-    if (!f.readAt(pos, es, 3)) unsupported("MP4 audio has no valid ES descriptor");
-    pos += 3;
-    if (es[2] & 0x80) pos += 2;
-    if (es[2] & 0x40) {
-        uint8_t urlLength = 0;
-        if (!f.readAt(pos, &urlLength, 1)) unsupported("MP4 audio has no valid ES descriptor");
-        pos += 1 + urlLength;
-    }
-    if (es[2] & 0x20) pos += 2;
-    if (!descriptor(f, pos, esds.end, 0x04, length) || length < 13) unsupported("MP4 audio has no decoder configuration");
-    uint8_t objectType = 0;
-    if (!f.readAt(pos, &objectType, 1)) unsupported("MP4 audio has no decoder configuration");
-    if (objectType == 0x69 || objectType == 0x6B) unsupported("MP3 in MP4 is not supported");
-    if (objectType != 0x40 && objectType != 0x66 && objectType != 0x67 && objectType != 0x68)
-        unsupported("MP4 audio object type " + std::to_string(objectType) + " is not supported");
-    pos += 13;
-    if (!descriptor(f, pos, esds.end, 0x05, length) || length < 1) unsupported("AAC has no audio specific config");
-    uint8_t asc[2] = {};
-    if (!f.readAt(pos, asc, length >= 2 ? 2 : 1)) unsupported("AAC has no audio specific config");
-    unsigned audioObjectType = asc[0] >> 3;
-    if (audioObjectType == 31) audioObjectType = 32 + (((asc[0] & 7) << 3) | (asc[1] >> 5));
-    if (audioObjectType != 2)
-        unsupported("AAC audio object type " + std::to_string(audioObjectType) + " is not supported (AAC-LC only)");
-    return AudioFormat::Aac;
-}
-
-AudioFormat mp4Format(const File& f) {
-    const auto moov = findBox(f, 0, f.size(), "moov");
-    if (!moov) unsupported("MP4 file has no movie box");
-    for (uint64_t pos = moov->start;;) {
-        const auto trak = findBox(f, pos, moov->end, "trak");
-        if (!trak) break;
-        pos = trak->end;
-        const auto mdia = findBox(f, trak->start, trak->end, "mdia");
-        if (!mdia) continue;
-        const auto hdlr = findBox(f, mdia->start, mdia->end, "hdlr");
-        uint8_t handler[12];
-        if (!hdlr || !f.readAt(hdlr->start, handler, sizeof handler) || !tagIs(handler + 8, "soun")) continue;
-        const auto minf = findBox(f, mdia->start, mdia->end, "minf");
-        const auto stbl = minf ? findBox(f, minf->start, minf->end, "stbl") : std::nullopt;
-        const auto stsd = stbl ? findBox(f, stbl->start, stbl->end, "stsd") : std::nullopt;
-        uint8_t entry[8 + 8 + 2];
-        if (!stsd || !f.readAt(stsd->start + 8, entry, sizeof entry)) unsupported("MP4 audio track has no sample description");
-        const uint64_t entryStart = stsd->start + 8;
-        const uint64_t entryEnd = entryStart + be32(entry);
-        if (be32(entry) < 36 || entryEnd > stsd->end) unsupported("MP4 audio track has an invalid sample description");
-        if (tagIs(entry + 4, "alac")) return AudioFormat::Alac;
-        if (!tagIs(entry + 4, "mp4a"))
-            unsupported("MP4 codec '" + std::string(reinterpret_cast<const char*>(entry + 4), 4) + "' is not supported");
-        // QuickTime sound description versions 1 and 2 extend the fixed fields before the child boxes.
-        const unsigned version = (unsigned(entry[16]) << 8) | entry[17];
-        const uint64_t children = entryStart + (version == 1 ? 52 : version == 2 ? 72 : 36);
-        if (children > entryEnd) unsupported("MP4 audio track has an invalid sample description");
-        auto esds = findBox(f, children, entryEnd, "esds");
-        if (!esds)
-            if (const auto wave = findBox(f, children, entryEnd, "wave")) esds = findBox(f, wave->start, wave->end, "esds");
-        if (!esds) unsupported("MP4 audio track has no codec configuration");
-        return esdsFormat(f, *esds);
-    }
-    unsupported("MP4 file has no audio track");
-}
-
-// The built-in content rules; nullopt when no rule matches.
-std::optional<AudioFormat> builtinFormat(const std::filesystem::path& path) {
-    const File f(path);
-    uint8_t h[12] = {};
-    if (!f.readAt(0, h, sizeof h)) unsupported("file is too short to identify");
-    if (tagIs(h + 4, "ftyp")) return mp4Format(f);
-    if (tagIs(h, "RIFF") || tagIs(h, "RF64")) {
-        if (tagIs(h + 8, "WAVE")) return adpcmWave(f) ? AudioFormat::Adpcm : dtsInWave(f) ? AudioFormat::Dts : AudioFormat::Wav;
-        unsupported("RIFF file is not WAVE");
-    }
-    if (tagIs(h, "FORM")) {
-        if (tagIs(h + 8, "AIFF") || tagIs(h + 8, "AIFC")) return AudioFormat::Aiff;
-        unsupported("IFF file is not AIFF");
-    }
-    if (tagIs(h, "DSD ") || tagIs(h, "FRM8")) return AudioFormat::Dsd;
-
-    const uint64_t pos = afterTags(f);
-    if (pos && !f.readAt(pos, h, 4)) unsupported("file has an ID3 tag but no audio");
-    if (tagIs(h, "fLaC")) return AudioFormat::Flac;
-    if (pos && !frameSync(h))
-        if (const auto frame = confirmedMpegFrame(f, pos); !frame || !f.readAt(*frame, h, 4)) return std::nullopt;
-    if (frameSync(h)) {
-        const unsigned layer = (h[1] >> 1) & 3;
-        if (layer == 0 && (h[1] & 0x10)) { // ADTS: profile is the audio object type minus one
-            if ((h[2] >> 6) != 1)
-                unsupported("ADTS AAC profile " + std::to_string(h[2] >> 6) + " is not supported (AAC-LC only)");
-            return AudioFormat::Aac;
-        }
-        if (layer == 1 && ((h[1] >> 3) & 3) != 1) return AudioFormat::Mp3;
-        unsupported("MPEG audio layer I/II is not supported");
-    }
-    return std::nullopt;
-}
-
 } // namespace
 
 AudioFormat probeFormat(const std::filesystem::path& path) {
@@ -333,7 +148,7 @@ AudioFormat probeFormat(const std::filesystem::path& path) {
     static std::once_flag once;
     std::call_once(once, [] {
         decoderRegistry().addProbe({"builtin", [](const std::filesystem::path& p) -> std::optional<std::string> {
-                                        const auto format = builtinFormat(p);
+                                        const auto format = formatByContent(p);
                                         return format ? std::optional<std::string>(formatId(*format)) : std::nullopt;
                                     }});
     });
