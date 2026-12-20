@@ -456,7 +456,7 @@ TEST_F(EngineStateTest, AChangeDuringALongCrossfadeKeepsTheDeviceFed) {
     engine->waitIdle();
     const auto took = std::chrono::steady_clock::now() - started;
     EXPECT_EQ(engine->snapshot().file, chosen);
-    EXPECT_LT(took, 200ms) << std::chrono::duration<double, std::milli>(took).count() << " ms";
+    EXPECT_LT(took, 200ms * testutil::kSlowdown) << std::chrono::duration<double, std::milli>(took).count() << " ms";
 }
 
 // A stream output, as AirPlay is, learns at each seam which track follows: after a manual crossfade, the one that

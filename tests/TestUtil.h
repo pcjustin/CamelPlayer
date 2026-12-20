@@ -31,11 +31,15 @@ template <typename Exit> std::shared_ptr<void> scope_exit(Exit exit) {
 
 namespace testutil {
 
-// How many times longer an AddressSanitizer build takes, for time limits that stand for an algorithm's cost: a quadratic
-// step still misses them by far.
-// AirPlay's pairing, whose big-number arithmetic it slows about 25 times, has its own: for the waits a fake receiver's
-// pairing has to fit in.
-#if defined(__SANITIZE_ADDRESS__)
+// How many times longer an AddressSanitizer or ThreadSanitizer build takes, for time limits that stand for an algorithm's cost: a
+// quadratic step still misses them by far. AirPlay's pairing, whose big-number arithmetic it slows about 25 times, has its own:
+// for the waits a fake receiver's pairing has to fit in.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define CAMEL_SLOW_BUILD
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(CAMEL_SLOW_BUILD)
 inline constexpr int kSlowdown = 4;
 inline constexpr int kPairingSlowdown = 25;
 #else
