@@ -32,8 +32,9 @@ struct PageView: View {
     @ViewBuilder private var page: some View {
         switch model.trail.page {
         case .tag(.home): HomePage(model: model)
-        case .tag(.albums), .tag(.artists), .tag(.composers), .tag(.tracks), .tracks, .albums, .recentlyPlayed, .recentlyAdded:
+        case .tag(.albums), .tag(.artists), .tag(.composers), .tag(.tracks), .tracks, .albums, .recentlyPlayed, .recentlyAdded, .played:
             ListPage(model: model, page: model.trail.page)
+        case .listening: ListeningPage(model: model)
         case .tag(.playlists): PlaylistsPage(model: model)
         case .playlist(let id): PlaylistPage(model: model, playlist: id)
         case .album(let id, let title): AlbumPage(model: model, album: id, title: title)
@@ -193,15 +194,17 @@ private struct ListPage: View {
 
     private var kind: Kind {
         switch page {
-        case .tag(.artists): .artists
+        case .tag(.artists), .played(.topArtists, _): .artists
         case .tag(.composers): .composers
-        case .tag(.tracks), .tracks: .tracks
+        case .tag(.tracks), .tracks, .played(.topTracks, _), .played(.history, _): .tracks
         default: .albums
         }
     }
     private var people: Bool { kind == .artists || kind == .composers }
-    /// Home's lists keep their own order.
-    private var sortable: Bool { !people && page != .recentlyPlayed && page != .recentlyAdded }
+    private var played: Bool { if case .played = page { true } else { false } }
+    /// The lists behind Home's and Listening's keep their own order.
+    private var own: Bool { played || page == .recentlyPlayed || page == .recentlyAdded }
+    private var sortable: Bool { !people && !own }
     private var grid: Bool {
         kind == .albums || kind == .artists && model.settings.artistGrid || kind == .composers && model.settings.composerGrid
     }
@@ -228,8 +231,8 @@ private struct ListPage: View {
                 controls
             }
             if kind == .tracks {
-                ColumnHeader(model: model, style: .tracks, sorted: model.settings.libraryOrder.tracks.rawValue,
-                             descending: order.tracksDown, sort: sortTracks)
+                ColumnHeader(model: model, style: played ? .played : .tracks, marks: !played, sorted: model.settings.libraryOrder.tracks.rawValue,
+                             descending: order.tracksDown, sort: sortable ? { sortTracks($0) } : nil)
             }
             if let rows {
                 if !rows.loaded {
@@ -256,13 +259,14 @@ private struct ListPage: View {
         case .tag(let tag): model.words(tag.title)
         case .tracks(let person), .albums(let person, _): person.name
         case .recentlyPlayed: model.words("Home_RecentlyPlayed.Text")
+        case .played(let list, let choice): model.words(list.title) + " · " + model.words(choice.period.title)
         default: model.words("Home_RecentlyAdded.Text")
         }
     }
 
     private var detail: String {
         if case .albums(_, let guest) = page { return model.words(guest ? "Artist_AppearsOn" : "Search_Albums") }
-        guard let rows, rows.loaded, page != .recentlyPlayed, page != .recentlyAdded else { return "" }
+        guard let rows, rows.loaded, !own else { return "" }
         let key = switch kind {
         case .albums: "Library_Albums"
         case .tracks: "Library_Tracks"
@@ -273,6 +277,7 @@ private struct ListPage: View {
     }
 
     private var empty: String {
+        if played { return model.words("Home_NoPlaysInPeriod.Text") }
         if favoritesOnly { return model.words("Smart_Empty") }
         if model.roots.isEmpty { return model.words("Library_Empty.Text") }
         let key = switch kind {
@@ -317,12 +322,14 @@ private struct ListPage: View {
                 .accessibilityLabel(words("Library_OrderButton", says))
                 .help(words("Library_ReverseOrder"))
         }
-        if people {
+        if people, !own {
             Button { favoritesOnly.toggle() } label: {
                 IconLabel(icon: favoritesOnly ? .heartFilled : .heart, text: words("Library_FavoritesOnly.Text"))
             }
             .buttonStyle(FilledButtonStyle(accent: favoritesOnly))
             .accessibilityAddTraits(favoritesOnly ? .isSelected : [])
+        }
+        if people {
             IconButton(icon: grid ? .textBulletListLtr : .grid, name: words(grid ? "Library_ShowList" : "Library_ShowGrid")) {
                 model.change { if kind == .artists { $0.artistGrid.toggle() } else { $0.composerGrid.toggle() } }
             }
@@ -355,8 +362,8 @@ private struct ListPage: View {
             // The covers stand under the title, not their cards.
             .padding(.leading, -CardView.padding)
         } else {
-            RowTable(model: model, rows: rows, style: people ? .groups : .tracks, name: title, reveal: model.reveal, actions: RowActions(
-                open: { _, row in if people { open(row) } else { model.queue(.QueueReplace, [row.value]) } },
+            RowTable(model: model, rows: rows, style: people ? .groups : played ? .played : .tracks, name: title, reveal: model.reveal, actions: RowActions(
+                open: { _, row in if people { open(row) } else { model.play(row) } },
                 menu: { row, indexes in
                     if people { return row.value.isEmpty ? nil : NSMenu(model.personMenu(row, rows, indexes)) }
                     return NSMenu(model.trackMenu(Selection(store: rows, indexes: indexes)))
@@ -420,6 +427,7 @@ extension AppModel {
                 RowPage(try await link.read { $0.recentAlbums(Int64(offset), Int64(limit), $1) }, words)
             }
         case .recentlyAdded: return albums(.Added, false)
+        case .played(let list, let choice): return played(list, choice)
         default: return albums(order.albumSort, order.albumsDescending)
         }
     }
@@ -522,6 +530,8 @@ private struct HomePage: View {
     @State private var counts = ""
     @State private var played: [Row]?
     @State private var added: [Row] = []
+    @State private var month: ListeningCard.Month?
+    @State private var revision: UInt64?
     @Environment(\.look) private var look
 
     var body: some View {
@@ -540,6 +550,7 @@ private struct HomePage: View {
                     if !added.isEmpty {
                         CardRow(model: model, title: words("Home_RecentlyAdded.Text"), cards: added, fitted: true) { model.open(.recentlyAdded) }
                     }
+                    ListeningCard(model: model, month: month).padding(.top, 12)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -565,6 +576,14 @@ private struct HomePage: View {
             if next != counts { counts = next }
             if rows.0 != played { played = rows.0 }
             if rows.1 != added { added = rows.1 }
+            guard revision != newest.revision else { return }
+            var query = Period.month.query
+            (query.topLimit, query.historyLimit) = (1, 0)
+            let asked = Handed(value: query)
+            let found = try await link.read { $0.playStatistics(asked.value, $1) }
+            month = .init(ms: found.overview.listenedMs, plays: found.overview.plays,
+                          album: words.rows(.topAlbums, found, byTime: found.overview.plays == 0).first)
+            revision = newest.revision
         } catch {}
     }
 }

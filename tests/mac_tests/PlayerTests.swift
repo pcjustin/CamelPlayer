@@ -164,6 +164,25 @@ final class PlayerTests: XCTestCase {
         XCTAssertFalse(model.canGoBack)
     }
 
+    func testAPeriodStartsAtLocalMidnightAndAWeekOnMonday() {
+        var calendar = Period.calendar
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        func day(_ year: Int, _ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: year, month: month, day: day))! }
+        // A Sunday, the day the clocks go back.
+        let now = day(2026, 10, 25).addingTimeInterval(20 * 3600)
+        XCTAssertEqual(Period.today.span(now, calendar), .init(from: day(2026, 10, 25), first: day(2026, 10, 19), last: day(2026, 10, 25)))
+        XCTAssertEqual(Period.week.span(now, calendar), .init(from: day(2026, 10, 19), first: day(2026, 10, 19), last: day(2026, 10, 25)))
+        XCTAssertEqual(Period.month.span(now, calendar), .init(from: day(2026, 10, 1), first: day(2026, 10, 1), last: day(2026, 10, 31)))
+        XCTAssertEqual(Period.year.span(now, calendar),
+                       .init(from: day(2026, 1, 1), first: day(2026, 1, 1), last: day(2026, 12, 1), months: true))
+        let month = Bar.all([Bar(day: "2026-10-26", ms: 5, plays: 1)], Period.month.span(now, calendar), calendar)
+        XCTAssertEqual(month.count, 31)
+        XCTAssertEqual(month.map(\.ms).firstIndex(of: 5), 25)
+        let all = Bar.all([Bar(day: "2025-11-01", ms: 1, plays: 1)], Period.allTime.span(now, calendar), calendar)
+        XCTAssertEqual([all.first?.day, all.last?.day], ["2025-11-01", "2026-10-01"])
+        XCTAssertEqual(Bar.ticks(31, slot: 10, label: 28, width: 310, months: false).map(\.bar), [0, 7, 14, 21, 28])
+    }
+
     func testAWaveformsBarsAreTheirLoudestPeaks() {
         XCTAssertEqual(Waveform.bars([1, 9, 3, 4], 2), [9, 4])
         XCTAssertEqual(Waveform.bars([1, 9], 4), [1, 1, 9, 9])

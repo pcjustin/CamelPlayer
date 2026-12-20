@@ -225,6 +225,7 @@ private struct Card: NSViewRepresentable {
 struct CardRow: View {
     let model: AppModel
     let title: String
+    var style = TextStyle.subtitle
     let cards: [Row]
     var fitted = false
     var viewAll: (() -> Void)?
@@ -246,9 +247,10 @@ struct CardRow: View {
         let shown = max(1, fitted ? fit.columns : Int(width / pitch))
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(title).font(TextStyle.subtitle.font).accessibilityAddTraits(.isHeader)
+                Text(title).font(style.font).accessibilityAddTraits(.isHeader)
+                if fitted { Spacer(minLength: 0) }
                 if let viewAll { LinkButton(model.words("Home_ViewAll.Content"), viewAll) }
-                Spacer(minLength: 0)
+                if !fitted { Spacer(minLength: 0) }
                 if !fitted, cards.count > shown {
                     arrow(.chevronLeft, "Search_ScrollBack", to: first - step(shown), first > 0)
                     arrow(.chevronRight, "Search_ScrollForward", to: first + step(shown), first + shown < cards.count)

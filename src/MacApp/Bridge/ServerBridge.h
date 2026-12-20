@@ -53,6 +53,7 @@ using AlbumOutcome = Outcome<server::LibraryAlbumDetail>;
 using ArtistOutcome = Outcome<server::LibraryArtistPage>;
 using PictureOutcome = Outcome<server::ArtistPicture>;
 using LyricsOutcome = Outcome<server::Lyrics>;
+using StatisticsOutcome = Outcome<server::PlayStatistics>;
 using DetailsOutcome = Outcome<server::FileDetails>;
 using MergeOutcome = Outcome<std::vector<server::LibraryAlbumInFolder>>;
 using PlaylistsOutcome = Outcome<std::vector<server::PlaylistSummary>>;
@@ -131,6 +132,8 @@ public:
     // `lookUp` searches for one not found yet, also online where allowed.
     PictureOutcome artistPicture(const std::string& name, bool lookUp, const server::CancellationToken& token) const noexcept;
     LyricsOutcome lyrics(const std::string& path) const noexcept;
+    StatisticsOutcome playStatistics(const server::PlayStatisticsQuery& query,
+                                     const server::CancellationToken& token) const noexcept;
     DetailsOutcome fileDetails(const std::string& path) const noexcept;
     PictureOutcome setArtistPicture(const std::string& name, const std::string& file) const noexcept;
     PictureOutcome removeArtistPicture(const std::string& name) const noexcept;

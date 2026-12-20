@@ -187,6 +187,11 @@ LyricsOutcome ServerBridge::lyrics(const std::string& path) const noexcept {
     return guarded({}, [&] { return server_->lyrics(path); });
 }
 
+StatisticsOutcome ServerBridge::playStatistics(const server::PlayStatisticsQuery& query,
+                                               const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->playStatistics(query, token); });
+}
+
 DetailsOutcome ServerBridge::fileDetails(const std::string& path) const noexcept {
     return guarded({}, [&] { return server_->fileDetails(path); });
 }
