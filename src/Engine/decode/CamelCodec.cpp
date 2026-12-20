@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,7 +41,7 @@ uint32_t codecOf(AudioFormat format) {
     case AudioFormat::Adpcm:
         return CODEC_ADPCM;
     case AudioFormat::Aac:
-        break; // stays with Symphonia
+        return CODEC_AAC;
     }
     return 0;
 }
@@ -54,6 +55,17 @@ void check(int32_t code, const char* why) {
     throw Error(kind, std::string("camel_codecs: ") + why);
 }
 
+int64_t readAt(void* context, uint64_t offset, uint8_t* out, size_t len) {
+    const auto got = static_cast<const platform::FileHandle*>(context)->readAt(offset, out, len);
+    return got ? int64_t(*got) : CODEC_E_IO;
+}
+
+CodecSource sourceOf(platform::FileHandle& file, const std::filesystem::path& path) {
+    const auto size = file.size();
+    if (!size) throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
+    return {&file, *size, &readAt};
+}
+
 struct CloseCodec {
     void operator()(CodecStream* stream) const { codec_close(stream); }
 };
@@ -62,9 +74,7 @@ class CamelCodec final : public IDecoder {
 public:
     CamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits)
         : file_(platform::pathOfAnyLength(path), platform::OpenFor::ScatteredReading) {
-        const auto size = file_.size();
-        if (!size) throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
-        const CodecSource source{&file_, *size, &readAt};
+        const CodecSource source = sourceOf(file_, path);
         CodecInfo found{};
         found.struct_size = sizeof found;
         CodecStream* stream = nullptr;
@@ -112,11 +122,6 @@ public:
     }
 
 private:
-    static int64_t readAt(void* context, uint64_t offset, uint8_t* out, size_t len) {
-        const auto got = static_cast<const platform::FileHandle*>(context)->readAt(offset, out, len);
-        return got ? int64_t(*got) : CODEC_E_IO;
-    }
-
     platform::FileHandle file_; // the stream reads it until it closes
     std::unique_ptr<CodecStream, CloseCodec> stream_;
     SourceInfo info_;
@@ -125,6 +130,19 @@ private:
 };
 
 } // namespace
+
+std::optional<AudioFormat> formatByContent(const std::filesystem::path& path) {
+    platform::FileHandle file(platform::pathOfAnyLength(path), platform::OpenFor::Reading);
+    const CodecSource source = sourceOf(file, path);
+    uint32_t found = 0;
+    char why[160] = "";
+    const int32_t code = codec_probe(&source, &found, why, sizeof why);
+    if (code == CODEC_E_UNSUPPORTED) throw Error(ErrorCode::UnsupportedStream, why);
+    check(code, why);
+    for (const AudioFormat format : kAllFormats)
+        if (codecOf(format) == found) return format;
+    return std::nullopt;
+}
 
 std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits) {
     return std::make_unique<CamelCodec>(path, format, lossyBits);

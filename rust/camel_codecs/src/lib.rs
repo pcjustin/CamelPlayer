@@ -7,11 +7,13 @@
 #![forbid(unsafe_code)]
 
 mod input;
+mod probe;
 mod trim;
 
 use std::ffi::CStr;
 
 pub use input::{Input, Source};
+pub use probe::{probe, Refused};
 pub use trim::Trimmed;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +26,8 @@ pub enum Format {
     Dsd,
     Dts,
     Adpcm,
+    /// Known to `probe` only: Symphonia decodes it.
+    Aac,
 }
 
 /// What went wrong, with a detail for the log.

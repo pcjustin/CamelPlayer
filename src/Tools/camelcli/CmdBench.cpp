@@ -11,6 +11,7 @@
 #include <fstream>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <utility>
 
 #include "Commands.h"
 #include "Engine/decode/FormatProbe.h"
@@ -118,10 +119,17 @@ int cmdBenchOne(const Args& args) {
     const AudioFormat format = probeFormat(file);
     std::vector<int32_t> buf(4096 * size_t(in.channels));
     uint64_t frames = 0;
+    std::vector<double> readMs; // each read's CPU time, for how even the load is
     double c0 = platform::threadCpuMilliseconds();
     t0 = nowMs();
     try {
-        while (size_t n = dec->read(buf.data(), 4096)) frames += n;
+        for (double before = c0;;) {
+            const size_t n = dec->read(buf.data(), 4096);
+            if (!n) break;
+            frames += n;
+            const double now = platform::threadCpuMilliseconds();
+            readMs.push_back(now - std::exchange(before, now));
+        }
     } catch (const Error& e) {
         r["decodeError"] = std::string(errorCodeName(e.code())) + ": " + e.what();
     }
@@ -129,6 +137,11 @@ int cmdBenchOne(const Args& args) {
     r["decodeMs"] = nowMs() - t0;
     r["cpuMs"] = platform::threadCpuMilliseconds() - c0;
     r["framesDecoded"] = frames;
+    if (!readMs.empty()) {
+        const auto p99 = readMs.begin() + ptrdiff_t(readMs.size() * 99 / 100);
+        std::ranges::nth_element(readMs, p99);
+        r["readP99Ms"] = *p99;
+    }
     r["peakMB"] = peakMB() - baseMB;
 
     // The seek reference for formats without a libFLAC one: a second, untimed decode of what the first decoded, when

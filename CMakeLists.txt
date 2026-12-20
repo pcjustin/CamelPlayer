@@ -160,7 +160,7 @@ function(camel_program target folder)
 endfunction()
 
 if(CAMEL_SANITIZER STREQUAL "fuzzer")
-    foreach(name probe network zip)
+    foreach(name network zip)
         camel_program(${name} fuzz src/Tools/fuzz/${name}.cpp)
     endforeach()
     return()

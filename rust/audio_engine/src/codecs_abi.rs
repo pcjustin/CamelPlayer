@@ -8,7 +8,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::{mem, ptr, slice};
 
-use camel_codecs::{open, Encoding, Error, Format, Result, Source, Stream};
+use camel_codecs::{open, probe, Encoding, Error, Format, Refused, Result, Source, Stream};
 
 const CODEC_OK: i32 = 0;
 const CODEC_E_IO: i32 = -1;
@@ -71,18 +71,22 @@ impl Source for CallerSource {
     }
 }
 
+// A format's number in codecs_abi.h is its place here, from 1.
+const FORMATS: [Format; 9] = [
+    Format::Flac,
+    Format::Alac,
+    Format::Wav,
+    Format::Aiff,
+    Format::Mp3,
+    Format::Dsd,
+    Format::Dts,
+    Format::Adpcm,
+    Format::Aac,
+];
+
 fn format_of(number: u32) -> Option<Format> {
-    Some(match number {
-        1 => Format::Flac,
-        2 => Format::Alac,
-        3 => Format::Wav,
-        4 => Format::Aiff,
-        5 => Format::Mp3,
-        6 => Format::Dsd,
-        7 => Format::Dts,
-        8 => Format::Adpcm,
-        _ => return None,
-    })
+    let at = usize::try_from(number).ok()?.checked_sub(1)?;
+    FORMATS.get(at).copied()
 }
 
 fn describe(error: Error) -> (i32, &'static CStr) {
@@ -169,6 +173,43 @@ unsafe fn describe_stream(decoder: &dyn Stream, info: *mut CodecInfo) {
         has_md5: found.md5.is_some().into(),
         md5: found.md5.unwrap_or_default(),
     };
+}
+
+/// # Safety
+/// `source` points to a `CodecSource` as codecs_abi.h describes it, or is null, `format` to a writable place, and `why`
+/// to `why_size` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn codec_probe(
+    source: *const CodecSource,
+    format: *mut u32,
+    why: *mut c_char,
+    why_size: usize,
+) -> i32 {
+    let (Some(source), false) = (source.as_ref(), format.is_null()) else {
+        return CODEC_E_ARG;
+    };
+    *format = 0;
+    let source = CallerSource(*source);
+    let (code, text) = match catch_unwind(AssertUnwindSafe(|| probe(Box::new(source)))) {
+        Ok(Ok(found)) => {
+            *format = found
+                .and_then(|found| FORMATS.iter().position(|&format| format == found))
+                .map_or(0, |at| at as u32 + 1);
+            (CODEC_OK, String::new())
+        }
+        Ok(Err(Refused::Unsupported(text))) => (CODEC_E_UNSUPPORTED, text),
+        Ok(Err(Refused::Read(error))) => {
+            let (code, text) = describe(error);
+            (code, text.to_string_lossy().into_owned())
+        }
+        Err(_) => (CODEC_E_PANIC, "the format probe failed".to_owned()),
+    };
+    if !why.is_null() && why_size > 0 {
+        let length = text.len().min(why_size - 1);
+        ptr::copy_nonoverlapping(text.as_ptr(), why.cast(), length);
+        *why.add(length) = 0;
+    }
+    code
 }
 
 /// # Safety
@@ -353,6 +394,44 @@ mod tests {
             assert_eq!(codec_seek(stream, 0, &mut why), CODEC_E_PANIC);
             codec_close(stream);
         }
+    }
+
+    #[test]
+    fn a_probe_names_the_format_or_tells_why_not() {
+        unsafe extern "C" fn read(context: *mut c_void, at: u64, out: *mut u8, len: usize) -> i64 {
+            let file = *context.cast::<&[u8]>();
+            let rest = &file[file.len().min(at as usize)..];
+            let length = rest.len().min(len);
+            ptr::copy_nonoverlapping(rest.as_ptr(), out, length);
+            length as i64
+        }
+        let probe = |mut file: &[u8], size| {
+            let source = CodecSource {
+                context: ptr::from_mut(&mut file).cast(),
+                size,
+                read_at: Some(read),
+            };
+            let (mut format, mut why) = (99, [1; 12]);
+            let code = unsafe { codec_probe(&source, &mut format, why.as_mut_ptr(), why.len()) };
+            let why = unsafe { CStr::from_ptr(why.as_ptr()) };
+            (code, format, why.to_str().unwrap().to_owned())
+        };
+        let answer = |code, format, why: &str| (code, format, why.to_owned());
+        assert_eq!(probe(b"fLaC\0\0\0\x22....", 12), answer(CODEC_OK, 1, ""));
+        assert_eq!(
+            probe(b"\xFF\xF1\x50\x80........", 12),
+            answer(CODEC_OK, 9, "")
+        );
+        assert_eq!(probe(b"a plain text", 12), answer(CODEC_OK, 0, ""));
+        assert_eq!(
+            probe(b"RIFF....AVI ", 12),
+            answer(CODEC_E_UNSUPPORTED, 0, "RIFF file i")
+        );
+        assert_eq!(probe(b"", 12), answer(CODEC_E_IO, 0, "the file ca"));
+        assert_eq!(
+            unsafe { codec_probe(ptr::null(), &mut 0, ptr::null_mut(), 0) },
+            CODEC_E_ARG
+        );
     }
 
     #[test]
