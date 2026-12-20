@@ -367,10 +367,10 @@ TEST(Dts, AFrameCutBetweenTwoTracksPlaysInBoth) {
     const uint64_t words = dtsCd().frames, cut = 512 * 20 + 200; // 200 word frames into a frame
     const auto whole = dtsRun("dts-whole.wav", 1, 0, words);
     const auto first = dtsRun("dts-first.wav", 1, 0, cut), second = dtsRun("dts-second.wav", 1, cut, words);
-    const auto expected = readAll(*openDecoder(DecoderKind::Sndfile, whole));
-    ASSERT_EQ(expected.size(), words * 6);
     for (const DecoderKind kind : {DecoderKind::Sndfile, DecoderKind::Symphonia, DecoderKind::Camel}) {
         SCOPED_TRACE(decoderName(kind));
+        const auto expected = readAll(*openDecoder(kind, whole));
+        ASSERT_EQ(expected.size(), words * 6);
         const auto a = openDecoder(kind, first), b = openDecoder(kind, second);
         a->playsOnInto(second);
         b->followsOn(first);

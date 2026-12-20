@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// C ABI of rust/dts_core (docs/Plan.md §3.1). Keep in sync with rust/audio_engine/src/dts_abi.rs.
+// C ABI of the DTS core decoders, rust/dts_core and camel_codecs' own (docs/Plan.md §3.1). Keep in sync with rust/audio_engine/src/dts_abi.rs.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -28,11 +28,12 @@ typedef struct DtsPcm {
     uint32_t channel_mask; // WAVE SPEAKER_* positions of the channels, in their order
 } DtsPcm;
 
-DtsDecoder* dts_new(void);
+DtsDecoder* dts_new(uint32_t camel); // CamelPlayer's own decoder if camel is not 0, else dts_core
 void dts_free(DtsDecoder* decoder);
 void dts_reset(DtsDecoder* decoder);                                   // forgets the filters, as before a seek
-int64_t dts_find_sync(const uint8_t* bytes, size_t len, size_t start); // the next frame's offset, or -1
-int32_t dts_frame_info(const uint8_t* bytes, size_t len, DtsFrameInfo* info);
+// the next frame's offset, or -1
+int64_t dts_find_sync(const DtsDecoder* decoder, const uint8_t* bytes, size_t len, size_t start);
+int32_t dts_frame_info(const DtsDecoder* decoder, const uint8_t* bytes, size_t len, DtsFrameInfo* info);
 int32_t dts_decode(DtsDecoder* decoder, const uint8_t* bytes, size_t len, DtsPcm* pcm);
 
 #ifdef __cplusplus

@@ -128,6 +128,7 @@ if ($Run -eq 'All') {
     $checks['Fuzz the DSF and DSDIFF reader'] = { Test-CargoFuzz 'camel_codecs' 'dsd' 16384 'fuzz/seeds/dsd' }
     $checks['Fuzz the MP4 reader and the ALAC decoder'] = { Test-CargoFuzz 'camel_codecs' 'alac' 16384 'fuzz/seeds/alac' }
     $checks['Fuzz the ADPCM decoder'] = { Test-CargoFuzz 'camel_codecs' 'adpcm' 4096 'fuzz/seeds/adpcm' }
+    $checks['Fuzz the DTS decoder'] = { Test-CargoFuzz 'camel_codecs' 'dts' 16384 'fuzz/seeds/dts' }
     $checks['Fuzz the network messages'] = { Test-CppFuzz 'network' (Join-Path $root 'src\Tools\fuzz\seeds\network') }
     $checks['Fuzz the zip reader'] = { Test-CppFuzz 'zip' (Join-Path $root 'src\Tools\fuzz\seeds\zip') }
 }

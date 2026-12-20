@@ -9,6 +9,7 @@
 mod adpcm;
 mod alac;
 mod dsd;
+pub mod dts;
 mod flac;
 mod input;
 mod mp4;
