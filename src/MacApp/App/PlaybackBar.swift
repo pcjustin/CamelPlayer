@@ -232,6 +232,9 @@ private struct TrackLinks: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .overlay(PointerCatcher(menu: track.path.isEmpty ? nil : {
+            Array(model.detailsEntries(Row(value: track.path, title: track.title)).dropFirst())
+        }))
         .task(id: track.path) {
             cover = track.path.isEmpty ? nil : model.artwork.last(.track(track.path))
             guard !track.path.isEmpty else { return }

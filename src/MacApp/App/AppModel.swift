@@ -88,6 +88,7 @@ final class AppModel {
     let alerts = Alerts()
     let queue = PlayQueue()
     let hotkeys = Hotkeys()
+    let fileDetails = FileDetailsWindow()
     @ObservationIgnored private(set) lazy var updates = Updates(self)
     @ObservationIgnored var media: MediaControls?
     /// Brings the window forward, also from the menu bar.

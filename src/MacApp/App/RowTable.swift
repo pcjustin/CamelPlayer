@@ -423,6 +423,13 @@ struct RowTable: NSViewRepresentable {
             return true
         }
 
+        /// ⌘I shows the file of the first track selected.
+        func showDetails() -> Bool {
+            guard let first = indexes(table.selectedRowIndexes).first, let row = rows[first], row.value.hasPrefix("/") else { return false }
+            parent.model.showDetails(row)
+            return true
+        }
+
         /// Moves the selected rows one place, gathered together as dragging them leaves them.
         func step(_ step: Int) {
             let selected = indexes(table.selectedRowIndexes)
@@ -504,6 +511,12 @@ struct RowTable: NSViewRepresentable {
 
         override func menu(for event: NSEvent) -> NSMenu? {
             owner?.menu(row(at: convert(event.locationInWindow, from: nil)))
+        }
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            let mine = window?.firstResponder === self && event.charactersIgnoringModifiers == "i"
+                && event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
+            return mine && owner?.showDetails() == true || super.performKeyEquivalent(with: event)
         }
 
         override func keyDown(with event: NSEvent) { if owner?.key(event) != true { super.keyDown(with: event) } }

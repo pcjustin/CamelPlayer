@@ -383,7 +383,7 @@ private struct ListPage: View {
                 menu: { row, indexes in
                     if people { return row.value.isEmpty ? nil : NSMenu(model.personMenu(row, rows, indexes)) }
                     if kind != .tracks { return row.value.isEmpty ? nil : NSMenu(model.groupMenu(rows, indexes, years: kind == .years)) }
-                    return NSMenu(model.trackMenu(Selection(store: rows, indexes: indexes)))
+                    return NSMenu(model.trackMenu(row, Selection(store: rows, indexes: indexes)))
                 },
                 heart: { model.heart($0, in: rows) }))
         }
@@ -654,7 +654,7 @@ private struct AlbumPage: View {
     var body: some View {
         RowTable(model: model, rows: rows, style: .tracks, name: shown?.title ?? title, reveal: model.reveal, actions: RowActions(
             open: { index, _ in if let paths = shown?.paths { model.queue(.QueueReplace, paths, from: index) } },
-            menu: { _, indexes in NSMenu(model.albumTrackMenu(Selection(store: rows, indexes: indexes), title: shown?.title ?? title)) },
+            menu: { row, indexes in NSMenu(model.albumTrackMenu(row, Selection(store: rows, indexes: indexes), title: shown?.title ?? title)) },
             heart: { model.heart($0, in: rows) },
             artist: { model.open($0) }), header: AnyView(header))
             .rereading(model, read)
@@ -785,7 +785,7 @@ private struct PersonPage: View {
     var body: some View {
         RowTable(model: model, rows: rows, style: .tracks, name: person.name, reveal: model.reveal, actions: RowActions(
             open: { index, _ in model.queue(.QueueReplace, rows.all.map(\.value), from: index) },
-            menu: { _, indexes in NSMenu(model.trackMenu(Selection(store: rows, indexes: indexes))) },
+            menu: { row, indexes in NSMenu(model.trackMenu(row, Selection(store: rows, indexes: indexes))) },
             heart: { model.heart($0, in: rows) },
             artist: { if $0 != person.name || person.composer { model.open($0) } }), header: AnyView(header), footer: AnyView(footer))
             .rereading(model, read)
@@ -979,7 +979,7 @@ private struct SearchPage: View {
         if let rows {
             RowTable(model: model, rows: rows, style: .found, name: model.words("Search_Title", query), reveal: model.reveal, actions: RowActions(
                 open: { _, row in model.queue(.QueueReplace, [row.value]) },
-                menu: { _, indexes in NSMenu(model.trackMenu(Selection(store: rows, indexes: indexes))) }), header: AnyView(header(rows)))
+                menu: { row, indexes in NSMenu(model.trackMenu(row, Selection(store: rows, indexes: indexes))) }), header: AnyView(header(rows)))
                 .rereading(model) {
                     rows.refresh()
                     await read()

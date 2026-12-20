@@ -338,7 +338,7 @@ extension AppModel {
     }
 
     func folderMenu(_ row: Row, _ selection: Selection) -> [MenuEntry] {
-        guard row.folder else { return trackMenu(selection) }
+        guard row.folder else { return trackMenu(row, selection) }
         return [MenuEntry(title: words("Library_MenuPlayNow"), icon: .play) { self.play(folder: row.id) }]
             + queueEntries(selection) + [.separator] + playlistEntries(selection, \.trackSource) + [.separator]
             + [MenuEntry(title: words("Library_MenuScanFolder"), icon: .arrowSync) { Task { await self.scan(row.id) } }.shown {

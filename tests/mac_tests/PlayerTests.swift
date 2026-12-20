@@ -203,6 +203,20 @@ final class PlayerTests: XCTestCase {
         XCTAssertNil(FolderTree.parent(4, in: rows))
     }
 
+    func testAFilesDetails() {
+        let words = Words(language: "en")
+        XCTAssertEqual(words.fieldName("ARTIST", "TPE1"), "Artist (TPE1)")
+        XCTAssertEqual(words.fieldName("ARTIST", "TPE1", withKey: false), "Artist")
+        XCTAssertEqual(words.fieldName("COMMENT:a:b", "COMM"), words.fieldName("COMMENT", "", withKey: false) + " · a:b (COMM)")
+        XCTAssertEqual(words.fieldName("", "TXXX:X"), "TXXX:X")
+        XCTAssertEqual(words.fieldName("NOSUCHFIELD", "XYZ"), "XYZ")
+        var details = Server.FileDetails()
+        (details.format, details.sampleRate, details.bitrateKbps) = ("DSD", 2_822_400, 5645)
+        (details.size, details.trackGain, details.trackPeak) = (.init(30_714_317), .init(-6.5), .init(0.5))
+        XCTAssertEqual(words.sections(details).first?.lines.map(\.value),
+                       ["DSD", "2.822 MHz (DSD64)", "5,645 kbps", "29.3 MB (30,714,317 bytes)", "-6.50 dB", "0.500000"])
+    }
+
     func testAWaveformsBarsAreTheirLoudestPeaks() {
         XCTAssertEqual(Waveform.bars([1, 9, 3, 4], 2), [9, 4])
         XCTAssertEqual(Waveform.bars([1, 9], 4), [1, 1, 9, 9])
