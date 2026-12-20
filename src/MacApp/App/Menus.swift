@@ -12,14 +12,16 @@ struct MenuEntry {
     var checked = false
     var enabled = true
     var children: [MenuEntry]?
+    /// Shown beside it, with ⌘; what has the keyboard takes the key itself.
+    var key = ""
     var action: (@MainActor () -> Void)?
     /// Asked as the menu opens; the entry shows once it holds.
     private(set) var condition: (@MainActor () async -> Bool)?
 
     init(title: String = "", icon: Icon? = nil, checked: Bool = false, enabled: Bool = true, children: [MenuEntry]? = nil,
-         action: (@MainActor () -> Void)? = nil) {
+         key: String = "", action: (@MainActor () -> Void)? = nil) {
         (self.title, self.icon, self.checked, self.enabled) = (title, icon, checked, enabled)
-        (self.children, self.action) = (children, action)
+        (self.children, self.key, self.action) = (children, key, action)
     }
 
     func shown(when condition: @escaping @MainActor () async -> Bool) -> MenuEntry {
@@ -61,6 +63,7 @@ extension NSMenu {
             item.image = entry.icon?.image
             item.state = entry.checked ? .on : .off
             item.isEnabled = entry.enabled
+            item.keyEquivalent = entry.key
             if let children = entry.children { item.submenu = NSMenu(children) }
             if let when = entry.condition {
                 item.isHidden = true

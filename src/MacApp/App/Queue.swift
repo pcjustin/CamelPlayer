@@ -134,14 +134,14 @@ extension AppModel {
         ]
     }
 
-    func entryMenu(_ indexes: IndexSet) -> [MenuEntry] {
+    func entryMenu(_ row: Row, _ indexes: IndexSet) -> [MenuEntry] {
         let selection = Selection(store: queue.rows, indexes: indexes), total = queue.ids.count
         func step(_ by: Int) { if let target = steppedTarget(indexes, by, of: total) { moveEntries(indexes, to: target) } }
         return [
             MenuEntry(title: words("Dsp_MoveUp"), icon: .chevronUp, enabled: steppedTarget(indexes, -1, of: total) != nil) { step(-1) },
             MenuEntry(title: words("Dsp_MoveDown"), icon: .chevronDown, enabled: steppedTarget(indexes, 1, of: total) != nil) { step(1) },
             .separator,
-        ] + playlistEntries(selection) { .init(.Path, value: $0.value) } + [.separator] + trackMarks(selection)
+        ] + playlistEntries(selection) { .init(.Path, value: $0.value) } + [.separator] + trackMarks(selection) + detailsEntries(row)
     }
 }
 
@@ -173,7 +173,7 @@ struct QueuePanel: View {
             } else {
                 RowTable(model: model, rows: model.queue.rows, style: .queue, name: words("Queue_Title.Text"), actions: RowActions(
                     open: { index, _ in model.playEntry(index) }, doubleClick: true,
-                    menu: { _, indexes in NSMenu(model.entryMenu(indexes)) },
+                    menu: { row, indexes in NSMenu(model.entryMenu(row, indexes)) },
                     remove: { model.removeEntries($0) }, move: { model.moveEntries($0, to: $1) }))
             }
         }

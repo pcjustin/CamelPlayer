@@ -150,17 +150,17 @@ extension AppModel {
         }
     }
 
-    /// A list's tracks.
-    func trackMenu(_ selection: Selection) -> [MenuEntry] {
+    /// A list's tracks, opened on `row`.
+    func trackMenu(_ row: Row, _ selection: Selection, resets: Bool = true) -> [MenuEntry] {
         queueEntries(selection) + [.separator] + playlistEntries(selection, \.trackSource) + [.separator] + trackMarks(selection)
-            + [MenuEntry(title: words("Library_MenuResetStatistics"), icon: .arrowClockwise) { [self] in
+            + (resets ? [MenuEntry(title: words("Library_MenuResetStatistics"), icon: .arrowClockwise) { [self] in
                 Task { await with(selection) { await resetStatistics($0) } }
-            }]
+            }] : []) + detailsEntries(row)
     }
 
     /// An album page's tracks, which may also go to another album or disc.
-    func albumTrackMenu(_ selection: Selection, title: String) -> [MenuEntry] {
-        trackMenu(selection) + [
+    func albumTrackMenu(_ row: Row, _ selection: Selection, title: String) -> [MenuEntry] {
+        trackMenu(row, selection) + [
             .separator,
             MenuEntry(title: words("Library_SplitTracks"), icon: .cut) { Task { await self.split(selection, from: title) } },
             MenuEntry(title: words("Library_SetDisc"), icon: .numberSymbol) { Task { await self.setDisc(selection) } },

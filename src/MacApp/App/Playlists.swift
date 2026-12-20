@@ -210,15 +210,15 @@ struct PlaylistPage: View {
     private func list(_ store: PlaylistStore) -> some View {
         RowTable(model: model, rows: store.rows, style: .entries, name: store.name, reveal: model.reveal, actions: RowActions(
             open: { index, _ in play(store, index) }, doubleClick: true,
-            menu: { _, indexes in NSMenu(menu(store, indexes)) },
+            menu: { row, indexes in NSMenu(menu(row, store, indexes)) },
             heart: { model.heart($0, in: store.rows) },
             remove: { store.remove($0) }, move: { store.move($0, to: $1) }))
     }
 
-    private func menu(_ store: PlaylistStore, _ indexes: IndexSet) -> [MenuEntry] {
+    private func menu(_ row: Row, _ store: PlaylistStore, _ indexes: IndexSet) -> [MenuEntry] {
         let words = model.words, selection = Selection(store: store.rows, indexes: indexes)
-        var entries = model.trackMenu(selection)
-        entries.removeLast() // statistics are reset in the library's lists
+        // Statistics are reset in the library's lists.
+        var entries = model.trackMenu(row, selection, resets: false)
         entries.insert(contentsOf: [
             MenuEntry(title: words("Playlist_Remove"), icon: .subtract) { store.remove(indexes) },
             MenuEntry(title: words("Dsp_MoveUp"), icon: .chevronUp, enabled: indexes.first != 0) { step(store, indexes, -1) },
