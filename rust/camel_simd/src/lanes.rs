@@ -72,6 +72,14 @@ pub mod neon {
     // SAFETY, for the whole module: every aarch64 processor this is built for has NEON, and the vectors are as large as the
     // arrays they are made from and turned into.
 
+    #[inline(always)]
+    pub fn shuffle(bytes: &[u8; 16], places: &[u8; 16]) -> [i32; 4] {
+        unsafe {
+            let shuffled = vqtbl1q_u8(vld1q_u8(bytes.as_ptr()), vld1q_u8(places.as_ptr()));
+            transmute::<uint8x16_t, [i32; 4]>(shuffled)
+        }
+    }
+
     #[derive(Clone, Copy)]
     pub struct Narrow4(int32x4_t);
 
@@ -138,6 +146,17 @@ pub mod avx2 {
     #[target_feature(enable = "avx2")]
     pub unsafe fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i32]) {
         crate::by_width::<Narrow4, Wide4>(coefficients, shift, narrow, samples);
+    }
+
+    /// # Safety
+    /// The processor has AVX2.
+    #[target_feature(enable = "avx2")]
+    pub unsafe fn widen<const BIG: bool>(bytes: &[u8], out: &mut [i32]) {
+        crate::in_fours::<BIG>(bytes, out, |bytes, places| {
+            let load = |from: &[u8; 16]| unsafe { _mm_loadu_si128(from.as_ptr().cast()) };
+            let shuffled = _mm_shuffle_epi8(load(bytes), load(places));
+            unsafe { transmute::<__m128i, [i32; 4]>(shuffled) }
+        });
     }
 
     // SAFETY, for what follows: private to this module, so only `predict` uses it. The vectors are as large as the arrays

@@ -8,12 +8,14 @@
 
 mod flac;
 mod input;
+mod pcm;
 mod probe;
 mod trim;
 
 use std::ffi::CStr;
 
 pub use input::{Input, Source};
+pub use pcm::Impulse;
 pub use probe::{probe, Refused};
 pub use trim::Trimmed;
 
@@ -95,6 +97,8 @@ pub trait Stream: Send {
 pub fn open(source: Box<dyn Source>, format: Format) -> Result<Box<dyn Stream>> {
     match format {
         Format::Flac => Ok(Box::new(flac::Flac::open(source)?)),
+        Format::Wav => Ok(Box::new(pcm::Pcm::wave(source)?)),
+        Format::Aiff => Ok(Box::new(pcm::Pcm::aiff(source)?)),
         _ => Err(Error::Unsupported(
             c"the set does not decode this format yet",
         )),
