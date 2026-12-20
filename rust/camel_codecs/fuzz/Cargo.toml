@@ -39,4 +39,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "dsd"
+path = "fuzz_targets/dsd.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

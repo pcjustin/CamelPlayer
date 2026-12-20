@@ -9,12 +9,14 @@
 #include <algorithm>
 #include <fstream>
 #include <functional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "Common/AudioTypes.h"
 #include "Engine/decode/DsdReader.h"
+#include "Engine/decode/IDecoder.h"
 #include "DsdFixture.h"
 #include "TestUtil.h"
 
@@ -189,6 +191,26 @@ TEST(DsdReaderTest, RejectsOtherFilesAndOpensUnicodePaths) {
     const Bytes raw = rawDsd(100, 2, 11);
     auto r = openDsdReader(fixture(std::filesystem::path(u8"dsd-音樂.dsf"), dsf(raw, {})));
     EXPECT_TRUE(readAll(*r) == raw);
+}
+
+TEST(DsdReaderTest, TheCodecSetGivesTheSameBytes) {
+    const Bytes raw = rawDsd(3 * kBlock + 333, 2, 12);
+    for (const auto& path : {fixture("dsd-camel.dsf", dsf(raw, {})), fixture("dsd-camel-msb.dsf", dsf(raw, {.bitsPerSample = 8})),
+                             fixture("dsd-camel.dff", dff(raw, 2, kDsd64, false))}) {
+        const auto camel = openDecoder(DecoderKind::Camel, path);
+        EXPECT_EQ(camel->info().sampleRate, kDsd64 / 8);
+        EXPECT_EQ(camel->info().bitsPerSample, 1u);
+        EXPECT_EQ(camel->info().totalFrames, raw.size() / 2);
+        for (const size_t start : {size_t(0), kBlock + 17}) {
+            camel->seek(start);
+            std::vector<int32_t> got, chunk(2000);
+            while (const size_t n = camel->read(chunk.data(), 1000))
+                got.insert(got.end(), chunk.begin(), chunk.begin() + ptrdiff_t(2 * n));
+            EXPECT_TRUE(std::ranges::equal(got, std::span(raw).subspan(2 * start))) << path << " from " << start;
+        }
+    }
+    const auto dst = dff(dstSound(rawDsd(dstFrameBytes(1, kDsd64), 2), 2, kDsd64, false), 2, kDsd64, true);
+    EXPECT_EQ(errorOf([&] { openDecoder(DecoderKind::Camel, fixture("dsd-camel-dst.dff", dst)); }), ErrorCode::UnsupportedStream);
 }
 
 // Local real DSF files (testdata/, not in Git), compared with an independent block de-interleave of the file bytes.
