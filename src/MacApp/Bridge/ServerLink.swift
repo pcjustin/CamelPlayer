@@ -191,6 +191,9 @@ extension Bridge.PictureOutcome: ServerOutcome {
 extension Bridge.LyricsOutcome: ServerOutcome {
     var result: Result<Server.Lyrics, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }
+extension Bridge.StatisticsOutcome: ServerOutcome {
+    var result: Result<Server.PlayStatistics, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
 extension Bridge.DetailsOutcome: ServerOutcome {
     var result: Result<Server.FileDetails, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }

@@ -99,6 +99,8 @@ struct RowStyle: Equatable {
     var queue = false
 
     static let tracks = RowStyle()
+    /// A period's plays, of tracks that may be gone.
+    static let played = RowStyle(status: 20, heart: 0)
     static let found = RowStyle(heart: 0)
     static let groups = RowStyle(avatar: true)
     static let entries = RowStyle(status: 20, heart: 40, trailing: 96)

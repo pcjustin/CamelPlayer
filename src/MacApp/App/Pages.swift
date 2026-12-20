@@ -66,6 +66,8 @@ enum Page: Equatable {
     case tracks(of: Person)
     case albums(of: Person, guest: Bool)
     case recentlyPlayed, recentlyAdded
+    case listening
+    case played(PlayedList, ListeningChoice)
 }
 
 /// The page shown and those Back returns to: choosing a page in the navigation pane starts afresh, opening an album, an
@@ -81,9 +83,9 @@ struct Trail: Equatable {
 
     var canGoBack: Bool { !covered.isEmpty }
 
-    /// The page marked in the navigation pane; none while another lies over it.
+    /// The page marked in the navigation pane; none while another lies over it, but Listening is part of Home.
     var selected: PageTag? {
-        if case .tag(let tag) = page { tag } else { nil }
+        if case .tag(let tag) = page { tag } else if page == .listening { .home } else { nil }
     }
 
     mutating func choose(_ next: Page) {

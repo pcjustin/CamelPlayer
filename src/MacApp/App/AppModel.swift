@@ -58,6 +58,7 @@ final class AppModel {
     /// The columns as a divider being dragged has them.
     var dragged: Columns?
     var paneOpen = true
+    var listening = ListeningChoice()
     /// Set through showNowPlaying, which has the window follow.
     var nowPlaying = ui.NowPlayingState.Closed
     /// Raised as the pointer moves or a key is pressed in the full screen.
