@@ -45,7 +45,7 @@ using AlbumsOutcome = Outcome<server::LibraryAlbumPage>;
 using GroupsOutcome = Outcome<server::LibraryGroupPage>;
 using SearchOutcome = Outcome<server::LibrarySearchResults>;
 using PlaylistOutcome = Outcome<server::PlaylistPage>;
-using ArtworkOutcome = Outcome<std::string>;
+using PathOutcome = Outcome<std::string>;
 using RootsOutcome = Outcome<std::vector<server::LibraryRootInfo>>;
 using InitialsOutcome = Outcome<std::vector<server::LibraryInitial>>;
 using CreditsOutcome = Outcome<std::vector<std::vector<server::LibraryNamePart>>>;
@@ -92,6 +92,16 @@ using Kbps = std::optional<uint32_t>;
 using Revision = std::optional<uint64_t>;
 using FolderId = std::optional<int64_t>;
 using GroupFilter = std::optional<server::LibraryGroupFilter>;
+
+// An impulse response at the playing rate, or the resource key of why it cannot be used.
+struct ImpulseAbout {
+    std::string problem;
+    uint32_t channels = 0; // 1, 2 or 4
+    uint64_t frames = 0;
+    std::vector<uint32_t> rates;
+    uint32_t convertedFrom = 0; // 0 when the file holds the rate
+};
+using ImpulseOutcome = Outcome<ImpulseAbout>;
 
 // Copies share one Server. Every call may come from any thread; the library's wait on the disk.
 class ServerBridge {
@@ -150,6 +160,9 @@ public:
     StatisticsOutcome playStatistics(const server::PlayStatisticsQuery& query,
                                      const server::CancellationToken& token) const noexcept;
     DetailsOutcome fileDetails(const std::string& path) const noexcept;
+    // `file` of this computer where the Server can read it; and what the impulse response the settings name holds at `rate`.
+    PathOutcome keepFile(const std::string& file) const noexcept;
+    ImpulseOutcome impulse(const std::string& file, uint32_t rate) const noexcept;
     PictureOutcome setArtistPicture(const std::string& name, const std::string& file) const noexcept;
     PictureOutcome removeArtistPicture(const std::string& name) const noexcept;
     PictureOutcome chooseArtist(const std::string& name, const std::string& mbid,
@@ -179,7 +192,7 @@ public:
     PeaksOutcome waveform(const std::string& file) const noexcept;
 
     // The thumbnail's file; no value and no fault when there is no picture.
-    ArtworkOutcome artwork(const server::ArtworkRequest& request, const server::CancellationToken& token) const noexcept;
+    PathOutcome artwork(const server::ArtworkRequest& request, const server::CancellationToken& token) const noexcept;
     RootsOutcome libraryRoots() const noexcept;
     // What goes with the folder when it is removed.
     ContentsOutcome rootContents(int64_t root) const noexcept;

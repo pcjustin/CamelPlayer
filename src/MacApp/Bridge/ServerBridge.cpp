@@ -15,6 +15,7 @@
 #include "Common/util/Log.h"
 #include "ControlPoint/FormatText.h"
 #include "ControlPoint/SnapshotForward.h"
+#include "Engine/ImpulseResponse.h"
 #include "Server/Artwork/ArtworkProvider.h"
 #include "Server/Library/LibraryStore.h"
 #include "OutputBridge/PaceCheck.h"
@@ -228,6 +229,24 @@ DetailsOutcome ServerBridge::fileDetails(const std::string& path) const noexcept
     return guarded({}, [&] { return server_->fileDetails(path); });
 }
 
+PathOutcome ServerBridge::keepFile(const std::string& file) const noexcept {
+    return guarded({}, [&] { return server_->keepFile(pathFromUtf8(file)); });
+}
+
+ImpulseOutcome ServerBridge::impulse(const std::string& file, uint32_t rate) const noexcept {
+    return guarded({}, [&]() -> ImpulseAbout {
+        try {
+            const auto info = audio::loadImpulse(server_->readableFile(file), rate).info;
+            return {{}, info.channels, info.frames, info.rates, info.converted ? info.sourceRate : 0};
+        } catch (const audio::ImpulseError& e) {
+            log::warn("impulse response: %s", e.what());
+            return {e.problem() == audio::ImpulseProblem::Layout    ? "Convolution_Layout"
+                    : e.problem() == audio::ImpulseProblem::TooLong ? "Convolution_TooLong"
+                                                                    : "Convolution_Unreadable"};
+        }
+    });
+}
+
 PictureOutcome ServerBridge::setArtistPicture(const std::string& name, const std::string& file) const noexcept {
     return guarded({}, [&] {
         const std::filesystem::path path(file);
@@ -338,7 +357,7 @@ PlaylistOutcome ServerBridge::playlistItems(int64_t playlist, int64_t offset, in
     return guarded({}, [&] { return server_->playlistItems(playlist, offset, limit); });
 }
 
-ArtworkOutcome ServerBridge::artwork(const server::ArtworkRequest& request,
+PathOutcome ServerBridge::artwork(const server::ArtworkRequest& request,
                                      const server::CancellationToken& token) const noexcept {
     auto found = guarded(token, [&] { return server_->artwork(request, token); });
     if (!found.value || !*found.value) return {std::nullopt, std::move(found.fault)};
