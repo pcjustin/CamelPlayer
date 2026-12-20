@@ -56,7 +56,7 @@ std::vector<int32_t> decodeAll(IDecoder& d) {
 
 TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
     EXPECT_EQ(ids("flac"), (std::vector<std::string>{"symphonia", "drflac", "sndfile", "camel"}));
-    EXPECT_EQ(ids("alac"), (std::vector<std::string>{"symphonia"}));
+    EXPECT_EQ(ids("alac"), (std::vector<std::string>{"symphonia", "camel"}));
     for (const char* format : {"wav", "aiff"})
         EXPECT_EQ(ids(format), (std::vector<std::string>{"symphonia", "sndfile", "drwav", "camel"})) << format;
     EXPECT_EQ(ids("aac"), (std::vector<std::string>{"symphonia"}));
@@ -76,7 +76,7 @@ TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
 TEST(DecoderRegistry, TheCodecSetIsOfferedForTheFormatsItDecodes) {
     ASSERT_TRUE(decoderRegistry().find("camel"));
     EXPECT_EQ(abiDecoder("camel"), CAMEL_DECODER_CAMEL);
-    const std::set<AudioFormat> decoded{AudioFormat::Flac, AudioFormat::Wav, AudioFormat::Aiff, AudioFormat::Dts,
+    const std::set<AudioFormat> decoded{AudioFormat::Flac, AudioFormat::Alac, AudioFormat::Wav, AudioFormat::Aiff, AudioFormat::Dts,
                                         AudioFormat::Dsd};
     for (const AudioFormat format : kAllFormats)
         EXPECT_EQ(supports(format, DecoderKind::Camel), decoded.contains(format)) << formatName(format);
