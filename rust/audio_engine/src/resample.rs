@@ -5,6 +5,14 @@
 //! Streaming sample-rate conversion through libsoxr (docs/Plan.md §5.2), on interleaved 64-bit float frames.
 
 use std::ffi::{c_char, c_uint, c_ulong, c_void};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{PoisonError, RwLock};
+
+use crate::{ENGINE_E_INVALID_ARGUMENT, ENGINE_E_PANIC, ENGINE_E_UNSUPPORTED_FORMAT, ENGINE_OK};
+
+// soxr's resamplers share one table for their transforms, which making a resampler may move to a longer one; soxr
+// guards it only when built with OpenMP. Making one excludes the others, and running them does not.
+static TRANSFORM_TABLE: RwLock<()> = RwLock::new(());
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -108,6 +116,9 @@ impl Resampler {
     ) -> Option<Self> {
         let mut error: *const c_char = std::ptr::null();
         let quality = quality_spec(quality);
+        let table = TRANSFORM_TABLE
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
         let handle = unsafe {
             let io = soxr_io_spec(SOXR_FLOAT64_I, SOXR_FLOAT64_I);
             soxr_create(
@@ -120,6 +131,7 @@ impl Resampler {
                 std::ptr::null(),
             )
         };
+        drop(table);
         if handle.is_null() || !error.is_null() {
             if !handle.is_null() {
                 unsafe { soxr_delete(handle) };
@@ -167,6 +179,9 @@ impl Resampler {
             let start = output.len();
             output.resize(start + capacity * self.channels, 0.0);
             let (mut used, mut produced) = (0usize, 0usize);
+            let table = TRANSFORM_TABLE
+                .read()
+                .unwrap_or_else(PoisonError::into_inner);
             let error = unsafe {
                 soxr_process(
                     self.handle,
@@ -182,6 +197,7 @@ impl Resampler {
                     &mut produced,
                 )
             };
+            drop(table);
             output.truncate(start + produced * self.channels);
             if !error.is_null() {
                 return Err(());
@@ -198,6 +214,46 @@ impl Resampler {
 impl Drop for Resampler {
     fn drop(&mut self) {
         unsafe { soxr_delete(self.handle) };
+    }
+}
+
+/// Resamples a whole signal of `frames` interleaved frames at the very high quality into `output`, which holds
+/// `capacity` frames; what does not fit is left out. `produced` receives the frames written.
+///
+/// # Safety
+/// `input` holds `frames` and `output` `capacity` frames of `channels` values.
+#[no_mangle]
+pub unsafe extern "C" fn camel_resample_v1(
+    input: *const f64,
+    frames: usize,
+    channels: u32,
+    input_rate: u32,
+    output_rate: u32,
+    output: *mut f64,
+    capacity: usize,
+    produced: *mut usize,
+) -> i32 {
+    if input.is_null() || output.is_null() || produced.is_null() || frames == 0 || channels == 0 {
+        return ENGINE_E_INVALID_ARGUMENT;
+    }
+    let channels = channels as usize;
+    let input = std::slice::from_raw_parts(input, frames * channels);
+    let resampled = catch_unwind(AssertUnwindSafe(|| {
+        let mut resampler = Resampler::new(input_rate, output_rate, channels, QUALITY_VERY_HIGH)?;
+        let mut resampled = Vec::new();
+        resampler.process(input, &mut resampled).ok()?;
+        resampler.flush(&mut resampled).ok()?;
+        Some(resampled)
+    }));
+    match resampled {
+        Ok(Some(resampled)) => {
+            let written = capacity.min(resampled.len() / channels);
+            std::ptr::copy_nonoverlapping(resampled.as_ptr(), output, written * channels);
+            *produced = written;
+            ENGINE_OK
+        }
+        Ok(None) => ENGINE_E_UNSUPPORTED_FORMAT,
+        Err(_) => ENGINE_E_PANIC,
     }
 }
 
@@ -300,5 +356,36 @@ mod tests {
             .map(|(a, b)| (a - b).abs())
             .fold(0.0, f64::max);
         assert!(worst < 1e-12, "differs by {worst}");
+    }
+
+    // soxr keeps one table for the transforms of every resampler, and a longer transform moves it.
+    #[test]
+    fn resamplers_are_made_while_others_run() {
+        let input: Vec<f64> = (0..20_000).map(|i| (f64::from(i) * 0.05).sin()).collect();
+        let input = &input;
+        let resampled = |quality: u32, output_rate: u32| {
+            let mut resampler = Resampler::new(44_100, output_rate, 1, quality).unwrap();
+            let mut output = Vec::new();
+            resampler.process(&input, &mut output).unwrap();
+            resampler.flush(&mut output).unwrap();
+            output
+        };
+        let jobs: Vec<_> = [QUALITY_HIGH, QUALITY_VERY_HIGH]
+            .into_iter()
+            .flat_map(|quality| [0, PHASE_MINIMUM, PASSBAND_STEEP].map(|shape| quality | shape))
+            .flat_map(|quality| [48_000, 96_000, 192_000].map(|rate| (quality, rate)))
+            .collect();
+        let together: Vec<_> = std::thread::scope(|scope| {
+            let threads: Vec<_> = jobs
+                .iter()
+                .map(|&(quality, rate)| scope.spawn(move || resampled(quality, rate)))
+                .collect();
+            threads.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        for (&(quality, rate), output) in jobs.iter().zip(together) {
+            let alone = resampled(quality, rate);
+            assert_eq!(alone.len(), output.len());
+            assert!(alone.iter().zip(&output).all(|(a, b)| (a - b).abs() < 1e-5));
+        }
     }
 }
