@@ -386,6 +386,20 @@ TEST(CrashDump, ACrashThatHoldsTheHeapEndsWithoutWaitingForItsDump) {
     CloseHandle(process.hProcess);
     EXPECT_EQ(waited, WAIT_OBJECT_0) << "the crashed process was still waiting for its dump after 15 s";
     EXPECT_EQ(exitCode, 3u) << "the code abort() ends with";
+    std::vector<DWORD> copiesLeft;
+    const HANDLE list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof entry;
+    for (BOOL more = Process32FirstW(list, &entry); more; more = Process32NextW(list, &entry))
+        if (entry.th32ParentProcessID == process.dwProcessId) copiesLeft.push_back(entry.th32ProcessID);
+    CloseHandle(list);
+    for (const DWORD id : copiesLeft) {
+        if (HANDLE copy = OpenProcess(PROCESS_TERMINATE, FALSE, id)) {
+            TerminateProcess(copy, 0);
+            CloseHandle(copy);
+        }
+    }
+    EXPECT_TRUE(copiesLeft.empty()) << "the copy made for the dump outlived the crashed process";
     std::error_code error;
     std::filesystem::remove_all(directory, error);
 }
