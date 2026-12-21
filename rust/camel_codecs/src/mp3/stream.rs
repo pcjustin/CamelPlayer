@@ -44,7 +44,7 @@ pub struct Mp3 {
     frames: Vec<u64>,
     found: usize,
     cursor: (usize, u64),
-    decoder: Decoder,
+    decoder: Box<Decoder>,
     /// The next frame to decode, by its number.
     next: usize,
     pending: Vec<f32>,
@@ -85,7 +85,7 @@ impl Mp3 {
             frames: Vec::new(),
             found: 0,
             cursor: (0, 0),
-            decoder: Decoder::new(),
+            decoder: Box::default(),
             next: 0,
             pending: Vec::new(),
             taken: 0,
