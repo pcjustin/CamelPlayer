@@ -159,11 +159,7 @@ fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32])
         out[channel] = state.before;
         out[channels + channel] = state.last;
     }
-    let codes = block[7 * channels..]
-        .iter()
-        .flat_map(|codes| [codes >> 4, codes & 15]);
-    for (nth, (code, out)) in codes.zip(&mut out[2 * channels..]).enumerate() {
-        let state = &mut state[nth % channels];
+    let step = |state: &mut Channel, code: u8| {
         let [first, second] = state.pair;
         let predicted = (state.last * first).wrapping_add(state.before * second) >> 8;
         let signed = i32::from((code << 4) as i8 >> 4);
@@ -172,7 +168,17 @@ fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32])
         state.delta =
             ((ADAPTATION[usize::from(code)] * state.delta) >> 8).clamp(16, i32::MAX / 768);
         state.before = std::mem::replace(&mut state.last, sample);
-        *out = sample;
+        sample
+    };
+    let second = channels - 1;
+    for (codes, pair) in block[7 * channels..]
+        .iter()
+        .zip(out[2 * channels..].chunks_mut(2))
+    {
+        pair[0] = step(&mut state[0], codes >> 4);
+        if let Some(out) = pair.get_mut(1) {
+            *out = step(&mut state[second], codes & 15);
+        }
     }
 }
 
