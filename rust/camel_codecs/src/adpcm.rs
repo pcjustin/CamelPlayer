@@ -170,9 +170,11 @@ fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32])
         state.before = std::mem::replace(&mut state.last, sample);
         sample
     };
-    // A byte's two codes are one frame's two channels, or two frames of one; no division per sample, slow on x86.
     let second = channels - 1;
-    for (codes, pair) in block[7 * channels..].iter().zip(out[2 * channels..].chunks_mut(2)) {
+    for (codes, pair) in block[7 * channels..]
+        .iter()
+        .zip(out[2 * channels..].chunks_mut(2))
+    {
         pair[0] = step(&mut state[0], codes >> 4);
         if let Some(out) = pair.get_mut(1) {
             *out = step(&mut state[second], codes & 15);
