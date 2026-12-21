@@ -136,13 +136,39 @@ TEST_F(LibraryScannerTest, ASpelledPathMatchesTheStoredKey) {
     ASSERT_TRUE(stored.step());
     EXPECT_EQ(camel::utf8Of(spelledLibraryPath(file)), stored.text(0));
     EXPECT_EQ(spelledLibraryPath(file), canonicalLibraryPath(file));
+#if defined(_WIN32)
     EXPECT_EQ(spelledLibraryPath(dir / "music" / "ALBUM" / ".." / "album" / "One.FLAC"), canonicalLibraryPath(file));
+#endif
     EXPECT_EQ(spelledLibraryPath(canonicalLibraryPath(file)), canonicalLibraryPath(file));
 #if defined(_WIN32)
     EXPECT_EQ(spelledLibraryPath(LR"(\\Tachikoma\Music/日本\A\..\B.mp3)"), fs::path(LR"(\\?\unc\tachikoma\music\日本\b.mp3)"));
     EXPECT_EQ(spelledLibraryPath(L"C:/Music/A.flac"), fs::path(LR"(\\?\c:\music\a.flac)"));
 #endif
 }
+
+#ifndef _WIN32
+// A share may not find a name spelled in another case, so the Mac keys each path as it is spelled on disk, whatever
+// spelling the folder was added or a file was asked for by.
+TEST_F(LibraryScannerTest, KeysKeepTheSpellingOnDisk) {
+    const auto folder = dir / "music" / "Mixed Case";
+    fs::create_directories(folder);
+    fs::copy_file(testutil::testFile("16-44.1k"), folder / "Track One.flac");
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "MUSIC");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    auto reader = store.openReader();
+    const auto text = [&](const std::string& sql) {
+        auto row = reader.prepare(sql);
+        return row.step() ? row.text(0) : std::string{};
+    };
+    EXPECT_EQ(text("SELECT path FROM roots WHERE id=" + std::to_string(root)), camel::utf8Of(dir / "music"));
+    const auto file = folder / "Track One.flac";
+    EXPECT_EQ(text("SELECT path FROM files WHERE kind='audio'"), camel::utf8Of(file));
+    EXPECT_EQ(canonicalLibraryPath(dir / "music" / "mixed case" / "track one.flac"), file);
+    EXPECT_EQ(spelledLibraryPath(file), file);
+}
+#endif
 
 // A queued library file shows under the spelling the scan stored, which is the one on disk, without asking the disk.
 TEST_F(LibraryScannerTest, AStoredPathKeepsTheOnDiskSpelling) {

@@ -493,7 +493,7 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
         if (!found) found = find(utf8Of(platform::lowercasedPath(path)));
         if (std::error_code error; !found && std::filesystem::exists(path, error)) {
             try {
-                found = find(utf8Of(platform::lowercasedPath(canonicalLibraryPath(path)))); // a mapped drive for a share, a link
+                found = find(utf8Of(canonicalLibraryPath(path))); // a mapped drive for a share, a link
             } catch (const std::exception&) {
             }
         }

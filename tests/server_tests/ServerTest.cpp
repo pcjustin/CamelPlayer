@@ -988,7 +988,11 @@ TEST_P(LibraryPlaybackTest, ALibraryTrackPlaysUnderItsOnDiskSpelling) {
     ASSERT_TRUE(scanner->scan(root).complete);
     const auto rows = api().browseTrackRows(TrackSort::Title, false, std::nullopt, 0, 10, std::nullopt);
     ASSERT_EQ(rows.tracks.size(), 1u);
+#if defined(_WIN32)
     ASSERT_NE(rows.tracks[0].path.find("mixed case.flac"), std::string::npos); // the lowercase index key
+#else
+    ASSERT_NE(rows.tracks[0].path.find("Mixed Case.flac"), std::string::npos); // keyed as spelled on disk
+#endif
     send(queueReplace({TrackSource(rows.tracks[0].path)}));
     const auto path = api().snapshot().playback.pathUtf8;
     EXPECT_EQ(pathFromUtf8(path).filename(), L"Mixed Case.flac");
