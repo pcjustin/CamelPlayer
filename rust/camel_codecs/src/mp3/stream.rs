@@ -28,6 +28,8 @@ type Trim = (u64, Option<u64>);
 const STRIDE: usize = 16;
 /// How far past the frames known a frame of a constant bitrate stream is looked for where the bitrate puts it.
 const JUMP: usize = 64;
+/// The most a walk through the frames reads at once.
+const WALK: u64 = 1 << 20;
 
 pub struct Mp3 {
     input: Input,
@@ -216,6 +218,11 @@ impl Mp3 {
             }
         }
         while k < n {
+            // A long walk reads on in large requests, each a round trip to a NAS, sized by the frames so far.
+            if n - k > JUMP {
+                let per_frame = if k > 0 { (at - self.frames[0]) / k as u64 } else { self.first.length() as u64 };
+                self.input.read_ahead((per_frame * (n - k) as u64).min(WALK) as usize);
+            }
             let Some(next) = self.after(Some(at))? else {
                 return Ok(None);
             };
@@ -517,4 +524,45 @@ fn sound_end(input: &mut Input) -> Result<u64> {
         }
     }
     Ok(end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct Counted(Vec<u8>, Arc<AtomicUsize>);
+
+    impl Source for Counted {
+        fn size(&self) -> u64 {
+            self.0.len() as u64
+        }
+
+        fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize> {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            let rest = self.0.get(offset as usize..).unwrap_or_default();
+            let count = rest.len().min(out.len());
+            out[..count].copy_from_slice(&rest[..count]);
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn the_middle_of_a_varying_bitrate_file_is_found_in_few_reads() {
+        // MPEG-1 layer III at 44.1 kHz, 128 and 256 kbit/s in turn, so no bitrate places the frames.
+        let mut file = Vec::new();
+        for n in 0..4000 {
+            let (index, bitrate) = if n % 2 == 0 { (0x9, 128) } else { (0xD, 256) };
+            let start = file.len();
+            file.extend_from_slice(&[0xFF, 0xFB, index << 4, 0x44]);
+            file.resize(start + 144 * bitrate * 1000 / 44100, 0);
+        }
+        let reads = Arc::new(AtomicUsize::new(0));
+        let (mut mp3, _) = Mp3::open(Box::new(Counted(file, reads.clone()))).unwrap();
+        reads.store(0, Ordering::Relaxed);
+        assert!(mp3.offset(2000).unwrap().is_some());
+        // Five look at the end and the middle for a constant bitrate.
+        assert!(reads.load(Ordering::Relaxed) <= 8, "{} reads", reads.load(Ordering::Relaxed));
+    }
 }
