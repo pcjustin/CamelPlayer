@@ -411,9 +411,9 @@ fn coding(b: &mut Bits, h: &Header) -> Result<Coding> {
             sel[n] = b.take(bits)?;
         }
     }
-    for n in 0..10 {
+    for (n, &count) in BOOK_COUNT.iter().enumerate() {
         for ch in 0..channels {
-            if c.sel[ch][n] < BOOK_COUNT[n] {
+            if c.sel[ch][n] < count {
                 c.adjust[ch][n] = ADJUSTMENT[b.take(2)? as usize];
             }
         }
@@ -611,10 +611,10 @@ fn subframe(
         }
     }
     let mut joint_book = [0usize; 5];
-    for ch in 0..n_ch {
-        if c.joint[ch] > 0 {
-            joint_book[ch] = b.take(3)? as usize;
-            if joint_book[ch] == 7 {
+    for (book, &joint) in joint_book.iter_mut().zip(&c.joint).take(n_ch) {
+        if joint > 0 {
+            *book = b.take(3)? as usize;
+            if *book == 7 {
                 return Err(DAMAGED);
             }
         }
@@ -763,10 +763,9 @@ fn subframe(
         }
     }
 
-    for ch in 0..n_ch {
-        for n in 0..SUBBANDS {
-            let tail = &subband[ch][n][samples - HISTORY..samples];
-            state.channels[ch].history[n].copy_from_slice(tail);
+    for (channel, bands) in state.channels.iter_mut().zip(&subband).take(n_ch) {
+        for (history, band) in channel.history.iter_mut().zip(bands) {
+            history.copy_from_slice(&band[samples - HISTORY..samples]);
         }
     }
     let mut active = c.subbands;
@@ -774,8 +773,9 @@ fn subframe(
         if c.joint[ch] > 0 {
             let source = c.joint[ch] - 1;
             for n in c.subbands[ch]..c.subbands[source] {
-                for m in 0..samples {
-                    subband[ch][n][m] = joint_scales[ch][n] * subband[source][n][m];
+                let (scale, from) = (joint_scales[ch][n], subband[source][n]);
+                for (to, &x) in subband[ch][n][..samples].iter_mut().zip(&from) {
+                    *to = scale * x;
                 }
             }
             active[ch] = active[ch].max(c.subbands[source]);
@@ -810,11 +810,11 @@ fn sum_difference(
     b: usize,
     samples: usize,
 ) {
-    for n in 0..SUBBANDS {
-        for m in 0..samples {
-            let (x, y) = (subband[a][n][m], subband[b][n][m]);
-            subband[a][n][m] = x + y;
-            subband[b][n][m] = x - y;
+    if let Ok([first, second]) = subband.get_disjoint_mut([a, b]) {
+        for (xs, ys) in first.iter_mut().zip(second.iter_mut()) {
+            for (x, y) in xs[..samples].iter_mut().zip(&mut ys[..samples]) {
+                (*x, *y) = (*x + *y, *x - *y);
+            }
         }
     }
     let wider = active[a].max(active[b]);
