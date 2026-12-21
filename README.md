@@ -2,11 +2,11 @@
 
 ![CamelPlayer logo](assets/camelplayer-logo.jpg)
 
-CamelPlayer is a Windows music player for listening through a DAC. It plays FLAC, ALAC, WAV, AIFF, DSD, AAC and MP3 bit-perfect over WASAPI exclusive, ASIO or Kernel Streaming, shows exactly what reaches the device, and keeps a large library on local drives or a NAS quick to browse. As in Roon, every output is a zone of its own, several playing at once, and CamelPlayer on other computers can control the one that plays.
+CamelPlayer is a music player for Windows and the Mac, for listening through a DAC. It plays FLAC, ALAC, WAV, AIFF, DSD, AAC and MP3 bit-perfect over WASAPI exclusive, ASIO or Kernel Streaming on Windows and CoreAudio exclusive on the Mac, shows exactly what reaches the device, and keeps a large library on local drives or a NAS quick to browse. As in Roon, every output is a zone of its own, several playing at once, and CamelPlayer on other computers can control the one that plays.
 
-It is built with C++20, WinUI 3 and Rust, and is a separate project from the earlier macOS CamelPlayer, a controller for streaming from MinimServer to a network player, with which it shares only its name.
+It is built with C++20, WinUI 3, SwiftUI and Rust, and is a separate project from the earlier macOS CamelPlayer, a controller for streaming from MinimServer to a network player, with which it shares only its name.
 
-**Download:** a portable zip from [GitHub Releases](https://github.com/pcjustin/CamelPlayer/releases), no installer needed. **Read:** the [user guide](guide/UserGuide.md) ([繁體中文](guide/UserGuide.zh-TW.md)), also inside the zip, and [what changed](CHANGELOG.md).
+**Download:** a portable zip for Windows or a dmg for the Mac from [GitHub Releases](https://github.com/pcjustin/CamelPlayer/releases), no installer needed. **Read:** the [user guide](guide/UserGuide.md) ([繁體中文](guide/UserGuide.zh-TW.md)), also inside the zip, and [what changed](CHANGELOG.md).
 
 ## Support
 
@@ -121,7 +121,15 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 2. Extract the whole zip to a folder you can write to and run `CamelPlayer.exe`. CamelPlayer is not code-signed, so Windows may ask you to confirm the first start.
 3. The first-run guide sets whether this computer plays music or controls CamelPlayer on another, then the look, your music folders and the output.
 
-CamelPlayer needs 64-bit Windows 10 version 1809 or later, or Windows 11. Settings, the library and logs are kept in `%LOCALAPPDATA%\CamelPlayer`. To report a problem, open a GitHub issue and attach the diagnostic bundle from Settings › About.
+CamelPlayer needs 64-bit Windows 10 version 1809 or later, or Windows 11. Settings, the library and logs are kept in `%LOCALAPPDATA%\CamelPlayer`.
+
+On a Mac, CamelPlayer needs Apple silicon and macOS 14 or later:
+
+1. Download `CamelPlayer-<version>-macos-arm64.dmg` and drag CamelPlayer into Applications, or on a standard account into the Applications folder of your home folder, so that updates need no password.
+2. Open it. CamelPlayer is not registered with Apple, so macOS says it cannot check it: open System Settings › Privacy & Security and choose **Open Anyway**, once.
+3. Allow Local Network when macOS asks, for network players, AirPlay and other computers. A NAS share is added once it is mounted in Finder (Go › Connect to Server).
+
+The [user guide](guide/UserGuide.md#on-a-mac) has the rest of what differs on the Mac. To report a problem, open a GitHub issue and attach the diagnostic bundle from Settings › About.
 
 ## Formats and outputs
 
@@ -144,6 +152,7 @@ Files are recognized by their content, not their extension. Mono files are copie
 | WASAPI shared | No | To PCM only | Always goes through the Windows mixer, so it is shown as processed. |
 | ASIO | Yes | Native or DoP | The ASIO callback thread joins MMCSS Pro Audio, and late callbacks are reported. |
 | Kernel Streaming | Yes | DoP | Windows defines no Kernel Streaming DSD format. |
+| CoreAudio exclusive (Mac) | Yes | DoP | Hog mode, the device's rate set to the file's; CoreAudio shared goes through the Mac's mixer and is shown as processed. |
 | UPnP AV, OpenHome | To the player | DSF, DoP or to PCM | Streamed at the source's format; the highest rate and bit depth can be limited for a player that declares more than it plays. |
 | AirPlay | CD format only | To PCM only | 44.1 kHz/16-bit stereo, over AirPlay 1, or AirPlay 2 for a receiver without AirPlay 1 and for Macs. A receiver plays about 2 seconds behind what is sent, and the position shown allows for it. |
 | HQPlayer | To HQPlayer | DSF or to PCM | Streamed at the source's format for HQPlayer to process; gapless between tracks of one sample rate, without crossfade. |

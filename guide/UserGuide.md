@@ -1,6 +1,6 @@
 # CamelPlayer user guide
 
-CamelPlayer plays FLAC, ALAC, WAV (including ADPCM and DTS-CD), AIFF, AAC, MP3 and DSD (DSF and DSDIFF) files on Windows, sending lossless music to your DAC bit-perfect. This guide covers installing it, getting around, choosing how it reaches your DAC, DSD playback, controlling it from another computer and common problems. [繁體中文版](UserGuide.zh-TW.md)
+CamelPlayer plays FLAC, ALAC, WAV (including ADPCM and DTS-CD), AIFF, AAC, MP3 and DSD (DSF and DSDIFF) files on Windows and on a Mac, sending lossless music to your DAC bit-perfect. This guide covers installing it, getting around, choosing how it reaches your DAC, DSD playback, controlling it from another computer and common problems. [繁體中文版](UserGuide.zh-TW.md)
 
 ## Installing
 
@@ -17,6 +17,31 @@ Settings › Interface › **Theme** switches between light, dark, black and the
 Closing the window keeps CamelPlayer in the notification area so media keys and hotkeys keep working; use **Exit** in its tray menu to quit, or change this in Settings › Interface. Closing it pauses the zone the window follows, unless other computers may control this CamelPlayer: the music then plays on. The tray menu also plays or pauses the zone selected and has **Pause all**. While zones play, Exit names them and asks first; with none playing it quits at once. While any zone plays, Windows does not go to sleep, though the display still may. **Start with Windows**, beside it, starts CamelPlayer when you sign in to Windows, in the notification area without a window, with the queue and position restored and paused; click the tray icon to open it. CamelPlayer points the entry at its own folder at every start, so a moved folder keeps working. Turn the switch off before deleting the folder: Windows otherwise keeps an entry for a program that is gone. If Windows' startup settings (Settings › Apps › Startup, or Task Manager) have turned CamelPlayer off, the switch shows off and says so, and only turning it on there starts it again. If a policy or a protection program keeps Windows from changing the entry, a note beside the switch says so.
 
 The window opens where you last closed it, at the same size and maximized or not as it was. The first start, and a window last left on a monitor that is no longer connected, open maximized on the main monitor; so does every start after Settings › Reset and data › **Interface**. A Control point keeps its own window's place.
+
+## On a Mac
+
+CamelPlayer for Mac needs a Mac with Apple silicon and macOS 14 or later. It is the same program as on Windows, page for page, so the rest of this guide holds for it; this section gives what differs.
+
+**Installing.** Download `CamelPlayer-<version>-macos-arm64.dmg` from GitHub Releases, open it and drag CamelPlayer into Applications. On a standard account, without an administrator's password, drag it into the Applications folder of your home folder instead (make the folder if there is none), so that updates need no password either. CamelPlayer is signed with its author's own certificate but not registered with Apple, so the first start says macOS cannot check it: close the message, open System Settings › Privacy & Security, scroll down to Security and choose **Open Anyway**. This is asked once; updates do not ask again. The settings and library are kept in `~/Library/Application Support/CamelPlayer`, covers and waveforms in `~/Library/Caches/CamelPlayer` and logs in `~/Library/Logs/CamelPlayer`. To remove CamelPlayer, turn **Open at login** off, then drag the app to the Trash and, if you want, those folders.
+
+**What macOS asks.** Each question comes once, and System Settings › Privacy & Security changes the answer later:
+
+- **Local Network**, when CamelPlayer first looks for network players, AirPlay receivers, HQPlayer or other CamelPlayers. Allow it, or none of them is found. It covers network players and AirPlay as Windows Firewall's rule does on Windows.
+- **Incoming connections**, only with the Mac's firewall on (System Settings › Network › Firewall), when other computers may control this one or a network player or HQPlayer fetches the music. Allow it as well.
+- **Files**, when a music folder is in Documents, Desktop or Downloads, on an external drive or on a network share.
+
+**Music on a NAS.** CamelPlayer reads a share as macOS mounts it and keeps no NAS passwords of its own. In Finder, choose Go › **Connect to Server…** (⌘K), type the share's address, such as `smb://nas.local/Music`, and sign in, keeping the password in your keychain; the share appears under `/Volumes`, and **Add folder…** takes the folder from there. To have the share back after a restart, add it to System Settings › General › **Login Items & Extensions** (drag it from Finder into Open at Login). Until the share is mounted its folder is offline: its tracks stay in the library, marked unavailable, and come back once you connect to it in Finder. **Scan now** on an offline folder says so.
+
+**Outputs.** The Mac's audio devices are listed under CoreAudio, with **Mac default output (CoreAudio)**, which follows the output chosen in the Mac's Sound settings. An output's gear sets its **Mode**:
+
+- **Exclusive (bit-perfect)**, the default and the counterpart of WASAPI exclusive, takes the device for CamelPlayer alone (hog mode) and sets its sample rate to the file's, so nothing else is mixed in or changes the rate; DSD goes as DoP. Other apps are silent on that device meanwhile, and a device another app holds this way pauses with the reason.
+- **Shared (the Mac's mixer, converted)** plays alongside other apps at the device's own rate, so it is always shown as processed.
+
+There is no ASIO or Kernel Streaming on a Mac; network players, AirPlay and HQPlayer work as on Windows.
+
+**The menu bar and keys.** CamelPlayer's icon in the menu bar takes the place of the notification area, with the same menu; closing the window keeps it there unless Settings › Interface says otherwise, and ⌘Q quits. **Open at login**, in Settings › Interface, starts it in the menu bar when you log in; System Settings › General › Login Items & Extensions can turn it off as well. While a zone plays, the Mac does not go to sleep. ⌘ takes Ctrl's place in the shortcuts below, and the Playback and Go menus list them: ⌘→ and ⌘← for the next and previous track, ⇧⌘→ and ⇧⌘← for 10 seconds forward and back, ⌘[ for Back, ⌘F to search, ⌘L to go to the playing track and ⇧⌘F for Now Playing in full screen. The system-wide hotkeys are ⌥⌘↓ to play or pause and ⌥⌘← and ⌥⌘→ for the previous and next track, changeable in Settings › Hotkeys; they need no permission.
+
+**Updates** work as on Windows, with the release's dmg in place of the zip: it is checked against the release's SHA-256 checksums, the app is replaced and CamelPlayer starts again, without a password where you installed it as above.
 
 ## Getting around
 
