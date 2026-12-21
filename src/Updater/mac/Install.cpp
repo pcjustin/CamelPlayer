@@ -36,9 +36,14 @@ void snapshotData(const Options& o) {
         if (fs::exists(o.data / name)) fs::copy_file(o.data / name, o.dataBackup / name);
 }
 
-// A file without a copy was made by the new version and goes.
-void restoreData(const Options& o) {
+// A file without a copy was made by the new version and goes; without the folder of copies nothing is known, and the
+// data stays as it is.
+void restoreData(const Options& o, const Host& host) {
     std::error_code error;
+    if (!fs::is_directory(o.dataBackup, error)) {
+        if (host.log) host.log(L"the data's copy is gone; the data is left as it is");
+        return;
+    }
     for (const auto* name : files::kDataFiles) {
         if (fs::exists(o.dataBackup / name, error))
             fs::copy_file(o.dataBackup / name, o.data / name, fs::copy_options::overwrite_existing, error);
@@ -107,7 +112,7 @@ Outcome install(const Options& o, const Host& host) {
             log("the old app cannot be put back; it is left beside the new one");
             return Outcome::RolledBack;
         }
-        restoreData(o);
+        restoreData(o, host);
         return keepOld(L"failed");
     }
     fs::remove_all(other, error);
