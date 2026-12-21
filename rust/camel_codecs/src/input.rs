@@ -24,6 +24,12 @@ pub struct Input {
     buffer: Vec<u8>,
     start: u64,
     filled: usize,
+    /// The bytes the next read from the source asks for, once, where more than a request.
+    ahead: usize,
+    /// The buffer's length before a read ahead grew it.
+    grown_from: Option<usize>,
+    /// What a peek asks the source for at most, where not as much as the buffer holds.
+    refill: Option<usize>,
 }
 
 impl Input {
@@ -36,6 +42,9 @@ impl Input {
             buffer: vec![0; REQUEST],
             start: 0,
             filled: 0,
+            ahead: 0,
+            grown_from: None,
+            refill: None,
         }
     }
 
@@ -52,6 +61,17 @@ impl Input {
         self.position = position;
     }
 
+    /// Makes the next read from the source one of at least `bytes`, so what plays first after an opening or a seek costs
+    /// one round trip; later reads go back to a request.
+    pub fn read_ahead(&mut self, bytes: usize) {
+        self.ahead = bytes;
+    }
+
+    /// Makes a peek ask the source for `bytes` at a time, or what it wants where more, so that each read takes as long.
+    pub fn refill_by(&mut self, bytes: usize) {
+        self.refill = Some(bytes);
+    }
+
     /// The bytes from the position on, at least one unless the file ended there. They stay unread until `consume`.
     pub fn fill(&mut self) -> Result<&[u8]> {
         if self.position >= self.size {
@@ -61,9 +81,13 @@ impl Input {
         if self.position < self.start || self.position >= end {
             self.filled = 0;
             self.start = self.position;
+            let length = REQUEST.max(std::mem::take(&mut self.ahead));
+            if self.buffer.len() < length {
+                self.buffer.resize(length, 0);
+            }
             self.filled = self
                 .source
-                .read_at(self.position, &mut self.buffer[..REQUEST])?;
+                .read_at(self.position, &mut self.buffer[..length])?;
             if self.filled == 0 {
                 return Err(Error::Io); // shorter than it said
             }
@@ -87,14 +111,26 @@ impl Input {
         self.buffer.copy_within(at..self.filled, 0);
         self.start = self.position;
         self.filled -= at;
+        if let Some(length) = self.grown_from.take() {
+            self.buffer.truncate(length);
+        }
         if self.buffer.len() < wanted.saturating_mul(2) {
             self.buffer.resize(wanted * 2, 0);
         }
+        let ahead = std::mem::take(&mut self.ahead);
+        if self.buffer.len() < self.filled + ahead {
+            self.grown_from = Some(self.buffer.len());
+            self.buffer.resize(self.filled + ahead, 0);
+        }
+        let end = match self.refill {
+            Some(bytes) if ahead == 0 => (self.filled + bytes).max(wanted).min(self.buffer.len()),
+            _ => self.buffer.len(),
+        };
         while self.filled < wanted {
             let offset = self.start + self.filled as u64;
             let got = self
                 .source
-                .read_at(offset, &mut self.buffer[self.filled..])?;
+                .read_at(offset, &mut self.buffer[self.filled..end])?;
             if got == 0 {
                 return Err(Error::Io); // shorter than it said
             }
@@ -230,6 +266,34 @@ pub(crate) mod tests {
         assert_eq!(out, bytes[REQUEST - 5..REQUEST - 2]);
         input.seek(bytes.len() as u64);
         assert!(input.peek(1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_read_ahead_is_one_read_and_the_next_is_a_request_again() {
+        let (mut input, bytes, watch) = input(REQUEST * 8);
+        input.read_ahead(REQUEST * 3);
+        assert_eq!(input.peek(4).unwrap(), &bytes[..REQUEST * 3]);
+        input.consume(REQUEST * 3);
+        assert_eq!(input.peek(4).unwrap(), &bytes[REQUEST * 3..][..REQUEST]);
+        input.read_ahead(REQUEST * 2);
+        input.seek(REQUEST as u64 * 5);
+        let mut out = vec![0; REQUEST * 2];
+        input.read_exact(&mut out).unwrap();
+        assert_eq!(out, bytes[REQUEST * 5..REQUEST * 7]);
+        assert_eq!(watch.reads.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn a_refill_asks_for_its_bytes_or_what_is_wanted() {
+        let (mut input, bytes, watch) = input(REQUEST * 4);
+        input.refill_by(1000);
+        assert_eq!(input.peek(4).unwrap(), &bytes[..1000]);
+        input.consume(1000);
+        assert_eq!(input.peek(3000).unwrap(), &bytes[1000..4000]);
+        input.read_ahead(REQUEST * 2);
+        input.consume(3000);
+        assert_eq!(input.peek(4).unwrap().len(), REQUEST * 2);
+        assert_eq!(watch.reads.load(Ordering::Relaxed), 3);
     }
 
     #[test]
