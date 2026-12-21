@@ -114,8 +114,10 @@ final class Program: NSObject, NSApplicationDelegate {
         shell.executableURL = URL(filePath: "/bin/sh")
         shell.arguments = ["-c", """
             while kill -0 "$0" 2>/dev/null; do sleep 0.1; done
-            if [ -n "$CAMELPLAYER_DATA" ]; then exec open --env "CAMELPLAYER_DATA=$CAMELPLAYER_DATA" "$1"; fi
-            exec open "$1"
+            set -- "$1"
+            if [ -n "$CAMELPLAYER_DATA" ]; then set -- --env "CAMELPLAYER_DATA=$CAMELPLAYER_DATA" "$@"; fi
+            if [ -n "$CAMELPLAYER_KEY" ]; then set -- --env "CAMELPLAYER_KEY=$CAMELPLAYER_KEY" "$@"; fi
+            exec open "$@"
             """, "\(ProcessInfo.processInfo.processIdentifier)", Bundle.main.bundlePath]
         try? shell.run()
     }
