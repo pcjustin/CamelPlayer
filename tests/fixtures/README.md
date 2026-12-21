@@ -15,7 +15,11 @@ Encoded audio the tests read, so that neither the build nor the tests need FFmpe
 | `alac-short.m4a` | ALAC, 0.1 s of the test signal, 16-bit, 44.1 kHz stereo | 17,417 | `768ddfe046842bfb758e9b01a0e996db68277ca0522b2585c4d9c2a0f219b9c5` |
 | `dts-cd.wav` | DTS-CD: 0.5 s of six tones, 5.1 at 1234.8 kbit/s, 14-bit words in 44.1 kHz 16-bit stereo WAVE | 88,108 | `301cbd7493ddee9a28adb312e322fad9b8e419b156c6957d80171abd513f491f` |
 | `dts-cd.f32` | FFmpeg's decode of that stream: 32-bit little-endian float, interleaved L R C LFE Ls Rs | 528,384 | `df8dbcc0303b4a55ee8309cf1b0957b53ea136fdb3d1b48dd71867b8cc32e0c9` |
+| `mp3-joint.mp3` | MP3 by LAME 3.100, `-m j -b 128`: 0.3 s of a 440 Hz tone with 3 kHz clicks every 0.09 s and a 660 + 5100 Hz pair, 44.1 kHz stereo; long, start, short and stop blocks | 5,850 | `091375938cc438355ec484e7a1df4fd1d1e7070f87611936a7c5deb5c7ffa0aa` |
+| `mp3-joint.f32` | mpg123 1.33.7's decode of it with `--no-gapless -e f32`: every frame after the Info frame, 32-bit little-endian float, interleaved | 119,808 | `95939959df29e705e31596e9192f51f68f630371a778146769891691f48c9f59` |
+| `mp3-mpeg2-mono.mp3` | MP3 by LAME 3.100, `-m m -b 32`: 0.3 s of a 330 Hz tone with 2.5 kHz clicks every 0.07 s, MPEG-2 at 22.05 kHz mono, frames too short for an Info frame | 1,463 | `e225477a4c81b49ca273df4ffd8cb3b1944a15037bf88de3ac484f15e6af3fb0` |
+| `mp3-mpeg2-mono.f32` | mpg123 1.33.7's decode of it, as above | 32,256 | `d19c9777b09b67898f7304a55723015a61f9d22a637644c77d73b4657a9c8edc` |
 
-`dts-cd.f32` is FFmpeg's decode as the DTS tests stored it, compared with `dts_core` at -100 dBFS. The tests' ADPCM files are written by libsndfile while they run, and their FLAC, WAV, AIFF and MP3 files by libFLAC, CamelPlayer's own writers and LAME.
+`dts-cd.f32` is FFmpeg's decode as the DTS tests stored it, compared with `dts_core` at -100 dBFS. The MP3 files' signals came from FFmpeg 8.1's `aevalsrc` on the Mac, and the decodes against which CamelPlayer's MP3 decoder is checked from the mpg123 command. The tests' ADPCM files are written by libsndfile while they run, and their FLAC, WAV, AIFF and MP3 files by libFLAC, CamelPlayer's own writers and LAME.
 
 To write them again, restore the generator from commit `5c308e3`, where it is `tests/fixtures/generator` with its own `vcpkg.json` and `build.cmd`; its `vcpkg install` was never run. AAC and ALAC files depend on the encoder's version, so new ones can differ from the hashes above. Update this list with them.
