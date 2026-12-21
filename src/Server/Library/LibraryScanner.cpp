@@ -121,7 +121,7 @@ Path withoutTrailingSeparators(Path path) {
 Path resolvedPath(const platform::FileHandle& file) {
     const auto path = file.finalPath();
     if (!path) throw std::runtime_error("cannot resolve library path");
-    return withoutTrailingSeparators(platform::lowercasedPath(*path));
+    return withoutTrailingSeparators(platform::pathKey(*path));
 }
 
 Path canonicalRoot(const Path& path) {
@@ -131,7 +131,7 @@ Path canonicalRoot(const Path& path) {
 }
 
 std::string key(const Path& path) {
-    return utf8Of(platform::lowercasedPath(path));
+    return utf8Of(platform::pathKey(path));
 }
 
 bool contains(const Path& parent, const Path& child) {
@@ -874,7 +874,7 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
     for (const auto& [folder, files] : found) {
         const auto& [cues, audio] = files;
         std::map<int64_t, Sheet> sheets; // by audio file: a .cue that names it, else its own
-        const auto stem = [](const std::string& name) { return utf8Of(pathFromUtf8(name).stem()); };
+        const auto stem = [](const std::string& name) { return platform::lowercased(utf8Of(pathFromUtf8(name).stem())); };
         for (const auto& cue : cues) {
             const auto sheet = std::make_shared<CueSheet>(parseCue(cue.sheet));
             for (size_t i = 0; i < sheet->files.size(); ++i) {
@@ -887,7 +887,8 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
                     const auto at = std::ranges::find_if(audio, [&](const File& f) { return same(f.path); });
                     return at == audio.end() ? nullptr : &*at;
                 };
-                const auto* file = matching([&](const auto& path) { return utf8Of(pathFromUtf8(path).filename()) == name; });
+                const auto* file =
+                    matching([&](const auto& path) { return platform::lowercased(utf8Of(pathFromUtf8(path).filename())) == name; });
                 if (!file) file = matching([&](const auto& path) { return stem(path) == stem(name); });
                 if (!file && sheet->files.size() == 1)
                     file = matching([&](const auto& path) { return stem(path) == stem(cue.path) || audio.size() == 1; });
@@ -1039,7 +1040,7 @@ Listing readEntries(Listing out, const std::map<std::string, Version>& known, Li
     const auto directoryValid = [&] {
         if (!std::exchange(aliasChecked, true)) {
             try {
-                if (canonicalRoot(out.path) != platform::lowercasedPath(out.path))
+                if (canonicalRoot(out.path) != platform::pathKey(out.path))
                     throw std::runtime_error("directory now resolves through an alias: " + key(out.path));
             } catch (const std::exception& e) {
                 aliasError = e.what();
@@ -1133,7 +1134,7 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
             return out;
         }
         if (!*directory) throw std::runtime_error("cannot access library path: " + utf8Of(path));
-        if (resolvedPath(*directory) != platform::lowercasedPath(path))
+        if (resolvedPath(*directory) != platform::pathKey(path))
             throw std::runtime_error("directory now resolves through an alias: " + key(path));
     } catch (const std::exception& e) {
         out.complete = false;
@@ -1245,16 +1246,16 @@ std::optional<double> libraryGain(const TagLib::PropertyMap& tags, const char* n
 
 Path canonicalLibraryPath(const Path& path) {
     const auto part = trackPart(path);
-    return part ? canonicalRoot(part->file) / path.filename() : canonicalRoot(path);
+    return platform::pathKey(platform::spellingOnDisk(part ? canonicalRoot(part->file) / path.filename() : canonicalRoot(path)));
 }
 
 Path spelledLibraryPath(const Path& path) {
     return withoutTrailingSeparators(
-        platform::lowercasedPath(platform::extendedSpelling(path.lexically_normal().make_preferred())));
+        platform::pathKey(platform::extendedSpelling(path.lexically_normal().make_preferred())));
 }
 
 int64_t LibraryScanner::addRoot(const Path& path) {
-    const Path resolved = canonicalRoot(path);
+    const Path resolved = platform::pathKey(platform::spellingOnDisk(canonicalRoot(path)));
     if (!platform::stateOf(resolved).folder) throw std::invalid_argument("root must be a directory");
     // A root beside the others is registered at once, even while another root's scan runs (a first NAS scan takes
     // hours); one that absorbs existing roots first stops their scans, which would otherwise write their old root ids.
