@@ -251,7 +251,7 @@ std::unique_ptr<IDecoder> openAdapter(DecoderKind kind, const std::filesystem::p
     case DecoderKind::DsdNexus:
         return openDsdNexus(path);
     case DecoderKind::Camel:
-        return openCamelCodec(path, AudioFormat::Wav, lossyBits); // for the DTS stage alone
+        return openCamelCodec(path, AudioFormat::Dts, lossyBits); // the DTS stage's words
     }
     throw Error(ErrorCode::UnsupportedStream, "unknown decoder selection");
 }

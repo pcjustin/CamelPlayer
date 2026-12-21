@@ -31,6 +31,12 @@ struct Sound {
     frames: u64,
 }
 
+impl Sound {
+    fn quarter_second(&self) -> usize {
+        (self.bit_rate / 32).next_multiple_of(BLOCK as u32) as usize * self.channels as usize
+    }
+}
+
 pub struct Dsd {
     input: Input,
     sound: Sound,
@@ -57,6 +63,10 @@ impl Dsd {
             return Err(Error::Unsupported(c"no channels or too many"));
         }
         input.seek(sound.start);
+        if sound.layout == Layout::Bytes {
+            input.refill_by(BLOCK * sound.channels as usize);
+            input.read_ahead(sound.quarter_second());
+        }
         Ok(Self {
             input,
             sound,
@@ -176,6 +186,9 @@ impl Stream for Dsd {
         };
         self.input
             .seek(self.sound.start + first * u64::from(self.sound.channels));
+        if self.sound.layout == Layout::Bytes {
+            self.input.read_ahead(self.sound.quarter_second());
+        }
         Ok(())
     }
 }

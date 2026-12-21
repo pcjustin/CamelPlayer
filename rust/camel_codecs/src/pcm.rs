@@ -51,6 +51,10 @@ impl Sound {
         self.channels as usize * self.sample.bytes()
     }
 
+    fn quarter_second(&self) -> usize {
+        self.rate.div_ceil(4) as usize * self.frame_bytes()
+    }
+
     fn info(&self, encoding: Encoding) -> StreamInfo {
         StreamInfo {
             sample_rate: self.rate,
@@ -69,6 +73,8 @@ pub struct Pcm {
     sound: Sound,
     info: StreamInfo,
     position: u64,
+    /// What the first read after an opening or a seek takes, in bytes.
+    ahead: usize,
 }
 
 impl Pcm {
@@ -76,6 +82,15 @@ impl Pcm {
         let mut input = Input::new(source);
         let sound = wave(&mut input)?;
         Self::new(input, sound)
+    }
+
+    /// The words of a DTS-CD file for the engine's DTS stage, which reads from 8,192 frames before where it plays, 4,096
+    /// at a time.
+    pub fn dts_words(source: Box<dyn Source>) -> Result<Self> {
+        let mut pcm = Self::wave(source)?;
+        pcm.ahead += 3 * 4096 * pcm.sound.frame_bytes();
+        pcm.input.read_ahead(pcm.ahead);
+        Ok(pcm)
     }
 
     fn new(mut input: Input, sound: Sound) -> Result<Self> {
@@ -88,11 +103,13 @@ impl Pcm {
             ));
         }
         input.seek(sound.start);
+        input.read_ahead(sound.quarter_second());
         Ok(Self {
             input,
             info: sound.info(Encoding::Integer),
             sound,
             position: 0,
+            ahead: sound.quarter_second(),
         })
     }
 }
@@ -178,6 +195,7 @@ impl Stream for Pcm {
         self.position = frame;
         self.input
             .seek(self.sound.start + frame * self.sound.frame_bytes() as u64);
+        self.input.read_ahead(self.ahead);
         Ok(())
     }
 }

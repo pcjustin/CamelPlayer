@@ -105,6 +105,7 @@ pub fn open(source: Box<dyn Source>, format: Format) -> Result<Box<dyn Stream>> 
         Format::Alac => alac::open(source),
         Format::Flac => Ok(Box::new(flac::Flac::open(source)?)),
         Format::Wav => Ok(Box::new(pcm::Pcm::wave(source)?)),
+        Format::Dts => Ok(Box::new(pcm::Pcm::dts_words(source)?)),
         Format::Aiff => pcm::open_aiff(source),
         Format::Adpcm => Ok(Box::new(adpcm::Adpcm::wave(source)?)),
         Format::Dsd => Ok(Box::new(dsd::Dsd::open(source)?)),
