@@ -187,8 +187,8 @@ impl Mp3 {
                 let h = self.header(last, None)?.ok_or(Error::Io)?;
                 let next = last + h.length() as u64;
                 match self.header(next, Some(&first))? {
-                    Some(h) => Some((next, h)),
-                    None => self.find(next, Some(&first))?,
+                    Some(h) if h.bitrate != 0 => Some((next, h)),
+                    _ => self.find(next, Some(&first))?,
                 }
             }
         };

@@ -97,6 +97,7 @@ function Test-Miri {
 }
 
 function Test-CargoFuzz([string] $Crate, [string] $Target, [int] $MaxLength, [string] $Seeds = '../../tests/fixtures') {
+    New-Item -ItemType Directory -Force (Join-Path $root "rust\$Crate\fuzz\corpus\$Target") | Out-Null
     Invoke-Logged "fuzz-$Target" 'cargo' @('+nightly', 'fuzz', 'run', $Target, '--sanitizer', 'none', '--target-dir',
         '../../build/cargo-fuzz', "fuzz/corpus/$Target", $Seeds, '--', "-max_total_time=$fuzzSeconds",
         '-timeout=10', '-rss_limit_mb=1500', "-max_len=$MaxLength") (Join-Path $root "rust\$Crate")
