@@ -207,6 +207,21 @@ fn no_flipped_bit_or_cut_panics() {
 }
 
 #[test]
+fn a_seek_past_a_free_format_frame_does_not_panic() {
+    let mut file = MPEG2.to_vec();
+    let mut at = 0;
+    for _ in 0..4 {
+        at += Header::parse(file[at..at + 4].try_into().unwrap())
+            .unwrap()
+            .length();
+    }
+    file[at + 2] &= 0x0C;
+    if let Ok(mut stream) = open(Box::new(Bytes(file))) {
+        let _ = stream.seek(10 * 576);
+    }
+}
+
+#[test]
 fn every_book_is_a_complete_prefix_code() {
     let kraft = |lengths: &mut dyn Iterator<Item = u8>| {
         lengths.map(|l| 0.5f64.powi(i32::from(l))).sum::<f64>()
