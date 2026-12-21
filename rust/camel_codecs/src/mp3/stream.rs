@@ -24,6 +24,11 @@ pub fn open(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
 /// The samples to skip at the start and the length that follows, if known.
 type Trim = (u64, Option<u64>);
 
+/// How many frames apart the index keeps their offsets.
+const STRIDE: usize = 16;
+/// How far past the frames known a frame of a constant bitrate stream is looked for where the bitrate puts it.
+const JUMP: usize = 64;
+
 pub struct Mp3 {
     input: Input,
     info: StreamInfo,
@@ -32,14 +37,26 @@ pub struct Mp3 {
     /// or an APE tag.
     start: u64,
     end: u64,
-    /// The offsets of the frames found so far, in order.
+    /// Where a frame begun before `end` must end: as mpg123 has it, a frame cut short by the tags, or by an APE tag
+    /// that miscounts its size, runs into them.
+    limit: u64,
+    /// The offsets of every STRIDE-th frame found so far, in order, of how many were found, and of one of them.
     frames: Vec<u64>,
+    found: usize,
+    cursor: (usize, u64),
     decoder: Decoder,
     /// The next frame to decode, by its number.
     next: usize,
     pending: Vec<f32>,
     taken: usize,
     frame: Vec<u8>,
+    /// For a file whose header counts its frames but not its bytes: how many frames it counts, the decoded frame
+    /// its LAME padding starts at, which ends the audio, as mpg123 has it, if no frame follows the counted ones,
+    /// and whether none was found to.
+    padded: Option<(usize, u64, bool)>,
+    /// Whether every frame has the first's bitrate, as far as where the bitrate puts frames confirms; unknown until
+    /// a frame far ahead is wanted.
+    constant: Option<bool>,
 }
 
 impl Mp3 {
@@ -47,6 +64,7 @@ impl Mp3 {
     fn open(source: Box<dyn Source>) -> Result<(Self, Option<Trim>)> {
         let mut input = Input::new(source);
         let end = sound_end(&mut input)?;
+        let limit = input.size();
         input.skip_id3_tags()?;
         let start = input.position();
         let mut stream = Self {
@@ -63,12 +81,17 @@ impl Mp3 {
             first: Header::parse([0xFF, 0xFB, 0x90, 0x00]).ok_or(Error::Io)?,
             start,
             end,
+            limit,
             frames: Vec::new(),
+            found: 0,
+            cursor: (0, 0),
             decoder: Decoder::new(),
             next: 0,
             pending: Vec::new(),
             taken: 0,
             frame: Vec::new(),
+            padded: None,
+            constant: None,
         };
         let (at, first) = stream
             .find(start, None)?
@@ -95,10 +118,23 @@ impl Mp3 {
                         .frames
                         .map(|all| all.saturating_sub(delay + padding));
                     trim = Some((delay + DECODER_DELAY, length));
+                    if length.is_none() {
+                        stream.padded = tag.frames.and_then(|frames| {
+                            Some((
+                                usize::try_from(frames).ok()?,
+                                (frames * samples + DECODER_DELAY).checked_sub(padding)?,
+                                false,
+                            ))
+                        });
+                    }
                 }
                 stream.start = at + first.length() as u64;
             }
-            None => stream.frames.push(at),
+            None => {
+                stream.frames.push(at);
+                stream.found = 1;
+                stream.cursor = (0, at);
+            }
         }
         Ok((stream, trim))
     }
@@ -131,7 +167,7 @@ impl Mp3 {
         let alike = like.is_none_or(|l| {
             l.version == h.version && l.sample_rate == h.sample_rate && l.channels() == h.channels()
         });
-        Ok((alike && at + h.length() as u64 <= self.end).then_some(h))
+        Ok((alike && at < self.end && at + h.length() as u64 <= self.limit).then_some(h))
     }
 
     fn load(&mut self, at: u64, length: usize) -> Result<()> {
@@ -140,38 +176,147 @@ impl Mp3 {
         self.input.read_exact(&mut self.frame)
     }
 
-    /// Indexes frames up to the one numbered `n`; false if the audio ends before it.
-    fn locate(&mut self, n: usize) -> Result<bool> {
+    /// The frame after the one at `at`, or the first.
+    fn after(&mut self, at: Option<u64>) -> Result<Option<u64>> {
         let first = self.first;
-        while self.frames.len() <= n {
-            let found = match self.frames.last() {
-                None => self.find(self.start, Some(&first))?,
-                Some(&last) => {
-                    let h = self.header(last, None)?.ok_or(Error::Io)?;
-                    let next = last + h.length() as u64;
-                    match self.header(next, Some(&first))? {
-                        Some(h) => Some((next, h)),
-                        None => self.find(next, Some(&first))?,
-                    }
+        let found = match at {
+            None => self.find(self.start, Some(&first))?,
+            Some(last) => {
+                let h = self.header(last, None)?.ok_or(Error::Io)?;
+                let next = last + h.length() as u64;
+                match self.header(next, Some(&first))? {
+                    Some(h) => Some((next, h)),
+                    None => self.find(next, Some(&first))?,
                 }
+            }
+        };
+        Ok(found.map(|(at, _)| at))
+    }
+
+    /// The offset of the frame numbered `n`, found from the nearest one known before it; None if the audio ends
+    /// before it.
+    fn offset(&mut self, n: usize) -> Result<Option<u64>> {
+        if self.found == 0 {
+            let Some(at) = self.after(None)? else {
+                return Ok(None);
             };
-            match found {
-                Some((at, _)) => self.frames.push(at),
-                None => return Ok(false),
+            self.frames.push(at);
+            self.found = 1;
+            self.cursor = (0, at);
+        }
+        let checkpoint = (n / STRIDE).min(self.frames.len() - 1);
+        let (mut k, mut at) = (checkpoint * STRIDE, self.frames[checkpoint]);
+        if (k + 1..=n).contains(&self.cursor.0) {
+            (k, at) = self.cursor;
+        }
+        if n >= k + JUMP && self.constant()? {
+            if let Some(at) = self.placed(n)? {
+                self.cursor = (n, at);
+                return Ok(Some(at));
             }
         }
-        Ok(true)
+        while k < n {
+            let Some(next) = self.after(Some(at))? else {
+                return Ok(None);
+            };
+            (k, at) = (k + 1, next);
+            if k == self.found {
+                self.found += 1;
+                if k % STRIDE == 0 {
+                    self.frames.push(at);
+                }
+            }
+        }
+        self.cursor = (k, at);
+        Ok(Some(at))
+    }
+
+    /// Frame `n` of a constant bitrate stream, where the bitrate puts it after the first frame, if a frame of that
+    /// bitrate begins there and the next two, or the end of the audio, follow. Its padding may come at any frame or
+    /// none, so it may be one byte further, or as far as no or every frame padded puts it.
+    fn placed(&mut self, n: usize) -> Result<Option<u64>> {
+        let at = self.frames[0];
+        let Some(first) = self.header(at, None)? else {
+            return Ok(None);
+        };
+        let bits = n as u128 * first.samples() as u128 * u128::from(first.bitrate) * 1000;
+        let Ok(exact) = u64::try_from(bits / (8 * u128::from(first.sample_rate))) else {
+            return Ok(None);
+        };
+        let plain = first.length() as u64 - u64::from(first.padding);
+        let n = n as u64;
+        'places: for place in [exact, exact + 1, n * plain, n * (plain + 1)] {
+            let mut next = at + place;
+            for confirmed in 0..3 {
+                if confirmed > 0 && next >= self.end {
+                    break;
+                }
+                match self.header(next, Some(&first))? {
+                    Some(h) if h.bitrate == first.bitrate => next += h.length() as u64,
+                    _ => continue 'places,
+                }
+            }
+            return Ok(Some(at + place));
+        }
+        Ok(None)
+    }
+
+    /// Whether the last frame ends where the bitrate puts it, and the frame halfway is where it puts that: a stream
+    /// of varying bitrate that holds both is not likely.
+    fn constant(&mut self) -> Result<bool> {
+        if let Some(constant) = self.constant {
+            return Ok(constant);
+        }
+        let at = self.frames[0];
+        let mut constant = false;
+        if let Some(first) = self.header(at, None)? {
+            let per_frame = first.samples() as u64 * u64::from(first.bitrate) * 1000;
+            let frames = (self.end - at) * 8 * u64::from(first.sample_rate) / per_frame.max(1);
+            for last in [frames.saturating_sub(1), frames] {
+                let last = usize::try_from(last).unwrap_or(usize::MAX);
+                if let Some(place) = self.placed(last)? {
+                    let length = self.header(place, None)?.map_or(0, |h| h.length() as u64);
+                    if place + length == self.end && self.placed(last / 2)?.is_some() {
+                        constant = true;
+                        break;
+                    }
+                }
+            }
+        }
+        self.constant = Some(constant);
+        Ok(constant)
     }
 
     /// Reads the frame numbered `n` into `self.frame`; false past the last one.
     fn frame(&mut self, n: usize) -> Result<bool> {
-        if !self.locate(n)? {
+        let Some(at) = self.offset(n)? else {
             return Ok(false);
-        }
-        let at = self.frames[n];
+        };
         let h = self.header(at, None)?.ok_or(Error::Io)?;
         self.load(at, h.length())?;
         Ok(true)
+    }
+
+    /// Cuts the padding off frame `n`, just decoded into `pending`, when no frame follows the counted ones.
+    fn cut(&mut self, n: usize) -> Result<()> {
+        let Some((count, end, exact)) = self.padded else {
+            return Ok(());
+        };
+        let per_frame = self.samples_per_frame() as u64;
+        let first = n as u64 * per_frame;
+        if first + per_frame <= end {
+            return Ok(());
+        }
+        if !exact {
+            if self.offset(count)?.is_some() {
+                self.padded = None;
+                return Ok(());
+            }
+            self.padded = Some((count, end, true));
+        }
+        let keep = end.saturating_sub(first) as usize * self.info.channels as usize;
+        self.pending.truncate(keep);
+        Ok(())
     }
 
     fn samples_per_frame(&self) -> usize {
@@ -189,29 +334,42 @@ impl Stream for Mp3 {
     }
 
     fn read_float(&mut self, out: &mut [f32]) -> Result<usize> {
-        if self.taken == self.pending.len() {
-            self.pending.clear();
-            self.taken = 0;
-            if !self.frame(self.next)? {
-                return Ok(0);
-            }
-            self.next += 1;
-            let result = self.decoder.decode(&self.frame, &mut self.pending);
-            if result.is_err() {
+        let mut filled = 0;
+        while filled < out.len() {
+            if self.taken == self.pending.len() {
                 self.pending.clear();
+                self.taken = 0;
+                // What is filled goes first; a frame that fails fails again, before it touches the decoder.
+                match self.frame(self.next) {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(error) if filled == 0 => return Err(error),
+                    Err(_) => break,
+                }
+                if let Err(error) = self.decoder.decode(&self.frame, &mut self.pending) {
+                    self.pending.clear();
+                    if filled == 0 {
+                        self.next += 1;
+                        return Err(error);
+                    }
+                    break;
+                }
+                self.cut(self.next)?;
+                self.next += 1;
             }
-            result?;
+            let count = (self.pending.len() - self.taken).min(out.len() - filled);
+            out[filled..filled + count]
+                .copy_from_slice(&self.pending[self.taken..self.taken + count]);
+            self.taken += count;
+            filled += count;
         }
-        let count = (self.pending.len() - self.taken).min(out.len());
-        out[..count].copy_from_slice(&self.pending[self.taken..self.taken + count]);
-        self.taken += count;
-        Ok(count / self.info.channels as usize)
+        Ok(filled / self.info.channels as usize)
     }
 
     fn seek(&mut self, frame: u64) -> Result<()> {
         let per_frame = self.samples_per_frame() as u64;
         let target = usize::try_from(frame / per_frame).map_err(|_| Error::PastEnd)?;
-        if !self.locate(target)? {
+        if self.offset(target)?.is_none() {
             return Err(Error::PastEnd);
         }
         // The overlap and the synthesis filter hold two granules; the reservoir reaches back up to 511 bytes.
@@ -225,8 +383,9 @@ impl Stream for Mp3 {
         let mut primed = 0;
         while prime_from > 0 && primed < RESERVOIR {
             prime_from -= 1;
-            primed += (self.frames[prime_from + 1] - self.frames[prime_from]) as usize
-                - self.first.static_bytes();
+            let from = self.offset(prime_from)?.ok_or(Error::Io)?;
+            let to = self.offset(prime_from + 1)?.ok_or(Error::Io)?;
+            primed += (to - from) as usize - self.first.static_bytes();
         }
         self.decoder.reset();
         for n in prime_from..decode_from {
@@ -248,6 +407,7 @@ impl Stream for Mp3 {
             self.frame(target)?;
             self.next += 1;
             self.decoder.decode(&self.frame, &mut self.pending)?;
+            self.cut(target)?;
             self.taken = skip.min(self.pending.len());
         }
         Ok(())
@@ -300,11 +460,15 @@ fn lengths(frame: &[u8], h: &Header) -> Option<Lengths> {
             at += size;
         }
     }
-    // The LAME tag: a 9-byte encoder name, then 12 bits of delay and 12 of padding 21 bytes in.
+    // The LAME tag: a 9-byte encoder name, then 12 bits of delay and 12 of padding 21 bytes in, and 34 bytes in
+    // the CRC-16 of the frame before it, which other encoders' tags carry too.
     let trim = frame
-        .get(at..at + 24)
+        .get(at..at + 36)
         .filter(|lame| {
-            lame.starts_with(b"LAME") || lame.starts_with(b"Lavc") || lame.starts_with(b"Lavf")
+            lame[..4].eq_ignore_ascii_case(b"LAME")
+                || lame.starts_with(b"Lavc")
+                || lame.starts_with(b"Lavf")
+                || crc16(&frame[..at + 34]) == u16::from_be_bytes([lame[34], lame[35]])
         })
         .map(|lame| {
             let bits = u32::from_be_bytes([0, lame[21], lame[22], lame[23]]);
@@ -314,6 +478,14 @@ fn lengths(frame: &[u8], h: &Header) -> Option<Lengths> {
         frames,
         bytes,
         trim,
+    })
+}
+
+fn crc16(bytes: &[u8]) -> u16 {
+    bytes.iter().fold(0, |crc, &byte| {
+        (0..8).fold(crc ^ u16::from(byte), |crc, _| {
+            (crc >> 1) ^ if crc & 1 != 0 { 0xA001 } else { 0 }
+        })
     })
 }
 

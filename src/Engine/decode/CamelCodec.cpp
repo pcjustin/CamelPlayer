@@ -90,8 +90,12 @@ public:
         info_.totalFrames = found.total_frames == UINT64_MAX ? 0 : found.total_frames;
         info_.channelMask = found.channel_mask;
         if (found.has_md5) info_.md5 = std::to_array(found.md5);
-        // An MP3 without a Xing, Info or VBRI header is measured as it plays.
-        if (!info_.totalFrames && format == AudioFormat::Mp3) estimate_ = headerlessSamples(path);
+        // An MP3 whose length is not exact is measured as it plays: estimated until then by its Xing table, read with its
+        // start, else from windows read across it.
+        if (!info_.totalFrames && format == AudioFormat::Mp3) {
+            const auto xing = xingToc(path);
+            estimate_ = xing ? uint64_t(xing->frames) * (info_.sampleRate >= 32000 ? 1152 : 576) : headerlessSamples(path);
+        }
     }
 
     const SourceInfo& info() const override { return info_; }

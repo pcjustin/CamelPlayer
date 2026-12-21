@@ -12,11 +12,25 @@ mod tables;
 mod tests;
 
 use crate::{Error, Result};
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use std::sync::OnceLock;
 use tables::*;
 
 pub use stream::open;
+
+/// a × b + c, fused where every target of the architecture fuses it; x86-64's baseline lacks FMA.
+#[cfg(target_arch = "aarch64")]
+macro_rules! fma {
+    ($a:expr, $b:expr, $c:expr) => {
+        $a.mul_add($b, $c)
+    };
+}
+#[cfg(not(target_arch = "aarch64"))]
+macro_rules! fma {
+    ($a:expr, $b:expr, $c:expr) => {
+        $a * $b + $c
+    };
+}
 
 const DAMAGED: Error = Error::Corrupt(c"the MP3 frame is damaged");
 
@@ -134,16 +148,23 @@ struct Bits<'a> {
 
 impl Bits<'_> {
     fn peek(&self, count: u32) -> u32 {
+        (self.window() >> (64 - count)) as u32
+    }
+
+    /// The next 64 bits, of which at least 57 are the stream's.
+    #[inline]
+    fn window(&self) -> u64 {
         let byte = self.at / 8;
-        if let Some(word) = self.bytes.get(byte..byte + 8) {
-            let word = u64::from_be_bytes(word.try_into().unwrap_or_default());
-            return ((word << (self.at % 8)) >> (64 - count)) as u32;
-        }
-        let mut word = [0u8; 8];
-        let rest = self.bytes.get(byte..).unwrap_or_default();
-        let have = rest.len().min(8);
-        word[..have].copy_from_slice(&rest[..have]);
-        ((u64::from_be_bytes(word) << (self.at % 8)) >> (64 - count)) as u32
+        let word = match self.bytes.get(byte..byte + 8) {
+            Some(word) => u64::from_be_bytes(word.try_into().unwrap_or_default()),
+            None => {
+                let mut word = [0u8; 8];
+                let rest = self.bytes.get(byte..).unwrap_or_default();
+                word[..rest.len().min(8)].copy_from_slice(&rest[..rest.len().min(8)]);
+                u64::from_be_bytes(word)
+            }
+        };
+        word << (self.at % 8)
     }
 
     fn take(&mut self, count: u32) -> u32 {
@@ -156,79 +177,191 @@ impl Bits<'_> {
     }
 }
 
-const FIRST_BITS: u32 = 10;
-
-/// A code book by a table of its next FIRST_BITS bits, the longer codes by a search: (value, length).
-struct Book {
-    first: Vec<(u16, u8)>,
-    long: Vec<(u32, u8, u16)>,
+/// The bits ahead kept in a register: after `refill`, at least 56 of them.
+struct Cache<'a> {
+    bytes: &'a [u8],
+    bits: u64,
+    count: u32,
+    next: usize,
 }
 
-impl Book {
-    fn new(codes: impl Iterator<Item = (u16, u8, u32)>) -> Self {
-        let mut first = vec![(0, 0); 1 << FIRST_BITS];
-        let mut long = Vec::new();
-        for (value, length, code) in codes {
-            if u32::from(length) <= FIRST_BITS {
-                let shift = FIRST_BITS - u32::from(length);
-                let from = (code as usize) << shift;
-                first[from..from + (1 << shift)].fill((value, length));
-            } else {
-                long.push((code, length, value));
+impl<'a> Cache<'a> {
+    fn new(b: &Bits<'a>) -> Self {
+        let mut cache = Self {
+            bytes: b.bytes,
+            bits: 0,
+            count: 0,
+            next: b.at / 8,
+        };
+        cache.refill();
+        cache.consume((b.at % 8) as u32);
+        cache
+    }
+
+    /// Tops the register up with whole bytes, without a branch.
+    #[inline]
+    fn refill(&mut self) {
+        let word = match self.bytes.get(self.next..self.next + 8) {
+            Some(word) => u64::from_be_bytes(word.try_into().unwrap_or_default()),
+            None => Bits {
+                bytes: self.bytes,
+                at: self.next * 8,
             }
-        }
-        Self { first, long }
+            .window(),
+        };
+        self.bits |= word >> self.count;
+        self.next += ((63 - self.count) >> 3) as usize;
+        self.count |= 56;
     }
 
     #[inline]
-    fn decode(&self, b: &mut Bits) -> Result<u16> {
-        let (value, length) = self.first[b.peek(FIRST_BITS) as usize];
-        if length != 0 {
-            b.at += usize::from(length);
-            return Ok(value);
+    fn consume(&mut self, count: u32) {
+        self.bits <<= count;
+        self.count -= count;
+    }
+
+    fn position(&self) -> usize {
+        self.next * 8 - self.count as usize
+    }
+}
+
+const FIRST_BITS: u32 = 10;
+
+/// A code book by a table of its next FIRST_BITS bits, the longer codes by a search; built as the program compiles.
+#[derive(Clone, Copy)]
+struct Book {
+    /// (x << 4 | y, code length), or a length of 0 for a longer code.
+    first: [(u8, u8); 1 << FIRST_BITS],
+    /// The pair with its signs and the bits it takes, when the next FIRST_BITS bits hold them and no escape; else 0
+    /// bits.
+    whole: [([i8; 2], u8); 1 << FIRST_BITS],
+    /// (code, length, value) of the longer codes.
+    long: [(u32, u8, u8); 256],
+    longs: usize,
+}
+
+impl Book {
+    const fn new(codes: Pairs) -> Self {
+        let mut book = Self {
+            first: [(0, 0); 1 << FIRST_BITS],
+            whole: [([0; 2], 0); 1 << FIRST_BITS],
+            long: [(0, 0, 0); 256],
+            longs: 0,
+        };
+        let mut n = 0;
+        while n < codes.len() {
+            let (x, y, length, code) = codes[n];
+            if length as u32 <= FIRST_BITS {
+                let shift = FIRST_BITS - length as u32;
+                let mut k = 0;
+                while k < 1 << shift {
+                    book.first[((code as usize) << shift) + k] = (x << 4 | y, length);
+                    k += 1;
+                }
+            } else {
+                book.long[book.longs] = (code, length, x << 4 | y);
+                book.longs += 1;
+            }
+            n += 1;
         }
-        let ahead = b.peek(24);
-        for &(code, length, value) in &self.long {
+        let mut w = 0;
+        while w < 1 << FIRST_BITS {
+            let (v, length) = book.first[w];
+            let (x, y) = (v >> 4, v & 15);
+            let window = (w as u64) << (64 - FIRST_BITS);
+            let mut used = length as u32;
+            let mut pair = [0i8; 2];
+            let mut k = 0;
+            while k < 2 {
+                let v = if k == 0 { x } else { y } as i8;
+                if v != 0 {
+                    pair[k] = if window << used >> 63 == 1 { -v } else { v };
+                    used += 1;
+                }
+                k += 1;
+            }
+            if length != 0 && x != 15 && y != 15 && used <= FIRST_BITS {
+                book.whole[w] = (pair, used as u8);
+            }
+            w += 1;
+        }
+        book
+    }
+
+    /// The value whose code starts `window`, and the code's length.
+    #[inline]
+    fn lookup(&self, window: u64) -> Result<(u8, u32)> {
+        let (value, length) = self.first[(window >> (64 - FIRST_BITS)) as usize];
+        if length != 0 {
+            return Ok((value, u32::from(length)));
+        }
+        let ahead = (window >> 40) as u32;
+        for &(code, length, value) in &self.long[..self.longs] {
             if ahead >> (24 - u32::from(length)) == code {
-                b.at += usize::from(length);
-                return Ok(value);
+                return Ok((value, u32::from(length)));
             }
         }
         Err(DAMAGED)
     }
 }
 
-struct Books {
-    pairs: Vec<Option<Book>>,
-    quads: [Book; 2],
+/// The big_values tables with codes; 16 to 23 and 24 to 31 share theirs, differing in linbits alone.
+const BOOK_TABLES: [usize; 15] = [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 24];
+
+static BOOKS: [Book; 15] = {
+    let mut books = [Book::new(&[]); 15];
+    let mut n = 0;
+    while n < 15 {
+        books[n] = Book::new(BIG_VALUES[BOOK_TABLES[n]].0);
+        n += 1;
+    }
+    books
+};
+
+/// The book of big_values table `table`, if it has codes.
+fn pair_book(table: usize) -> Option<&'static Book> {
+    let n = match table {
+        16..24 => 13,
+        24.. => 14,
+        _ => BOOK_TABLES.iter().position(|&t| t == table)?,
+    };
+    BOOKS.get(n)
 }
 
-fn books() -> &'static Books {
-    static BOOKS: OnceLock<Books> = OnceLock::new();
-    BOOKS.get_or_init(|| Books {
-        pairs: BIG_VALUES
-            .iter()
-            .map(|&(pairs, _)| {
-                (!pairs.is_empty()).then(|| {
-                    Book::new(pairs.iter().map(|&(x, y, length, code)| {
-                        (u16::from(x) << 4 | u16::from(y), length, code)
-                    }))
-                })
-            })
-            .collect(),
-        quads: [&QUADS_A, &QUADS_B].map(|q| {
-            Book::new(
-                q.iter()
-                    .map(|&(v, length, code)| (u16::from(v), length, code)),
-            )
-        }),
-    })
+/// The count1 books by their next 10 bits, which hold a code and its signs: the quad and the bits it takes.
+static QUADS: [[([i8; 4], u8); 1024]; 2] = [quads(&QUADS_A), quads(&QUADS_B)];
+
+const fn quads(codes: &[(u8, u8, u32); 16]) -> [([i8; 4], u8); 1024] {
+    let mut out = [([0; 4], 0); 1024];
+    let mut n = 0;
+    while n < 16 {
+        let (v, length, code) = codes[n];
+        let shift = 10 - length as u32;
+        let mut k = 0;
+        while k < 1 << shift {
+            let window = ((((code as usize) << shift) + k) as u64) << 54;
+            let mut used = length as u32;
+            let mut quad = [0i8; 4];
+            let mut q = 0;
+            while q < 4 {
+                if v >> (3 - q) & 1 == 1 {
+                    quad[q] = if window << used >> 63 == 1 { -1 } else { 1 };
+                    used += 1;
+                }
+                q += 1;
+            }
+            out[((code as usize) << shift) + k] = (quad, used as u8);
+            k += 1;
+        }
+        n += 1;
+    }
+    out
 }
 
-/// |i|^(4/3) for every value a pair can code.
-fn power43() -> &'static [f64] {
-    static TABLE: OnceLock<Vec<f64>> = OnceLock::new();
-    TABLE.get_or_init(|| (0..8207).map(|i| f64::from(i).powf(4.0 / 3.0)).collect())
+/// i^(4/3) for the values a code gives without an escape, and somewhat beyond.
+fn power43() -> &'static [f64; 256] {
+    static TABLE: OnceLock<[f64; 256]> = OnceLock::new();
+    TABLE.get_or_init(|| std::array::from_fn(|i| (i as f64).powf(4.0 / 3.0)))
 }
 
 #[derive(Default, Clone, Copy)]
@@ -479,6 +612,28 @@ fn scales_mpeg2(b: &mut Bits, g: &Granule, intensity_channel: bool) -> (Scales, 
 }
 
 /// The Huffman-coded values of a granule/channel up to `end`; returns the lines after the last one coded.
+/// The pair whose code starts `window`, escapes and signs read, and the bits it takes.
+#[inline(always)]
+fn pair(book: &Book, window: u64, linbits: u32) -> Result<([i32; 2], u32)> {
+    let (pair, used) = book.whole[(window >> (64 - FIRST_BITS)) as usize];
+    if used != 0 {
+        return Ok((pair.map(i32::from), u32::from(used)));
+    }
+    let (v, mut used) = book.lookup(window)?;
+    let mut pair = [i32::from(v >> 4), i32::from(v & 15)];
+    for v in &mut pair {
+        if *v == 15 && linbits > 0 {
+            *v += (window << used >> (64 - linbits)) as i32;
+            used += linbits;
+        }
+        let coded = u32::from(*v != 0);
+        let negative = (window << used >> 63) as i32 & coded as i32;
+        *v = (*v ^ -negative) + negative;
+        used += coded;
+    }
+    Ok((pair, used))
+}
+
 fn huffman(
     b: &mut Bits,
     g: &Granule,
@@ -486,7 +641,6 @@ fn huffman(
     rate_index: usize,
     is: &mut [i32; 576],
 ) -> Result<usize> {
-    let books = books();
     let long = &LONG_BANDS[rate_index];
     let big = g.big_values * 2;
     let (region1, region2) = if g.short() && !g.mixed {
@@ -499,60 +653,64 @@ fn huffman(
         (r1, r2)
     };
     let mut i = 0;
+    let mut cache = Cache::new(b);
     for (region, stop) in [(0, region1), (1, region2), (2, big)] {
         let stop = stop.min(big);
         let table = g.table_select[region];
         let linbits = BIG_VALUES[table].1;
-        let book = match &books.pairs[table] {
+        let book = match pair_book(table) {
             None if table == 0 => {
-                i = i.max(stop);
+                if stop > i {
+                    is[i..stop].fill(0);
+                    i = stop;
+                }
                 continue;
             }
             None => return Err(DAMAGED),
             Some(book) => book,
         };
-        while i < stop {
-            let v = book.decode(b)?;
-            // Escapes and signs, at most 2 × 14 bits, from one read.
-            let bits = b.peek(32);
-            let mut used = 0;
-            for (n, v) in [i32::from(v >> 4), i32::from(v & 15)]
-                .into_iter()
-                .enumerate()
-            {
-                let mut v = v;
-                if v == 15 && linbits > 0 {
-                    v += (bits << used >> (32 - linbits)) as i32;
-                    used += linbits;
+        while i < stop && linbits == 0 {
+            // Two codes of up to 19 bits and their signs: within one refill.
+            cache.refill();
+            for _ in 0..2 {
+                let (pair, used) = pair(book, cache.bits, 0)?;
+                is[i..i + 2].copy_from_slice(&pair);
+                cache.consume(used);
+                i += 2;
+                if i >= stop {
+                    break;
                 }
-                let coded = u32::from(v != 0);
-                let negative = (bits << used >> 31) as i32 & coded as i32;
-                is[i + n] = (v ^ -negative) + negative;
-                used += coded;
             }
-            b.at += used as usize;
+        }
+        while i < stop {
+            // A code of up to 19 bits, then escapes and signs of up to 2 × 14: within one refill.
+            cache.refill();
+            let (pair, used) = pair(book, cache.bits, linbits)?;
+            is[i..i + 2].copy_from_slice(&pair);
+            cache.consume(used);
             i += 2;
         }
     }
-    let book = &books.quads[g.count1_table];
-    while b.at < end && i + 4 <= 576 {
-        let v = book.decode(b)?;
-        let bits = b.peek(4);
-        let mut used = 0;
-        let mut quad = [0i32; 4];
-        for (n, q) in quad.iter_mut().enumerate() {
-            let coded = u32::from(v >> (3 - n) & 1);
-            *q = coded as i32 * (1 - 2 * (bits << used >> 3 & 1) as i32);
-            used += coded as usize;
+    let quads = &QUADS[g.count1_table];
+    'quads: while cache.position() < end && i + 4 <= 576 {
+        // Five quads of up to 10 bits: within one refill.
+        cache.refill();
+        for _ in 0..5 {
+            let (quad, used) = quads[(cache.bits >> 54) as usize];
+            cache.consume(u32::from(used));
+            if cache.position() > end {
+                break 'quads;
+            }
+            for (is, q) in is[i..i + 4].iter_mut().zip(quad) {
+                *is = i32::from(q);
+            }
+            i += 4;
+            if cache.position() == end || i + 4 > 576 {
+                break;
+            }
         }
-        b.at += used;
-        if b.at > end {
-            break;
-        }
-        is[i..i + 4].copy_from_slice(&quad);
-        i += 4;
     }
-    if b.at > end && i <= big {
+    if cache.position() > end && i <= big {
         return Err(DAMAGED);
     }
     b.at = end;
@@ -567,33 +725,35 @@ enum Band {
 }
 
 /// The bands of a granule in the order of its lines before reordering, with their lines.
-fn bands(g: &Granule, rate_index: usize) -> Vec<(Band, usize, usize)> {
+fn bands(g: &Granule, rate_index: usize) -> impl Iterator<Item = (Band, usize, usize)> {
     let long = &LONG_BANDS[rate_index];
     let short = &SHORT_BANDS[rate_index];
-    let mut out = Vec::with_capacity(39);
     let (long_bands, first_short) = match (g.short(), g.mixed) {
         (false, _) => (22, 13),
         (true, false) => (0, 0),
         (true, true) => (if rate_index < 3 { 8 } else { 6 }, 3),
     };
-    for sfb in 0..long_bands {
-        out.push((
+    let longs = (0..long_bands).map(|sfb| {
+        (
             Band::Long(sfb),
             usize::from(long[sfb]),
             usize::from(long[sfb + 1]),
-        ));
-    }
-    for sfb in first_short..13 {
+        )
+    });
+    let shorts = (first_short..13).flat_map(|sfb| {
         let (start, width) = (
             usize::from(short[sfb]),
             usize::from(short[sfb + 1] - short[sfb]),
         );
-        for w in 0..3 {
-            let from = 3 * start + w * width;
-            out.push((Band::Short(sfb, w), from, from + width));
-        }
-    }
-    out
+        (0..3).map(move |w| {
+            (
+                Band::Short(sfb, w),
+                3 * start + w * width,
+                3 * start + (w + 1) * width,
+            )
+        })
+    });
+    longs.chain(shorts)
 }
 
 fn requantize(
@@ -602,11 +762,16 @@ fn requantize(
     preflag: bool,
     rate_index: usize,
     is: &[i32; 576],
+    coded: usize,
     xr: &mut [f64; 576],
 ) {
     let pow43 = power43();
-    let multiplier = if g.scalefac_scale { 1.0 } else { 0.5 };
+    // Gains in quarter powers of two: 2^(q/4).
+    let step = if g.scalefac_scale { 4 } else { 2 };
     for (band, start, end) in bands(g, rate_index) {
+        if start >= coded {
+            break;
+        }
         let exponent = match band {
             Band::Long(sfb) => {
                 let pre = if preflag && sfb < 22 {
@@ -614,20 +779,31 @@ fn requantize(
                 } else {
                     0
                 };
-                0.25 * f64::from(g.global_gain - 210) - multiplier * f64::from(s.long[sfb] + pre)
+                g.global_gain - 210 - step * (s.long[sfb] + pre)
             }
             Band::Short(sfb, w) => {
-                0.25 * f64::from(g.global_gain - 210 - 8 * g.subblock_gain[w])
-                    - multiplier * f64::from(s.short[sfb][w])
+                g.global_gain - 210 - 8 * g.subblock_gain[w] - step * s.short[sfb][w]
             }
         };
-        let gain = exponent.exp2();
-        for i in start..end {
+        const QUARTERS: [f64; 4] = [
+            1.0,
+            1.189_207_115_002_721,
+            std::f64::consts::SQRT_2,
+            1.681_792_830_507_429,
+        ];
+        let gain = QUARTERS[(exponent & 3) as usize]
+            * f64::from_bits(((1023 + (exponent >> 2)) as u64) << 52);
+        for i in start..end.min(coded) {
             let v = is[i];
-            let magnitude = pow43[v.unsigned_abs().min(8206) as usize] * gain;
+            let v_abs = v.unsigned_abs().min(8206);
+            let magnitude = match pow43.get(v_abs as usize) {
+                Some(&power) => power,
+                None => f64::from(v_abs).powf(4.0 / 3.0),
+            } * gain;
             xr[i] = if v < 0 { -magnitude } else { magnitude };
         }
     }
+    xr[coded..].fill(0.0);
 }
 
 /// Intensity stereo's (left, right) factors for a band's position, `None` where the position is illegal.
@@ -659,13 +835,28 @@ fn intensity(h: &Header, position: i32, max: i32, intensity_scale: bool) -> Opti
 fn stereo(h: &Header, g: &Granule, right: &Scales, xr: &mut [[f64; 576]; 2]) {
     let ms = h.mode_extension & 2 != 0;
     let intensity_on = h.mode_extension & 1 != 0;
+    if !intensity_on {
+        if ms {
+            let [left, right] = xr;
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                (*l, *r) = ((*l + *r) * FRAC_1_SQRT_2, (*l - *r) * FRAC_1_SQRT_2);
+            }
+        }
+        return;
+    }
     let mut coded = [false; 576];
-    if intensity_on {
-        let all = bands(g, h.rate_index);
+    {
+        let mut all = [(Band::Long(0), 0, 0); 39];
+        let mut count = 0;
+        for (slot, band) in all.iter_mut().zip(bands(g, h.rate_index)) {
+            *slot = band;
+            count += 1;
+        }
+        let all = &all[..count];
         let nonzero = |b: &(Band, usize, usize)| xr[1][b.1..b.2].iter().any(|&v| v != 0.0);
         // A band is intensity coded above the last band of its window, or of the long part, that has a value.
         let mut above = [true; 4]; // the long part, then each window
-        let mut is_band = vec![false; all.len()];
+        let mut is_band = [false; 39];
         for (n, band) in all.iter().enumerate().rev() {
             let slot = match band.0 {
                 Band::Long(_) => 0,
@@ -707,8 +898,8 @@ fn stereo(h: &Header, g: &Granule, right: &Scales, xr: &mut [[f64; 576]; 2]) {
         for i in 0..576 {
             if !coded[i] {
                 let (m, s) = (xr[0][i], xr[1][i]);
-                xr[0][i] = (m + s) * std::f64::consts::FRAC_1_SQRT_2;
-                xr[1][i] = (m - s) * std::f64::consts::FRAC_1_SQRT_2;
+                xr[0][i] = (m + s) * FRAC_1_SQRT_2;
+                xr[1][i] = (m - s) * FRAC_1_SQRT_2;
             }
         }
     }
@@ -758,6 +949,7 @@ fn spectrum(
     b: &mut Bits,
     scales: &mut [[Scales; 2]; 2],
     xr: &mut [[f64; 576]; 2],
+    is: &mut [i32; 576],
 ) -> Result<()> {
     for ch in 0..h.channels() {
         let g = &side.granules[gr][ch];
@@ -778,9 +970,8 @@ fn spectrum(
             return Err(DAMAGED);
         }
         scales[gr][ch] = s;
-        let mut is = [0i32; 576];
-        huffman(b, g, end, h.rate_index, &mut is)?;
-        requantize(g, &s, preflag, h.rate_index, &is, &mut xr[ch]);
+        let coded = huffman(b, g, end, h.rate_index, is)?;
+        requantize(g, &s, preflag, h.rate_index, is, coded, &mut xr[ch]);
     }
     if h.channels() == 2 && h.mode == 1 {
         let (left, right) = (&side.granules[gr][0], &side.granules[gr][1]);
@@ -793,45 +984,42 @@ fn spectrum(
 }
 
 struct Transforms {
-    long: [[f64; 18]; 36],
     short: [[f64; 6]; 12],
     windows: [[f64; 36]; 4],
     short_window: [f64; 12],
-    matrix: [[f64; 32]; 64],
-    /// cos(π/72 (2n+1)(2k+1)) by k, then n.
-    dct4: [[f64; 18]; 18],
-    /// 1 / (2 cos((2k+1)π/2N)) for N = 32, 16, 8, 4, 2, one after another.
-    lee: [f64; 62],
+    /// The fast transforms' tables, in 32-bit float: the windows,
+    windows32: [[f32; 36]; 4],
+    /// cos(π/72 (2n+1)(2k+1)) by k, then n,
+    dct4: [[f32; 20]; 18],
+    /// 1 / (2 cos((2k+1)π/2N)) for N = 32, 16, 8, 4, 2, one after another,
+    lee: [f32; 62],
+    /// and the synthesis window.
+    synthesis: [f32; 512],
 }
 
 fn transforms() -> &'static Transforms {
     static T: OnceLock<Transforms> = OnceLock::new();
     T.get_or_init(|| {
         let mut t = Transforms {
-            long: [[0.0; 18]; 36],
             short: [[0.0; 6]; 12],
             windows: [[0.0; 36]; 4],
             short_window: [0.0; 12],
-            matrix: [[0.0; 32]; 64],
-            dct4: [[0.0; 18]; 18],
+            windows32: [[0.0; 36]; 4],
+            dct4: [[0.0; 20]; 18],
             lee: [0.0; 62],
+            synthesis: SYNTHESIS_WINDOW.map(|v| v as f32),
         };
         for (k, row) in t.dct4.iter_mut().enumerate() {
-            for (n, c) in row.iter_mut().enumerate() {
-                *c = (PI / 72.0 * (2 * n + 1) as f64 * (2 * k + 1) as f64).cos();
+            for (n, c) in row[..18].iter_mut().enumerate() {
+                *c = (PI / 72.0 * (2 * n + 1) as f64 * (2 * k + 1) as f64).cos() as f32;
             }
         }
         let mut at = 0;
         for n in [32, 16, 8, 4, 2] {
             for k in 0..n / 2 {
-                t.lee[at + k] = 0.5 / (PI * (2 * k + 1) as f64 / (2 * n) as f64).cos();
+                t.lee[at + k] = (0.5 / (PI * (2 * k + 1) as f64 / (2 * n) as f64).cos()) as f32;
             }
             at += n / 2;
-        }
-        for (i, row) in t.long.iter_mut().enumerate() {
-            for (k, c) in row.iter_mut().enumerate() {
-                *c = (PI / 72.0 * (2 * i + 1 + 18) as f64 * (2 * k + 1) as f64).cos();
-            }
         }
         for (i, row) in t.short.iter_mut().enumerate() {
             for (k, c) in row.iter_mut().enumerate() {
@@ -858,6 +1046,232 @@ fn transforms() -> &'static Transforms {
         for (i, w) in t.short_window.iter_mut().enumerate() {
             *w = short(i);
         }
+        t.windows32 = t.windows.map(|w| w.map(|v| v as f32));
+        t
+    })
+}
+
+/// A subband's 18 samples of a granule, oldest first.
+type Slots = [f32; 18];
+
+/// X_n = Σ x_k cos(π n (2k+1) / 2N) for each of the 18 time slots at once, by B. G. Lee's halving into two DCTs of
+/// N/2; `lee` holds its factors for N and then for every half.
+#[inline(always)]
+fn dct2<const N: usize, const H: usize>(
+    x: &mut [Slots; N],
+    lee: &[f32],
+    half: fn(&mut [Slots; H], &[f32]),
+) {
+    let mut even: [Slots; H] =
+        std::array::from_fn(|k| std::array::from_fn(|t| x[k][t] + x[N - 1 - k][t]));
+    let mut odd: [Slots; H] =
+        std::array::from_fn(|k| std::array::from_fn(|t| (x[k][t] - x[N - 1 - k][t]) * lee[k]));
+    half(&mut even, &lee[H..]);
+    half(&mut odd, &lee[H..]);
+    for m in 0..H {
+        x[2 * m] = even[m];
+        for t in 0..18 {
+            x[2 * m + 1][t] = odd[m][t] + if m + 1 < H { odd[m + 1][t] } else { 0.0 };
+        }
+    }
+}
+
+fn dct2_4(x: &mut [Slots; 4], lee: &[f32]) {
+    // Lee's halving written out: the 2-point DCTs of the sums and of the weighted differences.
+    for t in 0..18 {
+        let (even0, even1) = (x[0][t] + x[3][t], x[1][t] + x[2][t]);
+        let (odd0, odd1) = ((x[0][t] - x[3][t]) * lee[0], (x[1][t] - x[2][t]) * lee[1]);
+        let last = (odd0 - odd1) * lee[2];
+        x[0][t] = even0 + even1;
+        x[1][t] = odd0 + odd1 + last;
+        x[2][t] = (even0 - even1) * lee[2];
+        x[3][t] = last;
+    }
+}
+fn dct2_8(x: &mut [Slots; 8], lee: &[f32]) {
+    dct2(x, lee, dct2_4);
+}
+fn dct2_16(x: &mut [Slots; 16], lee: &[f32]) {
+    dct2(x, lee, dct2_8);
+}
+fn dct2_32(x: &mut [Slots; 32], lee: &[f32]) {
+    dct2(x, lee, dct2_16);
+}
+
+/// How many of a granule's subbands are long blocks.
+fn long_subbands(g: &Granule, rate_index: usize) -> usize {
+    match (g.short(), g.mixed) {
+        (false, _) => 32,
+        (true, false) => 0,
+        (true, true) => {
+            usize::from(LONG_BANDS[rate_index][if rate_index < 3 { 8 } else { 6 }]) / 18
+        }
+    }
+}
+
+/// The three short IMDCTs of a subband, windowed and overlapped within its 36 samples.
+fn short_imdct(x: &[f64], y: &mut [f64; 36]) {
+    let t = transforms();
+    for w in 0..3 {
+        for i in 0..12 {
+            let sum: f64 = (0..6).map(|k| x[3 * k + w] * t.short[i][k]).sum();
+            y[6 + 6 * w + i] += sum * t.short_window[i];
+        }
+    }
+}
+
+/// One channel's state from granule to granule: the fast transforms', in 32-bit float, or the reference decode's.
+#[derive(Clone)]
+struct Channel {
+    overlap: [Slots; 32],
+    /// V as a ring: V_n is `v[(at + n) % 1024]`.
+    v: [f32; 1024],
+    at: usize,
+    reference: Option<Box<Reference>>,
+}
+
+impl Default for Channel {
+    fn default() -> Self {
+        Self {
+            overlap: [[0.0; 18]; 32],
+            v: [0.0; 1024],
+            at: 0,
+            reference: None,
+        }
+    }
+}
+
+impl Channel {
+    /// A granule's 18 × 32 samples from its spectrum.
+    fn granule(
+        &mut self,
+        g: &Granule,
+        rate_index: usize,
+        xr: &[f64; 576],
+        out: &mut [[f32; 32]; 18],
+    ) {
+        if let Some(reference) = &mut self.reference {
+            reference.granule(g, rate_index, xr, out);
+            return;
+        }
+        let mut subbands = self.imdct(g, rate_index, xr);
+        *out = self.synthesize(&mut subbands);
+    }
+
+    /// The IMDCT, windowing and overlap of one granule; `out` gets 18 samples of each subband.
+    fn imdct(&mut self, g: &Granule, rate_index: usize, xr: &[f64; 576]) -> [Slots; 32] {
+        let t = transforms();
+        let long_subbands = long_subbands(g, rate_index);
+        let coded = xr.iter().rposition(|&v| v != 0.0).map_or(0, |n| n / 18 + 1);
+        // The 36-point IMDCT is an 18-point DCT-IV, Z, read from its 9th value on with its symmetries; four subbands
+        // at a time share the reads of its matrix, whose rows are padded to whole vectors.
+        let mut zs = [[0.0f32; 20]; 32];
+        for sb in (0..long_subbands.min(coded)).step_by(4) {
+            let x = &xr[18 * sb..][..72];
+            let z: &mut [[f32; 20]; 4] = (&mut zs[sb..sb + 4])
+                .try_into()
+                .unwrap_or_else(|_| unreachable!());
+            for (k, row) in t.dct4.iter().enumerate() {
+                for (s, z) in z.iter_mut().enumerate() {
+                    let x = x[18 * s + k] as f32;
+                    for (z, &c) in z.iter_mut().zip(row) {
+                        *z = fma!(x, c, *z);
+                    }
+                }
+            }
+        }
+        let window = &t.windows32[if g.short() { 0 } else { g.block_type as usize }];
+        std::array::from_fn(|sb| {
+            let mut y = [0.0f32; 36];
+            if sb >= coded {
+            } else if sb < long_subbands {
+                // y_i = Z_(i+9), where Z_(35-n) = -Z_n and Z_(36+n) = -Z_n.
+                let z = &zs[sb];
+                let (head, rest) = y.split_at_mut(9);
+                let (middle, tail) = rest.split_at_mut(18);
+                for ((y, &z), &w) in head.iter_mut().zip(&z[9..]).zip(&window[..9]) {
+                    *y = z * w;
+                }
+                for ((y, &z), &w) in middle
+                    .iter_mut()
+                    .zip(z[..18].iter().rev())
+                    .zip(&window[9..27])
+                {
+                    *y = -z * w;
+                }
+                for ((y, &z), &w) in tail.iter_mut().zip(&z[..9]).zip(&window[27..]) {
+                    *y = -z * w;
+                }
+            } else {
+                let mut short = [0.0; 36];
+                short_imdct(&xr[18 * sb..18 * sb + 18], &mut short);
+                y = short.map(|v| v as f32);
+            }
+            let sign = if sb % 2 == 1 { -1.0 } else { 1.0 };
+            let out = std::array::from_fn(|i| {
+                (y[i] + self.overlap[sb][i]) * if i % 2 == 1 { sign } else { 1.0 }
+            });
+            self.overlap[sb].copy_from_slice(&y[18..]);
+            out
+        })
+    }
+
+    /// A granule's 18 × 32 samples from its 18 samples of each subband.
+    fn synthesize(&mut self, subbands: &mut [Slots; 32]) -> [[f32; 32]; 18] {
+        let t = transforms();
+        dct2_32(subbands, &t.lee);
+        let by_slot: [[f32; 32]; 18] =
+            std::array::from_fn(|slot| std::array::from_fn(|sb| subbands[sb][slot]));
+        std::array::from_fn(|slot| {
+            let x = &by_slot[slot];
+            self.at = (self.at + 1024 - 64) % 1024;
+            // V_i = X_(16+i) of the 32-point DCT-II, where X_32 = 0, X_(64-n) = -X_n and X_(64+n) = -X_n.
+            let new = &mut self.v[self.at..self.at + 64];
+            new[..16].copy_from_slice(&x[16..]);
+            new[16] = 0.0;
+            for (v, &x) in new[17..48].iter_mut().zip(x[1..].iter().rev()) {
+                *v = -x;
+            }
+            for (v, &x) in new[48..].iter_mut().zip(&x[..16]) {
+                *v = -x;
+            }
+            // U_(64i+j) = V_(128i+j) and U_(64i+32+j) = V_(128i+96+j); out_j = Σ U_(32i+j) D_(32i+j).
+            let mut sum = [0.0f32; 32];
+            for i in 0..8 {
+                let a: &[f32; 32] = self.v[(self.at + 128 * i) % 1024..][..32]
+                    .try_into()
+                    .unwrap_or(&[0.0; 32]);
+                let b: &[f32; 32] = self.v[(self.at + 128 * i + 96) % 1024..][..32]
+                    .try_into()
+                    .unwrap_or(&[0.0; 32]);
+                let d: &[f32; 64] = t.synthesis[64 * i..][..64].try_into().unwrap_or(&[0.0; 64]);
+                for j in 0..32 {
+                    sum[j] = fma!(b[j], d[32 + j], fma!(a[j], d[j], sum[j]));
+                }
+            }
+            sum
+        })
+    }
+}
+
+/// The long IMDCT's and the synthesis matrixing's cosines, which the reference decode alone reads.
+struct Formulas {
+    long: [[f64; 18]; 36],
+    matrix: [[f64; 32]; 64],
+}
+
+fn formulas() -> &'static Formulas {
+    static F: OnceLock<Formulas> = OnceLock::new();
+    F.get_or_init(|| {
+        let mut t = Formulas {
+            long: [[0.0; 18]; 36],
+            matrix: [[0.0; 32]; 64],
+        };
+        for (i, row) in t.long.iter_mut().enumerate() {
+            for (k, c) in row.iter_mut().enumerate() {
+                *c = (PI / 72.0 * (2 * i + 1 + 18) as f64 * (2 * k + 1) as f64).cos();
+            }
+        }
         for (i, row) in t.matrix.iter_mut().enumerate() {
             for (k, c) in row.iter_mut().enumerate() {
                 *c = (((16 + i) * (2 * k + 1)) as f64 * PI / 64.0).cos();
@@ -867,163 +1281,72 @@ fn transforms() -> &'static Transforms {
     })
 }
 
-/// X_n = Σ x_k cos(π n (2k+1) / 2N), by B. G. Lee's halving into two DCTs of N/2; `lee` holds its factors for N and
-/// then for every half.
-#[inline(always)]
-fn dct2<const N: usize, const H: usize>(
-    x: &mut [f64; N],
-    lee: &[f64],
-    half: fn(&mut [f64; H], &[f64]),
-) {
-    let mut even = [0.0; H];
-    let mut odd = [0.0; H];
-    for k in 0..H {
-        let (a, b) = (x[k], x[N - 1 - k]);
-        even[k] = a + b;
-        odd[k] = (a - b) * lee[k];
-    }
-    half(&mut even, &lee[H..]);
-    half(&mut odd, &lee[H..]);
-    for m in 0..H {
-        x[2 * m] = even[m];
-        x[2 * m + 1] = odd[m] + if m + 1 < H { odd[m + 1] } else { 0.0 };
-    }
-}
-
-fn dct2_1(_: &mut [f64; 1], _: &[f64]) {}
-fn dct2_2(x: &mut [f64; 2], lee: &[f64]) {
-    dct2(x, lee, dct2_1);
-}
-fn dct2_4(x: &mut [f64; 4], lee: &[f64]) {
-    dct2(x, lee, dct2_2);
-}
-fn dct2_8(x: &mut [f64; 8], lee: &[f64]) {
-    dct2(x, lee, dct2_4);
-}
-fn dct2_16(x: &mut [f64; 16], lee: &[f64]) {
-    dct2(x, lee, dct2_8);
-}
-fn dct2_32(x: &mut [f64; 32], lee: &[f64]) {
-    dct2(x, lee, dct2_16);
-}
-
-/// One channel's state from granule to granule.
+/// The reference decode's state: every transform by its formula in 64-bit float.
 #[derive(Clone)]
-struct Channel {
+struct Reference {
     overlap: [[f64; 18]; 32],
-    /// V as a ring: V_n is `v[(at + n) % 1024]`.
     v: [f64; 1024],
     at: usize,
-    /// The formulas as written, for the reference decode.
-    direct: bool,
 }
 
-impl Default for Channel {
+impl Default for Reference {
     fn default() -> Self {
         Self {
             overlap: [[0.0; 18]; 32],
             v: [0.0; 1024],
             at: 0,
-            direct: false,
         }
     }
 }
 
-impl Channel {
-    /// The IMDCT, windowing and overlap of one granule; `out` gets 18 samples of each subband.
-    fn imdct(
+impl Reference {
+    fn granule(
         &mut self,
         g: &Granule,
         rate_index: usize,
         xr: &[f64; 576],
-        out: &mut [[f64; 18]; 32],
+        out: &mut [[f32; 32]; 18],
     ) {
-        let t = transforms();
-        let long_subbands = match (g.short(), g.mixed) {
-            (false, _) => 32,
-            (true, false) => 0,
-            (true, true) => {
-                usize::from(LONG_BANDS[rate_index][if rate_index < 3 { 8 } else { 6 }]) / 18
-            }
-        };
+        let (t, f) = (transforms(), formulas());
+        let long_subbands = long_subbands(g, rate_index);
+        let window = &t.windows[if g.short() { 0 } else { g.block_type as usize }];
+        let mut subbands = [[0.0; 18]; 32];
         for sb in 0..32 {
             let x = &xr[18 * sb..18 * sb + 18];
             let mut y = [0.0; 36];
-            if !self.direct && x.iter().all(|&v| v == 0.0) {
-            } else if sb < long_subbands {
-                let window = &t.windows[if g.short() { 0 } else { g.block_type as usize }];
-                if self.direct {
-                    for (i, yi) in y.iter_mut().enumerate() {
-                        let sum: f64 = x.iter().zip(&t.long[i]).map(|(a, c)| a * c).sum();
-                        *yi = sum * window[i];
-                    }
-                } else {
-                    // The 36-point IMDCT is an 18-point DCT-IV, Z, read from its 9th value on with its symmetries.
-                    let mut z = [0.0; 18];
-                    for (&xk, row) in x.iter().zip(&t.dct4) {
-                        for (zn, &c) in z.iter_mut().zip(row) {
-                            *zn = xk.mul_add(c, *zn);
-                        }
-                    }
-                    for (i, yi) in y.iter_mut().enumerate() {
-                        let v = match i + 9 {
-                            n @ 0..18 => z[n],
-                            n @ 18..36 => -z[35 - n],
-                            n => -z[n - 36],
-                        };
-                        *yi = v * window[i];
-                    }
+            if sb < long_subbands {
+                for (i, yi) in y.iter_mut().enumerate() {
+                    let sum: f64 = x.iter().zip(&f.long[i]).map(|(a, c)| a * c).sum();
+                    *yi = sum * window[i];
                 }
             } else {
-                for w in 0..3 {
-                    for i in 0..12 {
-                        let sum: f64 = (0..6).map(|k| x[3 * k + w] * t.short[i][k]).sum();
-                        y[6 + 6 * w + i] += sum * t.short_window[i];
-                    }
-                }
+                short_imdct(x, &mut y);
             }
             for i in 0..18 {
-                out[sb][i] = y[i] + self.overlap[sb][i];
+                subbands[sb][i] = y[i] + self.overlap[sb][i];
                 self.overlap[sb][i] = y[18 + i];
-            }
-            if sb % 2 == 1 {
-                for i in (1..18).step_by(2) {
-                    out[sb][i] = -out[sb][i];
+                if sb % 2 == 1 && i % 2 == 1 {
+                    subbands[sb][i] = -subbands[sb][i];
                 }
             }
         }
-    }
-
-    /// 32 samples from one sample of each subband.
-    fn synthesize(&mut self, s: &[f64; 32], out: &mut [f64; 32]) {
-        let t = transforms();
-        self.at = (self.at + 1024 - 64) % 1024;
-        let new = &mut self.v[self.at..self.at + 64];
-        if self.direct {
-            for (i, v) in new.iter_mut().enumerate() {
-                *v = s.iter().zip(&t.matrix[i]).map(|(a, c)| a * c).sum();
+        for (slot, out) in out.iter_mut().enumerate() {
+            self.at = (self.at + 1024 - 64) % 1024;
+            for (i, v) in self.v[self.at..self.at + 64].iter_mut().enumerate() {
+                *v = subbands
+                    .iter()
+                    .zip(&f.matrix[i])
+                    .map(|(a, c)| a[slot] * c)
+                    .sum();
             }
-        } else {
-            // V_i = X_(16+i) of the 32-point DCT-II, where X_32 = 0, X_(64-n) = -X_n and X_(64+n) = -X_n.
-            let mut x = *s;
-            dct2_32(&mut x, &t.lee);
-            for (i, v) in new.iter_mut().enumerate() {
-                *v = match 16 + i {
-                    n @ 16..32 => x[n],
-                    32 => 0.0,
-                    n @ 33..64 => -x[64 - n],
-                    n => -x[n - 64],
-                };
-            }
-        }
-        // U_(64i+j) = V_(128i+j) and U_(64i+32+j) = V_(128i+96+j); out_j = Σ U_(32i+j) D_(32i+j).
-        *out = [0.0; 32];
-        for i in 0..8 {
-            let a = &self.v[(self.at + 128 * i) % 1024..][..32];
-            let b = &self.v[(self.at + 128 * i + 96) % 1024..][..32];
-            let (da, db) = SYNTHESIS_WINDOW[64 * i..64 * i + 64].split_at(32);
-            for j in 0..32 {
-                out[j] = b[j].mul_add(db[j], a[j].mul_add(da[j], out[j]));
+            for (j, out) in out.iter_mut().enumerate() {
+                let mut sum = 0.0;
+                for i in 0..8 {
+                    sum += self.v[(self.at + 128 * i + j) % 1024] * SYNTHESIS_WINDOW[64 * i + j];
+                    sum += self.v[(self.at + 128 * i + 96 + j) % 1024]
+                        * SYNTHESIS_WINDOW[64 * i + 32 + j];
+                }
+                *out = sum as f32;
             }
         }
     }
@@ -1034,6 +1357,26 @@ impl Channel {
 pub struct Decoder {
     reservoir: Vec<u8>,
     channels: [Channel; 2],
+    scratch: Scratch,
+}
+
+/// A frame's work space, kept so it need not be allocated or cleared.
+struct Scratch {
+    main: Vec<u8>,
+    xr: [[f64; 576]; 2],
+    is: [i32; 576],
+    pcm: [[[f32; 32]; 18]; 2],
+}
+
+impl Default for Scratch {
+    fn default() -> Self {
+        Self {
+            main: Vec::new(),
+            xr: [[0.0; 576]; 2],
+            is: [0; 576],
+            pcm: [[[0.0; 32]; 18]; 2],
+        }
+    }
 }
 
 /// The most main data a frame can point back to.
@@ -1051,18 +1394,17 @@ impl Decoder {
     pub fn reference() -> Self {
         let mut decoder = Self::default();
         for channel in &mut decoder.channels {
-            channel.direct = true;
+            channel.reference = Some(Box::default());
         }
         decoder
     }
 
     pub fn reset(&mut self) {
-        let direct = self.channels[0].direct;
-        self.reservoir.clear();
-        self.channels = Default::default();
-        for channel in &mut self.channels {
-            channel.direct = direct;
-        }
+        *self = if self.channels[0].reference.is_some() {
+            Self::reference()
+        } else {
+            Self::new()
+        };
     }
 
     /// Takes a frame's main data into the reservoir without decoding it, as before the first frame decoded after a
@@ -1107,7 +1449,8 @@ impl Decoder {
             .as_ref()
             .map_or(usize::MAX, |side| side.main_data_begin);
         let missing = begin > available;
-        let mut main = Vec::with_capacity(data.len() + if missing { 0 } else { begin });
+        let mut main = std::mem::take(&mut self.scratch.main);
+        main.clear();
         if !missing {
             main.extend_from_slice(&self.reservoir[available - begin..]);
         }
@@ -1125,18 +1468,16 @@ impl Decoder {
             at: 0,
         };
         let mut scales = [[Scales::default(); 2]; 2];
-        let mut pcm = vec![[0.0f64; 32]; 18 * h.granules()];
-        let start = out.len();
-        out.resize(start + h.samples() * channels, 0.0);
+        out.reserve(h.samples() * channels);
+        let Scratch { xr, is, pcm, .. } = &mut self.scratch;
         for gr in 0..h.granules() {
-            let mut xr = [[0.0f64; 576]; 2];
             b.at = side.granules[..gr]
                 .iter()
                 .flat_map(|g| &g[..channels])
                 .map(|g| g.part2_3_length)
                 .sum();
-            if !missing && spectrum(&h, &side, gr, &mut b, &mut scales, &mut xr).is_err() {
-                xr = [[0.0; 576]; 2];
+            if missing || spectrum(&h, &side, gr, &mut b, &mut scales, xr, is).is_err() {
+                *xr = [[0.0; 576]; 2];
             }
             for ch in 0..channels {
                 let g = &side.granules[gr][ch];
@@ -1144,19 +1485,16 @@ impl Decoder {
                     reorder(g, h.rate_index, &mut xr[ch]);
                 }
                 alias(g, h.rate_index, &mut xr[ch]);
-                let mut subbands = [[0.0; 18]; 32];
-                self.channels[ch].imdct(g, h.rate_index, &xr[ch], &mut subbands);
-                for t in 0..18 {
-                    let s: [f64; 32] = std::array::from_fn(|sb| subbands[sb][t]);
-                    self.channels[ch].synthesize(&s, &mut pcm[18 * gr + t]);
-                }
-                for (n, block) in pcm[18 * gr..18 * gr + 18].iter().enumerate() {
-                    for (j, &v) in block.iter().enumerate() {
-                        out[start + ((gr * 18 + n) * 32 + j) * channels + ch] = v as f32;
-                    }
-                }
+                self.channels[ch].granule(g, h.rate_index, &xr[ch], &mut pcm[ch]);
+            }
+            let (left, right) = (pcm[0].as_flattened(), pcm[1].as_flattened());
+            if channels == 1 {
+                out.extend_from_slice(left);
+            } else {
+                out.extend(left.iter().zip(right).flat_map(|(&l, &r)| [l, r]));
             }
         }
+        self.scratch.main = main;
         Ok(h)
     }
 }

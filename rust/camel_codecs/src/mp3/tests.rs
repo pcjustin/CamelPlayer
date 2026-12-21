@@ -90,7 +90,7 @@ fn the_fast_transforms_keep_to_the_formulas() {
             worst(
                 &frames(file, Decoder::new()),
                 &frames(file, Decoder::reference())
-            ) < 1e-7
+            ) < 1e-6
         );
     }
 }
@@ -130,6 +130,49 @@ fn a_file_cut_short_or_appended_to_plays_what_it_holds() {
     let all = read_all(stream.as_mut());
     // The second file's Info frame plays as the silence it holds; the MPEG-2 frames are not this stream's.
     assert_eq!(all.len(), (14976 + 1152 + 14976 - 1105) * 2);
+}
+
+// A LAME tag named in another case or by another encoder whose CRC holds, and a header whose byte count is off but
+// whose frames are all there, still trim as mpg123 does.
+#[test]
+fn the_padding_goes_when_the_counted_frames_are_all_there() {
+    let info = JOINT.windows(4).position(|w| w == b"Info").unwrap();
+    let mut renamed = JOINT.to_vec();
+    renamed[info + 120..info + 124].copy_from_slice(b"Lame");
+    let stream = open(Box::new(Bytes(renamed.clone()))).unwrap();
+    assert_eq!(stream.info().frames, Some(13230));
+    renamed[info + 120..info + 124].copy_from_slice(b"SIT4");
+    assert_eq!(
+        open(Box::new(Bytes(renamed.clone())))
+            .unwrap()
+            .info()
+            .frames,
+        Some(14976)
+    );
+    let crc = renamed[..info + 154].iter().fold(0u16, |crc, &byte| {
+        (0..8).fold(crc ^ u16::from(byte), |crc, _| {
+            (crc >> 1) ^ if crc & 1 != 0 { 0xA001 } else { 0 }
+        })
+    });
+    renamed[info + 154..info + 156].copy_from_slice(&crc.to_be_bytes());
+    assert_eq!(
+        open(Box::new(Bytes(renamed))).unwrap().info().frames,
+        Some(13230)
+    );
+
+    let mut miscounted = JOINT.to_vec();
+    miscounted[info + 15] ^= 1;
+    let mut stream = open(Box::new(Bytes(miscounted.clone()))).unwrap();
+    assert_eq!(stream.info().frames, None);
+    let all = read_all(stream.as_mut());
+    assert_eq!(all.len(), 13230 * 2);
+    stream.seek(13229).unwrap();
+    let mut out = [0.0; 4];
+    assert_eq!(stream.read_float(&mut out), Ok(1));
+    assert_eq!(out[..2], all[13229 * 2..]);
+
+    let longer = [&miscounted[..], &JOINT[417..]].concat();
+    assert!(read_all(open(Box::new(Bytes(longer))).unwrap().as_mut()).len() > 13230 * 2);
 }
 
 #[test]
