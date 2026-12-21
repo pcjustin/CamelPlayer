@@ -18,18 +18,15 @@ use tables::*;
 
 pub use stream::open;
 
-/// a × b + c, fused where every target of the architecture fuses it; x86-64's baseline lacks FMA.
 #[cfg(target_arch = "aarch64")]
-macro_rules! fma {
-    ($a:expr, $b:expr, $c:expr) => {
-        $a.mul_add($b, $c)
-    };
+#[inline(always)]
+fn fma(a: f32, b: f32, c: f32) -> f32 {
+    a.mul_add(b, c)
 }
 #[cfg(not(target_arch = "aarch64"))]
-macro_rules! fma {
-    ($a:expr, $b:expr, $c:expr) => {
-        $a * $b + $c
-    };
+#[inline(always)]
+fn fma(a: f32, b: f32, c: f32) -> f32 {
+    a * b + c
 }
 
 const DAMAGED: Error = Error::Corrupt(c"the MP3 frame is damaged");
@@ -1078,14 +1075,15 @@ fn dct2<const N: usize, const H: usize>(
 
 fn dct2_4(x: &mut [Slots; 4], lee: &[f32]) {
     // Lee's halving written out: the 2-point DCTs of the sums and of the weighted differences.
-    for t in 0..18 {
-        let (even0, even1) = (x[0][t] + x[3][t], x[1][t] + x[2][t]);
-        let (odd0, odd1) = ((x[0][t] - x[3][t]) * lee[0], (x[1][t] - x[2][t]) * lee[1]);
+    let [x0, x1, x2, x3] = x;
+    for (((x0, x1), x2), x3) in x0.iter_mut().zip(x1).zip(x2).zip(x3) {
+        let (even0, even1) = (*x0 + *x3, *x1 + *x2);
+        let (odd0, odd1) = ((*x0 - *x3) * lee[0], (*x1 - *x2) * lee[1]);
         let last = (odd0 - odd1) * lee[2];
-        x[0][t] = even0 + even1;
-        x[1][t] = odd0 + odd1 + last;
-        x[2][t] = (even0 - even1) * lee[2];
-        x[3][t] = last;
+        *x0 = even0 + even1;
+        *x1 = odd0 + odd1 + last;
+        *x2 = (even0 - even1) * lee[2];
+        *x3 = last;
     }
 }
 fn dct2_8(x: &mut [Slots; 8], lee: &[f32]) {
@@ -1175,7 +1173,7 @@ impl Channel {
                 for (s, z) in z.iter_mut().enumerate() {
                     let x = x[18 * s + k] as f32;
                     for (z, &c) in z.iter_mut().zip(row) {
-                        *z = fma!(x, c, *z);
+                        *z = fma(x, c, *z);
                     }
                 }
             }
@@ -1246,7 +1244,7 @@ impl Channel {
                     .unwrap_or(&[0.0; 32]);
                 let d: &[f32; 64] = t.synthesis[64 * i..][..64].try_into().unwrap_or(&[0.0; 64]);
                 for j in 0..32 {
-                    sum[j] = fma!(b[j], d[32 + j], fma!(a[j], d[j], sum[j]));
+                    sum[j] = fma(b[j], d[32 + j], fma(a[j], d[j], sum[j]));
                 }
             }
             sum
