@@ -9,7 +9,6 @@
 #include <memory>
 
 #include "Engine/EngineAbi.h"
-#include "Engine/decode/DsdReader.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
 
@@ -49,19 +48,21 @@ std::vector<uint8_t> PeakCollector::peaks() const {
 namespace {
 
 std::optional<std::vector<uint8_t>> readDsd(const std::filesystem::path& file, const std::function<bool()>& cancelled) {
-    const auto reader = audio::openDsdReader(file);
-    const auto& info = reader->info();
+    const auto decoder = audio::openDecoder(audio::DecoderKind::Camel, file, audio::AudioFormat::Dsd);
+    const auto& info = decoder->info();
     const std::unique_ptr<CamelDsdToPcm, void (*)(CamelDsdToPcm*)> converter(
-        camel_dsd_to_pcm_create_v1(info.sampleRate, info.channels), camel_dsd_to_pcm_destroy_v1);
+        camel_dsd_to_pcm_create_v1(info.sampleRate * 8, info.channels), camel_dsd_to_pcm_destroy_v1);
     if (!converter) return std::nullopt;
     PeakCollector collector(camel_dsd_to_pcm_rate_v1(), info.channels);
     constexpr size_t kFrames = 65536;
+    std::vector<int32_t> words(kFrames * info.channels);
     std::vector<uint8_t> bytes(kFrames * info.channels);
     std::vector<float> pcm(kFrames * info.channels);
     for (;;) {
         if (cancelled && cancelled()) return std::nullopt;
-        const size_t frames = reader->read(bytes.data(), kFrames);
+        const size_t frames = decoder->read(words.data(), kFrames);
         if (frames == 0) break;
+        std::copy_n(words.begin(), frames * info.channels, bytes.begin());
         size_t produced = 0;
         if (camel_dsd_to_pcm_process_v1(converter.get(), bytes.data(), frames, pcm.data(), kFrames, &produced) != 0)
             return std::nullopt;
