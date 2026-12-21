@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 
+#include "Common/platform/Environment.h"
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
 #include "Common/settings/EqText.h"
@@ -213,6 +214,10 @@ bool leaveReset() {
     marker << 1;
     marker.close();
     return bool(marker);
+}
+
+std::string dataFolderChosen() {
+    return platform::environmentPath("CAMELPLAYER_DATA").empty() ? utf8Of(chosenDataFolder()) : std::string();
 }
 
 std::string moveLeft(const std::string& data) {

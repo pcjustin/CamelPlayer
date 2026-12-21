@@ -55,3 +55,4 @@
 "FileDetails_OnServer" = "檔案在 {0} 上，這台 Mac 的 Finder 無法顯示它。";
 "ServerFolder_Note" = "播放的電腦上、它的使用者能存取的資料夾，包括 NAS 的共用資料夾。在 Windows 電腦上，輸入 \\\\電腦名稱 可列出那台電腦的共用資料夾；不會要求密碼。";
 "ServerFolder_PathPlaceholder" = "D:\\Music、\\\\NAS\\Music 或 /Volumes/Music";
+"Error_NoDataFolder" = "CamelPlayer 找不到或無法建立 ~/Library/Application Support 中的資料夾，因此無法啟動。請確認該資料夾存在且你的帳號可以寫入。";
