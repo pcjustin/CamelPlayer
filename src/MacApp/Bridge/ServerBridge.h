@@ -376,5 +376,8 @@ std::string ownDiagnostics(const std::string& file);
 void startLogs() noexcept;
 void logLine(const std::string& line) noexcept;
 void logStopped() noexcept;
+// docs/Plan.md §12.1's measurements, while CAMELPLAYER_MEASURE is set.
+bool measuring() noexcept;
+void logMeasured(const std::string& what) noexcept;
 
 } // namespace camel::mac

@@ -17,6 +17,7 @@
 #include "Common/Version.h"
 #include "Common/util/CrashDump.h"
 #include "Common/util/Log.h"
+#include "Common/util/Measure.h"
 #include "ControlPoint/FormatText.h"
 #include "ControlPoint/SnapshotForward.h"
 #include "Engine/ImpulseResponse.h"
@@ -103,6 +104,8 @@ void ServerBridge::shutdown() const {
 }
 
 StampOutcome ServerBridge::submit(const server::Command& command) const noexcept {
+    using enum server::CommandKind;
+    if (command.kind == OpenAndPlay || command.kind == QueueReplace || command.kind == QueueSelect) measure::markPlayRequested();
     return guarded({}, [&] { return server_->submit(command); });
 }
 
@@ -846,6 +849,14 @@ void startLogs() noexcept {
 
 void logLine(const std::string& line) noexcept {
     log::info("%s", line.c_str());
+}
+
+bool measuring() noexcept {
+    return measure::measuring();
+}
+
+void logMeasured(const std::string& what) noexcept {
+    if (measure::measuring()) log::info("measure: %s %.0f ms after process start", what.c_str(), measure::sinceProcessStart());
 }
 
 void logStopped() noexcept {
