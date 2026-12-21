@@ -58,3 +58,4 @@
 "FileDetails_OnServer" = "The file is on {0}, so Finder on this Mac cannot show it.";
 "ServerFolder_Note" = "The folders of the computer that plays, as its user reaches them, NAS shares included. On a Windows PC, type \\\\computer to see a computer’s shares; no password is asked for.";
 "ServerFolder_PathPlaceholder" = "D:\\Music, \\\\NAS\\Music or /Volumes/Music";
+"Error_NoDataFolder" = "CamelPlayer cannot find or create its data folder in ~/Library/Application Support, so it will not start. Check that the folder exists and that your account can write to it.";

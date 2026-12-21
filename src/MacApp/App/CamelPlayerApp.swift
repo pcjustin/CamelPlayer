@@ -36,6 +36,7 @@ final class Program: NSObject, NSApplicationDelegate {
             if let app = other.bundleURL { try? Process.run(URL(filePath: "/usr/bin/open"), arguments: [app.path]).waitUntilExit() }
             exit(0)
         }
+        waitForTheData()
         model.followTheMac()
         keys = WindowKeys(model)
         let menuBar = MenuBar(model)
@@ -50,6 +51,22 @@ final class Program: NSObject, NSApplicationDelegate {
             await model.settleData()
             await model.open()
             if case .failed = model.opening { menuBar.show() }
+        }
+    }
+
+    /// A data folder moved to a drive not connected is waited for rather than made again empty.
+    private func waitForTheData() {
+        while String(Bridge.dataFolder()).isEmpty {
+            let words = model.words, chosen = String(Bridge.dataFolderChosen())
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = words("Error_DataFolderMissingTitle")
+            alert.informativeText = chosen.isEmpty ? words("Error_NoDataFolder") : words("Error_DataFolderMissing", chosen)
+            if !chosen.isEmpty { alert.addButton(withTitle: words("Error_LibraryRetry")) }
+            alert.addButton(withTitle: words("Error_LibraryClose"))
+            NSApp.activate()
+            let answer = alert.runModal()
+            if chosen.isEmpty || answer != .alertFirstButtonReturn { exit(1) }
         }
     }
 

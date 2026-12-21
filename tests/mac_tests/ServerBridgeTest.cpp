@@ -405,3 +405,22 @@ TEST(SettingsBridge, TheDataMovesAndIsEmptied) {
     unsetenv("CAMELPLAYER_KEY");
     std::filesystem::remove_all(dir);
 }
+
+TEST(SettingsBridge, AFolderChosenOnADriveNotConnectedIsNoDataFolder) {
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacMissing", 1), 0);
+    const char* measured = std::getenv("CAMELPLAYER_DATA");
+    const std::string kept = measured ? measured : "";
+    unsetenv("CAMELPLAYER_DATA");
+    const auto dir = testutil::tempDir() / "mac-missing";
+    std::filesystem::remove_all(dir);
+    ASSERT_TRUE(chooseDataFolder(dir));
+    EXPECT_EQ(dataFolder(), "");
+    EXPECT_EQ(dataFolderChosen(), dir.string());
+    std::filesystem::create_directories(dir);
+    EXPECT_EQ(dataFolder(), dir.string());
+    chooseDataFolder({});
+    EXPECT_EQ(dataFolderChosen(), "");
+    if (!kept.empty()) setenv("CAMELPLAYER_DATA", kept.c_str(), 1);
+    unsetenv("CAMELPLAYER_KEY");
+    std::filesystem::remove_all(dir);
+}

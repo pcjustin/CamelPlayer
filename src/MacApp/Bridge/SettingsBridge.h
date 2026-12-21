@@ -114,6 +114,8 @@ MoveCheck checkMove(const std::string& folder);
 // Left for the next start, which carries them out before the Server opens; false when that could not be noted.
 bool leaveMove(const std::string& folder);
 bool leaveReset();
+// The data folder chosen in Settings › Reset and data; empty for the usual one.
+std::string dataFolderChosen();
 // The folder a move was left for; empty for none.
 std::string moveLeft(const std::string& data);
 struct MoveDone {
