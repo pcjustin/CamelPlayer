@@ -77,6 +77,7 @@ struct MainView: View {
                 Backdrop().overlay(model.look.color(.solidBackgroundFillColorBase).opacity(0.8))
             }
         }
+        .background { if Bridge.measuring() { FrameMeter() } }
         .frame(minWidth: 860, minHeight: 600)
         .ignoresSafeArea()
         .font(TextStyle.body.font)
@@ -296,4 +297,40 @@ private struct RenameBox: View {
         // The window would focus its first button, which Space then presses instead of playing.
         .onDisappear { Task { NSApp.mainWindow?.makeFirstResponder(nil) } }
     }
+}
+
+/// Frame intervals on the main thread while CAMELPLAYER_MEASURE is set, summarized every two seconds as on Windows
+/// (docs/Plan.md §12.1 album-wall scrolling).
+private struct FrameMeter: NSViewRepresentable {
+    final class Meter: NSView {
+        private var link: CADisplayLink?
+        private var last: CFTimeInterval = 0, since: CFTimeInterval = 0
+        private var intervals: [Double] = []
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            link?.invalidate()
+            guard window != nil else { return }
+            link = displayLink(target: self, selector: #selector(tick))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        @objc private func tick() {
+            let now = CACurrentMediaTime()
+            if last > 0 { intervals.append((now - last) * 1000) }
+            last = now
+            if since == 0 { since = now }
+            guard now - since >= 2, !intervals.isEmpty else { return }
+            intervals.sort()
+            let late = intervals.filter { $0 > 25 }.count
+            Bridge.logLine(std.string(String(format: "measure: %d frames, p50 %.1f ms, p99 %.1f ms, max %.1f ms, %d over 25 ms",
+                                              intervals.count, intervals[intervals.count / 2], intervals[intervals.count * 99 / 100],
+                                              intervals.last!, late)))
+            intervals.removeAll(keepingCapacity: true)
+            since = now
+        }
+    }
+
+    func makeNSView(context: Context) -> Meter { Meter() }
+    func updateNSView(_ view: Meter, context: Context) {}
 }

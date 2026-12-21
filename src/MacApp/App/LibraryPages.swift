@@ -572,6 +572,7 @@ private struct HomePage: View {
     @State private var month: ListeningCard.Month?
     @State private var revision: UInt64?
     @Environment(\.look) private var look
+    @MainActor private static var measured = false
 
     var body: some View {
         let words = model.words
@@ -615,6 +616,10 @@ private struct HomePage: View {
             if next != counts { counts = next }
             if rows.0 != played { played = rows.0 }
             if rows.1 != added { added = rows.1 }
+            if !Self.measured {
+                Self.measured = true
+                Bridge.logMeasured("home shown")
+            }
             guard revision != newest.revision else { return }
             var query = Period.month.query
             (query.topLimit, query.historyLimit) = (1, 0)
