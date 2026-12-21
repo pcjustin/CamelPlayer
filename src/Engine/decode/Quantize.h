@@ -11,7 +11,7 @@
 namespace camel::audio {
 
 inline int32_t quantize(double sample, uint32_t bits) {
-    const double full = std::ldexp(1.0, int(bits) - 1);
+    const double full = double(uint64_t{1} << (bits - 1));
     const double scaled = std::nearbyint(sample * full);
     if (std::isnan(scaled)) return 0;
     if (scaled < -full) return int32_t(-full);
