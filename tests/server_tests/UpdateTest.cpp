@@ -851,6 +851,21 @@ TEST(MacUpdate, AnAppThatDoesNotStartGivesWayToTheOldOneAndItsData) {
     f.expectOldVersion(update::Result::Kind::Failed);
 }
 
+// The new app's start may clear the temp folder the copy is in, as a test release of another version did.
+TEST(MacUpdate, ARollBackKeepsTheDataWhenItsCopyIsGone) {
+    MacInstall f("mac-update-copy-gone");
+    f.broken = true;
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& program) {
+        start(program);
+        fs::remove_all(f.options.dataBackup);
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(readText(f.app / camel::updatefiles::kPlayer), "old");
+    EXPECT_EQ(readText(f.data / "settings.json"), "settings-new");
+    EXPECT_EQ(readText(f.data / "library.db"), "db-old");
+}
+
 TEST(MacUpdate, AnAppThatCannotBeCopiedLeavesTheOldOne) {
     MacInstall f("mac-update-no-files");
     fs::remove_all(f.files);
