@@ -1049,7 +1049,8 @@ fn transforms() -> &'static Transforms {
 }
 
 /// A subband's 18 samples of a granule, oldest first.
-type Slots = [f32; 18];
+/// A subband's 18 samples, and two more that pad it to whole vectors.
+type Slots = [f32; 20];
 
 /// X_n = Σ x_k cos(π n (2k+1) / 2N) for each of the 18 time slots at once, by B. G. Lee's halving into two DCTs of
 /// N/2; `lee` holds its factors for N and then for every half.
@@ -1067,7 +1068,7 @@ fn dct2<const N: usize, const H: usize>(
     half(&mut odd, &lee[H..]);
     for m in 0..H {
         x[2 * m] = even[m];
-        for t in 0..18 {
+        for t in 0..20 {
             x[2 * m + 1][t] = odd[m][t] + if m + 1 < H { odd[m + 1][t] } else { 0.0 };
         }
     }
@@ -1121,7 +1122,7 @@ fn short_imdct(x: &[f64], y: &mut [f64; 36]) {
 /// One channel's state from granule to granule: the fast transforms', in 32-bit float, or the reference decode's.
 #[derive(Clone)]
 struct Channel {
-    overlap: [Slots; 32],
+    overlap: [[f32; 18]; 32],
     /// V as a ring: V_n is `v[(at + n) % 1024]`.
     v: [f32; 1024],
     at: usize,
@@ -1152,21 +1153,21 @@ impl Channel {
             reference.granule(g, rate_index, xr, out);
             return;
         }
-        let mut subbands = self.imdct(g, rate_index, xr);
-        *out = self.synthesize(&mut subbands);
+        let mut subbands = [[0.0; 20]; 32];
+        self.imdct(g, rate_index, xr, &mut subbands);
+        self.synthesize(&mut subbands, out);
     }
 
     /// The IMDCT, windowing and overlap of one granule; `out` gets 18 samples of each subband.
-    fn imdct(&mut self, g: &Granule, rate_index: usize, xr: &[f64; 576]) -> [Slots; 32] {
+    fn imdct(&mut self, g: &Granule, rate_index: usize, xr: &[f64; 576], out: &mut [Slots; 32]) {
         let t = transforms();
         let long_subbands = long_subbands(g, rate_index);
         let coded = xr.iter().rposition(|&v| v != 0.0).map_or(0, |n| n / 18 + 1);
         // The 36-point IMDCT is an 18-point DCT-IV, Z, read from its 9th value on with its symmetries; four subbands
         // at a time share the reads of its matrix, whose rows are padded to whole vectors.
-        let mut zs = [[0.0f32; 20]; 32];
         for sb in (0..long_subbands.min(coded)).step_by(4) {
             let x = &xr[18 * sb..][..72];
-            let z: &mut [[f32; 20]; 4] = (&mut zs[sb..sb + 4])
+            let z: &mut [[f32; 20]; 4] = (&mut out[sb..sb + 4])
                 .try_into()
                 .unwrap_or_else(|_| unreachable!());
             for (k, row) in t.dct4.iter().enumerate() {
@@ -1179,12 +1180,12 @@ impl Channel {
             }
         }
         let window = &t.windows32[if g.short() { 0 } else { g.block_type as usize }];
-        std::array::from_fn(|sb| {
+        for (sb, out) in out.iter_mut().enumerate() {
             let mut y = [0.0f32; 36];
             if sb >= coded {
             } else if sb < long_subbands {
                 // y_i = Z_(i+9), where Z_(35-n) = -Z_n and Z_(36+n) = -Z_n.
-                let z = &zs[sb];
+                let z = *out;
                 let (head, rest) = y.split_at_mut(9);
                 let (middle, tail) = rest.split_at_mut(18);
                 for ((y, &z), &w) in head.iter_mut().zip(&z[9..]).zip(&window[..9]) {
@@ -1206,22 +1207,22 @@ impl Channel {
                 y = short.map(|v| v as f32);
             }
             let sign = if sb % 2 == 1 { -1.0 } else { 1.0 };
-            let out = std::array::from_fn(|i| {
-                (y[i] + self.overlap[sb][i]) * if i % 2 == 1 { sign } else { 1.0 }
-            });
+            let mut slots = [0.0; 20];
+            for (i, (s, overlap)) in slots.iter_mut().zip(&self.overlap[sb]).enumerate() {
+                *s = (y[i] + overlap) * if i % 2 == 1 { sign } else { 1.0 };
+            }
             self.overlap[sb].copy_from_slice(&y[18..]);
-            out
-        })
+            *out = slots;
+        }
     }
 
     /// A granule's 18 × 32 samples from its 18 samples of each subband.
-    fn synthesize(&mut self, subbands: &mut [Slots; 32]) -> [[f32; 32]; 18] {
+    fn synthesize(&mut self, subbands: &mut [Slots; 32], out: &mut [[f32; 32]; 18]) {
         let t = transforms();
         dct2_32(subbands, &t.lee);
         let by_slot: [[f32; 32]; 18] =
             std::array::from_fn(|slot| std::array::from_fn(|sb| subbands[sb][slot]));
-        std::array::from_fn(|slot| {
-            let x = &by_slot[slot];
+        for (x, out) in by_slot.iter().zip(out) {
             self.at = (self.at + 1024 - 64) % 1024;
             // V_i = X_(16+i) of the 32-point DCT-II, where X_32 = 0, X_(64-n) = -X_n and X_(64+n) = -X_n.
             let new = &mut self.v[self.at..self.at + 64];
@@ -1247,8 +1248,8 @@ impl Channel {
                     sum[j] = fma(b[j], d[32 + j], fma(a[j], d[j], sum[j]));
                 }
             }
-            sum
-        })
+            *out = sum;
+        }
     }
 }
 
