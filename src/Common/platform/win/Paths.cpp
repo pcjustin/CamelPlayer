@@ -37,6 +37,10 @@ std::filesystem::path usualSpelling(const std::filesystem::path& path) {
     return path;
 }
 
+std::filesystem::path spellingOnDisk(const std::filesystem::path& path) {
+    return path;
+}
+
 } // namespace platform
 
 } // namespace camel

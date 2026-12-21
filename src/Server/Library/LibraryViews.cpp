@@ -238,7 +238,7 @@ std::string libraryDisplayPath(const std::string& key) {
     if (const auto part = trackPart(path))
         return libraryDisplayPath(utf8Of(part->file)) + CAMEL_LIBRARY_SEPARATOR + utf8Of(path.filename());
     const platform::FileHandle file(path, platform::OpenFor::Attributes);
-    return utf8Of(platform::usualSpelling(file ? file.finalPath().value_or(path) : path));
+    return utf8Of(platform::usualSpelling(file ? platform::spellingOnDisk(file.finalPath().value_or(path)) : path));
 }
 
 std::optional<std::string> libraryStoredPath(sqlite::Database& db, int64_t file) {

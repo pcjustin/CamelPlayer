@@ -239,6 +239,15 @@ TEST_F(PlatformFileHandle, TheFinalPathIsSpelledAsOnDiskAndFollowsAJunctionUnles
               fs::path("link"));
 }
 
+#ifndef _WIN32
+TEST_F(PlatformFileHandle, EachNameIsSpelledAsItsFolderListsIt) {
+    const auto target = folder() / L"Caf\u00E9 \u97F3\u6A02" / "Disc";
+    fs::create_directories(target);
+    EXPECT_EQ(platform::spellingOnDisk(folder() / L"CAF\u00C9 \u97F3\u6A02" / "disc"), target);
+    EXPECT_EQ(platform::spellingOnDisk(folder() / "missing"), folder() / "missing");
+}
+#endif
+
 TEST_F(PlatformFileHandle, PathsLongerThanTheUsualLimitOpen) {
     fs::path deep = folder();
     while (deep.native().size() < 300) deep /= std::wstring(40, L'\u97F3');
