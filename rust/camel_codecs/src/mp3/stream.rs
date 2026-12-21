@@ -220,8 +220,13 @@ impl Mp3 {
         while k < n {
             // A long walk reads on in large requests, each a round trip to a NAS, sized by the frames so far.
             if n - k > JUMP {
-                let per_frame = if k > 0 { (at - self.frames[0]) / k as u64 } else { self.first.length() as u64 };
-                self.input.read_ahead((per_frame * (n - k) as u64).min(WALK) as usize);
+                let per_frame = if k > 0 {
+                    (at - self.frames[0]) / k as u64
+                } else {
+                    self.first.length() as u64
+                };
+                self.input
+                    .read_ahead((per_frame * (n - k) as u64).min(WALK) as usize);
             }
             let Some(next) = self.after(Some(at))? else {
                 return Ok(None);
@@ -563,6 +568,10 @@ mod tests {
         reads.store(0, Ordering::Relaxed);
         assert!(mp3.offset(2000).unwrap().is_some());
         // Five look at the end and the middle for a constant bitrate.
-        assert!(reads.load(Ordering::Relaxed) <= 8, "{} reads", reads.load(Ordering::Relaxed));
+        assert!(
+            reads.load(Ordering::Relaxed) <= 8,
+            "{} reads",
+            reads.load(Ordering::Relaxed)
+        );
     }
 }
