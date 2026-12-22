@@ -166,7 +166,7 @@ fn read_config(config: &[u8]) -> Result<(u32, u32)> {
         0 => return Err(Error::Unsupported(c"AAC channels told in the stream")),
         channels @ 1..=6 => channels,
         7 => 8,
-        _ => return Err(DAMAGED_CONFIG),
+        _ => return Err(Error::Unsupported(c"AAC of more channels than six")),
     };
     if rate == 0 {
         return Err(DAMAGED_CONFIG);
