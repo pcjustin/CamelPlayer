@@ -64,8 +64,7 @@ TEST(FileCheck, SoundFilesPassAndDamagedOnesAreFound) {
     EXPECT_FALSE(checkFile(testutil::testFile("no-md5"), {}).kind) << "a FLAC without an MD5 is read to its end";
     EXPECT_FALSE(checkFile(testutil::testFile("trailing"), {}).kind) << "bytes after the last frame are no damage";
     const auto damaged = checkFile(testutil::testFile("damaged"), {});
-    ASSERT_TRUE(damaged.kind);
-    EXPECT_NE(*damaged.kind, FileProblemKind::Unreadable);
+    EXPECT_EQ(damaged.kind, FileProblemKind::Damaged) << "played with silence for the damage, yet found";
     const auto truncated = checkFile(testutil::testFile("truncated"), {});
     ASSERT_TRUE(truncated.kind);
     EXPECT_NE(*truncated.kind, FileProblemKind::Unreadable) << "it opens, but does not read to its end";

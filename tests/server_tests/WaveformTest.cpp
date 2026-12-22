@@ -305,11 +305,11 @@ TEST(Waveform, ASkipEndsTheDecodingOfTheTrackThatPlayed) {
     LibraryStore store(dir);
     const auto files = flacs(dir, 2);
     addTracks(store, files);
-    openDecoder(DecoderKind::Sndfile, files[1]);
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(DecoderKind::Camel, files[1]);
+    const auto original = decoderRegistry().find("camel").value().open;
+    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("camel", original); });
     std::atomic<bool> slowOpened = false;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    decoderRegistry().setOpener("camel", [&](const fs::path& path, std::string_view format, uint32_t bits) {
         auto decoder = original(path, format, bits);
         if (path.filename() != L"track0.flac") return decoder;
         slowOpened = true;

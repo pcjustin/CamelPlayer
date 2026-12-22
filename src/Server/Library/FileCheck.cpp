@@ -93,6 +93,11 @@ FileVerdict checkFile(const std::filesystem::path& file, const DecoderByFormat& 
     if (info.totalFrames && decoded < info.totalFrames) {
         verdict.kind = FileProblemKind::CutShort;
         verdict.detail = std::to_string(decoded) + " of " + std::to_string(info.totalFrames) + " frames";
+    } else if (const auto damage = decoder->damage(); !damage.empty()) {
+        // The codec set plays damage as silence and reads on.
+        verdict.kind = FileProblemKind::Damaged;
+        verdict.detail = std::to_string(damage.size()) + " damaged part(s), the first at " +
+                         std::to_string(damage.front() / std::max(1u, info.sampleRate)) + " s";
     }
     return verdict;
 }

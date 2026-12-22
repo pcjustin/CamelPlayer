@@ -431,7 +431,7 @@ TEST(LossyDecoderPolicy, AnEditOfLengthZeroIsIgnored) {
         EXPECT_FALSE(engine.snapshot().error) << engine.snapshot().errorDetail;
     }
     EXPECT_EQ(std::filesystem::file_size(out) / 4 / kChannels,
-              decodeAll(*openDecoder(DecoderKind::Symphonia, file)).size() / kChannels);
+              decodeAll(*openDecoder(defaultDecoder(AudioFormat::Aac), file)).size() / kChannels);
 }
 
 double toneLevel(const std::vector<int32_t>& samples, uint32_t channels, uint32_t channel, double frequency, uint32_t rate) {
@@ -528,8 +528,9 @@ TEST(LossyDecoderPolicy, TrimmedMp3TracksAreGapless) {
     std::ifstream in(out, std::ios::binary);
     const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     in.close();
-    auto expected = decodeAll(*openDecoder(DecoderKind::Mpg123, path(kFixtures[2])));
-    const auto tail = decodeAll(*openDecoder(DecoderKind::Mpg123, second));
+    const auto kind = defaultDecoder(AudioFormat::Mp3);
+    auto expected = decodeAll(*openDecoder(kind, path(kFixtures[2])));
+    const auto tail = decodeAll(*openDecoder(kind, second));
     expected.insert(expected.end(), tail.begin(), tail.end());
     std::vector<int32_t> got(bytes.size() / 4);
     unpackSamples(reinterpret_cast<const uint8_t*>(bytes.data()), got.size(), 24, SampleType::Int32, got.data());
@@ -629,10 +630,10 @@ TEST(LossyDecoderPolicy, AnMp3SeekRightAfterOpeningIsExact) {
     EXPECT_EQ(decoder->info().totalFrames, all.size() / kChannels); // measured by then
 }
 
-// The Engine shows the LAME frame's length first and the exact one once the scan knows it; the track plays in full.
+// The Engine shows the LAME frame's length first and the exact one once the decoder knows it; the track plays in full.
 TEST(LossyDecoderPolicy, TheEngineLearnsAnMp3sLengthWhileItPlays) {
     const auto file = shortDeclaredMp3();
-    const auto expected = decodeAll(*openDecoder(DecoderKind::Mpg123, file));
+    const auto expected = decodeAll(*openDecoder(defaultDecoder(AudioFormat::Mp3), file));
     const auto out = testutil::tempDir() / "lossy-learned.raw";
     CaptureOptions options;
     options.file = out;
@@ -861,17 +862,20 @@ TEST(LossyDecoderPolicy, Mpg123HoldsItsLengthBackAfterAnEstimatedSeek) {
     EXPECT_EQ(decoder->info().totalFrames, total);
 }
 
-// The length the library knows, even one it estimated, is the one mpg123 shows at once; the length its scan measures
-// still replaces it, so an estimate is not taken as exact.
-TEST(LossyDecoderPolicy, Mpg123ShowsTheLibrarysLength) {
+// The length the library knows, even one it estimated, shows at once; the length measured as the file plays still
+// replaces it, so an estimate is not taken as exact.
+TEST(LossyDecoderPolicy, AnMp3ShowsTheLibrarysLength) {
     const auto& source = reference();
     const auto file = writeFile("library-length.mp3", readFile(path(kFixtures[3])));
     const uint64_t known = source.size() / kChannels + 5000; // not mpg123's own estimate
     rememberLibraryLength(file, known, true);
-    auto decoder = openDecoder(DecoderKind::Mpg123, file);
-    EXPECT_EQ(decoder->estimatedFrames(), known);
-    const uint64_t frames = decodeAll(*decoder).size() / kChannels;
-    EXPECT_EQ(decoder->info().totalFrames, frames);
+    for (const auto kind : decodersFor(AudioFormat::Mp3)) {
+        auto decoder = openDecoder(kind, file);
+        EXPECT_EQ(decoder->info().totalFrames, 0U) << decoderName(kind);
+        EXPECT_EQ(decoder->estimatedFrames(), known) << decoderName(kind);
+        const uint64_t frames = decodeAll(*decoder).size() / kChannels;
+        EXPECT_EQ(decoder->info().totalFrames, frames) << decoderName(kind);
+    }
 }
 
 // Without a header an MP3's length is estimated from its size; a tag before the first frame, which cover art makes

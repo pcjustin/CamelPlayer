@@ -331,7 +331,7 @@ TEST_F(EngineStateTest, QueuedFileOfAnotherContainerFollowsWithoutReopeningTheDe
         if (s.transitions == 1 && s.file == next) {
             sawWav = true;
             EXPECT_EQ(s.format, AudioFormat::Wav);
-            EXPECT_EQ(s.decoder, DecoderKind::Sndfile);
+            EXPECT_EQ(s.decoder, defaultDecoder(AudioFormat::Wav));
             EXPECT_EQ(s.total, 48000u);
         }
     }
@@ -803,7 +803,7 @@ TEST_F(EngineStateTest, UnsupportedFormatFailsWithoutSubstitutingADecoder) {
     engine->waitIdle();
     const auto snapshot = engine->snapshot();
     EXPECT_EQ(snapshot.state, PlayState::Stopped);
-    EXPECT_EQ(snapshot.error, ErrorCode::UnsupportedStream);
+    EXPECT_EQ(snapshot.error, ErrorCode::DecodeFailed); // the header is cut short
     EXPECT_EQ(snapshot.format, AudioFormat::Wav);
     EXPECT_FALSE(snapshot.source);
     EXPECT_FALSE(snapshot.output);

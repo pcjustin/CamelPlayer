@@ -54,7 +54,7 @@ std::vector<int32_t> decodeAll(IDecoder& d) {
 
 } // namespace
 
-TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
+TEST(DecoderRegistry, BuiltInIdsKeepTheirOrderAndTheCodecSetIsTheDefault) {
     EXPECT_EQ(ids("flac"), (std::vector<std::string>{"symphonia", "drflac", "sndfile", "camel"}));
     EXPECT_EQ(ids("alac"), (std::vector<std::string>{"symphonia", "camel"}));
     for (const char* format : {"wav", "aiff"})
@@ -64,11 +64,7 @@ TEST(DecoderRegistry, BuiltInIdsOrderAndDefaultsAreUnchanged) {
     EXPECT_EQ(ids("adpcm"), (std::vector<std::string>{"sndfile", "camel"}));
     EXPECT_EQ(ids("dsd"), (std::vector<std::string>{"dsdnexus", "camel"}));
     EXPECT_TRUE(ids("opus").empty());
-    EXPECT_EQ(defaultDecoder(AudioFormat::Flac), DecoderKind::Sndfile);
-    EXPECT_EQ(defaultDecoder(AudioFormat::Alac), DecoderKind::Symphonia);
-    EXPECT_EQ(defaultDecoder(AudioFormat::Aac), DecoderKind::Symphonia);
-    EXPECT_EQ(defaultDecoder(AudioFormat::Mp3), DecoderKind::Mpg123);
-    EXPECT_EQ(defaultDecoder(AudioFormat::Dsd), DecoderKind::DsdNexus);
+    for (const AudioFormat format : kAllFormats) EXPECT_EQ(defaultDecoder(format), DecoderKind::Camel) << formatName(format);
     for (const DecoderKind kind : kAllDecoders) EXPECT_EQ(decoderRegistry().find(decoderId(kind))->builtin, kind);
 }
 

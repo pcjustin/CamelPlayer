@@ -127,14 +127,14 @@ CamelPlayer needs 64-bit Windows 10 version 1809 or later, or Windows 11. Settin
 
 | Format | Decoders (default first) | Notes |
 | --- | --- | --- |
-| FLAC | libsndfile, Symphonia, dr_flac, CamelPlayer's own | Complete decodes verify the STREAMINFO MD5. |
-| WAV, AIFF | libsndfile, Symphonia, dr_wav, CamelPlayer's own | |
-| ADPCM WAV (IMA, Microsoft) | libsndfile, CamelPlayer's own | A lossy source decoded to exact 16-bit PCM. |
-| DTS-CD WAV | the Rust DTS core, CamelPlayer's own | The decoder chosen for WAV reads the bitstream; the DTS core decodes it, or CamelPlayer's own DTS decoder when that is chosen. Played and downmixed only when conversion is allowed. |
-| ALAC | Symphonia, CamelPlayer's own | |
-| AAC-LC | Symphonia | Decoded to 24-bit PCM with encoder delay and padding trimmed. The sound of an MP4 video plays as a track. |
-| MP3 | mpg123 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end; while it plays, the estimate becomes exact. MP3 inside an MP4 file is not supported. |
-| DSF, DSDIFF | DSD Nexus, CamelPlayer's own | Raw DSD; DST-compressed DSDIFF is not supported. |
+| FLAC | CamelPlayer's own, libsndfile, Symphonia, dr_flac | Complete decodes verify the STREAMINFO MD5. |
+| WAV, AIFF | CamelPlayer's own, libsndfile, Symphonia, dr_wav | |
+| ADPCM WAV (IMA, Microsoft) | CamelPlayer's own, libsndfile | A lossy source decoded to exact 16-bit PCM. |
+| DTS-CD WAV | CamelPlayer's own, the Rust DTS core | The decoder chosen for WAV reads the bitstream; the DTS core decodes it, or CamelPlayer's own DTS decoder when that is chosen. Played and downmixed only when conversion is allowed. |
+| ALAC | CamelPlayer's own, Symphonia | |
+| AAC-LC | The system's (Media Foundation), Symphonia | Decoded to 24-bit PCM with encoder delay and padding trimmed. The sound of an MP4 video plays as a track. |
+| MP3 | CamelPlayer's own, mpg123 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end. MP3 inside an MP4 file is not supported. |
+| DSF, DSDIFF | CamelPlayer's own, DSD Nexus | Raw DSD; DST-compressed DSDIFF is not supported. |
 
 Files are recognized by their content, not their extension. Mono files are copied to both channels bit for bit, and only stereo output is produced; a surround file plays only when downmixing is allowed (ITU-R BS.775).
 

@@ -279,8 +279,8 @@ TEST(ScanningByHand, ASecondRequestWhileAScanRunsStartsNothing) {
     const auto dir = freshDir("second-request");
     using namespace camel::audio;
     testaudio::writeWav(dir / "music" / "slow.wav", testaudio::makeSignal({"short", 44100, 16, 2, 0.1}), 44100, 16, 2);
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k")); // fills the registry before its opener is replaced
-    const auto id = decoderId(DecoderKind::Sndfile);
+    openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k")); // fills the registry before its opener is replaced
+    const auto id = decoderId(DecoderKind::Camel);
     const auto opener = decoderRegistry().find(id).value().open;
     auto restore = wil::scope_exit([&] { decoderRegistry().setOpener(id, opener); });
     std::promise<void> release, started;
