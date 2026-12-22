@@ -58,7 +58,7 @@ extension AppModel {
         guard !paths.isEmpty else { return }
         var command = Server.Command()
         command.kind = kind
-        for path in paths { command.sources.push_back(Server.TrackSource(std.string(path), .init(), .init())) }
+        for path in paths { command.sources.push_back(Server.TrackSource(std.string(path), .init())) }
         command.index = UInt64(index)
         submit(command)
     }
