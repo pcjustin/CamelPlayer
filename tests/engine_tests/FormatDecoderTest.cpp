@@ -404,7 +404,8 @@ TEST(FormatDecoderPolicy, AReadFailureIsNotTheEndOfTheTrack) {
             }
             ADD_FAILURE() << "the read ended as at the end of the track";
         } catch (const Error& e) {
-            EXPECT_EQ(e.code(), ErrorCode::DecodeFailed) << e.what();
+            EXPECT_EQ(e.code(), ErrorCode::FileOpen) << e.what();
+            EXPECT_STREQ(e.what(), "camel_codecs: the file cannot be read");
         }
         UnlockFileEx(other, 0, MAXDWORD, 0, &from);
         CloseHandle(other);
@@ -434,7 +435,7 @@ TEST(FormatDecoderPolicy, AReadFailureWhilePlayingIsReportedNotFinished) {
     const auto snapshot = engine.snapshot();
     UnlockFileEx(other, 0, MAXDWORD, 0, &from);
     CloseHandle(other);
-    EXPECT_EQ(snapshot.error, ErrorCode::DecodeFailed) << snapshot.errorDetail;
+    EXPECT_EQ(snapshot.error, ErrorCode::FileOpen) << snapshot.errorDetail;
 }
 #endif
 

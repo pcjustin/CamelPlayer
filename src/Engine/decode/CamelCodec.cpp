@@ -88,7 +88,8 @@ public:
         size_t got = 0;
         const char* why = "";
         if (!float_) {
-            checkCodec(codec_read(stream_.get(), dst, frames, &got, &why), why);
+            const int32_t code = codec_read(stream_.get(), dst, frames, &got, &why);
+            checkCodec(code, why);
             return counted(got, frames);
         }
         samples_.resize(frames * info_.channels);
@@ -102,7 +103,8 @@ public:
     size_t readFloat(float* dst, size_t frames) override {
         size_t got = 0;
         const char* why = "";
-        checkCodec(codec_read_float(stream_.get(), dst, frames, &got, &why), why);
+        const int32_t code = codec_read_float(stream_.get(), dst, frames, &got, &why);
+        checkCodec(code, why);
         return counted(got, frames);
     }
 

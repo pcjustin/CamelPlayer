@@ -823,6 +823,27 @@ TEST(LossyDecoderPolicy, ADamagedAacPacketAtEitherEndOrOfAnotherLayoutIsSilence)
     }
 }
 
+TEST(LossyDecoderPolicy, AnAacFileWithoutAWholePacketAtItsStartOpensAndPlaysFromTheFirstOne) {
+    for (const size_t damaged : {size_t(70), SIZE_MAX}) {
+        const auto original = readFile(path(kFixtures[0]));
+        const size_t stsz = original.find("stsz"), stco = original.find("stco");
+        ASSERT_NE(stsz, std::string::npos);
+        ASSERT_NE(stco, std::string::npos);
+        auto m4a = original;
+        size_t size = 0;
+        for (size_t s = 0; s < std::min<size_t>(damaged, be32At(m4a, stsz + 12)); s++) size += be32At(m4a, stsz + 16 + s * 4);
+        m4a.replace(be32At(m4a, stco + 12), size, std::string(size, '\0'));
+        const auto whole = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[0])));
+        const auto decoder = openDecoder(DecoderKind::Camel, writeFile("damaged-start.m4a", m4a));
+        const auto played = decodeAll(*decoder);
+        ASSERT_EQ(played.size(), whole.size());
+        EXPECT_EQ(decoder->damage(), std::vector<uint64_t>{0});
+        const size_t sound = std::min(played.size(), damaged == SIZE_MAX ? SIZE_MAX : (damaged + 1) * 1024 * kChannels);
+        EXPECT_TRUE(std::equal(played.begin() + ptrdiff_t(sound), played.end(), whole.begin() + ptrdiff_t(sound)));
+        EXPECT_TRUE(std::all_of(played.begin(), played.begin() + ptrdiff_t(sound / 2), [](int32_t s) { return s == 0; }));
+    }
+}
+
 // Some taggers store the iTunes genre as one byte of text; a decoder that read it as a number refused the whole file.
 TEST(LossyDecoderPolicy, AMalformedMp4TagStopsNoDecoder) {
     reference();
