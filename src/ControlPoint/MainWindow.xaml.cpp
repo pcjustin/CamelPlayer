@@ -1125,7 +1125,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
 
     // Bit-perfect indicator and signal path (docs/Plan.md §5.2, §16.2)
     bool dspActive = false;
-    const hstring decoder = ui::utf8(decoderName(s.decoder));
+    const hstring decoder = ui::utf8(kDecoderName);
     if (s.output && s.source) {
         // A lossy source has no PCM depth of its own; its decoded output is passed on unchanged (docs/Plan.md §5.2).
         // Processing outranks the lossy-source badge, which must not hide it.

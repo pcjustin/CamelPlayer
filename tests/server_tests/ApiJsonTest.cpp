@@ -26,10 +26,9 @@ template <class T, class F> T throughText(const T& value, F decode) {
 Command fullCommand() {
     Command c;
     c.kind = CommandKind::QueueReplace;
-    c.source = TrackSource("C:/music/a.flac", {10, 2000}, DecoderKind::Camel);
+    c.source = TrackSource("C:/music/a.flac", {10, 2000});
     SettingsDto settings;
     settings.backend = Backend::Asio;
-    settings.decoderByFormat[AudioFormat::Mp3] = DecoderKind::Camel;
     settings.convertWhenUnsupported = true;
     settings.wasapi.fixedRate = 96000;
     settings.ks.mode = KsMode::Standard;
@@ -37,7 +36,7 @@ Command fullCommand() {
     settings.lastFileUtf8 = "C:/music/曲.flac";
     c.settings = settings;
     c.frame = 123456;
-    c.sources = {TrackSource("C:/music/b.wav"), TrackSource("C:/music/c.m4a", {0, std::nullopt}, DecoderKind::Camel)};
+    c.sources = {TrackSource("C:/music/b.wav"), TrackSource("C:/music/c.m4a", {5, std::nullopt})};
     c.index = 1;
     c.entryIds = {3, 1, 2};
     c.entryId = 7;
@@ -53,7 +52,7 @@ Snapshot fullSnapshot() {
     s.command = {9, 2, 5};
     s.finished = {8, camel::server::Failure{audio::ErrorCode::AccessDenied, "the code is not the receiver's"}};
     s.queueEntryId = 3;
-    s.track = TrackSource("C:/music/a.dsf", {}, DecoderKind::Camel);
+    s.track = TrackSource("C:/music/a.dsf");
     s.queue.revision = 5;
     s.queue.entries = {{3, TrackSource("C:/music/a.dsf")}, {4, TrackSource("C:/music/b.flac", {5, 6})}};
     s.queue.upcomingEntryId = 4;
@@ -80,9 +79,7 @@ Snapshot fullSnapshot() {
     p.md5 = Md5State::Verified;
     p.skipped = TrackSkipped{2, "Surround mix", ErrorCode::FormatNotSupported, "6 channels"};
     p.backend = Backend::Ks;
-    p.decoder = DecoderKind::Camel;
     p.activeBackend = Backend::Ks;
-    p.activeDecoder = DecoderKind::Camel;
     p.outputMode = "KS · WaveRT event";
     p.outputDetail = "period 10 ms";
     p.outputAdjustments = {"Fixed sample rate: requested 96000 Hz, using 44100 Hz"};
@@ -113,19 +110,19 @@ TEST(ApiJson, CommandSurvivesTheRoundTripWithStringIds) {
     EXPECT_EQ(throughText(Command{}, commandFromJson), Command{});
     const json j = toJson(c);
     EXPECT_EQ(j["kind"], "queueReplace");
-    EXPECT_EQ(j["source"]["decoder"], "symphonia"); // the name 0.6 knows, see below
+    EXPECT_TRUE(j["source"]["decoder"].is_null());
     EXPECT_EQ(j["repeat"], "one");
     EXPECT_EQ(j["settings"]["backend"], "asio");
     EXPECT_TRUE(j["sources"][0]["decoder"].is_null());
     EXPECT_TRUE(j["sources"][1]["end"].is_null());
 }
 
-// 0.6 refuses a decoder it does not know, so the codec set goes by a name it has; what 0.6 sends is the codec set here.
-TEST(ApiJson, DecoderNamesOfEarlierVersionsMeanTheCodecSet) {
-    json j = toJson(fullCommand());
+TEST(ApiJson, DecoderNamesOfEarlierVersionsAreReadPast) {
+    const Command c = fullCommand();
+    json j = toJson(c);
     for (const char* name : {"symphonia", "drflac", "sndfile", "drwav", "mpg123", "dsdnexus", "camel"}) {
         j["source"]["decoder"] = name;
-        EXPECT_EQ(commandFromJson(j).source->decoder(), DecoderKind::Camel) << name;
+        EXPECT_EQ(commandFromJson(j), c) << name;
     }
 }
 
@@ -152,6 +149,9 @@ TEST(ApiJson, SnapshotAndEventSurviveTheRoundTrip) {
     EXPECT_EQ(j["playback"]["format"], "dsd");
     EXPECT_EQ(j["playback"]["md5"], "verified");
     EXPECT_EQ(j["playback"]["skipped"]["code"], "formatNotSupported");
+    EXPECT_EQ(j["playback"]["decoder"], "symphonia");
+    EXPECT_EQ(j["playback"]["activeDecoder"], "symphonia");
+    EXPECT_TRUE(toJson(Snapshot{})["playback"]["activeDecoder"].is_null());
     EXPECT_EQ(j["settings"]["closeAction"], "exit");
     EXPECT_EQ(throughText(CommandStamp{1, 2, 3}, commandStampFromJson), (CommandStamp{1, 2, 3}));
 }
@@ -316,9 +316,6 @@ TEST(ApiJson, MalformedInputIsRefused) {
     EXPECT_THROW(commandFromJson(bad), std::invalid_argument);
     bad = j;
     bad["frame"] = -1;
-    EXPECT_THROW(commandFromJson(bad), std::invalid_argument);
-    bad = j;
-    bad["source"]["decoder"] = "winamp";
     EXPECT_THROW(commandFromJson(bad), std::invalid_argument);
     bad = j;
     bad["shuffle"] = "yes";

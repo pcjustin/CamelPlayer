@@ -82,11 +82,10 @@ struct Measured {
 
 // One file's loudness and 400 ms blocks, and with `waveform` its waveform from the same decoding; none when it cannot be
 // read or `cancelled` stopped the reading.
-std::optional<Measured> measure(const std::filesystem::path& file, const DecoderByFormat& decoders,
-                                const std::function<bool()>& cancelled, bool waveform) {
+std::optional<Measured> measure(const std::filesystem::path& file, const std::function<bool()>& cancelled, bool waveform) {
     const auto format = audio::probeFormat(file);
     if (format == audio::AudioFormat::Dsd) return std::nullopt;
-    const auto decoder = audio::openDecoder(decoderFor(decoders, format), file);
+    const auto decoder = audio::openDecoder(file, format);
     const auto& info = decoder->info();
     if (info.channels == 0 || info.sampleRate == 0) return std::nullopt;
     const State state(
@@ -179,7 +178,7 @@ std::string needsAnalysis() {
 AlbumMeasure::AlbumMeasure(std::vector<std::filesystem::path> files, bool waveforms)
     : files_(std::move(files)), waveforms_(waveforms), peaks_(files_.size()), done_(files_.size()), tracks_(files_.size()) {}
 
-bool AlbumMeasure::run(const DecoderByFormat& decoders, unsigned threads, const std::function<bool()>& cancelled,
+bool AlbumMeasure::run(unsigned threads, const std::function<bool()>& cancelled,
                        const std::function<void(size_t, const std::optional<Loudness>&)>& measured) {
     std::vector<size_t> left;
     for (size_t i = 0; i < files_.size(); ++i)
@@ -195,7 +194,7 @@ bool AlbumMeasure::run(const DecoderByFormat& decoders, unsigned threads, const 
             const std::function<bool()> stop = [&] { return interrupted = cancelled && cancelled(); };
             try {
                 const auto diskTurn = library::diskTurns().turn(files_[file]);
-                result = measure(files_[file], decoders, stop, waveforms_);
+                result = measure(files_[file], stop, waveforms_);
             } catch (const std::exception& e) {
                 log::warn("loudness: %s: %s", utf8Of(files_[file]).c_str(), e.what());
             }
@@ -444,35 +443,34 @@ bool LoudnessAnalyzer::analyzeAlbum(const std::stop_token& stop, bool queuedOnly
         measuringFiles_ = ids;
     }
     // Each track's value and waveform are kept as it is measured; the album's value once every track is.
-    const bool complete =
-        measuring_->run(options_.decoders(), threads, yield, [&](size_t i, const std::optional<Loudness>& track) {
-            if (!track) {
-                fail(failed_, album[i]);
-                // Measured again at every start, it took its whole album with it.
-                if (failed_.contains(album[i].file))
-                    store_
-                        .write([&](sqlite::Database& db) {
-                            db.prepare("INSERT OR REPLACE INTO app_state(key,value) SELECT ?,size||':'||mtime FROM files "
-                                       "WHERE id=?")
-                                .bind(1, failedKey(album[i].file))
-                                .bind(2, album[i].file)
-                                .run();
-                        })
-                        .get();
-                return;
-            }
-            const auto peaks = measuring_->waveform(i);
-            store_
-                .write([&](sqlite::Database& db) {
-                    db.prepare("UPDATE tracks SET rg_analysis_gain=?,rg_analysis_peak=? WHERE file_id=?")
-                        .bind(1, track->gainDb)
-                        .bind(2, track->peak)
-                        .bind(3, ids[i])
-                        .run();
-                    if (!peaks.empty()) storeWaveform(db, ids[i], peaks);
-                })
-                .get();
-        });
+    const bool complete = measuring_->run(threads, yield, [&](size_t i, const std::optional<Loudness>& track) {
+        if (!track) {
+            fail(failed_, album[i]);
+            // Measured again at every start, it took its whole album with it.
+            if (failed_.contains(album[i].file))
+                store_
+                    .write([&](sqlite::Database& db) {
+                        db.prepare("INSERT OR REPLACE INTO app_state(key,value) SELECT ?,size||':'||mtime FROM files "
+                                   "WHERE id=?")
+                            .bind(1, failedKey(album[i].file))
+                            .bind(2, album[i].file)
+                            .run();
+                    })
+                    .get();
+            return;
+        }
+        const auto peaks = measuring_->waveform(i);
+        store_
+            .write([&](sqlite::Database& db) {
+                db.prepare("UPDATE tracks SET rg_analysis_gain=?,rg_analysis_peak=? WHERE file_id=?")
+                    .bind(1, track->gainDb)
+                    .bind(2, track->peak)
+                    .bind(3, ids[i])
+                    .run();
+                if (!peaks.empty()) storeWaveform(db, ids[i], peaks);
+            })
+            .get();
+    });
     gaveWay_ = !complete;
     if (!complete) return true;
     const auto result = measuring_->result();
@@ -517,7 +515,7 @@ bool LoudnessAnalyzer::waveformsNow(const std::stop_token& stop) {
         };
         std::optional<std::vector<uint8_t>> peaks;
         try {
-            peaks = readWaveform(track.path, options_.decoders(), givingWay(stop, track.path, stillPlaying));
+            peaks = readWaveform(track.path, givingWay(stop, track.path, stillPlaying));
         } catch (const std::exception& e) {
             log::warn("waveform: %s: %s", utf8Of(track.path).c_str(), e.what());
         }
@@ -571,7 +569,7 @@ bool LoudnessAnalyzer::waveformsInBackground(const std::stop_token& stop) {
             std::optional<std::vector<uint8_t>> peaks;
             try {
                 const auto diskTurn = library::diskTurns().turn(track.path);
-                peaks = readWaveform(track.path, options_.decoders(), givingWay(stop, track.path));
+                peaks = readWaveform(track.path, givingWay(stop, track.path));
             } catch (const std::exception& e) {
                 log::warn("waveform: %s: %s", utf8Of(track.path).c_str(), e.what());
             }

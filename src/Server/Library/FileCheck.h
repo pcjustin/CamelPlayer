@@ -29,8 +29,7 @@ struct FileVerdict {
     std::optional<FileProblemKind> kind;
     std::string detail;
 };
-FileVerdict checkFile(const std::filesystem::path& file, const DecoderByFormat& decoders,
-                      const std::function<bool()>& cancelled = {});
+FileVerdict checkFile(const std::filesystem::path& file, const std::function<bool()>& cancelled = {});
 
 struct FileProblem {
     int64_t file = 0;
@@ -54,7 +53,6 @@ std::vector<FileProblem> fileProblems(const LibraryStore& store);
 class FileChecker {
 public:
     struct Options {
-        std::function<DecoderByFormat()> decoders;
         std::function<PlaybackReads()> playback;
         std::function<int64_t()> now;
     };

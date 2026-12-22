@@ -165,15 +165,7 @@ Backend backendFrom(const json& v) {
 
 // 0.6 refuses a playback state whose decoder it does not know, and names its own, so until kApiOldest passes 2 one of its
 // ids stands for the decoder that replaced them all.
-json decoderJson(DecoderKind) {
-    return "symphonia";
-}
-
-DecoderKind decoderFrom(const json& v) {
-    static constexpr std::string_view kKnown[] = {"symphonia", "drflac", "sndfile", "drwav", "mpg123", "dsdnexus", "camel"};
-    if (!v.is_string() || std::ranges::find(kKnown, v.get<std::string>()) == std::end(kKnown)) invalid("unknown decoder");
-    return DecoderKind::Camel;
-}
+constexpr const char* kDecoderOf06 = "symphonia";
 
 AudioFormat formatFrom(const json& v) {
     AudioFormat f{};
@@ -185,7 +177,7 @@ json toJson(const TrackSource& s) {
     return {{"path", s.pathUtf8()},
             {"first", s.range().first},
             {"end", s.range().endExclusive ? json(*s.range().endExclusive) : json(nullptr)},
-            {"decoder", s.decoder() ? decoderJson(*s.decoder()) : json(nullptr)}};
+            {"decoder", nullptr}};
 }
 
 TrackSource trackSourceFrom(const json& j) {
@@ -193,7 +185,7 @@ TrackSource trackSourceFrom(const json& j) {
                          if (!v.is_number_unsigned()) invalid("end is not an unsigned integer");
                          return v.get<uint64_t>();
                      })};
-    return TrackSource(value<std::string>(j, "path"), range, optional<DecoderKind>(j, "decoder", decoderFrom));
+    return TrackSource(value<std::string>(j, "path"), range);
 }
 
 json toJson(const SettingsDto& s) {
@@ -347,9 +339,9 @@ json toJson(const PlaybackSnapshot& p) {
             {"md5", p.md5 ? json(nameOf(*p.md5, kMd5States)) : json(nullptr)},
             {"damage", p.damage},
             {"backend", backendId(p.backend)},
-            {"decoder", decoderJson(p.decoder)},
+            {"decoder", kDecoderOf06},
             {"activeBackend", p.activeBackend ? json(backendId(*p.activeBackend)) : json(nullptr)},
-            {"activeDecoder", p.activeDecoder ? decoderJson(*p.activeDecoder) : json(nullptr)},
+            {"activeDecoder", p.activeBackend ? json(kDecoderOf06) : json(nullptr)},
             {"outputMode", p.outputMode},
             {"outputDetail", p.outputDetail},
             {"outputAdjustments", p.outputAdjustments},
@@ -387,9 +379,7 @@ PlaybackSnapshot playbackFrom(const json& j) {
             p.damage.push_back(at.get<uint64_t>());
         }
     p.backend = backendFrom(field(j, "backend"));
-    p.decoder = decoderFrom(field(j, "decoder"));
     p.activeBackend = optional<Backend>(j, "activeBackend", backendFrom);
-    p.activeDecoder = optional<DecoderKind>(j, "activeDecoder", decoderFrom);
     p.outputMode = value<std::string>(j, "outputMode");
     p.outputDetail = value<std::string>(j, "outputDetail");
     for (const auto& a : array(j, "outputAdjustments")) {

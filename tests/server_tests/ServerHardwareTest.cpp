@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <thread>
-#include <tuple>
 
 #include "Common/platform/Paths.h"
 #include "Server/Playback/LocalServer.h"
@@ -28,11 +27,10 @@ constexpr Route routes[] = {{Backend::Wasapi, "Chord"},
                             {Backend::Wasapi, "Cirrus"},
                             {Backend::Ks, "Cirrus"}};
 
-class ServerHardware : public ::testing::TestWithParam<std::tuple<int, audio::DecoderKind>> {};
+class ServerHardware : public ::testing::TestWithParam<int> {};
 
 TEST_P(ServerHardware, DISABLED_PlayPauseSeekStop) {
-    const auto [routeIndex, decoder] = GetParam();
-    const auto route = routes[routeIndex];
+    const auto route = routes[GetParam()];
     // Use an ephemeral Server so hardware tests never modify the user's settings.
     auto server = std::make_shared<LocalServer>(Settings{});
     auto send = [&](Command c) {
@@ -55,7 +53,6 @@ TEST_P(ServerHardware, DISABLED_PlayPauseSeekStop) {
     c.kind = CommandKind::ApplySettings;
     c.settings = s.settings;
     c.settings->backend = route.backend;
-    c.settings->decoderByFormat[audio::AudioFormat::Flac] = decoder;
     if (route.backend == Backend::Wasapi)
         c.settings->wasapi.deviceId = device->id;
     else if (route.backend == Backend::Asio)
@@ -74,7 +71,6 @@ TEST_P(ServerHardware, DISABLED_PlayPauseSeekStop) {
     ASSERT_TRUE(s.playback.source);
     ASSERT_TRUE(s.playback.output);
     EXPECT_EQ(s.playback.backend, route.backend);
-    EXPECT_EQ(s.playback.decoder, decoder);
     EXPECT_EQ(s.playback.source->sampleRate, s.playback.output->sampleRate);
     const auto before = s.playback.position;
     std::this_thread::sleep_for(350ms);
@@ -106,13 +102,10 @@ TEST_P(ServerHardware, DISABLED_PlayPauseSeekStop) {
 }
 
 std::string hardwareCaseName(const ::testing::TestParamInfo<ServerHardware::ParamType>& info) {
-    const auto [index, decoder] = info.param;
-    return std::string(routes[index].name) + "_" + backendId(routes[index].backend) + "_" + audio::decoderId(decoder);
+    const auto& route = routes[info.param];
+    return std::string(route.name) + "_" + backendId(route.backend);
 }
 
-INSTANTIATE_TEST_SUITE_P(ServerRoutes, ServerHardware,
-                         ::testing::Combine(::testing::Values(0, 1, 2, 3, 4),
-                                            ::testing::ValuesIn(audio::decodersFor(audio::AudioFormat::Flac))),
-                         hardwareCaseName);
+INSTANTIATE_TEST_SUITE_P(ServerRoutes, ServerHardware, ::testing::Values(0, 1, 2, 3, 4), hardwareCaseName);
 
 } // namespace

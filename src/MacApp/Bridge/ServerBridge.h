@@ -345,8 +345,8 @@ inline std::string formatText(audio::AudioFormat format) {
 }
 // "FLAC · 24-bit / 96 kHz"; a lossy format with its bitrate in place of its depth, once known.
 std::string playingFormat(audio::AudioFormat format, const audio::SourceInfo& source, Kbps kbps);
-inline std::string decoderText(audio::DecoderKind decoder) {
-    return audio::decoderName(decoder);
+inline std::string decoderText() {
+    return audio::kDecoderName;
 }
 // The color "#RRGGBB" names.
 inline std::optional<ui::Rgb> accent(const std::string& color) {

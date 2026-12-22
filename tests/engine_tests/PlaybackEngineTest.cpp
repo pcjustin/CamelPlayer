@@ -14,7 +14,6 @@
 
 #include "Engine/PlaybackEngine.h"
 #include "Engine/decode/IDecoder.h"
-#include "Common/DecoderRegistry.h"
 #include "Common/util/Log.h"
 #include "Common/util/ScopeExit.h"
 #include "TestUtil.h"
@@ -331,7 +330,6 @@ TEST_F(EngineStateTest, QueuedFileOfAnotherContainerFollowsWithoutReopeningTheDe
         if (s.transitions == 1 && s.file == next) {
             sawWav = true;
             EXPECT_EQ(s.format, AudioFormat::Wav);
-            EXPECT_EQ(s.decoder, defaultDecoder(AudioFormat::Wav));
             EXPECT_EQ(s.total, 48000u);
         }
     }
@@ -354,7 +352,7 @@ TEST_F(EngineStateTest, WithCrossfadeAQueuedFileInAnotherFormatOverlapsAndIsConv
     engine->applySettings(settings);
     const auto next = testutil::generatedFile({"crossfade-next-16-44.1k", 44100, 16, 2, 2.0});
     open();
-    ASSERT_TRUE(engine->queueNext(next, std::nullopt, 0.0, 1000));
+    ASSERT_TRUE(engine->queueNext(next, 0.0, 1000));
     for (int i = 0; i < 200 && !engine->snapshot().nextSlotFree; ++i) std::this_thread::sleep_for(5ms);
     size_t frames = 0;
     std::optional<OutputPlan> converted;
@@ -447,7 +445,7 @@ TEST_F(EngineStateTest, AChangeDuringALongCrossfadeKeepsTheDeviceFed) {
     const auto chosen = testutil::generatedFile({"long-fade-chosen", 44100, 16, 2, 30.0});
     engine->openAndPlay(first);
     engine->waitIdle();
-    ASSERT_TRUE(engine->queueNext(queued, std::nullopt, 0.0, 10000));
+    ASSERT_TRUE(engine->queueNext(queued, 0.0, 10000));
     engine->waitIdle();
     // A second into the fade, which starts ten seconds before the first file's end.
     ASSERT_EQ(pull(size_t{384000} * 16), size_t{384000} * 16);
@@ -628,12 +626,12 @@ TEST_F(EngineStateTest, InactiveBackendSettingsDoNotRestartPlayback) {
 
 TEST_F(EngineStateTest, ATrackGainAndTheVolumeShowAsProcessedAndZeroStaysBitPerfect) {
     const auto plan = [&] { return engine->snapshot().plan.value_or(OutputPlan{}); };
-    engine->openAndPlay(testutil::testFile("24-96k"), std::nullopt, -6.5);
+    engine->openAndPlay(testutil::testFile("24-96k"), -6.5);
     engine->waitIdle();
     EXPECT_EQ(plan().gainDb, -6.5);
     EXPECT_EQ(plan().state, PipelineState::Processed);
     ASSERT_EQ(pull(4096), 4096u);
-    engine->openAndPlay(testutil::testFile("24-96k"), std::nullopt, 0.0);
+    engine->openAndPlay(testutil::testFile("24-96k"), 0.0);
     engine->waitIdle();
     EXPECT_EQ(plan().state, PipelineState::BitPerfect);
     // Software volume below 0 dB processes; Fixed leaves its value unused.
@@ -951,9 +949,9 @@ TEST_F(EngineStateTest, TruncatedAudioPublishesDecodeFailureAndNextFileRecovers)
 TEST_F(EngineStateTest, LostSourcePausesWithoutEndingTheTrackAndRetriesAtTheSavedPosition) {
     const auto file = testutil::tempDir() / "interrupted-source.flac";
     std::filesystem::copy_file(testutil::testFile("16-44.1k"), file, std::filesystem::copy_options::overwrite_existing);
-    const auto info = openDecoder(DecoderKind::Camel, file)->info();
-    const auto original = decoderRegistry().find("camel")->open;
-    const ScopeExit restore([&] { decoderRegistry().setOpener("camel", original); });
+    const auto info = openDecoder(file)->info();
+    const auto original = decoderOpener();
+    const ScopeExit restore([&] { setDecoderOpenerForTest(original); });
     auto interrupt = std::make_shared<std::atomic<bool>>(false);
     class Source final : public IDecoder {
     public:
@@ -980,10 +978,9 @@ TEST_F(EngineStateTest, LostSourcePausesWithoutEndingTheTrackAndRetriesAtTheSave
         std::shared_ptr<std::atomic<bool>> interrupt_;
         uint64_t position_ = 0;
     };
-    decoderRegistry().setOpener("camel", [=](const std::filesystem::path& path, std::string_view, uint32_t) {
-        return std::make_unique<Source>(info, path, interrupt);
-    });
-    engine->openAndPlay(file, DecoderKind::Camel);
+    setDecoderOpenerForTest(
+        [=](const std::filesystem::path& path, AudioFormat) { return std::make_unique<Source>(info, path, interrupt); });
+    engine->openAndPlay(file);
     engine->waitIdle();
     ASSERT_EQ(engine->snapshot().state, PlayState::Playing);
     const auto ends = engine->snapshot().trackEnds;
@@ -1058,9 +1055,9 @@ TEST_F(EngineStateTest, AStalledSourceLogsItsUnderrunsAtMostOnceASecond) {
     log::init(directory, "underruns");
     const ScopeExit restoreLog([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
     const auto file = testutil::testFile("16-44.1k");
-    const auto info = openDecoder(DecoderKind::Camel, file)->info();
-    const auto original = decoderRegistry().find("camel")->open;
-    const ScopeExit restore([&] { decoderRegistry().setOpener("camel", original); });
+    const auto info = openDecoder(file)->info();
+    const auto original = decoderOpener();
+    const ScopeExit restore([&] { setDecoderOpenerForTest(original); });
     auto stalled = std::make_shared<std::atomic<bool>>(false);
     const ScopeExit release([&] {
         stalled->store(false);
@@ -1086,10 +1083,8 @@ TEST_F(EngineStateTest, AStalledSourceLogsItsUnderrunsAtMostOnceASecond) {
         std::shared_ptr<std::atomic<bool>> stalled_;
         uint64_t position_ = 0;
     };
-    decoderRegistry().setOpener("camel", [=](const std::filesystem::path&, std::string_view, uint32_t) {
-        return std::make_unique<Source>(info, stalled);
-    });
-    engine->openAndPlay(file, DecoderKind::Camel);
+    setDecoderOpenerForTest([=](const std::filesystem::path&, AudioFormat) { return std::make_unique<Source>(info, stalled); });
+    engine->openAndPlay(file);
     engine->waitIdle();
     ASSERT_EQ(engine->snapshot().state, PlayState::Playing);
     stalled->store(true);

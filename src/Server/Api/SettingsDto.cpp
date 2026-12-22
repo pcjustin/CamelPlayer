@@ -9,7 +9,6 @@ namespace camel::server {
 
 SettingsDto settingsDto(const Settings& s) {
     return {.backend = s.backend,
-            .decoderByFormat = s.decoderByFormat,
             .convertWhenUnsupported = s.convertWhenUnsupported,
             .resampleQuality = s.resampleQuality,
             .convertDsdWhenUnsupported = s.convertDsdWhenUnsupported,
@@ -66,7 +65,6 @@ SettingsDto settingsDto(const Settings& s) {
 // airplayLevels and adoptOutputSets, which only the Server keeps, start at their defaults.
 Settings nativeSettings(const SettingsDto& s) {
     return {.backend = s.backend,
-            .decoderByFormat = s.decoderByFormat,
             .convertWhenUnsupported = s.convertWhenUnsupported,
             .resampleQuality = s.resampleQuality,
             .convertDsdWhenUnsupported = s.convertDsdWhenUnsupported,

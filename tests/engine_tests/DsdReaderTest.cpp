@@ -32,7 +32,7 @@ std::filesystem::path fixture(const std::filesystem::path& name, const Bytes& by
 }
 
 std::unique_ptr<IDecoder> open(const std::filesystem::path& path) {
-    return openDecoder(DecoderKind::Camel, path);
+    return openDecoder(path);
 }
 
 // A frame is one byte of each channel, its first bit in time the highest.

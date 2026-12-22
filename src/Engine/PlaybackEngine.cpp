@@ -200,19 +200,12 @@ bool samePlayerPath(const NetworkSettings& a, const NetworkSettings& b) {
            a.dsdOutput == b.dsdOutput && a.dsdPcmRate == b.dsdPcmRate;
 }
 
-// The file's own decoder, else the per-format setting; an unsupported pairing fails instead of substituting.
-DecoderKind chooseDecoder(AudioFormat format, std::optional<DecoderKind> requested, const Settings& s) {
-    if (decodersFor(format).empty())
-        throw Error(ErrorCode::UnsupportedStream, std::string(formatName(format)) + " is not supported yet");
+void requireDecodable(AudioFormat format, const Settings& s) {
     // No device takes a DTS bitstream as PCM; decoding it is a conversion (docs/Plan.md §2).
     if (format == AudioFormat::Dts && !s.convertWhenUnsupported)
         throw Error(ErrorCode::FormatNotSupported,
                     "DTS in a WAVE file has no bit-perfect format on any device; enable \"convert when unsupported\" to "
                     "decode it");
-    const DecoderKind decoder = requested.value_or(decoderFor(s.decoderByFormat, format));
-    if (!supports(format, decoder))
-        throw Error(ErrorCode::UnsupportedStream, std::string(decoderName(decoder)) + " cannot decode " + formatName(format));
-    return decoder;
 }
 
 std::atomic<int> dspStageDelayMs{0};
@@ -235,7 +228,6 @@ public:
     Impl(const Settings& s, OutputFactory f, DeviceWatcherFactory w)
         : settings_(s), factory_(std::move(f)), watcherFactory_(std::move(w)) {
         snap_.backend = s.backend;
-        snap_.decoder = displayedDecoder(s);
         thread_ = std::thread([this] { controlMain(); });
         post([this] { updateWatcher(); });
     }
@@ -390,12 +382,11 @@ public:
     }
 
     // ---- commands (control thread) ----
-    void openAndPlay(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb, bool afterEnd) {
+    void openAndPlay(const std::filesystem::path& file, double gainDb, bool afterEnd) {
         resumeOnDefault_ = false;
         waitingForSource_ = false;
         file_ = file;
         measuredFile_.clear(); // the link may have changed since it was measured
-        fileDecoder_ = decoder;
         gainDb_ = gainDb;
         fadeSkip_ = !afterEnd || !settings_.crossfade.enabled ? FadeSkip::None
                     : refusedFile_ == file_                   ? refusedSkip_
@@ -404,16 +395,16 @@ public:
         startSession(0, true, false, true);
     }
 
-    void crossfadeTo(const std::filesystem::path& file, std::optional<DecoderKind> requested, double gainDb) {
+    void crossfadeTo(const std::filesystem::path& file, double gainDb) {
         const bool fades = settings_.crossfade.enabled && active_ && state_ == PlayState::Playing && !rawDsd_ &&
                            settings_.backend != Backend::Network && settings_.backend != Backend::HQPlayer &&
                            !leadSilence_.load(std::memory_order_acquire);
-        const auto next = fades ? prepareNext(file, requested, gainDb) : std::nullopt;
-        if (!next || !rust_->crossfadeTo(file, next->decoder, gainDb, {crossfadeMs(), next->convert})) {
+        const auto next = fades ? prepareNext(file, gainDb) : std::nullopt;
+        if (!next || !rust_->crossfadeTo(file, gainDb, {crossfadeMs(), next->convert})) {
             if (fades)
                 log::info("engine: %s opens without a crossfade: %s", utf8Of(file).c_str(),
                           next ? "nothing plays that it can be mixed with" : "it cannot follow in the open format");
-            return openAndPlay(file, requested, gainDb, false);
+            return openAndPlay(file, gainDb, false);
         }
         resumeOnDefault_ = false;
         waitingForSource_ = false;
@@ -429,17 +420,16 @@ public:
         keyTrack(manualTransition_, file);
         heldUntil_.store(manualTransition_, std::memory_order_release);
         fadeSkip_ = FadeSkip::None;
-        adopt({file, next->source, next->shown, next->format, requested, next->decoder, next->plan, next->lossy, gainDb});
+        adopt({file, next->source, next->shown, next->format, next->plan, next->lossy, gainDb});
         publishQueue();
     }
 
-    void load(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb) {
+    void load(const std::filesystem::path& file, double gainDb) {
         resumeOnDefault_ = false;
         waitingForSource_ = false;
         teardown();
         file_ = file;
         measuredFile_.clear();
-        fileDecoder_ = decoder;
         gainDb_ = gainDb;
         format_.reset();
         position_ = 0;
@@ -447,7 +437,8 @@ public:
         uint64_t total = 0;
         try {
             format_ = probeFormat(file);
-            const auto opened = openDecoder(chooseDecoder(*format_, decoder, settings_), file);
+            requireDecodable(*format_, settings_);
+            const auto opened = openDecoder(file, *format_);
             source = opened->info();
             total = shownLength(*opened);
         } catch (const Error& e) {
@@ -461,7 +452,6 @@ public:
             snap_.damage.clear();
             snap_.total = total;
             snap_.format = format_;
-            snap_.decoder = displayedDecoder(settings_);
             snap_.error.reset();
             snap_.errorDetail.clear();
         }
@@ -629,14 +619,13 @@ public:
              !samePlayerPath(settings_.network, s.network) || settings_.hqplayer.dsdOutput != s.hqplayer.dsdOutput ||
              settings_.hqplayer.dsdPcmRate != s.hqplayer.dsdPcmRate) &&
             active_ && !outputChanged && conversionPathChanges(s);
-        const bool decoderChanged = displayedDecoder(settings_) != displayedDecoder(s) || conversionChanged;
         const bool crossfadeChanged = settings_.crossfade != s.crossfade;
         const bool wasActive = active_;
         const bool wasPlaying = playsOn();
         const uint64_t pos = currentPosition();
         // What a network player holds cannot change, so a new chain is heard only from a new stream. A volume is heard
         // once what HQPlayer holds has played, rather than after the silence of a new stream.
-        const bool restart = outputChanged || decoderChanged ||
+        const bool restart = outputChanged || conversionChanged ||
                              (chainChanged && (s.backend == Backend::Network || s.backend == Backend::HQPlayer));
         if (restart && wasActive) teardown();
         if (outputChanged) output_.reset();
@@ -645,7 +634,6 @@ public:
         {
             std::lock_guard lock(snapMutex_);
             snap_.backend = s.backend;
-            snap_.decoder = displayedDecoder(s);
         }
         if (restart && wasActive) {
             startSession(pos, wasPlaying);
@@ -658,12 +646,11 @@ public:
         }
     }
 
-    bool queueNext(const std::filesystem::path& file, std::optional<DecoderKind> requested, double gainDb, uint32_t fadeMs) {
+    bool queueNext(const std::filesystem::path& file, double gainDb, uint32_t fadeMs) {
         if (!active_ || rust_->transitions().nextQueued || !output_->gapless() || streamsSlowSource()) return false;
-        const auto next = prepareNext(file, requested, gainDb);
-        if (!next || !rust_->queueNext(file, next->decoder, gainDb, {fadeMs, next->convert})) return false;
-        queued_.push_back(
-            {file, next->source, next->shown, next->format, requested, next->decoder, next->plan, next->lossy, gainDb});
+        const auto next = prepareNext(file, gainDb);
+        if (!next || !rust_->queueNext(file, gainDb, {fadeMs, next->convert})) return false;
+        queued_.push_back({file, next->source, next->shown, next->format, next->plan, next->lossy, gainDb});
         keyTrack(handledTransitions_ + queued_.size(), file);
         {
             std::lock_guard lock(streamMutex_);
@@ -675,7 +662,6 @@ public:
 
     struct Prepared {
         AudioFormat format{};
-        DecoderKind decoder = DecoderKind::Camel;
         SourceInfo source;
         uint64_t shown = 0; // shownLength()
         OutputPlan plan;
@@ -685,13 +671,13 @@ public:
 
     // `file` as it would follow in the open stream: in the same output format, or with crossfade on converted to it
     // (docs/Plan.md §5.4). Nullopt when it cannot be opened or take that format; a format is remembered for the path.
-    std::optional<Prepared> prepareNext(const std::filesystem::path& file, std::optional<DecoderKind> requested, double gainDb) {
+    std::optional<Prepared> prepareNext(const std::filesystem::path& file, double gainDb) {
         Prepared next;
         bool& lossy = next.lossy;
         try {
             next.format = probeFormat(file);
-            next.decoder = chooseDecoder(next.format, requested, settings_);
-            const auto opened = openDecoder(next.decoder, file);
+            requireDecodable(next.format, settings_);
+            const auto opened = openDecoder(file, next.format);
             next.source = opened->info();
             next.shown = shownLength(*opened);
             lossy = opened->readsFloat() || isLossy(next.format);
@@ -1363,13 +1349,12 @@ private:
             snap_.outputStatus = {};
         }
         std::unique_ptr<IDecoder> dec;
-        DecoderKind decoder = DecoderKind::Camel;
         try {
             format_.reset();
             format_ = probeFormat(file_);
             stages_[0] = measure::now();
-            decoder = chooseDecoder(*format_, fileDecoder_, settings_);
-            dec = openDecoder(decoder, file_, *format_);
+            requireDecodable(*format_, settings_);
+            dec = openDecoder(file_, *format_);
             stages_[1] = measure::now();
         } catch (const Error& e) {
             {
@@ -1384,7 +1369,6 @@ private:
             std::lock_guard lock(snapMutex_);
             snap_.file = file_;
             snap_.format = format_;
-            snap_.decoder = decoder;
             snap_.source = src;
             snap_.total = shownLength(*dec);
             snap_.output.reset();
@@ -1468,8 +1452,8 @@ private:
         stages_[3] = measure::now();
         try {
             // The Rust Engine reads, through the host ABI, the decoder opened here.
-            rust_ = std::make_unique<RustSession>(file_, decoder, fmt_, startFrame, conversion(), plan_.dsd, predecode,
-                                                  plan_.gainDb, std::move(dec));
+            rust_ = std::make_unique<RustSession>(file_, fmt_, startFrame, conversion(), plan_.dsd, predecode, plan_.gainDb,
+                                                  std::move(dec));
             rust_->setDsp(chainFor(plan_));
         } catch (const Error& e) {
             position_ = waitingForSource_ ? startFrame : 0;
@@ -1571,8 +1555,7 @@ private:
             snap_.error.reset();
             snap_.errorDetail.clear();
         }
-        log::info("engine: %s via %s, %s, start %llu", utf8Of(file_).c_str(), decoderName(decoder), describe(fmt_).c_str(),
-                  (unsigned long long)startFrame);
+        log::info("engine: %s, %s, start %llu", utf8Of(file_).c_str(), describe(fmt_).c_str(), (unsigned long long)startFrame);
         if (playNow) {
             playing_ = true;
             startRust();
@@ -1733,8 +1716,6 @@ private:
         SourceInfo source;
         uint64_t shown = 0; // shownLength()
         AudioFormat format;
-        std::optional<DecoderKind> requested;
-        DecoderKind decoder;
         OutputPlan plan;
         bool lossy = false;
         double gainDb = 0.0;
@@ -1775,13 +1756,11 @@ private:
         negotiatedLossy_ = next.lossy;
         plan_ = withDsp(negotiated_);
         sourceRate_ = next.source.sampleRate;
-        fileDecoder_ = next.requested;
         format_ = next.format;
         const auto& source = next.source;
         std::lock_guard lock(snapMutex_);
         snap_.file = file_;
         snap_.format = next.format;
-        snap_.decoder = next.decoder;
         snap_.plan = plan_;
         snap_.source = source;
         snap_.md5.reset();
@@ -1922,13 +1901,6 @@ private:
         return plan != negotiated_;
     }
 
-    // The decoder the current file uses, or would use, under settings `s`.
-    DecoderKind displayedDecoder(const Settings& s) const {
-        if (fileDecoder_) return *fileDecoder_;
-        const auto format = format_ && !decodersFor(*format_).empty() ? *format_ : AudioFormat::Flac;
-        return decoderFor(s.decoderByFormat, format);
-    }
-
     // control-thread state
     Settings settings_;
     OutputFactory factory_;
@@ -1943,7 +1915,6 @@ private:
     std::atomic<int> rendering_{0};          // device requests inside render()
     std::unique_ptr<RustSession> rust_;
     std::filesystem::path file_;
-    std::optional<DecoderKind> fileDecoder_; // per-file override of the per-format setting
     std::optional<AudioFormat> format_;
     PlayState state_ = PlayState::Stopped;
     uint64_t position_ = 0;
@@ -2057,19 +2028,17 @@ PlaybackEngine::~PlaybackEngine() {
     [[maybe_unused]] const Impl* const deleted = impl_.release();
 }
 
-void PlaybackEngine::openAndPlay(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb,
-                                 bool afterEnd) {
+void PlaybackEngine::openAndPlay(const std::filesystem::path& file, double gainDb, bool afterEnd) {
     auto fileCopy = std::make_shared<std::filesystem::path>(file);
-    impl_->post(
-        [impl = impl_.get(), fileCopy, decoder, gainDb, afterEnd] { impl->openAndPlay(*fileCopy, decoder, gainDb, afterEnd); });
+    impl_->post([impl = impl_.get(), fileCopy, gainDb, afterEnd] { impl->openAndPlay(*fileCopy, gainDb, afterEnd); });
 }
-void PlaybackEngine::crossfadeTo(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb) {
+void PlaybackEngine::crossfadeTo(const std::filesystem::path& file, double gainDb) {
     auto fileCopy = std::make_shared<std::filesystem::path>(file);
-    impl_->post([impl = impl_.get(), fileCopy, decoder, gainDb] { impl->crossfadeTo(*fileCopy, decoder, gainDb); });
+    impl_->post([impl = impl_.get(), fileCopy, gainDb] { impl->crossfadeTo(*fileCopy, gainDb); });
 }
-void PlaybackEngine::load(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb) {
+void PlaybackEngine::load(const std::filesystem::path& file, double gainDb) {
     auto fileCopy = std::make_shared<std::filesystem::path>(file);
-    impl_->post([impl = impl_.get(), fileCopy, decoder, gainDb] { impl->load(*fileCopy, decoder, gainDb); });
+    impl_->post([impl = impl_.get(), fileCopy, gainDb] { impl->load(*fileCopy, gainDb); });
 }
 void PlaybackEngine::play() {
     impl_->post([impl = impl_.get()] { impl->play(); });
@@ -2099,10 +2068,8 @@ void PlaybackEngine::applySettings(const Settings& s) {
 bool PlaybackEngine::showControlPanel() {
     return impl_->call<bool>([this] { return impl_->showControlPanel(); });
 }
-bool PlaybackEngine::queueNext(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb,
-                               uint32_t crossfadeMs) {
-    return impl_->callGuarded<bool>(
-        [this, &file, decoder, gainDb, crossfadeMs] { return impl_->queueNext(file, decoder, gainDb, crossfadeMs); });
+bool PlaybackEngine::queueNext(const std::filesystem::path& file, double gainDb, uint32_t crossfadeMs) {
+    return impl_->callGuarded<bool>([this, &file, gainDb, crossfadeMs] { return impl_->queueNext(file, gainDb, crossfadeMs); });
 }
 bool PlaybackEngine::clearNext() {
     return impl_->callGuarded<bool>([this] { return impl_->clearNext(); });

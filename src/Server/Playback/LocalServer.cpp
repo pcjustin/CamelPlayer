@@ -196,11 +196,7 @@ PlaybackSnapshot playback(const audio::EngineSnapshot& s) {
     p.md5 = s.md5;
     p.damage = s.damage;
     p.backend = s.backend;
-    p.decoder = s.decoder;
-    if (s.output) {
-        p.activeBackend = s.backend;
-        p.activeDecoder = s.decoder;
-    }
+    if (s.output) p.activeBackend = s.backend;
     p.outputMode = s.outputStatus.mode;
     p.outputDetail = s.outputStatus.detail;
     p.outputAdjustments = s.outputStatus.adjustments;
@@ -223,15 +219,11 @@ std::vector<DeviceInfo> devices(const std::vector<audio::DeviceEntry>& entries) 
 
 } // namespace
 
-TrackSource::TrackSource(std::string pathUtf8, FrameRange range, std::optional<audio::DecoderKind> decoder)
-    : pathUtf8_(std::move(pathUtf8)), range_(range), decoder_(decoder) {
+TrackSource::TrackSource(std::string pathUtf8, FrameRange range) : pathUtf8_(std::move(pathUtf8)), range_(range) {
     if (pathUtf8_.empty() || pathUtf8_.find('\0') != std::string::npos || validUtf8(pathUtf8_) != pathUtf8_)
         throw std::invalid_argument("TrackSource requires a nonempty UTF-8 path");
     if (range_.endExclusive && *range_.endExclusive <= range_.first)
         throw std::invalid_argument("TrackSource range must be nonempty");
-    if (decoder_ &&
-        std::find(std::begin(audio::kAllDecoders), std::end(audio::kAllDecoders), *decoder_) == std::end(audio::kAllDecoders))
-        throw std::invalid_argument("invalid TrackSource decoder");
 }
 
 bool actsOnZone(CommandKind kind) {
@@ -362,10 +354,6 @@ public:
                 std::lock_guard lock(loudnessMutex_);
                 return loudnessSettings_;
             };
-            loudness.decoders = [this] {
-                std::lock_guard lock(loudnessMutex_);
-                return loudnessDecoders_;
-            };
             loudness.queued = [this] {
                 std::lock_guard lock(loudnessMutex_);
                 return queuedFiles_;
@@ -382,10 +370,6 @@ public:
             };
             loudness_ = std::make_unique<LoudnessAnalyzer>(*library_, std::move(loudness));
             FileChecker::Options check;
-            check.decoders = [this] {
-                std::lock_guard lock(loudnessMutex_);
-                return loudnessDecoders_;
-            };
             check.playback = [this] { return playbackReads(); };
             fileChecker_ = std::make_unique<FileChecker>(*library_, std::move(check));
             pictureFinder_ = std::jthread([this](const std::stop_token& stop) { findArtistPicturesInBackground(stop); });
@@ -1414,7 +1398,7 @@ private:
             // The saved on-disk spelling is kept while it still names this file; a moved file plays from its new key.
             const bool spelled =
                 platform::sameIgnoringCase(pathFromUtf8(item.source.pathUtf8()), platform::usualSpelling(pathFromUtf8(key)));
-            if (!spelled) entry.source = TrackSource(files.text(2), item.source.range(), item.source.decoder());
+            if (!spelled) entry.source = TrackSource(files.text(2), item.source.range());
             if (files.integer(7)) entry.title = files.text(3); // an untitled track shows its file name, as before the restart
             entry.artist = files.text(4);
             entry.album = files.text(5);
@@ -1841,11 +1825,11 @@ private:
     }
 
     // The tracks a CUE sheet cuts `file` into, in order; nothing for any other file.
-    std::vector<TrackSource> tracksOfCut(int64_t file, std::optional<audio::DecoderKind> decoder) {
+    std::vector<TrackSource> tracksOfCut(int64_t file) {
         std::vector<TrackSource> tracks;
         auto rows = libraryReader_.value().prepare("SELECT path FROM files WHERE parent_id=? AND available=1 ORDER BY subsong");
         rows.bind(1, file);
-        while (rows.step()) tracks.emplace_back(rows.text(0), FrameRange{}, decoder);
+        while (rows.step()) tracks.emplace_back(rows.text(0));
         return tracks;
     }
 
@@ -1865,7 +1849,7 @@ private:
             for (size_t i = 0; i < sources.size(); ++i) {
                 if (i == selected) chosen = out.size();
                 const auto found = cut.find(utf8Of(spelledLibraryPath(pathFromUtf8(sources[i].pathUtf8()))));
-                auto tracks = found == cut.end() ? std::vector{sources[i]} : tracksOfCut(found->second, sources[i].decoder());
+                auto tracks = found == cut.end() ? std::vector{sources[i]} : tracksOfCut(found->second);
                 std::ranges::move(tracks, std::back_inserter(out));
             }
         } catch (const std::exception& e) {
@@ -1898,7 +1882,7 @@ private:
         for (const auto& [id, file] : whole) {
             const auto at = std::ranges::find(z.q.entries, id, &QueueEntry::id);
             if (at == z.q.entries.end() || (id == z.q.entryId && !z.q.restored)) continue;
-            auto entries = buildQueueEntries(z, tracksOfCut(file, at->source.decoder()));
+            auto entries = buildQueueEntries(z, tracksOfCut(file));
             if (entries.empty()) continue;
             auto& restored = z.q.restored;
             std::vector<uint64_t> ids;
@@ -2150,7 +2134,7 @@ private:
             binding->second.spelled = true;
             auto spelled = libraryReader_ ? libraryStoredPath(*libraryReader_, binding->second.file) : std::nullopt;
             if (!spelled) spelled = libraryDisplayPath(queued.source.pathUtf8());
-            queued.source = TrackSource(*spelled, queued.source.range(), queued.source.decoder());
+            queued.source = TrackSource(*spelled, queued.source.range());
             z.queueChanged = true;
         }
         return queued.source;
@@ -2177,11 +2161,11 @@ private:
         z.q.entryId = position.entryId;
         if (&z == &selected()) settings_.lastFile = path;
         if (play && manualChange && z.settings.crossfade.enabled)
-            z.engine->crossfadeTo(path, source.decoder(), gainFor(z, position.entryId));
+            z.engine->crossfadeTo(path, gainFor(z, position.entryId));
         else if (play)
-            z.engine->openAndPlay(path, source.decoder(), gainFor(z, position.entryId), afterEnd);
+            z.engine->openAndPlay(path, gainFor(z, position.entryId), afterEnd);
         else
-            z.engine->load(path, source.decoder(), gainFor(z, position.entryId));
+            z.engine->load(path, gainFor(z, position.entryId));
         waitForEngine(z); // the next snapshot pairs this entry with its own playback state
         persistSoon();
     }
@@ -2309,11 +2293,10 @@ private:
         if (attempt == z.attempted) return;
         z.attempted = attempt;
         const auto& source = playable(z, upcoming->entryId);
-        if (source.decoder() != z.q.track->decoder()) return;
         const auto from = z.chain.empty() ? z.q.entryId : z.chain.back();
         shareLibraryLength(z, upcoming->entryId);
         const std::filesystem::path file = pathFromUtf8(source.pathUtf8());
-        if (z.engine->queueNext(file, source.decoder(), gainFor(z, upcoming->entryId), crossfadeMs(z, from, upcoming->entryId))) {
+        if (z.engine->queueNext(file, gainFor(z, upcoming->entryId), crossfadeMs(z, from, upcoming->entryId))) {
             z.chain.push_back(upcoming->entryId);
             std::lock_guard lock(readsMutex_);
             z.queuedRead = file;
@@ -2407,7 +2390,7 @@ private:
         return replayGainDb(z.settings.replayGain, loudness, album);
     }
 
-    // What the audio analysis reads from another thread: the ReplayGain and waveform settings, the decoders, the files of
+    // What the audio analysis reads from another thread: the ReplayGain and waveform settings, the files of
     // the current and next queue entries, which it analyzes first, and the playing track and the next for their waveforms.
     // Every zone's, the selected zone's first.
     void shareLoudnessInputs() {
@@ -2429,7 +2412,6 @@ private:
         if (library_) library_->setScanSpeed(settings_.scanSpeed);
         std::lock_guard lock(loudnessMutex_);
         loudnessSettings_ = settings_.replayGain;
-        loudnessDecoders_ = settings_.decoderByFormat;
         queuedFiles_ = std::move(files);
         waveformSettings_ = settings_.waveform;
         playingTracks_ = std::move(playing);
@@ -3690,7 +3672,6 @@ private:
     std::jthread pictureFinder_; // uses library_ and the zones' reads, so it stops before they go
     mutable std::mutex loudnessMutex_;
     _Guarded_by_(loudnessMutex_) ReplayGainSettings loudnessSettings_;
-    _Guarded_by_(loudnessMutex_) DecoderByFormat loudnessDecoders_;
     _Guarded_by_(loudnessMutex_) std::vector<int64_t> queuedFiles_;
     _Guarded_by_(loudnessMutex_) WaveformSettings waveformSettings_;
     _Guarded_by_(loudnessMutex_) std::vector<LoudnessAnalyzer::PlayingTrack> playingTracks_;

@@ -57,7 +57,7 @@ private:
 Command open(const char* name) {
     Command c;
     c.kind = CommandKind::OpenAndPlay;
-    c.source.emplace(utf8Of(testutil::testFile(name)), FrameRange{}, std::nullopt);
+    c.source.emplace(utf8Of(testutil::testFile(name)));
     return c;
 }
 

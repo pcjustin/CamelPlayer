@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "Common/AudioTypes.h"
-#include "Common/DecoderKind.h"
 #include "Common/settings/Settings.h"
 #include "Engine/EngineAbi.h"
 #include "Engine/FormatRule.h"
@@ -39,12 +38,12 @@ public:
         uint32_t modulation = 0; // 5 or 7: every source modulated to the DSD stream by that order
     };
 
-    // Loads `path` with `decoder` for output `format`, positioned at `startFrame`. `dsd` makes the stream native DSD or
+    // Loads `path` for output `format`, positioned at `startFrame`. `dsd` makes the stream native DSD or
     // DoP. The Engine predecodes up to `predecodeSeconds` (within its memory limit). `gainDb` is the track's ReplayGain.
-    // `opened`, a decoder `decoder` has opened on `path` and not read, is used rather than opening the file again.
+    // `opened`, a decoder opened on `path` and not read, is used rather than opening the file again.
     // Throws Error on failure.
-    RustSession(const std::filesystem::path& path, DecoderKind decoder, const DeviceFormat& format, uint64_t startFrame,
-                Conversion conversion, DsdPath dsd = DsdPath::None, uint32_t predecodeSeconds = 10, double gainDb = 0.0,
+    RustSession(const std::filesystem::path& path, const DeviceFormat& format, uint64_t startFrame, Conversion conversion,
+                DsdPath dsd = DsdPath::None, uint32_t predecodeSeconds = 10, double gainDb = 0.0,
                 std::unique_ptr<IDecoder> opened = nullptr);
     ~RustSession();
     RustSession(const RustSession&) = delete;
@@ -78,10 +77,10 @@ public:
 
     // Gapless: the next track plays without reopening the device. False when it does not decode to this session's
     // output format or cannot be opened; playback then ends normally after the current track.
-    bool queueNext(const std::filesystem::path& path, DecoderKind decoder, double gainDb = 0.0, TrackFade fade = {});
+    bool queueNext(const std::filesystem::path& path, double gainDb = 0.0, TrackFade fade = {});
     // A manual change while playing: crossfades from where playback is into `path`, which becomes current at the fade.
     // False when the Engine cannot mix the two; the caller then opens the track instead.
-    bool crossfadeTo(const std::filesystem::path& path, DecoderKind decoder, double gainDb, TrackFade fade);
+    bool crossfadeTo(const std::filesystem::path& path, double gainDb, TrackFade fade);
     // False once decoding has moved on to the queued track; it then becomes current at its boundary.
     bool clearNext();
 

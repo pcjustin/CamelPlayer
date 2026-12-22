@@ -152,14 +152,8 @@ TEST(DsdPlayback, DopCarriesRawDsdWithContinuousMarkersInEveryContainer) {
         EXPECT_EQ(played.plan->dsd, DsdPath::Dop);
         EXPECT_EQ(played.plan->format, (DeviceFormat{176400, 2, type}));
         EXPECT_EQ(played.plan->state, PipelineState::BitPerfect);
-        EXPECT_EQ(played.snapshot.decoder, defaultDecoder(AudioFormat::Dsd));
         expectDop(played, raw);
     }
-    Settings camel;
-    camel.decoderByFormat[AudioFormat::Dsd] = DecoderKind::Camel;
-    const auto played = play(file, camel, [](const DeviceFormat& f) { return dopDevice(f, SampleType::Int24); });
-    EXPECT_EQ(played.snapshot.decoder, DecoderKind::Camel);
-    expectDop(played, raw);
 }
 
 // Raw DSD bypasses every PCM node (docs/Plan.md §5.9), even nodes that would change PCM.

@@ -887,8 +887,8 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
                     const auto at = std::ranges::find_if(audio, [&](const File& f) { return same(f.path); });
                     return at == audio.end() ? nullptr : &*at;
                 };
-                const auto* file =
-                    matching([&](const auto& path) { return platform::lowercased(utf8Of(pathFromUtf8(path).filename())) == name; });
+                const auto* file = matching(
+                    [&](const auto& path) { return platform::lowercased(utf8Of(pathFromUtf8(path).filename())) == name; });
                 if (!file) file = matching([&](const auto& path) { return stem(path) == stem(name); });
                 if (!file && sheet->files.size() == 1)
                     file = matching([&](const auto& path) { return stem(path) == stem(cue.path) || audio.size() == 1; });
@@ -1227,7 +1227,7 @@ LibraryStream readLibraryStream(const Path& path) {
     else if (stream.format == audio::AudioFormat::Aac)
         stream.info = audio::probeAacInfo(path);
     else
-        stream.info = audio::openDecoder(audio::defaultDecoder(stream.format), path)->info();
+        stream.info = audio::openDecoder(path, stream.format)->info();
     if (stream.format == audio::AudioFormat::Dsd) {
         stream.info.sampleRate *= 8;
         stream.info.totalFrames *= 8;
@@ -1250,8 +1250,7 @@ Path canonicalLibraryPath(const Path& path) {
 }
 
 Path spelledLibraryPath(const Path& path) {
-    return withoutTrailingSeparators(
-        platform::pathKey(platform::extendedSpelling(path.lexically_normal().make_preferred())));
+    return withoutTrailingSeparators(platform::pathKey(platform::extendedSpelling(path.lexically_normal().make_preferred())));
 }
 
 int64_t LibraryScanner::addRoot(const Path& path) {

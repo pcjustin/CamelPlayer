@@ -39,21 +39,18 @@ struct FrameRange {
 
 class TrackSource {
 public:
-    explicit TrackSource(std::string pathUtf8, FrameRange range = {}, std::optional<audio::DecoderKind> decoder = std::nullopt);
+    explicit TrackSource(std::string pathUtf8, FrameRange range = {});
     const std::string& pathUtf8() const { return pathUtf8_; }
     const FrameRange& range() const { return range_; }
-    std::optional<audio::DecoderKind> decoder() const { return decoder_; }
     bool operator==(const TrackSource&) const = default;
 
 private:
     std::string pathUtf8_;
     FrameRange range_;
-    std::optional<audio::DecoderKind> decoder_;
 };
 
 struct SettingsDto {
     Backend backend = Backend::Wasapi;
-    DecoderByFormat decoderByFormat;
     bool convertWhenUnsupported = true;
     ResampleQuality resampleQuality = ResampleQuality::High;
     bool convertDsdWhenUnsupported = false;
@@ -311,9 +308,7 @@ struct PlaybackSnapshot {
     std::optional<audio::Md5State> md5; // FLAC only
     std::vector<uint64_t> damage;       // source frames where the file gave silence for damage
     Backend backend = Backend::Wasapi;
-    audio::DecoderKind decoder = audio::DecoderKind::Camel;
     std::optional<Backend> activeBackend;
-    std::optional<audio::DecoderKind> activeDecoder;
     std::string outputMode, outputDetail;
     std::vector<std::string> outputAdjustments; // saved output parameters replaced by device defaults (requested ≠ active)
     uint32_t bufferFrames = 0;

@@ -50,10 +50,9 @@ public:
     // The followers keep to the clock's file and state, and a clock that failed passes to the next member. Called often.
     void tend();
 
-    void openAndPlay(const std::filesystem::path& file, std::optional<DecoderKind> decoder = std::nullopt, double gainDb = 0.0,
-                     bool afterEnd = false);
-    void crossfadeTo(const std::filesystem::path& file, std::optional<DecoderKind> decoder = std::nullopt, double gainDb = 0.0);
-    void load(const std::filesystem::path& file, std::optional<DecoderKind> decoder = std::nullopt, double gainDb = 0.0);
+    void openAndPlay(const std::filesystem::path& file, double gainDb = 0.0, bool afterEnd = false);
+    void crossfadeTo(const std::filesystem::path& file, double gainDb = 0.0);
+    void load(const std::filesystem::path& file, double gainDb = 0.0);
     void play();
     void pause();
     void togglePause();
@@ -62,8 +61,7 @@ public:
     // The zone's own output's settings.
     void applySettings(const Settings& settings);
     bool showControlPanel();
-    bool queueNext(const std::filesystem::path& file, std::optional<DecoderKind> decoder = std::nullopt, double gainDb = 0.0,
-                   uint32_t crossfadeMs = 0);
+    bool queueNext(const std::filesystem::path& file, double gainDb = 0.0, uint32_t crossfadeMs = 0);
     bool clearNext();
     void discardPreloads();
 

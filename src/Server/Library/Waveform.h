@@ -36,10 +36,9 @@ private:
     std::vector<float> blocks_;
 };
 
-// Decodes `file` with the decoders `decoders` choose, DSD through playback's DSD-to-PCM decimator, and returns its
+// Decodes `file`, DSD through playback's DSD-to-PCM decimator, and returns its
 // peaks; none when it cannot be read or `cancelled` stopped the reading between chunks.
-std::optional<std::vector<uint8_t>> readWaveform(const std::filesystem::path& file, const DecoderByFormat& decoders,
-                                                 const std::function<bool()>& cancelled = {});
+std::optional<std::vector<uint8_t>> readWaveform(const std::filesystem::path& file, const std::function<bool()>& cancelled = {});
 
 void storeWaveform(sqlite::Database& db, int64_t file, const std::vector<uint8_t>& peaks);
 std::optional<std::vector<uint8_t>> storedWaveform(sqlite::Database& db, int64_t file);

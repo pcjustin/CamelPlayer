@@ -14,7 +14,6 @@
 #include <limits>
 #include <numeric>
 #include <string>
-#include <tuple>
 
 #include "Engine/decode/FlacStreamInfo.h"
 #include "Engine/FormatRule.h"
@@ -183,9 +182,6 @@ TEST(SettingsBoundary, UnknownIdsDoNotOverwriteOutputs) {
     Backend backend = Backend::Ks;
     EXPECT_FALSE(backendFromId("WASAPI", backend));
     EXPECT_EQ(backend, Backend::Ks);
-    auto decoder = DecoderKind(255);
-    EXPECT_FALSE(decoderFromId("unknown", decoder));
-    EXPECT_EQ(decoder, DecoderKind(255));
     EXPECT_FALSE(sampleTypeFromId("invalid"));
     for (auto type : {SampleType::Int16, SampleType::Int24, SampleType::Int24In32, SampleType::Int32, SampleType::Float32})
         EXPECT_EQ(sampleTypeFromId(sampleTypeId(type)), type);
@@ -202,35 +198,15 @@ TEST(SettingsBoundary, WrongTypesAndUnknownEnumsUseDefaults) {
     EXPECT_EQ(toJson(settings), toJson(Settings{}));
 }
 
-DecoderByFormat flacChoice(DecoderKind decoder) {
-    DecoderByFormat choices;
-    choices[AudioFormat::Flac] = decoder;
-    return choices;
-}
-
-TEST(SettingsMigration, GlobalDecoderChoiceBecomesTheFlacChoiceAndNewSettingsUseTheCodecSet) {
-    for (const int schema : {1, 2})
-        for (const auto decoder : audio::decodersFor(AudioFormat::Flac)) {
-            const auto json =
-                R"({"schema":)" + std::to_string(schema) + R"(,"backend":"ks","decoder":")" + audio::decoderId(decoder) + R"("})";
-            const auto migrated = fromJson(json);
-            EXPECT_EQ(migrated.backend, Backend::Ks);
-            EXPECT_EQ(migrated.decoderByFormat, flacChoice(decoder));
-            const auto saved = toJson(migrated);
-            EXPECT_NE(saved.find(R"("schema": )" + std::to_string(Settings::kSchemaVersion)), std::string::npos);
-            EXPECT_EQ(saved.find(R"("decoder")"), std::string::npos);
-        }
-
-    EXPECT_EQ(Settings{}.decoderByFormat, DecoderByFormat{});
-    EXPECT_EQ(decoderFor(Settings{}.decoderByFormat, AudioFormat::Flac), DecoderKind::Camel);
-    EXPECT_EQ(fromJson(R"({"schema":2})").decoderByFormat, DecoderByFormat{});
-    EXPECT_EQ(fromJson(R"({"schema":3,"decoder":"drflac"})").decoderByFormat, DecoderByFormat{});
-}
-
-TEST(SettingsBoundary, TheCodecSetPlaysEveryFormatByDefault) {
-    for (const auto format : kAllFormats) {
-        EXPECT_EQ(decoderFor(DecoderByFormat{}, format), DecoderKind::Camel) << formatName(format);
-        EXPECT_TRUE(supports(format, DecoderKind::Camel)) << formatName(format);
+TEST(SettingsMigration, SavedDecoderChoicesAreIgnoredAndNotWrittenAgain) {
+    for (const char* choice : {R"("schema":1,"decoder":"drflac")", R"("schema":2,"decoder":"symphonia")",
+                               R"("schema":3,"decoderByFormat":{"flac":"camel","mp3":"mpg123","dsd":"dsdnexus","aiff":7})",
+                               R"("schema":4,"decoderByFormat":["flac"])"}) {
+        const auto migrated = fromJson(std::string("{") + choice + R"(,"backend":"ks"})");
+        EXPECT_EQ(migrated.backend, Backend::Ks) << choice;
+        const auto saved = toJson(migrated);
+        EXPECT_NE(saved.find(R"("schema": )" + std::to_string(Settings::kSchemaVersion)), std::string::npos) << choice;
+        EXPECT_EQ(saved.find("decoder"), std::string::npos) << choice;
     }
 }
 
@@ -262,23 +238,6 @@ TEST(SettingsMigration, TheLossyOutputDepthChoiceIsDropped) {
     EXPECT_EQ(json.find("pcmBitsByFormat"), std::string::npos) << json;
 }
 
-TEST(SettingsBoundary, DecoderChoicesKeepOnlyIntegratedPairs) {
-    const auto settings = fromJson(R"({"schema":3,"decoderByFormat":{"flac":"camel","alac":"ffmpeg","ogg":"camel","aiff":7}})");
-    EXPECT_EQ(settings.decoderByFormat, flacChoice(DecoderKind::Camel));
-    EXPECT_EQ(fromJson(R"({"schema":3,"decoderByFormat":["flac"]})").decoderByFormat, DecoderByFormat{});
-    // A saved choice of a decoder since removed plays with the default.
-    const std::pair<const char*, const char*> removed[] = {{"flac", "symphonia"}, {"flac", "drflac"},  {"wav", "drwav"},
-                                                           {"aiff", "sndfile"},   {"mp3", "mpg123"},   {"mp3", "minimp3"},
-                                                           {"dsd", "dsdnexus"},   {"aac", "symphonia"}};
-    for (const auto& [format, decoder] : removed) {
-        const auto chosen =
-            fromJson(std::string(R"({"schema":3,"decoderByFormat":{")") + format + R"(":")" + decoder + R"("}})").decoderByFormat;
-        AudioFormat parsed{};
-        ASSERT_TRUE(formatFromId(format, parsed));
-        EXPECT_EQ(decoderFor(chosen, parsed), defaultDecoder(parsed)) << format << " " << decoder;
-    }
-}
-
 TEST(SettingsMigration, RejectsFutureSchemaVersions) {
     EXPECT_THROW(fromJson(R"({"schema":99})"), std::invalid_argument);
     EXPECT_THROW(fromJson(R"({"schema":"2"})"), std::invalid_argument);
@@ -290,14 +249,13 @@ TEST(SettingsMigration, LoadingV1PersistsTheMigratedSchema) {
         std::ofstream out(file, std::ios::binary | std::ios::trunc);
         out << R"({"schema":1,"decoder":"drflac"})";
     }
-    const auto settings = loadSettings(file);
-    EXPECT_EQ(decoderFor(settings.decoderByFormat, AudioFormat::Flac), DecoderKind::Camel);
+    loadSettings(file);
     std::ifstream in(file, std::ios::binary);
     std::stringstream contents;
     contents << in.rdbuf();
     in.close();
     EXPECT_NE(contents.str().find(R"("schema": )" + std::to_string(Settings::kSchemaVersion)), std::string::npos);
-    EXPECT_EQ(contents.str().find("drflac"), std::string::npos);
+    EXPECT_EQ(contents.str().find("decoder"), std::string::npos);
     std::filesystem::remove(file);
 }
 
@@ -331,7 +289,6 @@ TEST(SettingsBoundary, ResettingOneGroupKeepsTheOther) {
     settings.asio.bufferSize = 2048;
     settings.wasapi.deviceId = "endpoint";
     settings.convertWhenUnsupported = false;
-    settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::Camel;
     settings.language = "zh-TW";
     settings.closeAction = CloseAction::Exit;
     settings.trayNoticeShown = settings.firstRunDone = true;
@@ -346,7 +303,6 @@ TEST(SettingsBoundary, ResettingOneGroupKeepsTheOther) {
     EXPECT_EQ(playback.asio, AsioSettings{});
     EXPECT_EQ(playback.wasapi, WasapiSettings{});
     EXPECT_TRUE(playback.convertWhenUnsupported);
-    EXPECT_FALSE(playback.decoderByFormat[AudioFormat::Flac]);
     EXPECT_EQ(playback.language, "zh-TW");
     EXPECT_EQ(playback.closeAction, CloseAction::Exit);
     EXPECT_TRUE(playback.trayNoticeShown && playback.firstRunDone);
@@ -477,7 +433,6 @@ TEST(SettingsBoundary, EverySettingIsInAResetGroupOrKeptOnPurpose) {
                                               "airplayLevels",
                                               "outputs",
                                               "parameters",
-                                              "decoderByFormat",
                                               "convertUnsupported",
                                               "convertDsdWhenUnsupported",
                                               "resampleQuality",
@@ -764,7 +719,6 @@ TEST(SettingsBoundary, AllFieldsAndModesSurvivePersistence) {
     for (auto mode : {KsMode::Auto, KsMode::WaveRtEvent, KsMode::WaveRtPoll, KsMode::Standard}) {
         Settings settings;
         settings.backend = Backend::Asio;
-        settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::Camel;
         settings.language = "zh-TW";
         settings.lastFile = L"C:\\music\\album.flac";
         settings.wasapi = {"endpoint", true, ResampleQuality::Quick, false, WasapiPeriod::Custom, 12.5, SampleType::Int24In32};

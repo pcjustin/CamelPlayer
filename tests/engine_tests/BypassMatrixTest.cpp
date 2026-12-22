@@ -102,7 +102,7 @@ Played play(const Settings& settings, const std::vector<std::filesystem::path>& 
             const auto deadline = std::chrono::steady_clock::now() + 10s;
             while (!engine.snapshot().nextSlotFree && std::chrono::steady_clock::now() < deadline)
                 std::this_thread::sleep_for(5ms);
-            EXPECT_TRUE(engine.queueNext(files[i], std::nullopt, 0.0, 0)) << files[i];
+            EXPECT_TRUE(engine.queueNext(files[i], 0.0, 0)) << files[i];
         }
         EXPECT_TRUE(engine.waitForState(PlayState::Stopped, 60s));
         played.plan = started.get().value_or(engine.snapshot()).plan;

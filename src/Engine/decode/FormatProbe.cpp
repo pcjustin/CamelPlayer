@@ -8,14 +8,12 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "Common/AudioTypes.h"
-#include "Common/DecoderRegistry.h"
 #include "Common/TrackPart.h"
 #include "Common/platform/FileHandle.h"
 #include "Common/platform/Files.h"
@@ -146,19 +144,7 @@ std::optional<Box> findBox(const File& f, uint64_t begin, uint64_t end, const ch
 
 AudioFormat probeFormat(const std::filesystem::path& path) {
     if (const auto part = trackPart(path)) return probeFormat(part->file);
-    static std::once_flag once;
-    std::call_once(once, [] {
-        decoderRegistry().addProbe({"builtin", [](const std::filesystem::path& p) -> std::optional<std::string> {
-                                        const auto format = formatByContent(p);
-                                        return format ? std::optional<std::string>(formatId(*format)) : std::nullopt;
-                                    }});
-    });
-    for (const auto& probe : decoderRegistry().probes())
-        if (const auto id = probe.identify(path)) {
-            AudioFormat format{};
-            if (formatFromId(*id, format)) return format;
-            unsupported("format " + *id + " has no player support yet");
-        }
+    if (const auto format = formatByContent(path)) return *format;
     unsupported("unrecognized audio format");
 }
 

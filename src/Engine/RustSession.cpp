@@ -101,11 +101,11 @@ void destroy(CamelEngine* engine) noexcept {
 
 } // namespace
 
-RustSession::RustSession(const std::filesystem::path& path, DecoderKind decoder, const DeviceFormat& format, uint64_t startFrame,
+RustSession::RustSession(const std::filesystem::path& path, const DeviceFormat& format, uint64_t startFrame,
                          Conversion conversion, DsdPath dsd, uint32_t predecodeSeconds, double gainDb,
                          std::unique_ptr<IDecoder> opened)
-    : opened_{std::move(opened), path, abiDecoder(decoderId(decoder))}, host_(makeDecoderHostV1(&opened_)),
-      raw_(dsd == DsdPath::Native || dsd == DsdPath::Dop), unitsPerFrame_(dsd == DsdPath::Native ? 8 : 1) {
+    : opened_{std::move(opened), path}, host_(makeDecoderHostV1(&opened_)), raw_(dsd == DsdPath::Native || dsd == DsdPath::Dop),
+      unitsPerFrame_(dsd == DsdPath::Native ? 8 : 1) {
     command_.struct_size = sizeof(command_);
     command_.abi_version = CAMEL_ENGINE_ABI_VERSION;
     command_.generation = 1;
@@ -127,7 +127,7 @@ RustSession::RustSession(const std::filesystem::path& path, DecoderKind decoder,
     const auto utf8 = utf8Of(path);
     const auto source = trackSource(utf8, gainDb);
     auto command = nextCommand();
-    auto status = camel_engine_load_flac_v1(engine_, &command, &source, abiDecoder(decoderId(decoder)), &host_);
+    auto status = camel_engine_load_flac_v1(engine_, &command, &source, &host_);
     if (status == CAMEL_ENGINE_OK && startFrame) {
         command = nextCommand();
         status = camel_engine_seek_v1(engine_, &command, startFrame);
@@ -216,14 +216,14 @@ void RustSession::reportAudible(uint64_t frame) {
     camel_engine_report_audible_position_v1(engine_, &command_, frame);
 }
 
-bool RustSession::queueNext(const std::filesystem::path& path, DecoderKind decoder, double gainDb, TrackFade fade) {
+bool RustSession::queueNext(const std::filesystem::path& path, double gainDb, TrackFade fade) {
     const auto utf8 = utf8Of(path);
     const auto source = trackSource(utf8, gainDb, fade);
     const auto command = nextCommand();
-    return camel_engine_queue_next_flac_v1(engine_, &command, &source, abiDecoder(decoderId(decoder)), &host_) == CAMEL_ENGINE_OK;
+    return camel_engine_queue_next_flac_v1(engine_, &command, &source, &host_) == CAMEL_ENGINE_OK;
 }
 
-bool RustSession::crossfadeTo(const std::filesystem::path& path, DecoderKind decoder, double gainDb, TrackFade fade) {
+bool RustSession::crossfadeTo(const std::filesystem::path& path, double gainDb, TrackFade fade) {
     const auto utf8 = utf8Of(path);
     const auto source = trackSource(utf8, gainDb, fade);
     const auto command = nextCommand();
@@ -232,8 +232,7 @@ bool RustSession::crossfadeTo(const std::filesystem::path& path, DecoderKind dec
         opened_.crossfading = on;
     };
     crossfading(true);
-    const bool started =
-        camel_engine_crossfade_to_v1(engine_, &command, &source, abiDecoder(decoderId(decoder)), &host_) == CAMEL_ENGINE_OK;
+    const bool started = camel_engine_crossfade_to_v1(engine_, &command, &source, &host_) == CAMEL_ENGINE_OK;
     crossfading(false);
     return started;
 }

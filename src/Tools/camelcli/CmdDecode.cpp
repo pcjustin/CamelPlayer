@@ -51,29 +51,27 @@ int cmdDecode(const Args& args) {
     for (const auto& name : files) {
         const auto file = pathFromUtf8(name);
         std::printf("%s\n", name.c_str());
-        for (DecoderKind k : decodersFor(probeFormat(file))) {
-            auto t0 = std::chrono::steady_clock::now();
-            try {
-                auto dec = openDecoder(k, file);
-                const auto& in = dec->info();
-                FlacMd5 md5(in.bitsPerSample);
-                std::vector<int32_t> buf(size_t{4096} * in.channels);
-                uint64_t frames = 0;
-                while (size_t n = dec->read(buf.data(), 4096)) {
-                    md5.update(buf.data(), n * in.channels);
-                    frames += n;
-                }
-                auto digest = md5.finish();
-                double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-                const char* verdict = !in.md5 ? "no MD5" : (*in.md5 == digest ? "MD5 OK" : "MD5 MISMATCH");
-                if (in.md5 && *in.md5 != digest) failures++;
-                std::printf("  %-10s %u Hz %u ch %u bit, %llu frames, %.3f s (%.0fx) %s %s\n", decoderName(k), in.sampleRate,
-                            in.channels, in.bitsPerSample, (unsigned long long)frames, s,
-                            s > 0 ? framesToSeconds(frames, in.sampleRate) / s : 0.0, toHex(digest).c_str(), verdict);
-            } catch (const Error& e) {
-                failures++;
-                std::printf("  %-10s ERROR %s: %s\n", decoderName(k), errorCodeName(e.code()), e.what());
+        auto t0 = std::chrono::steady_clock::now();
+        try {
+            auto dec = openDecoder(file);
+            const auto& in = dec->info();
+            FlacMd5 md5(in.bitsPerSample);
+            std::vector<int32_t> buf(size_t{4096} * in.channels);
+            uint64_t frames = 0;
+            while (size_t n = dec->read(buf.data(), 4096)) {
+                md5.update(buf.data(), n * in.channels);
+                frames += n;
             }
+            auto digest = md5.finish();
+            double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            const char* verdict = !in.md5 ? "no MD5" : (*in.md5 == digest ? "MD5 OK" : "MD5 MISMATCH");
+            if (in.md5 && *in.md5 != digest) failures++;
+            std::printf("  %u Hz %u ch %u bit, %llu frames, %.3f s (%.0fx) %s %s\n", in.sampleRate, in.channels, in.bitsPerSample,
+                        (unsigned long long)frames, s, s > 0 ? framesToSeconds(frames, in.sampleRate) / s : 0.0,
+                        toHex(digest).c_str(), verdict);
+        } catch (const Error& e) {
+            failures++;
+            std::printf("  ERROR %s: %s\n", errorCodeName(e.code()), e.what());
         }
     }
     return failures ? 1 : 0;

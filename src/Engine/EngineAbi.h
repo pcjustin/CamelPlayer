@@ -45,11 +45,6 @@ typedef int32_t CamelEngineStatus;
 #define CAMEL_ENGINE_E_DECODE (-11)
 #define CAMEL_ENGINE_E_SEEK (-12)
 
-// 1 to 9 were decoders since removed and are not used again.
-#define CAMEL_DECODER_CAMEL 10u
-// Numbers from here on select a decoder the host registered at runtime (host-defined; the Engine passes them through).
-#define CAMEL_DECODER_REGISTERED_BASE 0x10000u
-
 #define CAMEL_DECODER_HOST_OK 0
 #define CAMEL_DECODER_HOST_E_IO (-1)
 #define CAMEL_DECODER_HOST_E_FORMAT (-2)
@@ -158,8 +153,8 @@ typedef struct CamelSourceInfoV1 {
     uint8_t md5[16];
 } CamelSourceInfoV1;
 
-typedef int32_t (*CamelDecoderOpenV1)(void* context, uint32_t decoder_kind, const uint8_t* path_utf8, uint64_t path_length_bytes,
-                                      void** out_decoder, CamelSourceInfoV1* info);
+typedef int32_t (*CamelDecoderOpenV1)(void* context, const uint8_t* path_utf8, uint64_t path_length_bytes, void** out_decoder,
+                                      CamelSourceInfoV1* info);
 typedef int32_t (*CamelDecoderReadV1)(void* context, void* decoder, int32_t* output, uint64_t frames, uint64_t* frames_read);
 typedef int32_t (*CamelDecoderSeekV1)(void* context, void* decoder, uint64_t frame);
 typedef void (*CamelDecoderCloseV1)(void* context, void* decoder);
@@ -317,12 +312,10 @@ uint32_t camel_engine_abi_version(void);
 CamelEngineStatus camel_engine_create_v1(const CamelEngineConfigV1* config, CamelEngine** out_engine);
 CamelEngineStatus camel_engine_load_v1(CamelEngine* engine, const CamelCommandStampV1* command, const CamelTrackSourceV1* source);
 CamelEngineStatus camel_engine_load_flac_v1(CamelEngine* engine, const CamelCommandStampV1* command,
-                                            const CamelTrackSourceV1* source, uint32_t decoder_kind,
-                                            const CamelDecoderHostV1* decoder_host);
+                                            const CamelTrackSourceV1* source, const CamelDecoderHostV1* decoder_host);
 // Gapless: queue the track that follows the current one; it must decode to the current output format.
 CamelEngineStatus camel_engine_queue_next_flac_v1(CamelEngine* engine, const CamelCommandStampV1* command,
-                                                  const CamelTrackSourceV1* source, uint32_t decoder_kind,
-                                                  const CamelDecoderHostV1* decoder_host);
+                                                  const CamelTrackSourceV1* source, const CamelDecoderHostV1* decoder_host);
 // Discards the queued track; CAMEL_ENGINE_E_INVALID_STATE once decoding has already moved on to it.
 CamelEngineStatus camel_engine_clear_next_v1(CamelEngine* engine, const CamelCommandStampV1* command);
 // A manual change while playing: crossfades from where playback is into `source` over its crossfade_ms (nonzero),
@@ -331,8 +324,7 @@ CamelEngineStatus camel_engine_clear_next_v1(CamelEngine* engine, const CamelCom
 // first, and the new track's transition follows them. CAMEL_ENGINE_E_INVALID_STATE when nothing plays that it can be
 // mixed with; the caller loads the track instead.
 CamelEngineStatus camel_engine_crossfade_to_v1(CamelEngine* engine, const CamelCommandStampV1* command,
-                                               const CamelTrackSourceV1* source, uint32_t decoder_kind,
-                                               const CamelDecoderHostV1* decoder_host);
+                                               const CamelTrackSourceV1* source, const CamelDecoderHostV1* decoder_host);
 // Queued tracks that became audible, the current track position, and whether a queued track still waits in the
 // slot (one more may be queued only when it does not). Safe on the output callback thread.
 CamelEngineStatus camel_engine_get_transitions_v1(CamelEngine* engine, uint64_t* transitions, uint64_t* track_position,

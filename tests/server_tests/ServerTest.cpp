@@ -76,11 +76,10 @@ private:
     Probe& probe_;
 };
 
-Command select(const char* name = "24-96k", CommandKind kind = CommandKind::OpenAndPlay,
-               std::optional<DecoderKind> decoder = std::nullopt) {
+Command select(const char* name = "24-96k", CommandKind kind = CommandKind::OpenAndPlay) {
     Command c;
     c.kind = kind;
-    c.source.emplace(utf8Of(testutil::testFile(name)), FrameRange{}, decoder);
+    c.source.emplace(utf8Of(testutil::testFile(name)));
     return c;
 }
 
@@ -214,18 +213,16 @@ TEST_P(ServerTest, LibraryWorkGoesOnWhilePlaybackIsAhead) {
     server.reset();
 }
 
-TEST(TrackSourceTest, ValidatesPathRangeAndDecoderWithoutMutableAccess) {
+TEST(TrackSourceTest, ValidatesPathAndRangeWithoutMutableAccess) {
     EXPECT_THROW(TrackSource(""), std::invalid_argument);
     EXPECT_THROW(TrackSource(std::string("a\0b", 3)), std::invalid_argument);
     EXPECT_THROW(TrackSource(std::string("\xff", 1)), std::invalid_argument);
     EXPECT_THROW(TrackSource("a", (FrameRange{10, 10})), std::invalid_argument);
-    EXPECT_THROW(TrackSource("a", {}, DecoderKind(255)), std::invalid_argument);
     std::string path = "a.flac";
-    TrackSource source(path, {10, 20}, DecoderKind::Camel);
+    TrackSource source(path, {10, 20});
     path = "b.flac";
     EXPECT_EQ(source.pathUtf8(), "a.flac");
     EXPECT_EQ(source.range().endExclusive, 20u);
-    EXPECT_EQ(source.decoder(), DecoderKind::Camel);
 }
 
 TEST(SnapshotCursorTest, RejectsStaleRevisionCommandGenerationQueueAndVersion) {
@@ -434,7 +431,6 @@ TEST_P(ServerTest, UnrelatedSettingsDoNotRestartPlaybackAndRequestedStateIsSepar
     ASSERT_EQ(s.playback.state, PlaybackState::Playing);
     EXPECT_EQ(s.settings.backend, Backend::Wasapi);
     EXPECT_EQ(s.playback.activeBackend, Backend::Wasapi);
-    EXPECT_EQ(s.playback.activeDecoder, DecoderKind::Camel);
     const int opens = probe.opens.load();
 
     auto requested = s.settings;
@@ -451,7 +447,6 @@ TEST_P(ServerTest, UnrelatedSettingsDoNotRestartPlaybackAndRequestedStateIsSepar
     EXPECT_EQ(s.settings.ks.packetCount, 8);
     EXPECT_EQ(s.playback.state, PlaybackState::Playing);
     EXPECT_EQ(s.playback.activeBackend, Backend::Wasapi);
-    EXPECT_EQ(s.playback.activeDecoder, DecoderKind::Camel);
 }
 
 TEST_P(ServerTest, RequestedBackendRemainsVisibleWhenActivationFails) {
@@ -469,7 +464,6 @@ TEST_P(ServerTest, RequestedBackendRemainsVisibleWhenActivationFails) {
     EXPECT_EQ(s.settings.backend, Backend::Ks);
     EXPECT_EQ(s.playback.backend, Backend::Ks);
     EXPECT_FALSE(s.playback.activeBackend);
-    EXPECT_FALSE(s.playback.activeDecoder);
     EXPECT_FALSE(s.playback.output);
     EXPECT_EQ(s.playback.state, PlaybackState::Stopped);
     ASSERT_TRUE(s.playback.error);
@@ -1384,12 +1378,11 @@ TEST_P(LibraryPlaybackTest, AClearedQueueStaysEmptyInsteadOfReopeningTheLastFile
     EXPECT_TRUE(api().snapshot().playback.pathUtf8.empty());
 }
 
-// An entry saved with a decoder since removed, such as dr_mp3 (6) or minimp3 (8), restores with the setting's decoder.
-TEST_P(LibraryPlaybackTest, AQueueSavedWithARemovedDecoderRestoresWithTheSetting) {
+TEST_P(LibraryPlaybackTest, AQueueSavedWithADecoderRestores) {
     const auto a = testutil::generatedFile({"restore-removed-a", 48000, 16, 2, 0.3});
     const auto b = testutil::generatedFile({"restore-removed-b", 48000, 16, 2, 0.3});
     setUp({a, b});
-    send(queueReplace({TrackSource(track(a).pathUtf8(), {}, DecoderKind::Camel), track(b)}));
+    send(queueReplace({track(a), track(b)}));
     send(command(CommandKind::Stop));
     server.reset();
     store->write([](sqlite::Database& db) { db.exec("UPDATE queue SET decoder=6+2*(position>0)"); }).get();
@@ -1398,7 +1391,8 @@ TEST_P(LibraryPlaybackTest, AQueueSavedWithARemovedDecoderRestoresWithTheSetting
     api().waitIdle();
     const auto s = api().snapshot();
     ASSERT_EQ(s.queue.entries.size(), 2u);
-    for (const auto& entry : s.queue.entries) EXPECT_FALSE(entry.source.decoder());
+    EXPECT_EQ(s.queue.entries[0].source, track(a));
+    EXPECT_EQ(s.queue.entries[1].source, track(b));
 }
 
 TEST_P(LibraryPlaybackTest, GaplessTransitionsRecordEachTrackOnceWithItsFullLength) {
@@ -1599,7 +1593,7 @@ TEST_P(ServerTest, PlaybackReplacesAnEstimatedMp3LengthWithTheExactOne) {
     const auto path = dir / "music" / "plain.mp3";
     testutil::writeMp3(path, testaudio::makeSignal({"short", 44100, 16, 2, 2.0}), 44100, 16, 2, false);
     const auto exact = [&] {
-        auto decoder = openDecoder(DecoderKind::Camel, path);
+        auto decoder = openDecoder(path);
         std::vector<int32_t> samples(size_t(4096) * 2);
         while (decoder->read(samples.data(), 4096)) {
         }
@@ -1891,9 +1885,7 @@ TEST(ServerGaplessTest, FormatChangeBetweenTracksReopensTheDevice) {
     std::filesystem::remove(capture);
 }
 
-class ServerCaptureTest : public ::testing::TestWithParam<DecoderKind> {};
-
-TEST_P(ServerCaptureTest, MatchesReferencePcmFor16And24BitFiles) {
+TEST(ServerCaptureTest, MatchesReferencePcmFor16And24BitFiles) {
     for (const char* name : {"16-44.1k", "24-96k"}) {
         const auto file = testutil::testFile(name);
         const auto reference = testaudio::referenceDecode(file);
@@ -1903,9 +1895,7 @@ TEST_P(ServerCaptureTest, MatchesReferencePcmFor16And24BitFiles) {
         options.file = output;
         options.accepts = [](const DeviceFormat& f) { return f.type == SampleType::Int32; };
         {
-            Settings settings;
-            settings.decoderByFormat[AudioFormat::Flac] = GetParam();
-            LocalServer server(settings, {}, [&](const Settings&) { return createCaptureOutput(options); });
+            LocalServer server(Settings{}, {}, [&](const Settings&) { return createCaptureOutput(options); });
             server.submit(select(name));
             server.waitIdle();
             const auto deadline = std::chrono::steady_clock::now() + 10s;
@@ -1928,7 +1918,5 @@ TEST_P(ServerCaptureTest, MatchesReferencePcmFor16And24BitFiles) {
         std::filesystem::remove(output);
     }
 }
-
-INSTANTIATE_TEST_SUITE_P(AllDecoders, ServerCaptureTest, ::testing::ValuesIn(decodersFor(AudioFormat::Flac)));
 
 } // namespace

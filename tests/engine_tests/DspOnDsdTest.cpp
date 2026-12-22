@@ -102,7 +102,7 @@ Played play(const std::filesystem::path& file, const Settings& settings, bool do
     {
         PlaybackEngine engine(settings, [&](const Settings&) { return createCaptureOutput(options); });
         testutil::StartedSnapshot started(engine);
-        engine.openAndPlay(file, std::nullopt, gainDb);
+        engine.openAndPlay(file, gainDb);
         engine.waitIdle();
         played.started = started.get().value_or(engine.snapshot());
         EXPECT_TRUE(engine.waitForState(PlayState::Stopped, 30s));

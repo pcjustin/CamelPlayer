@@ -135,7 +135,7 @@ void EngineGroup::resync(Session& s, const EngineSnapshot& leader) {
         s.engine->stop();
         return;
     }
-    s.engine->load(leader.file, std::nullopt, gainOf(leader.file));
+    s.engine->load(leader.file, gainOf(leader.file));
     s.engine->seek(leader.position);
     if (leader.state == PlayState::Playing) s.engine->play();
 }
@@ -208,20 +208,19 @@ void EngineGroup::remember(const std::filesystem::path& file, double gainDb) {
     if (gains_.size() > kGains) gains_.pop_front();
 }
 
-void EngineGroup::openAndPlay(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb,
-                              bool afterEnd) {
+void EngineGroup::openAndPlay(const std::filesystem::path& file, double gainDb, bool afterEnd) {
     remember(file, gainDb);
-    forEach([&](PlaybackEngine& e) { e.openAndPlay(file, decoder, gainDb, afterEnd); });
+    forEach([&](PlaybackEngine& e) { e.openAndPlay(file, gainDb, afterEnd); });
 }
 
-void EngineGroup::crossfadeTo(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb) {
+void EngineGroup::crossfadeTo(const std::filesystem::path& file, double gainDb) {
     remember(file, gainDb);
-    forEach([&](PlaybackEngine& e) { e.crossfadeTo(file, decoder, gainDb); });
+    forEach([&](PlaybackEngine& e) { e.crossfadeTo(file, gainDb); });
 }
 
-void EngineGroup::load(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb) {
+void EngineGroup::load(const std::filesystem::path& file, double gainDb) {
     remember(file, gainDb);
-    forEach([&](PlaybackEngine& e) { e.load(file, decoder, gainDb); });
+    forEach([&](PlaybackEngine& e) { e.load(file, gainDb); });
 }
 
 void EngineGroup::play() {
@@ -261,14 +260,13 @@ bool EngineGroup::showControlPanel() {
     return sessions_.front().engine->showControlPanel();
 }
 
-bool EngineGroup::queueNext(const std::filesystem::path& file, std::optional<DecoderKind> decoder, double gainDb,
-                            uint32_t crossfadeMs) {
+bool EngineGroup::queueNext(const std::filesystem::path& file, double gainDb, uint32_t crossfadeMs) {
     remember(file, gainDb);
     std::shared_lock lock(mutex_);
-    const bool queued = leader().queueNext(file, decoder, gainDb, crossfadeMs);
+    const bool queued = leader().queueNext(file, gainDb, crossfadeMs);
     if (queued)
         for (size_t i = 0; i < sessions_.size(); ++i)
-            if (i != leader_ && !sessions_[i].lost) sessions_[i].engine->queueNext(file, decoder, gainDb, crossfadeMs);
+            if (i != leader_ && !sessions_[i].lost) sessions_[i].engine->queueNext(file, gainDb, crossfadeMs);
     return queued;
 }
 

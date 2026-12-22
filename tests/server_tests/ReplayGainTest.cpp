@@ -124,7 +124,7 @@ TEST(Loudness, AnEbuReferenceToneMeasuresMinus23LufsAndMonoCountsAsDualMono) {
     const auto mono = sine("tone-mono.wav", 48000, 1, -23.0, 20.0);
     const auto quieter = sine("tone-quieter.wav", 44100, 2, -33.0, 20.0);
     AlbumMeasure measure({stereo, mono, quieter});
-    EXPECT_TRUE(measure.run({}, 2));
+    EXPECT_TRUE(measure.run(2));
     const auto result = measure.result();
     ASSERT_EQ(result.tracks.size(), 3u);
     ASSERT_TRUE(result.tracks[0] && result.tracks[1] && result.tracks[2]);
@@ -144,7 +144,7 @@ TEST(Loudness, AFileThatCannotBeReadIsLeftOutOfTheAlbum) {
     const auto broken = testutil::tempDir() / "loudness" / "broken.wav";
     std::ofstream(broken, std::ios::binary | std::ios::trunc) << "not a wave file";
     AlbumMeasure measure({tone, broken});
-    EXPECT_TRUE(measure.run({}, 1));
+    EXPECT_TRUE(measure.run(1));
     const auto result = measure.result();
     ASSERT_EQ(result.tracks.size(), 2u);
     EXPECT_TRUE(result.tracks[0]);
@@ -161,7 +161,7 @@ TEST(Loudness, TheAlbumGatesItsBlocksAsLibebur128GatesATrack) {
     };
     const auto steps = sine("tone-steps.wav", 44100, 2, level, 10.0);
     AlbumMeasure measure({steps});
-    ASSERT_TRUE(measure.run({}, 1));
+    ASSERT_TRUE(measure.run(1));
     const auto result = measure.result();
     ASSERT_TRUE(result.tracks[0] && result.album);
     EXPECT_NEAR(result.album->gainDb, result.tracks[0]->gainDb, 1e-6);
@@ -172,7 +172,7 @@ TEST(Loudness, AnAlbumCutShortGoesOnWhereItStopped) {
                                                    sine("cut-2.wav", 48000, 2, -30.0, 4.0),
                                                    sine("cut-3.wav", 44100, 1, -25.0, 4.0)};
     AlbumMeasure whole(files);
-    ASSERT_TRUE(whole.run({}, 1));
+    ASSERT_TRUE(whole.run(1));
 
     AlbumMeasure cut(files);
     std::vector<size_t> measured;
@@ -180,11 +180,11 @@ TEST(Loudness, AnAlbumCutShortGoesOnWhereItStopped) {
         EXPECT_TRUE(track);
         measured.push_back(i);
     };
-    EXPECT_FALSE(cut.run({}, 1, [&] { return !measured.empty(); }, record));
+    EXPECT_FALSE(cut.run(1, [&] { return !measured.empty(); }, record));
     EXPECT_EQ(measured, std::vector<size_t>{0});
     EXPECT_TRUE(cut.result().tracks[0]);
     EXPECT_FALSE(cut.result().tracks[1]);
-    EXPECT_TRUE(cut.run({}, 1, {}, record));
+    EXPECT_TRUE(cut.run(1, {}, record));
     EXPECT_EQ(measured, (std::vector<size_t>{0, 1, 2}));
     const auto expected = whole.result();
     const auto result = cut.result();
@@ -201,10 +201,10 @@ TEST(Loudness, AFileInterruptedForAMomentIsMeasuredAgainNotFailed) {
     std::vector<std::optional<Loudness>> told;
     const auto record = [&](size_t, const std::optional<Loudness>& track) { told.push_back(track); };
     int asked = 0;
-    measure.run({}, 1, [&] { return ++asked == 2; }, record); // the second look sees playback, the third no more
+    measure.run(1, [&] { return ++asked == 2; }, record); // the second look sees playback, the third no more
     EXPECT_TRUE(told.empty() || told.front()) << "an interrupted file was told as failed";
     if (told.empty()) {
-        EXPECT_TRUE(measure.run({}, 1, {}, record));
+        EXPECT_TRUE(measure.run(1, {}, record));
         ASSERT_EQ(told.size(), 1u);
         EXPECT_TRUE(told.front());
     }
@@ -229,8 +229,8 @@ TEST(Loudness, DsdTracksAreLeftOutOfTheAnalysis) {
                 .run();
         })
         .get();
-    LoudnessAnalyzer analyzer(store, {[] { return ReplayGainSettings{}; }, [] { return DecoderByFormat{}; },
-                                      [] { return std::vector<int64_t>{}; }, [] { return PlaybackReads{}; }});
+    LoudnessAnalyzer analyzer(
+        store, {[] { return ReplayGainSettings{}; }, [] { return std::vector<int64_t>{}; }, [] { return PlaybackReads{}; }});
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (analyzer.progress().total == 0 && std::chrono::steady_clock::now() < until)
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -250,8 +250,8 @@ TEST(Loudness, TheAnalyzerCountsTracksOnlyWhileItsProgressIsRead) {
                     "INSERT INTO tracks(id,file_id,title,format) VALUES(1,1,'One','FLAC');");
         })
         .get();
-    LoudnessAnalyzer analyzer(store, {[] { return ReplayGainSettings{}; }, [] { return DecoderByFormat{}; },
-                                      [] { return std::vector<int64_t>{}; }, [] { return PlaybackReads{}; }});
+    LoudnessAnalyzer analyzer(
+        store, {[] { return ReplayGainSettings{}; }, [] { return std::vector<int64_t>{}; }, [] { return PlaybackReads{}; }});
     std::this_thread::sleep_for(std::chrono::milliseconds(2500));
     EXPECT_EQ(analyzer.progress().total, 0);
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -263,8 +263,8 @@ TEST(Loudness, TheAnalyzerCountsTracksOnlyWhileItsProgressIsRead) {
 namespace {
 
 LoudnessAnalyzer::Options trackMode() {
-    return {[] { return ReplayGainSettings{ReplayGainMode::Track}; }, [] { return DecoderByFormat{}; },
-            [] { return std::vector<int64_t>{}; }, [] { return PlaybackReads{}; }};
+    return {[] { return ReplayGainSettings{ReplayGainMode::Track}; }, [] { return std::vector<int64_t>{}; },
+            [] { return PlaybackReads{}; }};
 }
 
 // Waits for `file` to have an analyzed track value.
@@ -334,8 +334,7 @@ TEST(Loudness, AnAlbumWithAnUnreadableTrackIsNotAnalyzedAgainAtTheNextStart) {
         })
         .get();
     const LoudnessAnalyzer::Options album{[] { return ReplayGainSettings{ReplayGainMode::Album}; },
-                                          [] { return DecoderByFormat{}; }, [] { return std::vector<int64_t>{}; },
-                                          [] { return PlaybackReads{}; }};
+                                          [] { return std::vector<int64_t>{}; }, [] { return PlaybackReads{}; }};
     {
         const LoudnessAnalyzer first(store, album);
         ASSERT_TRUE(analyzed(store, 1, std::chrono::seconds(15)));
@@ -406,7 +405,7 @@ TEST(Loudness, AnalyzingLeavesTheLibraryRevisionAsItWas) {
     const auto albumMeasured = [&] {
         return store.openReader().scalar("SELECT count(*) FROM tracks WHERE rg_analysis_album_gain IS NOT NULL") == 1;
     };
-    LoudnessAnalyzer analyzer(store, {[] { return ReplayGainSettings{ReplayGainMode::Album}; }, [] { return DecoderByFormat{}; },
+    LoudnessAnalyzer analyzer(store, {[] { return ReplayGainSettings{ReplayGainMode::Album}; },
                                       [] { return std::vector<int64_t>{}; }, [] { return PlaybackReads{}; }});
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (!albumMeasured() && std::chrono::steady_clock::now() < until)
