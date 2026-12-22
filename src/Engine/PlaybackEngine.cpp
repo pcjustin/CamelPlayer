@@ -675,7 +675,7 @@ public:
 
     struct Prepared {
         AudioFormat format{};
-        DecoderKind decoder = DecoderKind::Sndfile;
+        DecoderKind decoder = DecoderKind::Camel;
         SourceInfo source;
         uint64_t shown = 0; // shownLength()
         OutputPlan plan;
@@ -1363,7 +1363,7 @@ private:
             snap_.outputStatus = {};
         }
         std::unique_ptr<IDecoder> dec;
-        DecoderKind decoder = DecoderKind::Sndfile;
+        DecoderKind decoder = DecoderKind::Camel;
         try {
             format_.reset();
             format_ = probeFormat(file_);

@@ -37,7 +37,7 @@ pub enum Format {
     Dsd,
     Dts,
     Adpcm,
-    /// Known to `probe` only: Symphonia decodes it.
+    /// Known to `probe` and `packets` only: the system decodes it.
     Aac,
 }
 

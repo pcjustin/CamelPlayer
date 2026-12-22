@@ -692,20 +692,6 @@ TEST_F(EngineStateTest, TheDspChainChangesThePathWithoutReopeningAndStaysBitPerf
     EXPECT_EQ(engine->snapshot().state, PlayState::Playing);
 }
 
-TEST_F(EngineStateTest, DecoderSwitchPreservesPausedPosition) {
-    open();
-    ASSERT_EQ(pull(17), 17u);
-    engine->pause();
-    settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::Symphonia;
-    engine->applySettings(settings);
-    engine->waitIdle();
-    EXPECT_EQ(engine->snapshot().decoder, DecoderKind::Symphonia);
-    EXPECT_EQ(engine->snapshot().position, 17u);
-    EXPECT_EQ(engine->snapshot().state, PlayState::Paused);
-    EXPECT_EQ(probe.opens, 2);
-    EXPECT_EQ(probe.creations, 1);
-}
-
 TEST_F(EngineStateTest, BackendSwitchRecreatesOutputAtCurrentPosition) {
     open();
     ASSERT_EQ(pull(23), 23u);
@@ -965,9 +951,9 @@ TEST_F(EngineStateTest, TruncatedAudioPublishesDecodeFailureAndNextFileRecovers)
 TEST_F(EngineStateTest, LostSourcePausesWithoutEndingTheTrackAndRetriesAtTheSavedPosition) {
     const auto file = testutil::tempDir() / "interrupted-source.flac";
     std::filesystem::copy_file(testutil::testFile("16-44.1k"), file, std::filesystem::copy_options::overwrite_existing);
-    const auto info = openDecoder(DecoderKind::Sndfile, file)->info();
-    const auto original = decoderRegistry().find("sndfile")->open;
-    const ScopeExit restore([&] { decoderRegistry().setOpener("sndfile", original); });
+    const auto info = openDecoder(DecoderKind::Camel, file)->info();
+    const auto original = decoderRegistry().find("camel")->open;
+    const ScopeExit restore([&] { decoderRegistry().setOpener("camel", original); });
     auto interrupt = std::make_shared<std::atomic<bool>>(false);
     class Source final : public IDecoder {
     public:
@@ -994,10 +980,10 @@ TEST_F(EngineStateTest, LostSourcePausesWithoutEndingTheTrackAndRetriesAtTheSave
         std::shared_ptr<std::atomic<bool>> interrupt_;
         uint64_t position_ = 0;
     };
-    decoderRegistry().setOpener("sndfile", [=](const std::filesystem::path& path, std::string_view, uint32_t) {
+    decoderRegistry().setOpener("camel", [=](const std::filesystem::path& path, std::string_view, uint32_t) {
         return std::make_unique<Source>(info, path, interrupt);
     });
-    engine->openAndPlay(file, DecoderKind::Sndfile);
+    engine->openAndPlay(file, DecoderKind::Camel);
     engine->waitIdle();
     ASSERT_EQ(engine->snapshot().state, PlayState::Playing);
     const auto ends = engine->snapshot().trackEnds;
@@ -1072,9 +1058,9 @@ TEST_F(EngineStateTest, AStalledSourceLogsItsUnderrunsAtMostOnceASecond) {
     log::init(directory, "underruns");
     const ScopeExit restoreLog([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
     const auto file = testutil::testFile("16-44.1k");
-    const auto info = openDecoder(DecoderKind::Sndfile, file)->info();
-    const auto original = decoderRegistry().find("sndfile")->open;
-    const ScopeExit restore([&] { decoderRegistry().setOpener("sndfile", original); });
+    const auto info = openDecoder(DecoderKind::Camel, file)->info();
+    const auto original = decoderRegistry().find("camel")->open;
+    const ScopeExit restore([&] { decoderRegistry().setOpener("camel", original); });
     auto stalled = std::make_shared<std::atomic<bool>>(false);
     const ScopeExit release([&] {
         stalled->store(false);
@@ -1100,10 +1086,10 @@ TEST_F(EngineStateTest, AStalledSourceLogsItsUnderrunsAtMostOnceASecond) {
         std::shared_ptr<std::atomic<bool>> stalled_;
         uint64_t position_ = 0;
     };
-    decoderRegistry().setOpener("sndfile", [=](const std::filesystem::path&, std::string_view, uint32_t) {
+    decoderRegistry().setOpener("camel", [=](const std::filesystem::path&, std::string_view, uint32_t) {
         return std::make_unique<Source>(info, stalled);
     });
-    engine->openAndPlay(file, DecoderKind::Sndfile);
+    engine->openAndPlay(file, DecoderKind::Camel);
     engine->waitIdle();
     ASSERT_EQ(engine->snapshot().state, PlayState::Playing);
     stalled->store(true);
@@ -1204,11 +1190,9 @@ TEST_F(EngineStateTest, LoadingAnotherTrackClosesOutputAndResetsPosition) {
 
 TEST_F(EngineStateTest, SettingsWhileStoppedPublishWithoutCreatingOutput) {
     settings.backend = Backend::Ks;
-    settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::DrFlac;
     engine->applySettings(settings);
     engine->waitIdle();
     EXPECT_EQ(engine->snapshot().backend, Backend::Ks);
-    EXPECT_EQ(engine->snapshot().decoder, DecoderKind::DrFlac);
     EXPECT_EQ(probe.creations, 0);
 }
 

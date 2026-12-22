@@ -377,9 +377,6 @@ TEST(SettingsBridge, TheDspsOrderAndWhatItDoes) {
     const auto moved = withDspMoved(settings, audio::DspNode::Eq, true);
     EXPECT_EQ(moved.dspOrder[1], audio::DspNode::Eq);
     EXPECT_TRUE(dspOrderIsDefault(withDefaultDspOrder(moved)));
-
-    const auto chosen = withDecoder(settings, audio::AudioFormat::Flac, audio::DecoderKind::Symphonia);
-    EXPECT_EQ(decoder(chosen, audio::AudioFormat::Flac), audio::DecoderKind::Symphonia);
 }
 
 TEST(SettingsBridge, TheDataMovesAndIsEmptied) {

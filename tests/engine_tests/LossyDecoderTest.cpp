@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// AAC-LC through Symphonia and MP3 through mpg123 (docs/Plan.md §3.1, §12): lossy, so the encoded source PCM is the
+// AAC-LC by the system and MP3 by the codec set (docs/Plan.md §3.1, §12): lossy, so the encoded source PCM is the
 // reference with declared tolerances. Files that declare encoder delay and padding must decode to exactly the source
 // frames at lag 0; files without trim metadata are only required to decode consistently.
 #include <gtest/gtest.h>
@@ -11,17 +11,14 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <mutex>
 #include <numbers>
-#include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
 #include <utility>
-#if defined(_WIN32)
-#include <windows.h>
-#endif
 
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
@@ -41,17 +38,6 @@ constexpr double kSeconds = 3.0;
 
 // Tolerances (docs/Plan.md §12). Measured: SNR 54.5 dB for AAC-LC at 256 kbit/s and 76 dB for MP3 at 320 kbit/s.
 constexpr double kMinSnrDb = 45.0;
-constexpr int32_t kSeekAgreement = 0; // a seek against the linear decode of the same decoder: exact
-// mpg123 on arm64 sums its synthesis filter in an order that depends on where a seek left it, up to two 24-bit steps apart.
-#if defined(__aarch64__)
-constexpr int32_t kMp3SeekStep = 2;
-#else
-constexpr int32_t kMp3SeekStep = 0;
-#endif
-
-bool sameAfterMp3Seek(int32_t a, int32_t b) {
-    return std::abs(int64_t(a) - b) <= kMp3SeekStep;
-}
 
 // Two inharmonic, slowly modulated tones: no period short enough to make the lag search ambiguous.
 std::vector<int32_t> signal(double amplitude = 1.0) {
@@ -149,8 +135,7 @@ std::filesystem::path writeFile(const std::string& name, const std::string& byte
     return path;
 }
 
-// Two minutes of LAME's VBR of noise that turns loud and quiet every second, so its frames differ in size; the scan of
-// so long a file has not covered its end right after it opens.
+// Two minutes of LAME's VBR of noise that turns loud and quiet every second, so its frames differ in size.
 std::filesystem::path vbrMp3(bool lameTag) {
     static std::once_flag once;
     const auto tagged = testutil::tempDir() / "lossy-vbr.mp3";
@@ -188,7 +173,7 @@ std::string id3(size_t size) {
            char(size & 0x7f) + std::string(size, '\0');
 }
 
-// The Xing VBR file behind a tag as large as cover art makes one. Its Xing table counts from the Xing frame.
+// The Xing VBR file behind a tag as large as cover art makes one.
 std::filesystem::path taggedVbrMp3() {
     return writeFile("tagged-vbr.mp3", id3(300000) + readFile(vbrMp3(true)));
 }
@@ -306,7 +291,7 @@ TEST_P(LossyDecoder, SeekMatchesTheLinearDecode) {
         worst = std::max(worst, maxDifference(expected, std::vector<int32_t>(buffer.begin(),
                                                                              buffer.begin() + std::ptrdiff_t(want * kChannels))));
     }
-    EXPECT_LE(worst, kind == DecoderKind::Mpg123 ? kMp3SeekStep : kSeekAgreement);
+    EXPECT_EQ(worst, 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(Lossy, LossyDecoder, ::testing::ValuesIn(cases()), caseName);
@@ -366,7 +351,7 @@ TEST(LossyDecoderPolicy, PlaysThroughTheEngineUnchanged) {
 
 // An edit list that counts more edits than its box holds has only those the box holds: what follows the box is not
 // read for edits, so the file's own edit still gives its length, and a count of billions is not read to the end of the
-// file. (Symphonia's own reader refuses such a file to play.)
+// file.
 TEST(LossyDecoderPolicy, AnEditListCountingPastItsBoxHasOnlyTheEditsItHolds) {
     reference();
     const auto original = path(kFixtures[0]);
@@ -485,7 +470,14 @@ TEST(LossyDecoderPolicy, AacOfALowRateKeepsItsRateAndChannels) {
         EXPECT_EQ(decoder->info().sampleRate, 22'050u) << decoderName(kind);
         EXPECT_EQ(decoder->info().channels, 1u) << decoderName(kind);
         const auto all = decodeAll(*decoder);
-        EXPECT_EQ(all.size(), 11'025u) << decoderName(kind);
+        const auto stored = readFile(testutil::fixtureFile("aac-22k-mono.f32"));
+        std::vector<float> symphonia(stored.size() / sizeof(float));
+        std::memcpy(symphonia.data(), stored.data(), symphonia.size() * sizeof(float));
+        ASSERT_EQ(all.size(), symphonia.size()) << decoderName(kind);
+        double worst = 0;
+        for (size_t i = 0; i < all.size(); i++)
+            worst = std::max(worst, std::abs(std::ldexp(double(all[i]), 1 - int(kBits)) - double(symphonia[i])));
+        EXPECT_LT(worst, 1e-5) << decoderName(kind);
         expectExactSeeks(kind, file, all);
     }
 }
@@ -553,7 +545,6 @@ TEST(LossyDecoderPolicy, Mp3PastStackedTagsPaddingAndOtherDataDecodesTheSame) {
                                       std::pair{"padded.mp3", id3(40).append(1011, '\0').append(clean)},
                                       std::pair{"other.mp3", id3(40).append(other).append(clean)}}) {
         const auto file = writeFile(name, bytes);
-        EXPECT_TRUE(lossyLengthDeclared(file)) << name;
         bool estimated = true;
         EXPECT_EQ(probeMp3Info(file, estimated).sampleRate, kRate) << name;
         EXPECT_FALSE(estimated) << name;
@@ -567,31 +558,13 @@ std::filesystem::path shortDeclaredMp3() {
     return writeFile("short-declared.mp3", readFile(path(kFixtures[2])) + readFile(path(kFixtures[3])));
 }
 
-// mpg123 opens without scanning the file: the length counts once the scan in the background knows it, and the LAME
-// frame's is the estimate until then.
-TEST(LossyDecoderPolicy, Mp3LengthIsLearnedWhilePlaying) {
-    const auto& source = reference();
-    auto decoder = openDecoder(DecoderKind::Mpg123, path(kFixtures[2]));
-    EXPECT_EQ(decoder->info().totalFrames, 0u);
-    EXPECT_EQ(decoder->estimatedFrames(), source.size() / kChannels);
-    const auto got = decodeAll(*decoder);
-    EXPECT_EQ(got.size(), source.size());
-    EXPECT_EQ(decoder->info().totalFrames, source.size() / kChannels);
-}
-
 // A file that holds more than its LAME frame declares plays to its end, and its length is what it holds.
 TEST(LossyDecoderPolicy, AnMp3DeclaringTooFewFramesPlaysToItsEnd) {
     const auto file = shortDeclaredMp3();
-    const uint64_t appended = decodeAll(*openDecoder(DecoderKind::Mpg123, path(kFixtures[3]))).size() / kChannels;
-    auto decoder = openDecoder(DecoderKind::Mpg123, file);
-    const uint64_t declared = decoder->estimatedFrames();
-    const uint64_t frames = decodeAll(*decoder).size() / kChannels;
-    EXPECT_EQ(decoder->info().totalFrames, frames);
-    EXPECT_NEAR(double(frames), double(declared + appended), 3 * 1152.0); // delay and padding meet in the middle
-    auto camel = openDecoder(DecoderKind::Camel, file);
-    const uint64_t played = decodeAll(*camel).size() / kChannels;
-    EXPECT_EQ(camel->info().totalFrames, played);
-    EXPECT_NEAR(double(played), double(frames), 3 * 1152.0);
+    auto decoder = openDecoder(DecoderKind::Camel, file);
+    const uint64_t played = decodeAll(*decoder).size() / kChannels;
+    EXPECT_EQ(decoder->info().totalFrames, played);
+    EXPECT_NEAR(double(played), 265932.0, 3 * 1152.0) << "what mpg123 played; delay and padding meet in the middle";
 }
 
 // Cut short after encoding, the file holds less than its LAME frame declares: its length is what is there.
@@ -599,35 +572,10 @@ TEST(LossyDecoderPolicy, AnMp3DeclaringTooManyFramesEndsWhereItsAudioDoes) {
     reference();
     const auto file = testutil::tempDir() / "lossy-truncated.mp3";
     testaudio::writeTruncated(path(kFixtures[2]), file, 0.7);
-    auto decoder = openDecoder(DecoderKind::Mpg123, file);
-    const uint64_t declared = decoder->estimatedFrames();
-    const uint64_t frames = decodeAll(*decoder).size() / kChannels;
-    EXPECT_LT(frames, declared);
-    EXPECT_EQ(decoder->info().totalFrames, frames);
-    auto camel = openDecoder(DecoderKind::Camel, file);
-    const uint64_t played = decodeAll(*camel).size() / kChannels;
-    EXPECT_EQ(camel->info().totalFrames, played);
-    EXPECT_NEAR(double(played), double(frames), 1152.0);
-}
-
-// A seek waits for the scan and lands exactly where a linear decode does.
-TEST(LossyDecoderPolicy, AnMp3SeekRightAfterOpeningIsExact) {
-    reference();
-    const auto all = decodeAll(*openDecoder(DecoderKind::Mpg123, path(kFixtures[2])));
-    const uint64_t target = all.size() / kChannels / 2 + 777;
-    auto decoder = openDecoder(DecoderKind::Mpg123, path(kFixtures[2]));
-    decoder->seek(target);
-    std::vector<int32_t> buffer(size_t(4096) * kChannels);
-    for (size_t got = 0; got < 4096;) {
-        const size_t n = decoder->read(buffer.data() + got * kChannels, 4096 - got);
-        ASSERT_GT(n, 0u);
-        got += n;
-    }
-    EXPECT_LE(maxDifference(buffer, std::vector<int32_t>(all.begin() + std::ptrdiff_t(target * kChannels),
-                                                         all.begin() + std::ptrdiff_t((target + 4096) * kChannels))),
-              kMp3SeekStep);
-    decodeAll(*decoder);
-    EXPECT_EQ(decoder->info().totalFrames, all.size() / kChannels); // measured by then
+    auto decoder = openDecoder(DecoderKind::Camel, file);
+    const uint64_t played = decodeAll(*decoder).size() / kChannels;
+    EXPECT_EQ(decoder->info().totalFrames, played);
+    EXPECT_NEAR(double(played), 92160.0, 1152.0) << "what mpg123 played";
 }
 
 // The Engine shows the LAME frame's length first and the exact one once the decoder knows it; the track plays in full.
@@ -657,32 +605,32 @@ TEST(LossyDecoderPolicy, TheEngineLearnsAnMp3sLengthWhileItPlays) {
     std::filesystem::remove(out);
 }
 
-// A VBRI frame (Fraunhofer encoders) holds no sound: mpg123 plays what follows it, and its frame count, which includes
+// A VBRI frame (Fraunhofer encoders) holds no sound: what follows it plays, and its frame count, which includes
 // itself, gives the estimate.
-TEST(LossyDecoderPolicy, Mpg123SkipsAVbriFrame) {
+TEST(LossyDecoderPolicy, AVbriFrameIsNotPlayed) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
-    const auto expected = decodeAll(*openDecoder(DecoderKind::Mpg123, path(kFixtures[3])));
+    const auto expected = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[3])));
     std::string vbri = plain.substr(0, 4) + std::string(1044 - 4, '\0');
     vbri[2] = char(vbri[2] & ~0x02); // no padding: 1044 bytes at 320 kbit/s and 44.1 kHz
     const uint32_t frames = uint32_t(expected.size() / kChannels / 1152) + 1;
     vbri.replace(36, 18, "VBRI" + std::string("\0\1\0\0\0\x4b", 6) + be32(uint32_t(plain.size())) + be32(frames));
     const auto file = writeFile("vbri.mp3", vbri + plain);
-    auto decoder = openDecoder(DecoderKind::Mpg123, file);
+    auto decoder = openDecoder(DecoderKind::Camel, file);
     EXPECT_EQ(decoder->estimatedFrames(), expected.size() / kChannels);
     EXPECT_EQ(decodeAll(*decoder), expected);
 }
 
 // A last frame cut short, here by an ID3v1 tag written over the end of the file, ends the stream without an error,
-// and its missing part plays as silence up to the length the scan counted.
-TEST(LossyDecoderPolicy, Mpg123EndsAtALastFrameCutShort) {
+// and the length is what played.
+TEST(LossyDecoderPolicy, AnMp3EndsAtALastFrameCutShort) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
     const auto file = writeFile("cut-last-frame.mp3", plain.substr(0, plain.size() - 300) + "TAG" + std::string(125, '\0'));
     for (const auto kind : decodersFor(AudioFormat::Mp3)) {
         std::vector<int32_t> decoded;
         EXPECT_NO_THROW(decoded = decodeAll(*openDecoder(kind, file))) << decoderName(kind);
-        EXPECT_GT(decoded.size(), size_t(0)) << decoderName(kind);
+        EXPECT_EQ(decoded.size() / kChannels, 132480U) << decoderName(kind) << ", as mpg123 played";
     }
     const auto out = testutil::tempDir() / "lossy-cut-last-frame.raw";
     CaptureOptions options;
@@ -700,99 +648,37 @@ TEST(LossyDecoderPolicy, Mpg123EndsAtALastFrameCutShort) {
     std::filesystem::remove(out);
 }
 
-// A CBR seek before the scan of a long file has reached it lands at once exactly where a linear decode does.
-TEST(LossyDecoderPolicy, Mpg123SeeksACbrMp3ExactlyBeforeItsScanEnds) {
-    std::vector<int32_t> pcm;
-    for (int i = 0; i < 20; i++) pcm.insert(pcm.end(), reference().begin(), reference().end());
-    const auto file = testutil::tempDir() / "lossy-long.mp3";
-    testutil::writeMp3(file, pcm, kRate, kBits, kChannels, true);
-    const auto all = decodeAll(*openDecoder(DecoderKind::Mpg123, file));
-    for (const uint64_t target : {all.size() / kChannels / 2 + 777, all.size() / kChannels - 5000}) {
-        auto decoder = openDecoder(DecoderKind::Mpg123, file);
-        decoder->seek(target);
-        std::vector<int32_t> buffer(size_t(4096) * kChannels);
-        for (size_t got = 0; got < 4096;) {
-            const size_t n = decoder->read(buffer.data() + got * kChannels, 4096 - got);
-            ASSERT_GT(n, 0u);
-            got += n;
-        }
-        EXPECT_LE(maxDifference(buffer, std::vector<int32_t>(all.begin() + std::ptrdiff_t(target * kChannels),
-                                                             all.begin() + std::ptrdiff_t((target + 4096) * kChannels))),
-                  kMp3SeekStep)
-            << target;
+// A seek in a VBR file lands exactly, with a Xing or VBRI table or none, also behind a large tag; the lengths are what
+// mpg123 played.
+TEST(LossyDecoderPolicy, AVbrMp3PlaysWholeAndSeeksExactly) {
+    const std::pair<std::filesystem::path, uint64_t> files[] = {
+        {vbrMp3(true), 5292000}, {taggedVbrMp3(), 5292000}, {vbrMp3(false), 5293440}, {vbriMp3(), 5293440}};
+    for (const auto& [file, frames] : files) {
+        SCOPED_TRACE(file.filename().string());
+        const auto all = decodeAll(*openDecoder(DecoderKind::Camel, file));
+        EXPECT_EQ(all.size() / kChannels, frames);
+        expectExactSeeks(DecoderKind::Camel, file, all);
     }
 }
 
-// A VBR seek the scan has not reached lands at once, near the target: by the Xing table, also behind a large tag, or in
-// proportion to the length measured before, which also shows as the length at once.
-TEST(LossyDecoderPolicy, Mpg123SeeksAVbrMp3AtOnceNearTheTarget) {
-    const std::pair<std::filesystem::path, const char*> files[] = {
-        {vbrMp3(true), "Xing table"}, {taggedVbrMp3(), "Xing table behind a 300 KB tag"}, {vbrMp3(false), "measured length"}};
-    for (const auto& [file, by] : files) {
-        const bool measured = file == vbrMp3(false);
-        const auto all = decodeAll(*openDecoder(DecoderKind::Mpg123, file));
-        const uint64_t total = all.size() / kChannels;
-        if (measured) rememberLibraryLength(file, total, false);
-        const uint64_t target = total * 9 / 10;
-        auto decoder = openDecoder(DecoderKind::Mpg123, file);
-        if (measured) EXPECT_EQ(decoder->estimatedFrames(), total);
-        decoder->seek(target);
-        const auto rest = decodeAll(*decoder);
-        // Where the audio after the seek lies in the linear decode, past the frames that warm the decoder up.
-        constexpr size_t kSkip = 4096, kWindow = 1024;
-        ASSERT_GT(rest.size(), (kSkip + kWindow) * kChannels);
-        std::optional<int64_t> lag;
-        for (int64_t d = -int64_t(kRate); std::cmp_less_equal(d, kRate) && !lag; d++) {
-            const int64_t at = int64_t(target + kSkip) + d;
-            if (at < 0 || (uint64_t(at) + kWindow) * kChannels > all.size()) continue;
-            if (std::equal(rest.begin() + std::ptrdiff_t(kSkip * kChannels),
-                           rest.begin() + std::ptrdiff_t((kSkip + kWindow) * kChannels),
-                           all.begin() + std::ptrdiff_t(at * kChannels), sameAfterMp3Seek))
-                lag = d;
-        }
-        ASSERT_TRUE(lag) << by << ": not within a second of the target";
-        std::printf("VBR seek by its %s: %lld frames off\n", by, static_cast<long long>(*lag));
-    }
-}
-
-// A VBRI file's seek the scan has not reached lands exactly, by the VBRI table: no decoder reads that table, and an
-// estimate in proportion to the length landed 0.25 to 2.4 s early on the owner's VBRI files.
-TEST(LossyDecoderPolicy, Mpg123SeeksAVbriMp3ByItsTable) {
-    const auto file = vbriMp3();
-    const auto all = decodeAll(*openDecoder(DecoderKind::Mpg123, file));
-    const uint64_t total = all.size() / kChannels;
-    for (const uint64_t target : {total / 3 + 1234, total * 9 / 10}) {
-        auto decoder = openDecoder(DecoderKind::Mpg123, file);
-        decoder->seek(target);
-        const auto rest = decodeAll(*decoder);
-        // Past the frames that warm the decoder up, the audio is the linear decode's at the target.
-        constexpr size_t kSkip = 4096;
-        ASSERT_GT(rest.size(), (kSkip + 1024) * kChannels);
-        EXPECT_TRUE(std::equal(rest.begin() + std::ptrdiff_t(kSkip * kChannels), rest.end(),
-                               all.begin() + std::ptrdiff_t((target + kSkip) * kChannels), sameAfterMp3Seek))
-            << target;
-        EXPECT_EQ(rest.size(), all.size() - target * kChannels) << target;
-    }
-}
-
-// A VBR stream without a header declares no length: the estimate before the scan comes from frames read across the
-// file, not the first frame's bitrate, which is seconds off where the bitrate varies.
-TEST(LossyDecoderPolicy, Mpg123EstimatesAHeaderlessVbrLengthAcrossTheFile) {
+// A VBR stream without a header declares no length: the estimate comes from frames read across the file,
+// not the first frame's bitrate, which is seconds off where the bitrate varies.
+TEST(LossyDecoderPolicy, AHeaderlessVbrLengthIsEstimatedAcrossTheFile) {
     const auto file = vbrMp3(false);
-    const uint64_t total = decodeAll(*openDecoder(DecoderKind::Mpg123, file)).size() / kChannels;
-    const auto decoder = openDecoder(DecoderKind::Mpg123, file);
-    ASSERT_EQ(decoder->info().totalFrames, 0u); // the scan has not ended yet
+    const uint64_t total = decodeAll(*openDecoder(DecoderKind::Camel, file)).size() / kChannels;
+    const auto decoder = openDecoder(DecoderKind::Camel, file);
+    ASSERT_EQ(decoder->info().totalFrames, 0u); // not known before it has played
     const auto off = std::abs(double(decoder->estimatedFrames()) - double(total)) / kRate;
     std::printf("headerless VBR estimate: %.2f s off of %.1f s\n", off, double(total) / kRate);
     EXPECT_LT(off, 1.0);
 }
 
 // A cover kept in an APEv2 tag at the end, before an ID3v1 tag, is no sound: a CBR stream without a header is estimated
-// from its sound alone, where mpg123 counted 400 KB of tag as 10 s more on the owner's files.
-TEST(LossyDecoderPolicy, Mpg123LeavesAnApeTagOutOfItsEstimate) {
+// from its sound alone.
+TEST(LossyDecoderPolicy, AnApeTagIsLeftOutOfAnMp3sEstimate) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
-    const uint64_t total = decodeAll(*openDecoder(DecoderKind::Mpg123, path(kFixtures[3]))).size() / kChannels;
+    const uint64_t total = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[3]))).size() / kChannels;
     const auto le32 = [](uint32_t v) { return std::string{char(v), char(v >> 8), char(v >> 16), char(v >> 24)}; };
     const std::string items(400000, 'c');
     const auto ape = [&](uint32_t flags) {
@@ -800,66 +686,11 @@ TEST(LossyDecoderPolicy, Mpg123LeavesAnApeTagOutOfItsEstimate) {
     };
     const auto file =
         writeFile("ape-tag.mp3", plain + ape(0xA0000000) + items + ape(0x80000000) + "TAG" + std::string(125, '\0'));
-    const auto decoder = openDecoder(DecoderKind::Mpg123, file);
+    const auto decoder = openDecoder(DecoderKind::Camel, file);
     const auto off = std::abs(double(decoder->estimatedFrames()) - double(total)) / kRate;
     std::printf("CBR behind an APE tag: %.2f s off\n", off);
     EXPECT_LT(off, 0.1);
-    EXPECT_EQ(decodeAll(*openDecoder(DecoderKind::Mpg123, file)).size() / kChannels, total);
-}
-
-// Where the library knows the exact length, a file played through is read once: the scan, a second reading of the
-// whole file, waits for a seek. A seek starts it and still lands where the linear decode does.
-#if defined(_WIN32)
-TEST(LossyDecoderPolicy, Mpg123ReadsAnMp3OnceWhenTheLibraryKnowsItsLength) {
-    std::vector<int32_t> pcm;
-    for (int i = 0; i < 20; i++) pcm.insert(pcm.end(), reference().begin(), reference().end());
-    const auto file = testutil::tempDir() / "lossy-read-once.mp3";
-    testutil::writeMp3(file, pcm, kRate, kBits, kChannels, true);
-    const auto all = decodeAll(*openDecoder(DecoderKind::Mpg123, file));
-    const uint64_t total = all.size() / kChannels;
-    rememberLibraryLength(file, total, false);
-    const auto bytesRead = [] {
-        IO_COUNTERS io{};
-        GetProcessIoCounters(GetCurrentProcess(), &io);
-        return io.ReadTransferCount;
-    };
-    const uint64_t before = bytesRead();
-    auto decoder = openDecoder(DecoderKind::Mpg123, file);
-    EXPECT_EQ(decoder->estimatedFrames(), total);
-    EXPECT_EQ(decodeAll(*decoder), all);
-    const auto read = double(bytesRead() - before);
-    const auto size = double(std::filesystem::file_size(file));
-    EXPECT_LT(read, size * 1.5) << read << " bytes read for a file of " << size;
-
-    const uint64_t target = total / 2 + 777;
-    decoder = openDecoder(DecoderKind::Mpg123, file);
-    decoder->seek(target);
-    const auto rest = decodeAll(*decoder);
-    ASSERT_EQ(rest.size(), all.size() - target * kChannels);
-    EXPECT_TRUE(std::equal(rest.begin(), rest.end(), all.begin() + std::ptrdiff_t(target * kChannels)));
-}
-#endif
-
-// After a seek the scan had not reached, the positions count from the estimate, and the Engine holds the frames read
-// to the length a decoder reports: the exact one the scan learns meanwhile waits for a seek that lands exactly.
-TEST(LossyDecoderPolicy, Mpg123HoldsItsLengthBackAfterAnEstimatedSeek) {
-    const auto file = vbrMp3(true);
-    const uint64_t total = decodeAll(*openDecoder(DecoderKind::Mpg123, file)).size() / kChannels;
-    const uint64_t target = total * 9 / 10;
-    auto decoder = openDecoder(DecoderKind::Mpg123, file);
-    decoder->seek(target);
-    std::vector<int32_t> buffer(size_t(4096) * kChannels);
-    uint64_t position = target + decoder->read(buffer.data(), 4096);
-    std::this_thread::sleep_for(std::chrono::seconds(1)); // the scan of the whole file ends meanwhile
-    while (const size_t n = decoder->read(buffer.data(), 4096)) {
-        position += n;
-        const uint64_t length = decoder->info().totalFrames;
-        ASSERT_TRUE(!length || position <= length) << position << " frames read past the length " << length;
-    }
-    EXPECT_TRUE(!decoder->info().totalFrames || decoder->info().totalFrames == position);
-    decoder->seek(target);
-    EXPECT_EQ(target + decodeAll(*decoder).size() / kChannels, total);
-    EXPECT_EQ(decoder->info().totalFrames, total);
+    EXPECT_EQ(decodeAll(*openDecoder(DecoderKind::Camel, file)).size() / kChannels, total);
 }
 
 // The length the library knows, even one it estimated, shows at once; the length measured as the file plays still
@@ -867,7 +698,7 @@ TEST(LossyDecoderPolicy, Mpg123HoldsItsLengthBackAfterAnEstimatedSeek) {
 TEST(LossyDecoderPolicy, AnMp3ShowsTheLibrarysLength) {
     const auto& source = reference();
     const auto file = writeFile("library-length.mp3", readFile(path(kFixtures[3])));
-    const uint64_t known = source.size() / kChannels + 5000; // not mpg123's own estimate
+    const uint64_t known = source.size() / kChannels + 5000; // not the estimate of the file itself
     rememberLibraryLength(file, known, true);
     for (const auto kind : decodersFor(AudioFormat::Mp3)) {
         auto decoder = openDecoder(kind, file);
@@ -888,7 +719,7 @@ TEST(LossyDecoderPolicy, AnMp3sEstimatedLengthLeavesOutTheTagBeforeIt) {
     const uint64_t expected = probeMp3Info(plain, estimated).totalFrames;
     EXPECT_TRUE(estimated);
     EXPECT_EQ(probeMp3Info(tagged, estimated).totalFrames, expected);
-    EXPECT_EQ(openDecoder(DecoderKind::Mpg123, tagged)->estimatedFrames(), expected);
+    EXPECT_EQ(openDecoder(DecoderKind::Camel, tagged)->estimatedFrames(), expected);
 }
 
 // The first frame's side info is that of a real file's first frame, which counts more bits than the frame holds; the
@@ -901,10 +732,9 @@ TEST(LossyDecoderPolicy, AnMp3FrameThatDoesNotDecodePlaysToItsEnd) {
                            32);
     mp3.replace(4, side.size(), side); // after the header of a frame without CRC
     const auto file = writeFile("undecodable-frame.mp3", mp3);
-    const auto expected = decodeAll(*openDecoder(DecoderKind::Mpg123, file));
-    std::vector<int32_t> camel;
-    EXPECT_NO_THROW(camel = decodeAll(*openDecoder(DecoderKind::Camel, file)));
-    EXPECT_EQ(camel.size(), decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[3]))).size());
+    std::vector<int32_t> expected;
+    EXPECT_NO_THROW(expected = decodeAll(*openDecoder(DecoderKind::Camel, file)));
+    EXPECT_EQ(expected.size() / kChannels, 133632U) << "as mpg123 played";
     const auto out = testutil::tempDir() / "lossy-undecodable.raw";
     CaptureOptions options;
     options.file = out;
@@ -922,9 +752,8 @@ TEST(LossyDecoderPolicy, AnMp3FrameThatDoesNotDecodePlaysToItsEnd) {
     std::filesystem::remove(out);
 }
 
-// A packet that does not decode plays as silence of the length its container declares, which a damaged file can set
-// to hours: so long a packet is an error, not memory for all of it.
-TEST(LossyDecoderPolicy, AnUndecodableAacPacketOfAbsurdLengthIsRefused) {
+// A packet that does not decode does not end the track, nor does a container that declares it hours long make up sound.
+TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
     reference();
     auto m4a = readFile(path(kFixtures[0]));
     const size_t stts = m4a.find("stts"), stsz = m4a.find("stsz"), stco = m4a.find("stco");
@@ -937,8 +766,7 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketOfAbsurdLengthIsRefused) {
     const size_t size = be32At(m4a, stsz + 16 + kPacket * 4);
     m4a.replace(at, size, std::string(size, char(0)));
     const auto damaged = writeFile("undecodable-packet.m4a", m4a);
-    EXPECT_EQ(decodeAll(*openDecoder(DecoderKind::Symphonia, damaged)).size(), reference().size())
-        << "of its own length it plays as silence";
+    constexpr size_t kPacketSamples = size_t(1024) * kChannels;
     {
         const auto whole = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[0])));
         const auto decoder = openDecoder(DecoderKind::Camel, damaged);
@@ -961,7 +789,12 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketOfAbsurdLengthIsRefused) {
     }
     for (size_t e = 0; e < be32At(m4a, stts + 8); e++) m4a.replace(stts + 16 + e * 8, 4, be32(1U << 24));
     const auto file = writeFile("undecodable-long-packet.m4a", m4a);
-    EXPECT_ANY_THROW(decodeAll(*openDecoder(DecoderKind::Symphonia, file)));
+    size_t played = 0;
+    try {
+        played = decodeAll(*openDecoder(DecoderKind::Camel, file)).size();
+    } catch (const Error&) { // a refusal is as good
+    }
+    EXPECT_LE(played, reference().size() + 3 * kPacketSamples);
 }
 
 TEST(LossyDecoderPolicy, ADamagedAacPacketAtEitherEndOrOfAnotherLayoutIsSilence) {
@@ -990,7 +823,28 @@ TEST(LossyDecoderPolicy, ADamagedAacPacketAtEitherEndOrOfAnotherLayoutIsSilence)
     }
 }
 
-// Some taggers store the iTunes genre as one byte of text; Symphonia read it as a number and refused the whole file.
+TEST(LossyDecoderPolicy, AnAacFileWithoutAWholePacketAtItsStartOpensAndPlaysFromTheFirstOne) {
+    for (const size_t damaged : {size_t(70), SIZE_MAX}) {
+        const auto original = readFile(path(kFixtures[0]));
+        const size_t stsz = original.find("stsz"), stco = original.find("stco");
+        ASSERT_NE(stsz, std::string::npos);
+        ASSERT_NE(stco, std::string::npos);
+        auto m4a = original;
+        size_t size = 0;
+        for (size_t s = 0; s < std::min<size_t>(damaged, be32At(m4a, stsz + 12)); s++) size += be32At(m4a, stsz + 16 + s * 4);
+        m4a.replace(be32At(m4a, stco + 12), size, std::string(size, '\0'));
+        const auto whole = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[0])));
+        const auto decoder = openDecoder(DecoderKind::Camel, writeFile("damaged-start.m4a", m4a));
+        const auto played = decodeAll(*decoder);
+        ASSERT_EQ(played.size(), whole.size());
+        EXPECT_EQ(decoder->damage(), std::vector<uint64_t>{0});
+        const size_t sound = std::min(played.size(), damaged == SIZE_MAX ? SIZE_MAX : (damaged + 1) * 1024 * kChannels);
+        EXPECT_TRUE(std::equal(played.begin() + ptrdiff_t(sound), played.end(), whole.begin() + ptrdiff_t(sound)));
+        EXPECT_TRUE(std::all_of(played.begin(), played.begin() + ptrdiff_t(sound / 2), [](int32_t s) { return s == 0; }));
+    }
+}
+
+// Some taggers store the iTunes genre as one byte of text; a decoder that read it as a number refused the whole file.
 TEST(LossyDecoderPolicy, AMalformedMp4TagStopsNoDecoder) {
     reference();
     const auto original = path(kFixtures[0]);

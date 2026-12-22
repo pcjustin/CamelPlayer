@@ -338,14 +338,6 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
 
 void MainWindow::populateSettings() {
     populating_ = true;
-    for (const auto& [combo, format] : decoderCombos()) {
-        const auto registered = decodersFor(format);
-        std::vector<hstring> names;
-        names.reserve(registered.size());
-        for (DecoderKind k : registered) names.push_back(ui::utf8(decoderName(k)));
-        const auto chosen = std::find(registered.begin(), registered.end(), decoderFor(settings_.decoderByFormat, format));
-        fill(combo, names, int(chosen - registered.begin()));
-    }
     fill(ConvertCombo(), {tr(L"Convert_Off"), tr(L"Convert_On")}, settings_.convertWhenUnsupported ? 1 : 0);
     fill(ResampleQualityCombo(), {tr(L"Quality_Quick"), tr(L"Quality_High"), tr(L"Quality_VeryHigh")},
          int(settings_.resampleQuality));
@@ -391,11 +383,6 @@ void MainWindow::populateSettings() {
     populating_ = false;
     updateBackendGroups();
     applyTheme();
-}
-
-std::array<std::pair<ComboBox, AudioFormat>, 3> MainWindow::decoderCombos() {
-    return {
-        {{DecoderCombo(), AudioFormat::Flac}, {WavDecoderCombo(), AudioFormat::Wav}, {AiffDecoderCombo(), AudioFormat::Aiff}}};
 }
 
 // The groups of OutputSettingsPanel, into `p`.
@@ -456,11 +443,6 @@ void MainWindow::readOutputParameters(SettingsDto& p) {
 
 void MainWindow::readSettingsFromUi() {
     auto idx = [](ComboBox const& c) { return std::max(0, c.SelectedIndex()); };
-    for (const auto& [combo, format] : decoderCombos()) {
-        const auto registered = decodersFor(format);
-        const DecoderKind chosen = registered[std::min<size_t>(idx(combo), registered.size() - 1)];
-        if (chosen != decoderFor(settings_.decoderByFormat, format)) settings_.decoderByFormat[format] = chosen;
-    }
     settings_.convertWhenUnsupported = idx(ConvertCombo()) == 1;
     settings_.resampleQuality = ResampleQuality(std::min(idx(ResampleQualityCombo()), 2));
     settings_.convertDsdWhenUnsupported = idx(ConvertDsdCombo()) == 1;

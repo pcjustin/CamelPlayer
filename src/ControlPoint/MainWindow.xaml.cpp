@@ -1183,10 +1183,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
                        s.source->sampleRate / 1000.0, bits, s.source->channels);
         const PathState sourceState = lossy ? PathState::Lossy : PathState::BitPerfect;
         add(tr(L"SignalPath_File"), text, sourceState);
-        // The WAVE decoders read a DTS-CD bitstream that the Rust DTS core then decodes.
-        const hstring reader =
-            s.format == AudioFormat::Dts ? ui::format(L"SignalPath_DtsCore", {std::wstring(decoder)}) : decoder;
-        add(tr(L"SignalPath_Decoder"), lossy ? reader + L" · " + to_hstring(bits) + L"-bit PCM" : reader, sourceState);
+        add(tr(L"SignalPath_Decoder"), lossy ? decoder + L" · " + to_hstring(bits) + L"-bit PCM" : decoder, sourceState);
         stage = PathStage::Processing;
         if (plan.duplicate) add(tr(L"SignalPath_Duplicate"), L"2 ch", PathState::BitPerfect);
         if (plan.downmix) add(tr(L"SignalPath_Downmix"), to_hstring(s.source->channels) + L"→2 ch", PathState::Processed);
@@ -2008,12 +2005,11 @@ void MainWindow::OnPaneToggleRequested(TitleBar const&, Windows::Foundation::IIn
 // Back sits in the title bar, as in other Windows apps, while a library page has somewhere to return to.
 void MainWindow::addSettingsLinks() {
     const std::pair<const wchar_t*, FrameworkElement> cards[] = {
-        {L"Settings_Library/Text", LibraryCard()},     {L"Settings_Outputs/Text", OutputsCard()},
-        {L"Settings_Playback/Text", PlaybackCard()},   {L"Settings_Dsp/Text", VolumeCard()},
-        {L"Settings_Status/Text", StatusCard()},       {L"Settings_Decoders/Text", DecodersCard()},
-        {L"Settings_Interface/Text", InterfaceCard()}, {L"Settings_Hotkeys/Text", HotkeysCard()},
-        {L"Settings_Computers/Text", ComputersCard()}, {L"Reset_Title/Text", ResetCard()},
-        {L"Settings_About/Text", AboutCard()},
+        {L"Settings_Library/Text", LibraryCard()},   {L"Settings_Outputs/Text", OutputsCard()},
+        {L"Settings_Playback/Text", PlaybackCard()}, {L"Settings_Dsp/Text", VolumeCard()},
+        {L"Settings_Status/Text", StatusCard()},     {L"Settings_Interface/Text", InterfaceCard()},
+        {L"Settings_Hotkeys/Text", HotkeysCard()},   {L"Settings_Computers/Text", ComputersCard()},
+        {L"Reset_Title/Text", ResetCard()},          {L"Settings_About/Text", AboutCard()},
     };
     for (const auto& [title, card] : cards) {
         HyperlinkButton link;

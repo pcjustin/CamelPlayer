@@ -28,8 +28,6 @@ mod resample;
 mod ring;
 
 use convert::Converter;
-// Links the Symphonia decoders into this static library, which exports them with the Engine.
-use symphonia_ffi as _;
 
 // Counts the heap operations of the DSP stage and the render callback in tests: both must have none (docs/Plan.md
 // §5.2).
@@ -3653,13 +3651,7 @@ mod tests {
             flags: 0,
         };
         unsafe {
-            camel_engine_load_flac_v1(
-                engine,
-                &command,
-                &source,
-                decoder_host::DECODER_SYMPHONIA,
-                host,
-            )
+            camel_engine_load_flac_v1(engine, &command, &source, decoder_host::DECODER_CAMEL, host)
         }
     }
 
@@ -3684,7 +3676,7 @@ mod tests {
                 engine,
                 &command_stamp(command_id),
                 &source,
-                decoder_host::DECODER_SYMPHONIA,
+                decoder_host::DECODER_CAMEL,
                 &host,
             )
         }
@@ -4248,7 +4240,7 @@ mod tests {
                     engine,
                     &command_stamp(1),
                     &source,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -4303,7 +4295,7 @@ mod tests {
                 engine,
                 &command_stamp(command),
                 &source,
-                decoder_host::DECODER_SYMPHONIA,
+                decoder_host::DECODER_CAMEL,
                 &host,
             )
         }
@@ -4430,7 +4422,7 @@ mod tests {
                             engine,
                             &command_stamp(4),
                             &source,
-                            decoder_host::DECODER_SYMPHONIA,
+                            decoder_host::DECODER_CAMEL,
                             &host,
                         )
                     },
@@ -4480,7 +4472,7 @@ mod tests {
                         engine,
                         &command_stamp(1),
                         &source,
-                        decoder_host::DECODER_SYMPHONIA,
+                        decoder_host::DECODER_CAMEL,
                         &host,
                     )
                 },
@@ -4595,7 +4587,7 @@ mod tests {
                             engine,
                             &command_stamp(3),
                             &source,
-                            decoder_host::DECODER_SYMPHONIA,
+                            decoder_host::DECODER_CAMEL,
                             &host,
                         )
                     },
@@ -4640,7 +4632,7 @@ mod tests {
                             engine,
                             &command_stamp(4),
                             &source,
-                            decoder_host::DECODER_SYMPHONIA,
+                            decoder_host::DECODER_CAMEL,
                             &host,
                         )
                     },
@@ -4709,7 +4701,7 @@ mod tests {
                         engine,
                         &command_stamp(4),
                         &source,
-                        decoder_host::DECODER_SYMPHONIA,
+                        decoder_host::DECODER_CAMEL,
                         &host,
                     )
                 };
@@ -4755,7 +4747,7 @@ mod tests {
                         engine,
                         &command_stamp(4),
                         &source,
-                        decoder_host::DECODER_SYMPHONIA,
+                        decoder_host::DECODER_CAMEL,
                         &host,
                     )
                 };
@@ -4783,7 +4775,7 @@ mod tests {
                 engine,
                 &command_stamp(command),
                 &source,
-                decoder_host::DECODER_SYMPHONIA,
+                decoder_host::DECODER_CAMEL,
                 &host,
             )
         };
@@ -4795,7 +4787,7 @@ mod tests {
                     engine,
                     &command_stamp(2),
                     &none,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -4824,7 +4816,7 @@ mod tests {
                     engine,
                     &command_stamp(1),
                     first,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -4981,7 +4973,7 @@ mod tests {
                                 engine,
                                 &command_stamp(10 + changes),
                                 &source,
-                                decoder_host::DECODER_SYMPHONIA,
+                                decoder_host::DECODER_CAMEL,
                                 &host,
                             )
                         };
@@ -5010,7 +5002,7 @@ mod tests {
                     engine,
                     &command_stamp(1),
                     &source,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -5094,7 +5086,7 @@ mod tests {
                     engine,
                     &command_stamp(1),
                     &source,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -5233,7 +5225,7 @@ mod tests {
                     engine,
                     &command_stamp(1),
                     &source,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -5444,7 +5436,7 @@ mod tests {
                     engine,
                     &command_stamp(1),
                     &first,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -5477,7 +5469,7 @@ mod tests {
                     engine,
                     &command_stamp(4),
                     &change,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -5730,8 +5722,8 @@ mod tests {
         assert_eq!(unsafe { camel_engine_destroy_v1(engine) }, ENGINE_OK);
     }
 
-    // The mock's four frames, told once a read has passed `LATE_LENGTH_AFTER` frames, as mpg123 does when its scan of an
-    // MP3 ends; `LATE_LENGTH_TOLD` is what it tells.
+    // The mock's four frames, told once a read has passed `LATE_LENGTH_AFTER` frames, as an MP3's without a
+    // header is; `LATE_LENGTH_TOLD` is what it tells.
     static LATE_LENGTH_AFTER: AtomicU64 = AtomicU64::new(0);
     static LATE_LENGTH_TOLD: AtomicU64 = AtomicU64::new(0);
 
@@ -5929,7 +5921,7 @@ mod tests {
                     engine,
                     &load,
                     &source,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -6011,7 +6003,7 @@ mod tests {
                     engine,
                     &command_stamp(1),
                     &source,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -6094,7 +6086,7 @@ mod tests {
                     engine_address as *mut CamelEngine,
                     &command,
                     &source,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             }
@@ -6165,7 +6157,7 @@ mod tests {
                     engine,
                     &load,
                     &source,
-                    decoder_host::DECODER_SYMPHONIA,
+                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             },
@@ -6477,7 +6469,7 @@ mod tests {
         let host_abi = mock_host();
         let host = unsafe { DecoderHost::from_abi(&host_abi).unwrap() };
         let mut decoded =
-            unsafe { DecoderSource::open(&source, decoder_host::DECODER_SYMPHONIA, host) }.unwrap();
+            unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.unwrap();
         let mut output = [0; 8];
         assert_eq!(decoded.read(&mut output, 4), Ok(2));
         assert_eq!(output, [2, -2, 3, -3, 0, 0, 0, 0]);
@@ -6512,7 +6504,7 @@ mod tests {
         let host_abi = mock_host_with_metadata(&mut metadata);
         let host = unsafe { DecoderHost::from_abi(&host_abi).unwrap() };
         let mut decoded =
-            unsafe { DecoderSource::open(&source, decoder_host::DECODER_SYMPHONIA, host) }.unwrap();
+            unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.unwrap();
         let mut output = [0; 8];
         assert_eq!(decoded.integrity_status(), FLAC_INTEGRITY_INCOMPLETE);
         assert_eq!(decoded.read(&mut output, 4), Ok(4));
@@ -6545,7 +6537,7 @@ mod tests {
         let host_abi = mock_host_with_metadata(&mut metadata);
         let host = unsafe { DecoderHost::from_abi(&host_abi).unwrap() };
         let mut decoded =
-            unsafe { DecoderSource::open(&source, decoder_host::DECODER_SYMPHONIA, host) }.unwrap();
+            unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.unwrap();
         let mut output = [0; 8];
         assert_eq!(decoded.read(&mut output, 4), Ok(4));
         assert_eq!(decoded.read(&mut output, 1), Err(ENGINE_E_DECODE));
@@ -6572,12 +6564,10 @@ mod tests {
         };
         let host_abi = mock_host();
         let host = unsafe { DecoderHost::from_abi(&host_abi).unwrap() };
-        assert!(
-            unsafe { DecoderSource::open(&source, decoder_host::DECODER_SYMPHONIA, host) }.is_ok()
-        );
+        assert!(unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.is_ok());
         source.path_length_bytes = 0;
         assert_eq!(
-            unsafe { DecoderSource::open(&source, decoder_host::DECODER_SYMPHONIA, host) }.err(),
+            unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.err(),
             Some(ENGINE_E_INVALID_ARGUMENT)
         );
     }
@@ -6707,7 +6697,7 @@ mod tests {
                 engine,
                 &command_stamp(1),
                 &source,
-                decoder_host::DECODER_DSD_NEXUS,
+                decoder_host::DECODER_CAMEL,
                 &host,
             )
         };

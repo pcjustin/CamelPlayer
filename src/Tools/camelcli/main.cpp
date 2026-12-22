@@ -18,15 +18,12 @@ void usage() {
         "camelcli <command> [options]\n"
         "  --version\n"
         "      print the CamelPlayer version\n"
-        "  decode <file>... [--decoder symphonia|drflac|sndfile|drwav|mpg123|dsdnexus|camel|all]\n"
-        "      decode each file whole with every decoder of its format, or the one named (FLAC, ALAC, WAV, AIFF, AAC, MP3,\n"
+        "  decode <file>...\n"
+        "      decode each file whole (FLAC, ALAC, WAV, AIFF, AAC, MP3,\n"
         "      DSD, DTS-CD, ADPCM); FLAC is compared with its STREAMINFO MD5\n"
-        "  compare-decoders <dir|files...> --decoder id [--against id]\n"
-        "      compare a decoder's samples over folders and their subfolders with the format's default decoder, or the\n"
-        "      one named: the first difference, or for lossy formats the largest and the RMS one\n"
         "  list-devices\n"
         "      list WASAPI endpoints, ASIO drivers, Kernel Streaming pins and CoreAudio devices\n"
-        "  play <file> [--backend wasapi|asio|ks|coreaudio] [--decoder id] [--device n|id|default]\n"
+        "  play <file> [--backend wasapi|asio|ks|coreaudio] [--device n|id|default]\n"
         "       [--ks-mode auto|rtevent|rtpoll|standard] [--wasapi-poll 0|1] [--shared 0|1] [--format 16|24|24in32|32|f32]\n"
         "       [--rate Hz] [--convert 0|1] [--dsd native|dop|pcm] [--dsd-rate 88200|176400|352800] [--convert-dsd 0|1]\n"
         "       [--poll-buffer ms] [--mmcss proaudio|playback|disabled] [--mmcss-priority normal|high|critical]\n"
@@ -72,7 +69,6 @@ int main() {
     }
     try {
         if (cmd == "decode") return camelcli::cmdDecode(args);
-        if (cmd == "compare-decoders") return camelcli::cmdCompareDecoders(args);
         if (cmd == "list-devices") return camelcli::cmdListDevices(args);
         if (cmd == "play") return camelcli::cmdPlay(args);
         if (cmd == "play-queue") return camelcli::cmdPlayQueue(args);

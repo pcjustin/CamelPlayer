@@ -221,11 +221,11 @@ TEST(TrackSourceTest, ValidatesPathRangeAndDecoderWithoutMutableAccess) {
     EXPECT_THROW(TrackSource("a", (FrameRange{10, 10})), std::invalid_argument);
     EXPECT_THROW(TrackSource("a", {}, DecoderKind(255)), std::invalid_argument);
     std::string path = "a.flac";
-    TrackSource source(path, {10, 20}, DecoderKind::Sndfile);
+    TrackSource source(path, {10, 20}, DecoderKind::Camel);
     path = "b.flac";
     EXPECT_EQ(source.pathUtf8(), "a.flac");
     EXPECT_EQ(source.range().endExclusive, 20u);
-    EXPECT_EQ(source.decoder(), DecoderKind::Sndfile);
+    EXPECT_EQ(source.decoder(), DecoderKind::Camel);
 }
 
 TEST(SnapshotCursorTest, RejectsStaleRevisionCommandGenerationQueueAndVersion) {
@@ -427,23 +427,6 @@ TEST_P(ServerTest, FileErrorsRemainVisibleAndNextSelectionRecovers) {
     s = send(select());
     EXPECT_FALSE(s.playback.error);
     EXPECT_EQ(s.playback.state, PlaybackState::Playing);
-}
-
-TEST_P(ServerTest, TrackDecoderOverrideSurvivesSettingsAndDoesNotChangeGlobalPreference) {
-    auto s = send(select("24-96k", CommandKind::OpenAndPlay, DecoderKind::Sndfile));
-    EXPECT_EQ(s.playback.decoder, DecoderKind::Sndfile);
-    EXPECT_EQ(decoderFor(s.settings.decoderByFormat, AudioFormat::Flac), DecoderKind::Camel);
-    send(command(CommandKind::Pause));
-    Command c = command(CommandKind::ApplySettings);
-    c.settings = s.settings;
-    c.settings->decoderByFormat[AudioFormat::Flac] = DecoderKind::DrFlac;
-    s = send(c);
-    EXPECT_EQ(s.playback.state, PlaybackState::Paused);
-    EXPECT_EQ(s.playback.decoder, DecoderKind::Sndfile);
-    EXPECT_EQ(decoderFor(s.settings.decoderByFormat, AudioFormat::Flac), DecoderKind::DrFlac);
-    s = send(select());
-    EXPECT_EQ(s.playback.decoder, DecoderKind::DrFlac);
-    EXPECT_FALSE(s.playback.error);
 }
 
 TEST_P(ServerTest, UnrelatedSettingsDoNotRestartPlaybackAndRequestedStateIsSeparate) {
@@ -1406,7 +1389,7 @@ TEST_P(LibraryPlaybackTest, AQueueSavedWithARemovedDecoderRestoresWithTheSetting
     const auto a = testutil::generatedFile({"restore-removed-a", 48000, 16, 2, 0.3});
     const auto b = testutil::generatedFile({"restore-removed-b", 48000, 16, 2, 0.3});
     setUp({a, b});
-    send(queueReplace({TrackSource(track(a).pathUtf8(), {}, DecoderKind::DrFlac), track(b)}));
+    send(queueReplace({TrackSource(track(a).pathUtf8(), {}, DecoderKind::Camel), track(b)}));
     send(command(CommandKind::Stop));
     server.reset();
     store->write([](sqlite::Database& db) { db.exec("UPDATE queue SET decoder=6+2*(position>0)"); }).get();
@@ -1616,7 +1599,7 @@ TEST_P(ServerTest, PlaybackReplacesAnEstimatedMp3LengthWithTheExactOne) {
     const auto path = dir / "music" / "plain.mp3";
     testutil::writeMp3(path, testaudio::makeSignal({"short", 44100, 16, 2, 2.0}), 44100, 16, 2, false);
     const auto exact = [&] {
-        auto decoder = openDecoder(DecoderKind::Mpg123, path);
+        auto decoder = openDecoder(DecoderKind::Camel, path);
         std::vector<int32_t> samples(size_t(4096) * 2);
         while (decoder->read(samples.data(), 4096)) {
         }
@@ -1634,7 +1617,7 @@ TEST_P(ServerTest, PlaybackReplacesAnEstimatedMp3LengthWithTheExactOne) {
         return store.openReader().scalar("SELECT COUNT(*) FROM tracks WHERE length_estimated=0 AND total_frames=" +
                                          std::to_string(exact)) == 1;
     };
-    // mpg123 learns the length while the file plays, so the device keeps taking audio.
+    // The decoder learns the length while the file plays, so the device keeps taking audio.
     while (!corrected() && std::chrono::steady_clock::now() < end) {
         {
             std::lock_guard lock(probe.renderMutex);

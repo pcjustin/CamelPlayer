@@ -22,8 +22,8 @@ class IDecoder {
 public:
     virtual ~IDecoder() = default;
 
-    // info().totalFrames is exact, or 0 while unknown. A decoder that learns the length while it plays (mpg123 scans an
-    // MP3 in the background) updates it, and estimatedFrames() is the length to show until then (0 for none).
+    // info().totalFrames is exact, or 0 while unknown. A decoder that learns the length while it plays (an MP3
+    // that does not declare it) updates it, and estimatedFrames() is the length to show until then (0 for none).
     virtual const SourceInfo& info() const = 0;
     virtual uint64_t estimatedFrames() const { return 0; }
 
@@ -34,8 +34,6 @@ public:
 
     // Positions the stream so the next read() starts exactly at `frame`. Throws Error (SeekFailed).
     virtual void seek(uint64_t frame) = 0;
-    // The same for a decoder whose seek() may land near the target rather than wait for where it is exactly.
-    virtual void seekExactly(uint64_t frame) { seek(frame); }
 
     // Where damaged audio was given as silence so far: the first frame of each stretch, rising.
     virtual std::vector<uint64_t> damage() const { return {}; }
@@ -64,8 +62,8 @@ std::unique_ptr<IDecoder> openDecoder(DecoderKind kind, const std::filesystem::p
 std::unique_ptr<IDecoder> openDecoder(std::string_view decoder, const std::filesystem::path& path);
 
 // The length, in frames, the library knows for an MP3: exact, as measured when it last played or declared by its
-// header, or `estimated` when it was scanned. It is the length shown until the MP3 is measured as it plays, and what
-// places a seek mpg123's scan has not reached yet. Kept for a few recent files.
+// header, or `estimated` when it was scanned. It is the length shown until the MP3 is measured as it plays. Kept for a few recent
+// files.
 void rememberLibraryLength(const std::filesystem::path& path, uint64_t frames, bool estimated);
 
 } // namespace camel::audio

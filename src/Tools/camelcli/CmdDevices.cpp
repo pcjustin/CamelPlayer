@@ -40,17 +40,11 @@ const char* decoderLabel(const Settings& s, const std::filesystem::path& file) {
     return decodersFor(format).empty() ? "none" : decoderName(decoderFor(s.decoderByFormat, format));
 }
 
-// Applies --backend/--decoder/--device/--ks-mode/--format/--buffer options on top of the saved settings.
+// Applies --backend/--device/--ks-mode/--format/--buffer options on top of the saved settings.
 Settings settingsFromArgs(const Args& args) {
     Settings s = readSettingsForTool(settingsPath());
     if (auto v = option(args, "--backend")) {
         if (!backendFromId(*v, s.backend)) throw std::runtime_error("unknown backend");
-    }
-    if (auto v = option(args, "--decoder")) {
-        DecoderKind decoder = DecoderKind::Sndfile;
-        if (!decoderFromId(*v, decoder)) throw std::runtime_error("unknown decoder");
-        for (const auto format : kAllFormats) // every format this decoder reads
-            if (supports(format, decoder)) s.decoderByFormat[format] = decoder;
     }
     if (auto v = option(args, "--device")) {
         if (!isLocalOutput(s.backend)) throw std::runtime_error("--device works with --backend wasapi, asio, ks or coreaudio");
@@ -144,7 +138,7 @@ int cmdPlay(const Args& args) {
     auto files = positional(args);
     if (files.empty()) {
         std::puts(
-            "usage: play <file.flac> [--backend wasapi|asio|ks|coreaudio] [--decoder id] [--device n|id] [--ks-mode "
+            "usage: play <file.flac> [--backend wasapi|asio|ks|coreaudio] [--device n|id] [--ks-mode "
             "auto|rtevent|rtpoll|standard]\n"
             "            [--format 16|24|24in32|32] [--shared 0|1] [--dsd native|dop|pcm] [--dsd-rate 88200|176400|352800]\n"
             "            [--convert-dsd 0|1] [--rate Hz] [--poll-buffer ms] [--mmcss proaudio|playback|disabled]\n"
@@ -215,7 +209,7 @@ private:
 int cmdPlayQueue(const Args& args) {
     const auto files = positional(args);
     if (files.empty()) {
-        std::puts("usage: play-queue <file.flac>... [--backend wasapi|asio|ks|coreaudio] [--decoder id] [--device n|id]");
+        std::puts("usage: play-queue <file.flac>... [--backend wasapi|asio|ks|coreaudio] [--device n|id]");
         return 2;
     }
     const Settings s = settingsFromArgs(args);
@@ -252,12 +246,12 @@ int cmdPlayQueue(const Args& args) {
     return snap.playback.error ? 1 : 0;
 }
 
-// capture <file> <out.raw> [--decoder id] [--accept 16,24,24in32,32]: runs the engine into CaptureOutput and
+// capture <file> <out.raw> [--accept 16,24,24in32,32]: runs the engine into CaptureOutput and
 // compares the captured bytes with the libFLAC reference decode.
 int cmdCapture(const Args& args) {
     auto pos = positional(args);
     if (pos.size() < 2) {
-        std::puts("usage: capture <file.flac> <out.raw> [--decoder id] [--accept 16,24,24in32,32]");
+        std::puts("usage: capture <file.flac> <out.raw> [--accept 16,24,24in32,32]");
         return 2;
     }
     Settings s = settingsFromArgs(args);

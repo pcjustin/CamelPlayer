@@ -8,11 +8,10 @@
 
 namespace camel::audio {
 
-// DsdNexus reads DSF/DSDIFF as raw DSD for DoP/native output; it is not a PCM decoder. Values are stored, so a new
-// decoder comes last and a removed one's value is not used again: 0 was FFmpeg, 6 dr_mp3 and 8 minimp3.
-enum class DecoderKind : uint8_t { Symphonia = 1, DrFlac, Sndfile, DrWav, Mpg123, DsdNexus = 7, Camel = 9 };
-constexpr DecoderKind kAllDecoders[] = {DecoderKind::Symphonia, DecoderKind::DrFlac,   DecoderKind::Sndfile, DecoderKind::DrWav,
-                                        DecoderKind::Mpg123,    DecoderKind::DsdNexus, DecoderKind::Camel};
+// Values are stored, so a removed decoder's is not used again: 0 to 8 were FFmpeg, Symphonia, dr_flac, libsndfile, dr_wav,
+// mpg123, dr_mp3, DSD Nexus and minimp3.
+enum class DecoderKind : uint8_t { Camel = 9 };
+constexpr DecoderKind kAllDecoders[] = {DecoderKind::Camel};
 
 const char* decoderName(DecoderKind kind);
 const char* decoderId(DecoderKind kind);

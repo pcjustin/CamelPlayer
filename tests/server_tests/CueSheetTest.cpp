@@ -175,17 +175,13 @@ TEST(TrackPart, PartsDecodeAsTheirStretchOfTheFile) {
     const auto dir = testutil::tempDir();
     const auto flac = testutil::testFile("16-44.1k");
     dsdfixture::writeFile(dir / "part.dsf", dsdfixture::dsf(dsdfixture::rawDsd(40000, 2), {}));
-    testutil::writeMp3(dir / "part-vbr.mp3", samplesOf(flac, DecoderKind::Sndfile), 44100, 16, 2, true, true);
+    testutil::writeMp3(dir / "part-vbr.mp3", samplesOf(flac, DecoderKind::Camel), 44100, 16, 2, true, true);
     for (const auto& file : {flac, dir / "part-vbr.mp3", testutil::fixtureFile("aac.m4a"),
                              testutil::fixtureFile("alac-16-44.1k.m4a"), testutil::fixtureFile("dts-cd.wav"), dir / "part.dsf"})
         for (const auto kind : decodersFor(probeFormat(file))) {
             SCOPED_TRACE(file.filename().string() + " by " + decoderName(kind));
             const auto whole = samplesOf(file, kind);
             const auto channels = openDecoder(kind, file)->info().channels;
-            // mpg123 on arm64 may round a sample otherwise after a seek (LossyDecoderTest.cpp).
-            const auto close = [step = kind == DecoderKind::Mpg123 ? 2 : 0](int32_t a, int32_t b) {
-                return std::abs(a - b) <= step;
-            };
             const uint64_t frames = whole.size() / channels, first = frames / 5 + 1, second = frames / 2 + 3;
             std::vector<int32_t> joined;
             for (const TrackPart& part : {TrackPart{file, 1, 0, first, frames}, TrackPart{file, 2, first, second, frames},
@@ -194,7 +190,7 @@ TEST(TrackPart, PartsDecodeAsTheirStretchOfTheFile) {
                 const auto samples = samplesOf(part.path(), kind, 777);
                 joined.insert(joined.end(), samples.begin(), samples.end());
             }
-            EXPECT_TRUE(std::ranges::equal(joined, whole, close)) << joined.size() << " of " << whole.size();
+            EXPECT_TRUE(joined == whole) << joined.size() << " of " << whole.size();
             const auto part = openDecoder(kind, TrackPart{file, 2, first, second, frames}.path());
             EXPECT_EQ(part->info().totalFrames, second - first);
             EXPECT_FALSE(part->info().md5);
@@ -206,7 +202,7 @@ TEST(TrackPart, PartsDecodeAsTheirStretchOfTheFile) {
                 ASSERT_GT(read, 0u);
                 got += read;
             }
-            EXPECT_TRUE(std::equal(after.begin(), after.end(), whole.begin() + ptrdiff_t((first + 1234) * channels), close));
+            EXPECT_TRUE(std::equal(after.begin(), after.end(), whole.begin() + ptrdiff_t((first + 1234) * channels)));
             EXPECT_THROW(part->seek(second - first), Error);
         }
 }
@@ -449,7 +445,8 @@ TEST_F(CueLibraryTest, AFlacsCueSheetBlockIsRead) {
     bytes.insert(bytes.begin() + ptrdiff_t(at), block.begin(), block.end());
     std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
     scan();
-    EXPECT_EQ(tracks(), (std::vector<std::string>{"1 Track 01 |  | " + kFolderAlbum + " | 44100", "2 Track 02 |  | " + kFolderAlbum + " | 44100"}));
+    EXPECT_EQ(tracks(), (std::vector<std::string>{"1 Track 01 |  | " + kFolderAlbum + " | 44100",
+                                                  "2 Track 02 |  | " + kFolderAlbum + " | 44100"}));
 }
 
 TEST_F(CueLibraryTest, ASheetOfSeveralFilesCutsEachThatHoldsSeveral) {
@@ -594,7 +591,7 @@ TEST_F(CueLibraryTest, TracksOfOneFilePlayGaplessAndSeekWithinTheirOwn) {
     server.reset();
     std::ifstream in(dir / "capture.raw", std::ios::binary);
     const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
-    const auto expected = samplesOf(album / "one.flac", DecoderKind::Sndfile);
+    const auto expected = samplesOf(album / "one.flac", DecoderKind::Camel);
     ASSERT_EQ(bytes.size(), expected.size() * 4);
     std::vector<int32_t> played(expected.size());
     unpackSamples(bytes.data(), played.size(), 16, SampleType::Int32, played.data());

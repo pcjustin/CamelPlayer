@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// DTS-CD: the chosen WAVE decoder reads the DTS bitstream as 16-bit stereo words, and dts_core, or CamelPlayer's own decoder for
-// the Camel selection, turns them into the PCM they carry. DTS-CD frames fill the PCM rate exactly, so a frame that starts at
-// word frame n plays from sample n; frames are placed by their position, which keeps the length and seeking exact. A disc ripped
-// track by track cuts a frame at each track change; told its neighbors, a track completes the frame at its end from the next file
-// and starts after the previous file's last frames, so both tracks play as the whole disc does.
+// DTS-CD: the WAVE decoder reads the DTS bitstream as 16-bit stereo words, and the DTS decoder
+// turns them into the PCM they carry. DTS-CD frames fill the PCM rate exactly, so a frame that starts at word frame n plays from
+// sample n; frames are placed by their position, which keeps the length and seeking exact. A disc ripped track by track cuts a
+// frame at each track change; told its neighbors, a track completes the frame at its end from the next file and starts after the
+// previous file's last frames, so both tracks play as the whole disc does.
 #include "Engine/decode/DecoderImpl.h"
 
 #include <dts_abi.h>
@@ -43,8 +43,8 @@ struct FreeDts {
 
 class DtsStage final : public IDecoder {
 public:
-    DtsStage(std::unique_ptr<IDecoder> words, uint32_t bits, WordsOpener openWords, bool camel)
-        : words_(std::move(words)), openWords_(std::move(openWords)), decoder_(dts_new(camel ? 1 : 0)) {
+    DtsStage(std::unique_ptr<IDecoder> words, uint32_t bits, WordsOpener openWords)
+        : words_(std::move(words)), openWords_(std::move(openWords)), decoder_(dts_new()) {
         const SourceInfo& in = words_->info();
         if (words_->readsFloat() || in.bitsPerSample != 16 || in.channels != 2)
             throw Error(ErrorCode::UnsupportedStream, "DTS in a WAVE file must be read as 16-bit stereo PCM");
@@ -172,8 +172,7 @@ private:
             std::vector<uint8_t> head;
             while (head.size() < missing + kHeaderBytes && appendWords(*words, head)) {
             }
-            if (head.size() < missing + kHeaderBytes ||
-                dts_find_sync(decoder_.get(), head.data() + missing, head.size() - missing, 0) != 0)
+            if (head.size() < missing + kHeaderBytes || dts_find_sync(head.data() + missing, head.size() - missing, 0) != 0)
                 return false;
             bytes_.insert(bytes_.end(), head.begin(), head.begin() + ptrdiff_t(missing));
             return true;
@@ -272,7 +271,7 @@ private:
         for (;;) {
             // The previous track's frames all ended before the file's start: no frame was cut, nothing joins them.
             if (joiningPrevious_ && bytesFrom_ >= 0) leavePrevious();
-            const int64_t sync = dts_find_sync(decoder_.get(), bytes_.data(), bytes_.size(), 0);
+            const int64_t sync = dts_find_sync(bytes_.data(), bytes_.size(), 0);
             if (sync < 0) {
                 dropBytes(bytes_.size() - std::min(bytes_.size(), kLongestSyncBytes));
                 if (!readWords()) return false;
@@ -281,7 +280,7 @@ private:
             dropBytes(size_t(sync));
             if (bytes_.size() < kHeaderBytes && readWords()) continue;
             DtsFrameInfo frame{};
-            if (dts_frame_info(decoder_.get(), bytes_.data(), bytes_.size(), &frame) != DTS_OK) {
+            if (dts_frame_info(bytes_.data(), bytes_.size(), &frame) != DTS_OK) {
                 dropBytes(std::min(bytes_.size(), kWordBytes));
                 continue;
             }
@@ -294,7 +293,7 @@ private:
             if (joiningPrevious_ && bytesFrom_ + int64_t(frame.container_bytes) > 0) {
                 if (bytes_.size() < frame.container_bytes + kHeaderBytes && readWords()) continue;
                 const size_t after = std::min(bytes_.size(), size_t(frame.container_bytes));
-                if (dts_find_sync(decoder_.get(), bytes_.data() + after, bytes_.size() - after, 0) != 0) {
+                if (dts_find_sync(bytes_.data() + after, bytes_.size() - after, 0) != 0) {
                     leavePrevious();
                     continue;
                 }
@@ -322,7 +321,8 @@ private:
         const size_t ch = info_.channels;
         if (start > next) {
             // Past the track's start, a gap is a frame that did not decode.
-            if (next > 0 && !std::ranges::binary_search(damage_, next_)) damage_.insert(std::ranges::upper_bound(damage_, next_), next_);
+            if (next > 0 && !std::ranges::binary_search(damage_, next_))
+                damage_.insert(std::ranges::upper_bound(damage_, next_), next_);
             silence_ += uint64_t(start - next); // refill() asks only with out_ empty, so the silence comes before it
             next_ = uint64_t(start);
         }
@@ -354,8 +354,8 @@ private:
 
 } // namespace
 
-std::unique_ptr<IDecoder> openDtsStage(std::unique_ptr<IDecoder> words, uint32_t lossyBits, WordsOpener openWords, bool camel) {
-    return std::make_unique<DtsStage>(std::move(words), lossyBits, std::move(openWords), camel);
+std::unique_ptr<IDecoder> openDtsStage(std::unique_ptr<IDecoder> words, uint32_t lossyBits, WordsOpener openWords) {
+    return std::make_unique<DtsStage>(std::move(words), lossyBits, std::move(openWords));
 }
 
 } // namespace camel::audio

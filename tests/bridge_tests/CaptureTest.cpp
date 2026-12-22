@@ -45,8 +45,6 @@ void runCase(const Case& c, uint64_t seekFrame = 0) {
     auto ref = testaudio::referenceDecode(file);
     ASSERT_TRUE(ref.error.empty()) << ref.error;
     if (ref.info.md5) ASSERT_TRUE(ref.md5Ok);
-    // A decoder that cannot handle the file must stop with a clean error before anything reaches the device.
-    const bool rejected = testutil::knownUnsupported(c.decoder, ref.info.sampleRate);
     auto out = file.parent_path() / (std::string("capture-") + decoderId(c.decoder) + "-" + c.file + ".raw");
     std::filesystem::remove(out);
     Settings s;
@@ -62,12 +60,6 @@ void runCase(const Case& c, uint64_t seekFrame = 0) {
         engine.waitIdle();
         ASSERT_TRUE(engine.waitForState(PlayState::Stopped, std::chrono::seconds(60)));
         auto snap = engine.snapshot();
-        if (rejected) {
-            EXPECT_EQ(snap.error, ErrorCode::UnsupportedStream) << snap.errorDetail;
-            EXPECT_FALSE(snap.output);
-            EXPECT_FALSE(std::filesystem::exists(out));
-            return;
-        }
         ASSERT_FALSE(snap.error.has_value()) << snap.errorDetail;
     }
     auto bytes = readFile(out);

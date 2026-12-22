@@ -8,18 +8,6 @@ namespace camel::audio {
 
 const char* decoderName(DecoderKind k) {
     switch (k) {
-    case DecoderKind::Symphonia:
-        return "Symphonia";
-    case DecoderKind::DrFlac:
-        return "dr_flac";
-    case DecoderKind::Sndfile:
-        return "libsndfile";
-    case DecoderKind::DrWav:
-        return "dr_wav";
-    case DecoderKind::Mpg123:
-        return "mpg123";
-    case DecoderKind::DsdNexus:
-        return "DSD Nexus";
     case DecoderKind::Camel:
         return "CamelPlayer";
     }
@@ -28,18 +16,6 @@ const char* decoderName(DecoderKind k) {
 
 const char* decoderId(DecoderKind k) {
     switch (k) {
-    case DecoderKind::Symphonia:
-        return "symphonia";
-    case DecoderKind::DrFlac:
-        return "drflac";
-    case DecoderKind::Sndfile:
-        return "sndfile";
-    case DecoderKind::DrWav:
-        return "drwav";
-    case DecoderKind::Mpg123:
-        return "mpg123";
-    case DecoderKind::DsdNexus:
-        return "dsdnexus";
     case DecoderKind::Camel:
         return "camel";
     }

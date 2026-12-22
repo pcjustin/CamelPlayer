@@ -7,10 +7,10 @@ import SwiftUI
 
 /// The settings window's cards, in the Windows page's order.
 enum SettingsSection: String, CaseIterable {
-    case library, outputs, playback, volume, crossfade, dsp, status, decoders, interface, hotkeys, computers, reset, about
+    case library, outputs, playback, volume, crossfade, dsp, status, interface, hotkeys, computers, reset, about
 
     /// The links over the cards; the one for DSP opens the three cards from the volume's on.
-    static let linked: [SettingsSection] = [.library, .outputs, .playback, .volume, .status, .decoders, .interface, .hotkeys, .computers, .reset, .about]
+    static let linked: [SettingsSection] = [.library, .outputs, .playback, .volume, .status, .interface, .hotkeys, .computers, .reset, .about]
 
     var icon: Icon {
         switch self {
@@ -21,7 +21,6 @@ enum SettingsSection: String, CaseIterable {
         case .crossfade: .musicNote2
         case .dsp: .headphones
         case .status: .pulse
-        case .decoders: .options
         case .interface: .paintBrush
         case .hotkeys: .keyboard
         case .computers: .desktop
@@ -39,7 +38,6 @@ enum SettingsSection: String, CaseIterable {
         case .crossfade: "Settings_Crossfade.Text"
         case .dsp: "Settings_DspChain.Text"
         case .status: "Settings_Status.Text"
-        case .decoders: "Settings_Decoders.Text"
         case .interface: "Settings_Interface.Text"
         case .hotkeys: "Settings_Hotkeys.Text"
         case .computers: "Settings_Computers.Text"
@@ -178,7 +176,6 @@ private struct SettingsCard: View {
         case .crossfade: CrossfadeSettings(model: model)
         case .dsp: DspSettings(model: model)
         case .status: StatusSettings(model: model)
-        case .decoders: DecoderSettings(model: model)
         case .interface: InterfaceSettings(model: model, progress: progress)
         case .hotkeys: HotkeySettings(model: model)
         case .computers: ComputersSettings(model: model)

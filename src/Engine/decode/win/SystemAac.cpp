@@ -221,13 +221,13 @@ struct ClosePackets {
 class SystemAac final : public IDecoder {
 public:
     SystemAac(const std::filesystem::path& path, uint32_t lossyBits)
-        : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading), stream_(openPackets(path)),
-          transform_(openTransform()) {
-        info_.sampleRate = transform_.sampleRate();
-        info_.channels = transform_.channels();
+        : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading), stream_(openPackets(path)) {
+        openTransform();
+        info_.sampleRate = transform_ ? transform_->sampleRate() : stream_.sample_rate;
+        info_.channels = transform_ ? transform_->channels() : stream_.channels;
         info_.bitsPerSample = lossyBits;
         info_.totalFrames = stream_.total_frames == UINT64_MAX ? 0 : stream_.total_frames * rateFactor();
-        if (info_.channels > 2) info_.channelMask = transform_.channelMask();
+        if (transform_ && info_.channels > 2) info_.channelMask = transform_->channelMask();
     }
 
     const SourceInfo& info() const override { return info_; }
@@ -263,7 +263,7 @@ public:
         const uint64_t packet = frame / packetFrames;
         const uint64_t first = packet - std::min<uint64_t>(packet, kWarmUpPackets);
         if (packet > UINT32_MAX) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
-        transform_.flush();
+        if (transform_) transform_->flush();
         decoded_.clear();
         given_ = 0;
         ended_ = false;
@@ -298,7 +298,7 @@ private:
         return found;
     }
 
-    uint32_t rateFactor() const { return transform_.sampleRate() / stream_.sample_rate; }
+    uint32_t rateFactor() const { return info_.sampleRate / stream_.sample_rate; }
     size_t ready() const { return decoded_.size() / info_.channels - given_; }
 
     std::optional<std::span<const uint8_t>> readPacket(uint32_t index) {
@@ -310,20 +310,28 @@ private:
         return std::span<const uint8_t>(packet_.data(), size);
     }
 
-    AacTransform openTransform() {
-        for (uint32_t index = 0; index < kOpeningPackets; index++) {
+    void openTransform() {
+        for (uint32_t index = 0; index < kOpeningPackets && !transform_; index++) {
             const auto packet = readPacket(index);
-            if (!packet) continue;
-            if (packet->empty()) break;
-            if (auto transform = transformThatDecodes(stream_, *packet)) {
-                opening_.assign(packet->begin(), packet->end());
-                return std::move(*transform);
-            }
+            if (packet && packet->empty()) return;
+            if (packet) openTransformOn(*packet);
         }
-        throw Error(ErrorCode::DecodeFailed, "Media Foundation: damaged AAC");
+    }
+
+    void openTransformOn(std::span<const uint8_t> packet) {
+        transform_ = transformThatDecodes(stream_, packet);
+        if (transform_) opening_.assign(packet.begin(), packet.end());
+    }
+
+    bool opensLate(std::span<const uint8_t> packet) {
+        openTransformOn(packet);
+        if (transform_ && (transform_->channels() != info_.channels || transform_->sampleRate() != info_.sampleRate))
+            transform_.reset();
+        return transform_.has_value();
     }
 
     bool decodes(std::span<const uint8_t> packet) {
+        if (!transform_) return opensLate(packet);
         if (std::ranges::equal(packet, silent_)) return true;
         if (!checker_) checker_.emplace(stream_, opening_);
         checked_.clear();
@@ -347,15 +355,14 @@ private:
         given_ = 0;
         const auto packet = readPacket(next_);
         if (packet && packet->empty()) {
-            transform_.drain(decoded_);
+            endStretch();
             ended_ = true;
             return true;
         }
-        if (packet && decodes(*packet)) {
-            transform_.decode(*packet, decoded_);
+        if (packet && decodes(*packet) && transform_) {
+            transform_->decode(*packet, decoded_);
         } else {
-            transform_.drain(decoded_);
-            transform_.flush();
+            endStretch();
             decoded_.resize(decoded_.size() + size_t(kPacketFrames) * rateFactor() * info_.channels);
             damaged_.insert(next_);
         }
@@ -363,12 +370,18 @@ private:
         return true;
     }
 
+    void endStretch() {
+        if (!transform_) return;
+        transform_->drain(decoded_);
+        transform_->flush();
+    }
+
     platform::FileHandle file_;
     std::array<uint8_t, kLargestPacket> packet_{};
     std::unique_ptr<CodecPackets, ClosePackets> packets_;
     CodecPacketsInfo stream_;
     std::vector<uint8_t> opening_;
-    AacTransform transform_;
+    std::optional<AacTransform> transform_;
     std::optional<AacTransform> checker_;
     std::vector<float> checked_;
     std::vector<uint8_t> silent_;

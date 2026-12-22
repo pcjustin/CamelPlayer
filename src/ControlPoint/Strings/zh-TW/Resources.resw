@@ -25,9 +25,6 @@
   <data name="Settings_Title.Text" xml:space="preserve"><value>設定</value></data>
   <data name="Settings_Playback.Text" xml:space="preserve"><value>播放</value></data>
   <data name="Settings_Backend.Header" xml:space="preserve"><value>輸出後端</value></data>
-  <data name="Settings_Decoder.Header" xml:space="preserve"><value>FLAC 解碼器</value></data>
-  <data name="Settings_WavDecoder.Header" xml:space="preserve"><value>WAV 解碼器</value></data>
-  <data name="Settings_AiffDecoder.Header" xml:space="preserve"><value>AIFF 解碼器</value></data>
   <data name="Lamp_Lossy" xml:space="preserve"><value>有損來源</value></data>
   <data name="Lamp_Lossless" xml:space="preserve"><value>無損轉換</value></data>
   <data name="Lamp_Processed" xml:space="preserve"><value>已處理</value></data>
@@ -317,7 +314,6 @@
   <data name="Player_Position.AutomationProperties.Name" xml:space="preserve"><value>播放位置</value></data>
   <data name="Player_Cover.AutomationProperties.Name" xml:space="preserve"><value>顯示正在播放</value></data>
   <data name="Settings_Advanced.Header" xml:space="preserve"><value>緩衝與時序</value></data>
-  <data name="Settings_Decoders.Text" xml:space="preserve"><value>解碼器</value></data>
   <data name="Status_Output.Text" xml:space="preserve"><value>輸出格式</value></data>
   <data name="Status_Mode.Text" xml:space="preserve"><value>輸出模式</value></data>
   <data name="Status_Buffer.Text" xml:space="preserve"><value>裝置緩衝</value></data>
@@ -474,8 +470,8 @@
   <data name="Reset_ClearButton.Content" xml:space="preserve"><value>清除</value></data>
   <data name="Reset_AllButton.Content" xml:space="preserve"><value>全部重置</value></data>
   <data name="Reset_PlaybackTitle.Text" xml:space="preserve"><value>播放與輸出</value></data>
-  <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>後端、裝置、各後端參數、轉換、解碼器與媒體庫掃描速度回到預設值（WASAPI 跟隨 Windows 預設裝置）。</value></data>
-  <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>輸出會回到 WASAPI 跟隨 Windows 預設裝置，各後端參數、轉換與解碼器也回到預設值。媒體庫、統計與介面設定不受影響。</value></data>
+  <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>後端、裝置、各後端參數、轉換與媒體庫掃描速度回到預設值（WASAPI 跟隨 Windows 預設裝置）。</value></data>
+  <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>輸出會回到 WASAPI 跟隨 Windows 預設裝置，各後端參數與轉換也回到預設值。媒體庫、統計與介面設定不受影響。</value></data>
   <data name="Reset_InterfaceTitle.Text" xml:space="preserve"><value>介面</value></data>
   <data name="Reset_InterfaceText.Text" xml:space="preserve"><value>語言、主題、關閉視窗時的行為、佇列面板、系統列提示、入門引導、快捷鍵、波形與其分析時段，以及曲目清單的欄寬回到預設值。</value></data>
   <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>重新啟動後語言改回跟隨 Windows；關閉視窗會縮到系統列；佇列面板會關閉；系統列提示與入門引導視為尚未顯示；曲目清單的欄位回到 3:2:2。</value></data>
@@ -888,7 +884,6 @@
   <data name="Crossfade_SkipFormat" xml:space="preserve"><value>這首沒有交叉淡化：前一首的串流無法接受它的格式。</value></data>
   <data name="Crossfade_SkipNoPreload" xml:space="preserve"><value>這首沒有交叉淡化：它沒有及時準備好。</value></data>
   <data name="SignalPath_Decoder" xml:space="preserve"><value>解碼器</value></data>
-  <data name="SignalPath_DtsCore" xml:space="preserve"><value>{0} → DTS 核心解碼</value></data>
   <data name="SignalPath_Device" xml:space="preserve"><value>裝置</value></data>
   <data name="SignalPath_NativeDsd" xml:space="preserve"><value>原生 DSD</value></data>
   <data name="SignalPath_Float" xml:space="preserve"><value>整數轉浮點</value></data>

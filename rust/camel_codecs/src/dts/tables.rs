@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! ETSI TS 102 114 V1.2.1 Annex D, transcribed by a script from the PDF; the two VQ books of D.10, which no edition holds,
-//! are data from `rust/dts_core/src/d10_tables.rs` (docs/reports/Codec-sources-2026-12-06.md, D1).
+//! are data from oxideav-dts, MIT, third_party/licenses/adapted/oxideav-dts.txt (docs/reports/Codec-sources-2026-12-06.md, D1).
 
 #![allow(clippy::excessive_precision)]
 

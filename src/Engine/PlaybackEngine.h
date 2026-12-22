@@ -37,7 +37,7 @@ struct EngineSnapshot {
     std::optional<Md5State> md5;        // FLAC only; kept after the track ends until another file starts
     std::vector<uint64_t> damage;       // where the file gave silence for damage, in source frames; kept as md5 is
     Backend backend = Backend::Wasapi;
-    DecoderKind decoder = DecoderKind::Sndfile; // for the current file; FLAC's choice before a file is known
+    DecoderKind decoder = DecoderKind::Camel; // for the current file; FLAC's choice before a file is known
     OutputStatus outputStatus;
     uint64_t underruns = 0;
     // Paused until a source read slower than it plays is buffered far enough ahead: about this many seconds left.

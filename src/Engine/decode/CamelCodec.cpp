@@ -50,7 +50,7 @@ struct CloseCodec {
 
 class CamelCodec final : public IDecoder {
 public:
-    CamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits)
+    CamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits, bool scanning = false)
         : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading) {
         const CodecSource source = codecSource(file_, path);
         CodecInfo found{};
@@ -68,12 +68,16 @@ public:
         info_.channelMask = found.channel_mask;
         if (found.has_md5) info_.md5 = std::to_array(found.md5);
         // An MP3 whose length is not exact is measured as it plays: estimated until then by the length the library knows,
-        // its Xing table, read with its start, or windows read across it.
+        // its Xing or VBRI header, read with its start, or windows read across it. The library's own scan (`scanning`) does
+        // not take the length it knew.
         if (!info_.totalFrames && format == AudioFormat::Mp3) {
-            const auto known = libraryLength(path);
-            const auto xing = known ? std::nullopt : xingToc(path);
-            estimate_ = known ? known->frames
-                        : xing ? uint64_t(xing->frames) * (info_.sampleRate >= 32000 ? 1152 : 576) : headerlessSamples(path);
+            const auto known = scanning ? std::nullopt : libraryLength(path);
+            const auto xing = known ? 0 : xingFrames(path);
+            const auto vbri = known || xing ? 0 : vbriSamples(path);
+            estimate_ = known  ? known->frames
+                        : xing ? uint64_t(xing) * (info_.sampleRate >= 32000 ? 1152 : 576)
+                        : vbri ? vbri
+                               : headerlessSamples(path);
         }
     }
 
@@ -84,7 +88,8 @@ public:
         size_t got = 0;
         const char* why = "";
         if (!float_) {
-            checkCodec(codec_read(stream_.get(), dst, frames, &got, &why), why);
+            const int32_t code = codec_read(stream_.get(), dst, frames, &got, &why);
+            checkCodec(code, why);
             return counted(got, frames);
         }
         samples_.resize(frames * info_.channels);
@@ -98,7 +103,8 @@ public:
     size_t readFloat(float* dst, size_t frames) override {
         size_t got = 0;
         const char* why = "";
-        checkCodec(codec_read_float(stream_.get(), dst, frames, &got, &why), why);
+        const int32_t code = codec_read_float(stream_.get(), dst, frames, &got, &why);
+        checkCodec(code, why);
         return counted(got, frames);
     }
 
@@ -151,6 +157,14 @@ std::optional<AudioFormat> formatByContent(const std::filesystem::path& path) {
 
 std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits) {
     return std::make_unique<CamelCodec>(path, format, lossyBits);
+}
+
+SourceInfo probeMp3Info(const std::filesystem::path& path, bool& estimated) {
+    const CamelCodec decoder(path, AudioFormat::Mp3, 24, true);
+    auto info = decoder.info();
+    estimated = !info.totalFrames;
+    info.totalFrames = decoder.estimatedFrames();
+    return info;
 }
 
 } // namespace camel::audio

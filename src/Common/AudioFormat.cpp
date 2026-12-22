@@ -81,8 +81,8 @@ bool supports(AudioFormat format, DecoderKind decoder) {
 
 DecoderKind defaultDecoder(AudioFormat format) {
     const auto id = decoderRegistry().defaultFor(formatId(format));
-    DecoderKind kind = DecoderKind::Sndfile;
-    if (!id || !decoderFromId(*id, kind)) return DecoderKind::Sndfile;
+    DecoderKind kind = DecoderKind::Camel;
+    if (!id || !decoderFromId(*id, kind)) return DecoderKind::Camel;
     return kind;
 }
 

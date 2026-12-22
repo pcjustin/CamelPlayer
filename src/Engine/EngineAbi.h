@@ -45,15 +45,8 @@ typedef int32_t CamelEngineStatus;
 #define CAMEL_ENGINE_E_DECODE (-11)
 #define CAMEL_ENGINE_E_SEEK (-12)
 
-// 1 was FFmpeg and is not used again.
-#define CAMEL_DECODER_SYMPHONIA 2u
-#define CAMEL_DECODER_DR_FLAC 3u
-#define CAMEL_DECODER_SNDFILE 4u
-#define CAMEL_DECODER_DR_WAV 5u
-#define CAMEL_DECODER_MPG123 6u
-#define CAMEL_DECODER_DSD_NEXUS 8u
+// 1 to 9 were decoders since removed and are not used again.
 #define CAMEL_DECODER_CAMEL 10u
-// 7 and 9 were dr_mp3 and minimp3, removed, and are not used again.
 // Numbers from here on select a decoder the host registered at runtime (host-defined; the Engine passes them through).
 #define CAMEL_DECODER_REGISTERED_BASE 0x10000u
 

@@ -41,15 +41,8 @@ int32_t mapError(const Error& error) {
     }
 }
 
-constexpr std::pair<uint32_t, DecoderKind> kBuiltinNumbers[] = {
-    {CAMEL_DECODER_SYMPHONIA, DecoderKind::Symphonia}, {CAMEL_DECODER_DR_FLAC, DecoderKind::DrFlac},
-    {CAMEL_DECODER_SNDFILE, DecoderKind::Sndfile},     {CAMEL_DECODER_DR_WAV, DecoderKind::DrWav},
-    {CAMEL_DECODER_MPG123, DecoderKind::Mpg123},       {CAMEL_DECODER_DSD_NEXUS, DecoderKind::DsdNexus},
-    {CAMEL_DECODER_CAMEL, DecoderKind::Camel}};
-
 std::string decoderFor(uint32_t number) {
-    for (const auto& [n, kind] : kBuiltinNumbers)
-        if (n == number) return decoderId(kind);
+    if (number == CAMEL_DECODER_CAMEL) return decoderId(DecoderKind::Camel);
     if (number >= CAMEL_DECODER_REGISTERED_BASE)
         if (const auto entry = decoderRegistry().at(number - CAMEL_DECODER_REGISTERED_BASE)) return entry->id;
     throw Error(ErrorCode::UnsupportedStream, "unknown decoder selection");
@@ -167,13 +160,13 @@ int32_t damageDecoderHost(void*, void* opaque, uint64_t* out, uint64_t capacity,
 } // namespace
 
 CamelDecoderHostV1 makeDecoderHostV1(OpenedDecoder* opened) {
-    return {sizeof(CamelDecoderHostV1), CAMEL_ENGINE_ABI_VERSION, opened,           openDecoderHost, readDecoderHost,
-            seekDecoderHost,            closeDecoderHost,         lengthDecoderHost, damageDecoderHost};
+    return {
+        sizeof(CamelDecoderHostV1), CAMEL_ENGINE_ABI_VERSION, opened,           openDecoderHost, readDecoderHost, seekDecoderHost,
+        closeDecoderHost,           lengthDecoderHost,        damageDecoderHost};
 }
 
 uint32_t abiDecoder(std::string_view decoder) {
-    for (const auto& [number, kind] : kBuiltinNumbers)
-        if (decoder == decoderId(kind)) return number;
+    if (decoder == decoderId(DecoderKind::Camel)) return CAMEL_DECODER_CAMEL;
     const auto index = decoderRegistry().indexOf(decoder);
     return index ? CAMEL_DECODER_REGISTERED_BASE + uint32_t(*index) : 0;
 }

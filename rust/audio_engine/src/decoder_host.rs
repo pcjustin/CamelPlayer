@@ -6,14 +6,7 @@ use std::ffi::c_void;
 
 use crate::{CamelTrackSourceV1, ENGINE_E_DECODE, ENGINE_E_SEEK, ENGINE_E_SOURCE_IO};
 
-// 1 was FFmpeg and is not used again.
-pub const DECODER_SYMPHONIA: u32 = 2;
-pub const DECODER_DR_FLAC: u32 = 3;
-pub const DECODER_SNDFILE: u32 = 4;
-pub const DECODER_DR_WAV: u32 = 5;
-pub const DECODER_MPG123: u32 = 6;
-// 7 and 9 were dr_mp3 and minimp3, removed, and are not used again.
-pub const DECODER_DSD_NEXUS: u32 = 8;
+// 1 to 9 were decoders since removed and are not used again.
 pub const DECODER_CAMEL: u32 = 10;
 /// Numbers from here on select a decoder the host registered at runtime; the Engine passes them through.
 pub const DECODER_REGISTERED_BASE: u32 = 0x10000;
@@ -154,16 +147,7 @@ pub(crate) struct DecoderSource {
 }
 
 pub(crate) fn is_decoder_kind(decoder_kind: u32) -> bool {
-    matches!(
-        decoder_kind,
-        DECODER_SYMPHONIA
-            | DECODER_DR_FLAC
-            | DECODER_SNDFILE
-            | DECODER_DR_WAV
-            | DECODER_MPG123
-            | DECODER_DSD_NEXUS
-            | DECODER_CAMEL
-    ) || decoder_kind >= DECODER_REGISTERED_BASE
+    decoder_kind == DECODER_CAMEL || decoder_kind >= DECODER_REGISTERED_BASE
 }
 
 impl DecoderSource {
@@ -370,9 +354,9 @@ impl DecoderSource {
         Ok(frames_read)
     }
 
-    /// A decoder may open without the source's length and learn it while it plays, as mpg123 does from its scan of an
-    /// MP3; from then on the length bounds reads and seeks like one known at open. A length short of the frames
-    /// already read is not believed.
+    /// A decoder may open without the source's length and learn it while it plays, as an MP3's without a header does; from
+    /// then on the length bounds reads and seeks like one known at open. A length short of the frames already read is not
+    /// believed.
     // What the decoder gave as silence for damage; such a source cannot match its MD5.
     fn learn_damage(&mut self) {
         let Some(damage) = self.host.damage else {
@@ -526,7 +510,7 @@ mod tests {
     #[test]
     fn accepts_built_in_and_registered_decoder_numbers_only() {
         for kind in 1..=DECODER_CAMEL {
-            assert_eq!(is_decoder_kind(kind), ![1, 7, 9].contains(&kind), "{kind}");
+            assert_eq!(is_decoder_kind(kind), (kind == DECODER_CAMEL), "{kind}");
         }
         for kind in [
             DECODER_REGISTERED_BASE,

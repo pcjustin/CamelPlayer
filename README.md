@@ -125,16 +125,18 @@ CamelPlayer needs 64-bit Windows 10 version 1809 or later, or Windows 11. Settin
 
 ## Formats and outputs
 
-| Format | Decoders (default first) | Notes |
-| --- | --- | --- |
-| FLAC | CamelPlayer's own, libsndfile, Symphonia, dr_flac | Complete decodes verify the STREAMINFO MD5. |
-| WAV, AIFF | CamelPlayer's own, libsndfile, Symphonia, dr_wav | |
-| ADPCM WAV (IMA, Microsoft) | CamelPlayer's own, libsndfile | A lossy source decoded to exact 16-bit PCM. |
-| DTS-CD WAV | CamelPlayer's own, the Rust DTS core | The decoder chosen for WAV reads the bitstream; the DTS core decodes it, or CamelPlayer's own DTS decoder when that is chosen. Played and downmixed only when conversion is allowed. |
-| ALAC | CamelPlayer's own, Symphonia | |
-| AAC-LC | The system's (Media Foundation), Symphonia | Decoded to 24-bit PCM with encoder delay and padding trimmed. The sound of an MP4 video plays as a track. |
-| MP3 | CamelPlayer's own, mpg123 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end. MP3 inside an MP4 file is not supported. |
-| DSF, DSDIFF | CamelPlayer's own, DSD Nexus | Raw DSD; DST-compressed DSDIFF is not supported. |
+| Format | Notes |
+| --- | --- |
+| FLAC | Complete decodes verify the STREAMINFO MD5. |
+| WAV, AIFF | |
+| ADPCM WAV (IMA, Microsoft) | A lossy source decoded to exact 16-bit PCM. |
+| DTS-CD WAV | Played and downmixed only when conversion is allowed. |
+| ALAC | |
+| AAC-LC | Decoded to 24-bit PCM with encoder delay and padding trimmed. The sound of an MP4 video plays as a track. |
+| MP3 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end. MP3 inside an MP4 file is not supported. |
+| DSF, DSDIFF | Raw DSD; DST-compressed DSDIFF is not supported. |
+
+CamelPlayer decodes every format itself (`rust/camel_codecs`), except AAC, which the system decodes (Media Foundation).
 
 Files are recognized by their content, not their extension. Mono files are copied to both channels bit for bit, and only stereo output is produced; a surround file plays only when downmixing is allowed (ITU-R BS.775).
 
@@ -201,7 +203,7 @@ cmake --preset Release
 cmake --build build/obj/Release --target tests
 ```
 
-The Rust Engine is written to `build/cargo/release/camel_audio_engine.lib`. Its C ABI is exported by that library, which the Symphonia bridge (`rust/symphonia_ffi`) joins, because two Rust static libraries in one program would each carry the Rust standard library. Every CMake program depends on it, so building any of them picks up a change to the Rust code.
+The Rust Engine is written to `build/cargo/release/camel_audio_engine.lib`. Its C ABI and the decoders' (`rust/camel_codecs`) are exported by that library. Every CMake program depends on it, so building any of them picks up a change to the Rust code.
 
 The version comes from the `VERSION` file; the build puts it in the executable's file properties, Settings › About and `camelcli --version`. Change it before tagging a release on GitHub (tag `v` followed by the version).
 
@@ -209,7 +211,7 @@ Each build also writes `build/compile_commands.json`, so clangd (for example in 
 
 ## Testing
 
-`.\build.cmd -Test` runs Clippy on the Rust code, any warning an error, the tests of every Rust crate (`cargo test --workspace` in `rust/`: the Engine, the DTS decoder and the Symphonia bridge) and the ordinary C++ tests. `.\build.cmd -Sanitizers` runs the checks every release needs, each in a build of its own that never reaches the package: the C++ suite under MSVC AddressSanitizer and under clang-cl's UndefinedBehaviorSanitizer, `/analyze` on the annotated locks, Loom on the Engine's ring, Miri on its `unsafe` code, and ten minutes each of fuzzing on the DTS frame reader, the format probe and the UPnP, SSDP, mDNS and RTSP messages. It needs Visual Studio's "C++ Clang Compiler for Windows" component and the nightly Rust toolchain with Miri and `cargo-fuzz`. The shipped program stays built by MSVC. `.\build.cmd -Asan` and `.\build.cmd -Ubsan` run those two suites alone. Windows has no ThreadSanitizer, so no tool here finds every race in the C++ code.
+`.\build.cmd -Test` runs Clippy on the Rust code, any warning an error, the tests of every Rust crate (`cargo test --workspace` in `rust/`: the Engine and the decoders) and the ordinary C++ tests. `.\build.cmd -Sanitizers` runs the checks every release needs, each in a build of its own that never reaches the package: the C++ suite under MSVC AddressSanitizer and under clang-cl's UndefinedBehaviorSanitizer, `/analyze` on the annotated locks, Loom on the Engine's ring, Miri on its `unsafe` code, and ten minutes each of fuzzing on the format probe, the decoders and the UPnP, SSDP, mDNS and RTSP messages. It needs Visual Studio's "C++ Clang Compiler for Windows" component and the nightly Rust toolchain with Miri and `cargo-fuzz`. The shipped program stays built by MSVC. `.\build.cmd -Asan` and `.\build.cmd -Ubsan` run those two suites alone. Windows has no ThreadSanitizer, so no tool here finds every race in the C++ code.
 
 The disabled tests play audio on named devices, scan a NAS or read the network players on your network, and need local files under `testdata/` that are not distributed. Lower the volume, then run the hardware tests explicitly after building:
 
@@ -227,7 +229,7 @@ NAS tests are also opt-in: set `CAMEL_NAS_ROOT` to an authorized share or album 
 
 ```text
 camelcli list-devices
-camelcli play <file.flac> --backend ks --device 0 --decoder drflac
+camelcli play <file.flac> --backend ks --device 0
 camelcli decode <file.flac>
 camelcli capture <file.flac> out.raw
 camelcli gen-test-audio [directory]
@@ -242,9 +244,9 @@ CamelPlayer runs as one process with these parts:
 
 - **The control point** (`src/ControlPoint`), the WinUI 3 application, sends versioned commands to the Server and shows its snapshots and events; command IDs and revisions keep stale updates from showing. On a computer that controls another, it drives that computer's Server through the same interface over the LAN, with the Server API that [guide/Server-API.md](guide/Server-API.md) describes, and its own process runs no library or output. Every list is virtualized over pages read off the UI thread, and each listing's order is built once per library revision, so a random page of 100k tracks takes about 3 ms and of 1,000 albums about 42 ms (p95, Release).
 - **The Server** (`src/Server`) owns settings, device enumeration, the library and playback control, with an Engine session for each zone, and serves the Server API on the LAN while other computers may control it.
-- **The Engine** (the Rust crate `rust/audio_engine`, hosted from `src/Engine`) owns every playback session. It asks the chosen C++ decoder adapter for frames through a versioned callback ABI, enforces supported input, track ranges and seeking, pre-decodes into a ring buffer, converts to the device format (repacking, and resampling, downmixing, dither or DSD to PCM only when allowed) in a DSP stage that keeps only about 250 ms ahead of the device and, like the render callback, never touches the heap, runs the DSP chain there in 64-bit float (each track's ReplayGain, then EQ biquads, bs2b crossfeed and zero-latency partitioned FFT convolution in the user's order after one preamp, the mono mix, then the software volume, each change faded in), crossfades two tracks there with equal-power gains before that chain (at a track's end, or from where it plays on a manual change), packs native DSD or DoP, queues the next track for gapless playback and renders to the OutputBridge. For FLAC it reports whether the STREAMINFO frame count and MD5 were verified; the MD5 counts as verified only after a complete decode.
+- **The Engine** (the Rust crate `rust/audio_engine`, hosted from `src/Engine`) owns every playback session. It asks the C++ decoder adapter for frames through a versioned callback ABI, enforces supported input, track ranges and seeking, pre-decodes into a ring buffer, converts to the device format (repacking, and resampling, downmixing, dither or DSD to PCM only when allowed) in a DSP stage that keeps only about 250 ms ahead of the device and, like the render callback, never touches the heap, runs the DSP chain there in 64-bit float (each track's ReplayGain, then EQ biquads, bs2b crossfeed and zero-latency partitioned FFT convolution in the user's order after one preamp, the mono mix, then the software volume, each change faded in), crossfades two tracks there with equal-power gains before that chain (at a track's end, or from where it plays on a manual change), packs native DSD or DoP, queues the next track for gapless playback and renders to the OutputBridge. For FLAC it reports whether the STREAMINFO frame count and MD5 were verified; the MD5 counts as verified only after a complete decode.
 - **The OutputBridge** (`src/OutputBridge`) holds the WASAPI, ASIO and Kernel Streaming backends. ASIO uses an independent host implementation of the driver interface, so no Steinberg SDK is needed (ASIO is a trademark of Steinberg Media Technologies GmbH).
-- Shared types and utilities live in `src/Common`, whose `platform` headers stand between shared code and Windows (`msbuild/check-platform.ps1`, run by the build, fails on shared code that calls Windows itself and is not listed in `msbuild/platform-remaining.json`), the CLI in `src/Tools/camelcli`, the updater in `src/Updater` and the Symphonia adapter in `rust/symphonia_ffi`. Tests are grouped into `tests/server_tests`, `tests/bridge_tests` and `tests/engine_tests`.
+- Shared types and utilities live in `src/Common`, whose `platform` headers stand between shared code and Windows (`msbuild/check-platform.ps1`, run by the build, fails on shared code that calls Windows itself and is not listed in `msbuild/platform-remaining.json`), the CLI in `src/Tools/camelcli`, the updater in `src/Updater` and the decoders in `rust/camel_codecs`. Tests are grouped into `tests/server_tests`, `tests/bridge_tests` and `tests/engine_tests`.
 
 **The library** normalizes overlapping folders and aliases, skips links (symbolic links, junctions and mount points) to avoid cycles while scanning cloud sync placeholders as the files they are, and indexes supported audio with image and LRC sidecars into SQLite. A CUE sheet, a `.cue` beside the audio file or else one embedded in it, cuts the file into its tracks, which play gapless; the whole file is then no track of its own. TagLib reads tags, including several artists, composers and genres, while FLAC STREAMINFO and Vorbis comments are read without a decoder. Artist and composer tags are kept as written, and the names they credit are derived from all of them together: `;` `、`, feat., ft., featuring, with and a bracket opening with one of those words always divide names, while `&` `,` `/` `:` `×` and the words x, and and vs divide them where at least one part also stands alone somewhere in the library, though never before a name opening with "The" after & or and, or before an instrument such as cello, so "22/7", "Bob Marley & The Wailers" and "Yo-Yo Ma, cello" stay whole. Case tells names apart, full- and half-width forms do not, and text in other brackets stays with its name. Names are derived again after each complete scan and whenever the rules change. Scans publish batches of 500 files, reread a file only when it changes, and group albums as each batch is written, so albums appear during the first scan; several folders scan at the same time. Folder monitoring coalesces changes for 2 seconds and rescans only the folders named, rescans fully after lost notifications, polls local folders every 30 minutes and network shares every 6 hours, or every 30 minutes once a scan has found an edit no notification named (a NAS may send none for a write that keeps a file's size, as a tag edited in its padding), and checks that each folder is reachable every 60 seconds. An incomplete or offline scan keeps the tracks it did not see; a complete scan marks missing files unavailable without forgetting them.
 
@@ -256,7 +258,7 @@ CamelPlayer runs as one process with these parts:
 
 ## Dependencies and licensing
 
-dr_flac, libsndfile and the other native libraries are restored through the pinned vcpkg manifest. Symphonia and the Rust Engine come from Cargo with one committed workspace lockfile and are linked into the Engine's one static library. The repository includes third-party license and notice snapshots and a [dependency inventory](third_party/dependencies.json); [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists what must accompany a release. To refresh the notice snapshots after restoring dependencies:
+The native libraries are restored through the pinned vcpkg manifest; libFLAC, LAME and libsndfile only write and check the tests' files and are not part of the program. The Rust Engine and decoders use no crates but the repository's own. The repository includes third-party license and notice snapshots and a [dependency inventory](third_party/dependencies.json); [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists what must accompany a release. To refresh the notice snapshots after restoring dependencies:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File msbuild/collect-licenses.ps1
