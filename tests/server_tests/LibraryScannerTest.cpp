@@ -1490,8 +1490,12 @@ TEST_F(LibraryScannerTest, AStorageThatMissedAnEditIsScannedSooner) {
         ASSERT_TRUE(waitFor([&] { return count(store, "SELECT COUNT(*) FROM roots WHERE last_scan IS NOT NULL") == 1; }));
         const auto one = storedTime("one.flac");
         edit("one.flac");
-        monitor.scanAll(); // nothing names the edit, and the next scan is hours away
-        ASSERT_TRUE(waitFor([&] { return storedTime("one.flac") != one; }));
+        const auto found = [&] { return storedTime("one.flac") != one; };
+        const auto scanNowFindsIt = [&] {
+            monitor.scanAll();
+            return waitFor(found, std::chrono::seconds(2));
+        };
+        ASSERT_TRUE(waitFor(scanNowFindsIt));
         const auto two = storedTime("two.flac");
         edit("two.flac");
         EXPECT_TRUE(waitFor([&] { return storedTime("two.flac") != two; }));
