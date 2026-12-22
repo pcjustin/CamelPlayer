@@ -3,13 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // bench-decoders / bench-one: measurements for docs/Decoder-comparison.md (docs/Plan.md §16.5).
-// Every decoder x file pair runs in its own child process so peak memory is not shared.
+// Every file runs in its own child process so peak memory is not shared.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <map>
 #include <nlohmann/json.hpp>
 #include <utility>
 
@@ -58,12 +57,12 @@ bool recognized(const std::filesystem::path& path) {
 
 // How long a file outside the file cache, as one on a NAS, takes to give its first quarter second, and then the one at its
 // middle.
-json coldTimes(DecoderKind kind, const std::filesystem::path& file) {
-    json r{{"decoder", decoderName(kind)}, {"file", utf8Of(file.filename())}, {"format", formatName(probeFormat(file))}};
+json coldTimes(const std::filesystem::path& file) {
+    json r{{"file", utf8Of(file.filename())}, {"format", formatName(probeFormat(file))}};
     platform::dropFromCache(file);
     try {
         double t0 = nowMs();
-        const auto dec = openDecoder(kind, file);
+        const auto dec = openDecoder(file);
         const SourceInfo in = dec->info();
         const size_t quarter = in.sampleRate / 4;
         std::vector<int32_t> buf(quarter * in.channels);
@@ -83,25 +82,22 @@ json coldTimes(DecoderKind kind, const std::filesystem::path& file) {
     return r;
 }
 
-// bench-one <decoder> <file> [--cold]: prints one JSON object.
+// bench-one <file> [--cold]: prints one JSON object.
 int cmdBenchOne(const Args& args) {
     auto pos = positional(args);
-    if (pos.size() < 2) return 2;
-    DecoderKind kind;
-    if (!decoderFromId(pos[0], kind)) return 2;
-    const std::filesystem::path file = pathFromUtf8(pos[1]);
+    if (pos.empty()) return 2;
+    const std::filesystem::path file = pathFromUtf8(pos[0]);
     if (flag(args, "--cold")) {
-        std::printf("%s\n", coldTimes(kind, file).dump().c_str());
+        std::printf("%s\n", coldTimes(file).dump().c_str());
         return 0;
     }
     json r;
-    r["decoder"] = decoderName(kind);
     r["file"] = utf8Of(file.filename());
     const double baseMB = workingMB();
     std::unique_ptr<IDecoder> dec;
     double t0 = nowMs();
     try {
-        dec = openDecoder(kind, file);
+        dec = openDecoder(file);
     } catch (const Error& e) {
         r["openError"] = std::string(errorCodeName(e.code())) + ": " + e.what();
         std::printf("%s\n", r.dump().c_str());
@@ -149,7 +145,7 @@ int cmdBenchOne(const Args& args) {
     const bool keep = format != AudioFormat::Flac && !r.contains("decodeError") && frames * in.channels <= kMaxReferenceSamples;
     std::vector<int32_t> linear;
     if (keep) {
-        auto again = openDecoder(kind, file);
+        auto again = openDecoder(file);
         linear.reserve(size_t(frames * in.channels));
         while (size_t n = again->read(buf.data(), 4096))
             linear.insert(linear.end(), buf.begin(), buf.begin() + ptrdiff_t(n * in.channels));
@@ -160,7 +156,7 @@ int cmdBenchOne(const Args& args) {
     if (format == AudioFormat::Flac && !r.contains("decodeError")) {
         r["md5Status"] = "none";
         if (in.md5) {
-            auto again = openDecoder(kind, file);
+            auto again = openDecoder(file);
             FlacMd5 md5(in.bitsPerSample);
             t0 = nowMs();
             while (size_t n = again->read(buf.data(), 4096)) md5.update(buf.data(), n * in.channels);
@@ -260,57 +256,51 @@ int cmdBenchDecoders(const Args& args) {
     const auto self = platform::programPath();
     json all = json::array();
     for (auto& f : files) {
-        for (DecoderKind k : decodersFor(probeFormat(f))) {
-            std::vector<json> results;
-            for (int run = 0; run < runs; run++) {
-                const auto finished =
-                    platform::runForItsOutput("\"" + utf8Of(self) + "\" bench-one " + std::string(decoderId(k)) + " \"" +
-                                              utf8Of(std::filesystem::absolute(f)) + (cold ? "\" --cold" : "\""));
-                if (!finished) throw std::runtime_error("cannot run bench-one");
-                json j;
-                try {
-                    j = json::parse(finished->output);
-                } catch (...) {
-                    j = {{"decoder", decoderName(k)},
-                         {"file", utf8Of(f.filename())},
-                         {"crash", true},
-                         {"exitCode", finished->exitCode}};
-                }
-                results.push_back(j);
+        std::vector<json> results;
+        for (int run = 0; run < runs; run++) {
+            const auto finished = platform::runForItsOutput("\"" + utf8Of(self) + "\" bench-one \"" +
+                                                            utf8Of(std::filesystem::absolute(f)) + (cold ? "\" --cold" : "\""));
+            if (!finished) throw std::runtime_error("cannot run bench-one");
+            json j;
+            try {
+                j = json::parse(finished->output);
+            } catch (...) {
+                j = {{"file", utf8Of(f.filename())}, {"crash", true}, {"exitCode", finished->exitCode}};
             }
-            // Keep the run with the median decode or start time, or the first crash: a crash sorts first, with no decode time,
-            // and the median would hide it.
-            const auto crashes = std::ranges::count_if(results, [](const json& j) { return j.contains("crash"); });
-            std::sort(results.begin(), results.end(),
-                      [&](const json& a, const json& b) { return a.value(measure, 0.0) < b.value(measure, 0.0); });
-            const auto crashed = std::ranges::find_if(results, [](const json& j) { return j.contains("crash"); });
-            json best = crashed != results.end() ? *crashed : results[results.size() / 2];
-            best["runs"] = runs;
-            best["crashes"] = crashes;
-            std::printf("%-26s %-10s ", utf8Of(f.filename()).c_str(), decoderName(k));
-            if (best.contains("crash"))
-                std::printf("CRASH (exit 0x%08lX) in %lld of %d runs\n", (unsigned long)best.value("exitCode", 0u),
-                            static_cast<long long>(crashes), runs);
-            else if (best.contains("openError"))
-                std::printf("open: %s\n", best["openError"].get<std::string>().c_str());
-            else if (cold)
-                std::printf("start %8.1f ms  middle %8.1f ms\n", best.value("startMs", 0.0), best.value("middleMs", 0.0));
-            else {
-                double secs = framesToSeconds(best.value("framesDecoded", 0ull), best.value("rate", 1u));
-                std::printf("%8.1f ms (%5.0fx) cpu %8.1f ms  mem %6.1f MB  md5 %-8s", best.value("decodeMs", 0.0),
-                            secs / (best.value("decodeMs", 1.0) / 1000), best.value("cpuMs", 0.0), best.value("peakMB", 0.0),
-                            best.value("md5Status", "").c_str());
-                if (best.contains("md5Ms")) std::printf(" (decode+md5 %.1f ms)", best.value("md5Ms", 0.0));
-                if (best.contains("decodeError"))
-                    std::printf(" error after %llu frames: %s", best.value("framesDecoded", 0ull),
-                                best["decodeError"].get<std::string>().c_str());
-                if (best.contains("seek"))
-                    std::printf(" seek %d/%d exact, avg %.2f ms", best["seek"].value("exact", 0), best["seek"].value("tried", 0),
-                                best["seek"].value("avgMs", 0.0));
-                std::puts("");
-            }
-            all.push_back(best);
+            results.push_back(j);
         }
+        // Keep the run with the median decode or start time, or the first crash: a crash sorts first, with no decode time,
+        // and the median would hide it.
+        const auto crashes = std::ranges::count_if(results, [](const json& j) { return j.contains("crash"); });
+        std::sort(results.begin(), results.end(),
+                  [&](const json& a, const json& b) { return a.value(measure, 0.0) < b.value(measure, 0.0); });
+        const auto crashed = std::ranges::find_if(results, [](const json& j) { return j.contains("crash"); });
+        json best = crashed != results.end() ? *crashed : results[results.size() / 2];
+        best["runs"] = runs;
+        best["crashes"] = crashes;
+        std::printf("%-26s ", utf8Of(f.filename()).c_str());
+        if (best.contains("crash"))
+            std::printf("CRASH (exit 0x%08lX) in %lld of %d runs\n", (unsigned long)best.value("exitCode", 0u),
+                        static_cast<long long>(crashes), runs);
+        else if (best.contains("openError"))
+            std::printf("open: %s\n", best["openError"].get<std::string>().c_str());
+        else if (cold)
+            std::printf("start %8.1f ms  middle %8.1f ms\n", best.value("startMs", 0.0), best.value("middleMs", 0.0));
+        else {
+            double secs = framesToSeconds(best.value("framesDecoded", 0ull), best.value("rate", 1u));
+            std::printf("%8.1f ms (%5.0fx) cpu %8.1f ms  mem %6.1f MB  md5 %-8s", best.value("decodeMs", 0.0),
+                        secs / (best.value("decodeMs", 1.0) / 1000), best.value("cpuMs", 0.0), best.value("peakMB", 0.0),
+                        best.value("md5Status", "").c_str());
+            if (best.contains("md5Ms")) std::printf(" (decode+md5 %.1f ms)", best.value("md5Ms", 0.0));
+            if (best.contains("decodeError"))
+                std::printf(" error after %llu frames: %s", best.value("framesDecoded", 0ull),
+                            best["decodeError"].get<std::string>().c_str());
+            if (best.contains("seek"))
+                std::printf(" seek %d/%d exact, avg %.2f ms", best["seek"].value("exact", 0), best["seek"].value("tried", 0),
+                            best["seek"].value("avgMs", 0.0));
+            std::puts("");
+        }
+        all.push_back(best);
     }
     if (auto out = option(args, "--out")) {
         std::ofstream o(pathFromUtf8(*out), std::ios::binary);

@@ -92,7 +92,7 @@ struct SignalPath: Equatable {
         add(words("SignalPath_File"), format == .Dsd // the decoder counts byte frames of eight DSD samples
             ? "\(dsd(source.sampleRate)) · \(String(format: "%.4f", Double(source.sampleRate) * 8 / 1e6)) MHz · \(channels)"
             : "\(known) · \(rate(Double(source.sampleRate))) kHz" + (lossySource ? "" : " · \(bits)-bit") + " · \(channels)", read)
-        let decoder = String(Bridge.decoderText(playback.decoder))
+        let decoder = String(Bridge.decoderText())
         add(words("SignalPath_Decoder"), lossySource ? "\(decoder) · \(bits)-bit PCM" : decoder, read)
 
         stage = .processing

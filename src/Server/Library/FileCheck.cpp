@@ -52,13 +52,11 @@ FileChecker::Options withClock(FileChecker::Options options) {
 
 } // namespace
 
-FileVerdict checkFile(const std::filesystem::path& file, const DecoderByFormat& decoders,
-                      const std::function<bool()>& cancelled) {
+FileVerdict checkFile(const std::filesystem::path& file, const std::function<bool()>& cancelled) {
     FileVerdict verdict;
     std::unique_ptr<audio::IDecoder> decoder;
     try {
-        const auto format = audio::probeFormat(file);
-        decoder = audio::openDecoder(decoderFor(decoders, format), file, format);
+        decoder = audio::openDecoder(file);
     } catch (const audio::Error& e) {
         if (e.code() != audio::ErrorCode::UnsupportedStream) verdict.kind = FileProblemKind::Unreadable;
         verdict.detail = e.what();
@@ -247,7 +245,7 @@ bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool m
         FileVerdict verdict;
         {
             const auto turn = library::diskTurns().turn(file.path);
-            verdict = checkFile(file.path, options_.decoders(), [&] { return stop.stop_requested() || mustGiveWay(); });
+            verdict = checkFile(file.path, [&] { return stop.stop_requested() || mustGiveWay(); });
         }
         if (verdict.cancelled) return false;
         std::error_code error;

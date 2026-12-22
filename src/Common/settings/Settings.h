@@ -16,7 +16,6 @@
 
 #include "Common/AudioFormat.h"
 #include "Common/AudioTypes.h"
-#include "Common/DecoderKind.h"
 
 namespace camel {
 
@@ -249,18 +248,6 @@ struct AirPlayLevel {
     bool muted = false;
     bool operator==(const AirPlayLevel&) const = default;
 };
-
-// Explicit per-format choices; a format without one uses its default (docs/Plan.md §3.1).
-template <class T> struct PerFormat {
-    std::array<std::optional<T>, std::size(audio::kAllFormats)> choices{};
-    std::optional<T>& operator[](audio::AudioFormat f) { return choices[size_t(f)]; }
-    const std::optional<T>& operator[](audio::AudioFormat f) const { return choices[size_t(f)]; }
-    bool operator==(const PerFormat&) const = default;
-};
-using DecoderByFormat = PerFormat<audio::DecoderKind>;
-
-// Precondition: audio::decodersFor(format) is not empty.
-audio::DecoderKind decoderFor(const DecoderByFormat& choices, audio::AudioFormat format);
 
 // Where the main window stood when it last closed, in screen pixels: its restored rectangle and whether it was maximized.
 struct WindowPlace {
@@ -522,7 +509,6 @@ struct Settings {
     static constexpr int kSchemaVersion = 5;
 
     Backend backend = Backend::Wasapi;
-    DecoderByFormat decoderByFormat;
     // "Convert when unsupported" (docs/Plan.md §2, §5.3): resample, downmix, reduce depth or decode DTS instead of
     // skipping. On by default; the signal path then shows the conversion, and turning it off plays bit-perfect only.
     bool convertWhenUnsupported = true;

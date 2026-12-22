@@ -45,11 +45,9 @@ std::vector<size_t> indexes(const nlohmann::json& list, size_t count) {
 
 size_t rowHash(const SavedQueueEntry& entry) {
     const auto& range = entry.source.range();
-    const auto decoder = entry.source.decoder();
     size_t hash = std::hash<std::string>{}(entry.source.pathUtf8());
-    for (const size_t part :
-         {std::hash<std::string>{}(entry.description), size_t(range.first),
-          range.endExclusive ? size_t(*range.endExclusive) + 1 : 0, decoder ? size_t(*decoder) + 1 : 0, size_t(entry.file)})
+    for (const size_t part : {std::hash<std::string>{}(entry.description), size_t(range.first),
+                              range.endExclusive ? size_t(*range.endExclusive) + 1 : 0, size_t(entry.file)})
         hash ^= part + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2);
     return hash;
 }
@@ -64,8 +62,8 @@ void saveSession(sqlite::Database& db, const std::string& zone, const SavedSessi
         }
         db.prepare("DELETE FROM queue WHERE zone=? AND position>=?").bind(1, zone).bind(2, kept).run();
         auto insert =
-            db.prepare("INSERT INTO queue(zone,position,entry_id,file_id,path,start_frame,end_frame,decoder,source_description) "
-                       "VALUES(?,?,?,(SELECT id FROM files WHERE id=?),?,?,?,?,?)"); // a file deleted meanwhile is unlinked
+            db.prepare("INSERT INTO queue(zone,position,entry_id,file_id,path,start_frame,end_frame,source_description) "
+                       "VALUES(?,?,?,(SELECT id FROM files WHERE id=?),?,?,?,?)"); // a file deleted meanwhile is unlinked
         for (auto i = size_t(kept); i < session.entries.size(); ++i) {
             const auto& entry = session.entries[i];
             insert.bind(1, zone).bind(2, int64_t(i)).bind(3, int64_t(i) + 1);
@@ -78,11 +76,7 @@ void saveSession(sqlite::Database& db, const std::string& zone, const SavedSessi
                 insert.bind(7, int64_t(*end));
             else
                 insert.bindNull(7);
-            if (const auto decoder = entry.source.decoder())
-                insert.bind(8, int64_t(*decoder));
-            else
-                insert.bindNull(8);
-            insert.bind(9, entry.description);
+            insert.bind(8, entry.description);
             insert.run();
             insert.reset();
         }
@@ -132,18 +126,13 @@ std::optional<SavedSession> loadSession(sqlite::Database& db, const std::string&
     if (!text) return std::nullopt;
     try {
         SavedSession session;
-        auto rows = db.prepare("SELECT path,start_frame,end_frame,decoder,coalesce(file_id,0),source_description FROM queue "
+        auto rows = db.prepare("SELECT path,start_frame,end_frame,coalesce(file_id,0),source_description FROM queue "
                                "WHERE zone=? ORDER BY position");
         rows.bind(1, zone);
         while (rows.step()) {
             FrameRange range{uint64_t(rows.integer(1))};
             if (!rows.isNull(2)) range.endExclusive = uint64_t(rows.integer(2));
-            // A decoder since removed, such as dr_mp3, leaves the entry to the setting for its format.
-            std::optional<audio::DecoderKind> decoder;
-            if (!rows.isNull(3))
-                for (const auto kind : audio::kAllDecoders)
-                    if (int64_t(kind) == rows.integer(3)) decoder = kind;
-            session.entries.push_back({TrackSource(rows.text(0), range, decoder), rows.integer(4), rows.text(5)});
+            session.entries.push_back({TrackSource(rows.text(0), range), rows.integer(3), rows.text(4)});
         }
         const auto count = session.entries.size();
         const auto j = nlohmann::json::parse(*text);

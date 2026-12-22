@@ -1879,7 +1879,6 @@ pub unsafe extern "C" fn camel_engine_load_flac_v1(
     engine: *mut CamelEngine,
     command: *const CamelCommandStampV1,
     source: *const CamelTrackSourceV1,
-    decoder_kind: u32,
     decoder_host: *const CamelDecoderHostV1,
 ) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
@@ -1897,7 +1896,7 @@ pub unsafe extern "C" fn camel_engine_load_flac_v1(
             Ok(epoch) => epoch,
             Err(status) => return status as i32,
         };
-        let mut new_source = match DecoderSource::open(source, decoder_kind, host) {
+        let mut new_source = match DecoderSource::open(source, host) {
             Ok(source) => source,
             Err(status) => return status,
         };
@@ -2569,7 +2568,6 @@ pub unsafe extern "C" fn camel_engine_queue_next_flac_v1(
     engine: *mut CamelEngine,
     command: *const CamelCommandStampV1,
     source: *const CamelTrackSourceV1,
-    decoder_kind: u32,
     decoder_host: *const CamelDecoderHostV1,
 ) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
@@ -2588,7 +2586,7 @@ pub unsafe extern "C" fn camel_engine_queue_next_flac_v1(
         if let Err(status) = record_command(engine, &*command) {
             return status as i32;
         }
-        let mut next = match DecoderSource::open(source, decoder_kind, host) {
+        let mut next = match DecoderSource::open(source, host) {
             Ok(next) => next,
             Err(status) => return status,
         };
@@ -2663,7 +2661,6 @@ pub unsafe extern "C" fn camel_engine_crossfade_to_v1(
     engine: *mut CamelEngine,
     command: *const CamelCommandStampV1,
     source: *const CamelTrackSourceV1,
-    decoder_kind: u32,
     decoder_host: *const CamelDecoderHostV1,
 ) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
@@ -2686,7 +2683,7 @@ pub unsafe extern "C" fn camel_engine_crossfade_to_v1(
             Ok(epoch) => epoch,
             Err(status) => return status as i32,
         };
-        let mut next = match DecoderSource::open(source, decoder_kind, host) {
+        let mut next = match DecoderSource::open(source, host) {
             Ok(next) => next,
             Err(status) => return status,
         };
@@ -3382,7 +3379,6 @@ mod tests {
 
     unsafe extern "C" fn mock_open(
         context: *mut c_void,
-        _: u32,
         _: *const u8,
         _: u64,
         out_decoder: *mut *mut c_void,
@@ -3467,25 +3463,16 @@ mod tests {
 
     unsafe extern "C" fn blocking_read_open(
         _: *mut c_void,
-        decoder_kind: u32,
         path: *const u8,
         path_length: u64,
         out_decoder: *mut *mut c_void,
         info: *mut CamelSourceInfoV1,
     ) -> i32 {
-        mock_open(
-            ptr::null_mut(),
-            decoder_kind,
-            path,
-            path_length,
-            out_decoder,
-            info,
-        )
+        mock_open(ptr::null_mut(), path, path_length, out_decoder, info)
     }
 
     unsafe extern "C" fn blocking_load_open(
         context: *mut c_void,
-        decoder_kind: u32,
         path: *const u8,
         path_length: u64,
         out_decoder: *mut *mut c_void,
@@ -3496,14 +3483,7 @@ mod tests {
         while !context.release_open.load(Ordering::Acquire) {
             thread::yield_now();
         }
-        mock_open(
-            ptr::null_mut(),
-            decoder_kind,
-            path,
-            path_length,
-            out_decoder,
-            info,
-        )
+        mock_open(ptr::null_mut(), path, path_length, out_decoder, info)
     }
 
     unsafe extern "C" fn blocking_seek(
@@ -3650,9 +3630,7 @@ mod tests {
             crossfade_ms: 0,
             flags: 0,
         };
-        unsafe {
-            camel_engine_load_flac_v1(engine, &command, &source, decoder_host::DECODER_CAMEL, host)
-        }
+        unsafe { camel_engine_load_flac_v1(engine, &command, &source, host) }
     }
 
     fn queue_mock_next(engine: *mut CamelEngine, command_id: u64) -> i32 {
@@ -3672,13 +3650,7 @@ mod tests {
         };
         let host = mock_host();
         unsafe {
-            camel_engine_queue_next_flac_v1(
-                engine,
-                &command_stamp(command_id),
-                &source,
-                decoder_host::DECODER_CAMEL,
-                &host,
-            )
+            camel_engine_queue_next_flac_v1(engine, &command_stamp(command_id), &source, &host)
         }
     }
 
@@ -4124,7 +4096,6 @@ mod tests {
     // ":dsd" after it, DSD byte frames of the byte `level` at the byte rate `rate`.
     unsafe extern "C" fn tone_open(
         _: *mut c_void,
-        _: u32,
         path: *const u8,
         length: u64,
         out_decoder: *mut *mut c_void,
@@ -4235,15 +4206,7 @@ mod tests {
         let host = tone_host();
         let source = tone_source(first, 0, flags);
         assert_eq!(
-            unsafe {
-                camel_engine_load_flac_v1(
-                    engine,
-                    &command_stamp(1),
-                    &source,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_load_flac_v1(engine, &command_stamp(1), &source, &host,) },
             ENGINE_OK
         );
         assert_eq!(
@@ -4290,15 +4253,7 @@ mod tests {
     ) -> i32 {
         let host = tone_host();
         let source = tone_source(name, crossfade_ms, flags);
-        unsafe {
-            camel_engine_queue_next_flac_v1(
-                engine,
-                &command_stamp(command),
-                &source,
-                decoder_host::DECODER_CAMEL,
-                &host,
-            )
-        }
+        unsafe { camel_engine_queue_next_flac_v1(engine, &command_stamp(command), &source, &host) }
     }
 
     // The equal-power mix `fade_frame` frames into a fade of `length` frames from `from` to `to`.
@@ -4418,13 +4373,7 @@ mod tests {
                 let source = tone_source("-4000:48000:48000", 100, 0);
                 assert_eq!(
                     unsafe {
-                        camel_engine_crossfade_to_v1(
-                            engine,
-                            &command_stamp(4),
-                            &source,
-                            decoder_host::DECODER_CAMEL,
-                            &host,
-                        )
+                        camel_engine_crossfade_to_v1(engine, &command_stamp(4), &source, &host)
                     },
                     ENGINE_OK
                 );
@@ -4467,15 +4416,7 @@ mod tests {
             let host = tone_host();
             let source = tone_source("8000:44100:44100", 0, 0);
             assert_eq!(
-                unsafe {
-                    camel_engine_load_flac_v1(
-                        engine,
-                        &command_stamp(1),
-                        &source,
-                        decoder_host::DECODER_CAMEL,
-                        &host,
-                    )
-                },
+                unsafe { camel_engine_load_flac_v1(engine, &command_stamp(1), &source, &host,) },
                 ENGINE_OK
             );
             assert_eq!(
@@ -4583,13 +4524,7 @@ mod tests {
                 let source = tone_source("-4000:48000:48000", 100, 0);
                 assert_eq!(
                     unsafe {
-                        camel_engine_crossfade_to_v1(
-                            engine,
-                            &command_stamp(3),
-                            &source,
-                            decoder_host::DECODER_CAMEL,
-                            &host,
-                        )
+                        camel_engine_crossfade_to_v1(engine, &command_stamp(3), &source, &host)
                     },
                     ENGINE_OK
                 );
@@ -4628,13 +4563,7 @@ mod tests {
                 let source = tone_source("-4000:48000:48000", 100, 0);
                 assert_eq!(
                     unsafe {
-                        camel_engine_crossfade_to_v1(
-                            engine,
-                            &command_stamp(4),
-                            &source,
-                            decoder_host::DECODER_CAMEL,
-                            &host,
-                        )
+                        camel_engine_crossfade_to_v1(engine, &command_stamp(4), &source, &host)
                     },
                     ENGINE_OK
                 );
@@ -4697,13 +4626,7 @@ mod tests {
                 let host = tone_host();
                 let source = tone_source("2000:96000:48000", 1000, 0);
                 let status = unsafe {
-                    camel_engine_crossfade_to_v1(
-                        engine,
-                        &command_stamp(4),
-                        &source,
-                        decoder_host::DECODER_CAMEL,
-                        &host,
-                    )
+                    camel_engine_crossfade_to_v1(engine, &command_stamp(4), &source, &host)
                 };
                 assert_eq!(status, ENGINE_OK);
             }
@@ -4743,13 +4666,7 @@ mod tests {
                 let host = tone_host();
                 let source = tone_source("2000:240000:48000", 3000, 0);
                 let status = unsafe {
-                    camel_engine_crossfade_to_v1(
-                        engine,
-                        &command_stamp(4),
-                        &source,
-                        decoder_host::DECODER_CAMEL,
-                        &host,
-                    )
+                    camel_engine_crossfade_to_v1(engine, &command_stamp(4), &source, &host)
                 };
                 assert_eq!(status, ENGINE_OK);
             }
@@ -4771,26 +4688,12 @@ mod tests {
         let host = tone_host();
         let source = tone_source("-4000:48000:48000", 100, 0);
         let change = |engine, command| unsafe {
-            camel_engine_crossfade_to_v1(
-                engine,
-                &command_stamp(command),
-                &source,
-                decoder_host::DECODER_CAMEL,
-                &host,
-            )
+            camel_engine_crossfade_to_v1(engine, &command_stamp(command), &source, &host)
         };
         assert_eq!(change(engine, 1), ENGINE_E_INVALID_STATE);
         let none = tone_source("-4000:48000:48000", 0, 0);
         assert_eq!(
-            unsafe {
-                camel_engine_crossfade_to_v1(
-                    engine,
-                    &command_stamp(2),
-                    &none,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_crossfade_to_v1(engine, &command_stamp(2), &none, &host,) },
             ENGINE_E_INVALID_ARGUMENT
         );
         assert_eq!(unsafe { camel_engine_destroy_v1(engine) }, ENGINE_OK);
@@ -4811,15 +4714,7 @@ mod tests {
         );
         let host = tone_host();
         assert_eq!(
-            unsafe {
-                camel_engine_load_flac_v1(
-                    engine,
-                    &command_stamp(1),
-                    first,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_load_flac_v1(engine, &command_stamp(1), first, &host,) },
             ENGINE_OK
         );
         assert_eq!(
@@ -4973,7 +4868,6 @@ mod tests {
                                 engine,
                                 &command_stamp(10 + changes),
                                 &source,
-                                decoder_host::DECODER_CAMEL,
                                 &host,
                             )
                         };
@@ -4997,15 +4891,7 @@ mod tests {
         let host = tone_host();
         let source = tone_source(first, 0, 0);
         assert_eq!(
-            unsafe {
-                camel_engine_load_flac_v1(
-                    engine,
-                    &command_stamp(1),
-                    &source,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_load_flac_v1(engine, &command_stamp(1), &source, &host,) },
             ENGINE_OK
         );
         assert_eq!(queue_tone(engine, 2, queued, 0, 0), ENGINE_OK);
@@ -5081,15 +4967,7 @@ mod tests {
         let host = tone_host();
         let source = tone_source("8000:44100:44100", 0, 0);
         assert_eq!(
-            unsafe {
-                camel_engine_load_flac_v1(
-                    engine,
-                    &command_stamp(1),
-                    &source,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_load_flac_v1(engine, &command_stamp(1), &source, &host,) },
             ENGINE_OK
         );
         assert_eq!(queue_tone(engine, 2, "8000:44100:44100", 0, 0), ENGINE_OK);
@@ -5220,15 +5098,7 @@ mod tests {
             flags: 0,
         };
         assert_eq!(
-            unsafe {
-                camel_engine_load_flac_v1(
-                    engine,
-                    &command_stamp(1),
-                    &source,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_load_flac_v1(engine, &command_stamp(1), &source, &host,) },
             ENGINE_OK
         );
         assert_eq!(
@@ -5431,15 +5301,7 @@ mod tests {
         let host = tone_host();
         let first = tone_source("8000:4800:48000", 0, 0);
         assert_eq!(
-            unsafe {
-                camel_engine_load_flac_v1(
-                    engine,
-                    &command_stamp(1),
-                    &first,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_load_flac_v1(engine, &command_stamp(1), &first, &host,) },
             ENGINE_OK
         );
         assert_eq!(
@@ -5464,15 +5326,7 @@ mod tests {
         let change = tone_source("-4000:48000:48000", 100, 0);
         let asked = std::time::Instant::now();
         assert_eq!(
-            unsafe {
-                camel_engine_crossfade_to_v1(
-                    engine,
-                    &command_stamp(4),
-                    &change,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_crossfade_to_v1(engine, &command_stamp(4), &change, &host,) },
             ENGINE_OK
         );
         assert!(asked.elapsed() < std::time::Duration::from_millis(500));
@@ -5916,15 +5770,7 @@ mod tests {
         };
         let host = blocking_host(&mut context);
         assert_eq!(
-            unsafe {
-                camel_engine_load_flac_v1(
-                    engine,
-                    &load,
-                    &source,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_load_flac_v1(engine, &load, &source, &host,) },
             ENGINE_OK
         );
 
@@ -5998,15 +5844,7 @@ mod tests {
         };
         let host = blocking_host(&mut context);
         assert_eq!(
-            unsafe {
-                camel_engine_load_flac_v1(
-                    engine,
-                    &command_stamp(1),
-                    &source,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_load_flac_v1(engine, &command_stamp(1), &source, &host,) },
             ENGINE_OK
         );
 
@@ -6086,7 +5924,6 @@ mod tests {
                     engine_address as *mut CamelEngine,
                     &command,
                     &source,
-                    decoder_host::DECODER_CAMEL,
                     &host,
                 )
             }
@@ -6152,15 +5989,7 @@ mod tests {
         };
         let host = blocking_host(&mut context);
         assert_eq!(
-            unsafe {
-                camel_engine_load_flac_v1(
-                    engine,
-                    &load,
-                    &source,
-                    decoder_host::DECODER_CAMEL,
-                    &host,
-                )
-            },
+            unsafe { camel_engine_load_flac_v1(engine, &load, &source, &host,) },
             ENGINE_OK
         );
 
@@ -6468,8 +6297,7 @@ mod tests {
         };
         let host_abi = mock_host();
         let host = unsafe { DecoderHost::from_abi(&host_abi).unwrap() };
-        let mut decoded =
-            unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.unwrap();
+        let mut decoded = unsafe { DecoderSource::open(&source, host) }.unwrap();
         let mut output = [0; 8];
         assert_eq!(decoded.read(&mut output, 4), Ok(2));
         assert_eq!(output, [2, -2, 3, -3, 0, 0, 0, 0]);
@@ -6503,8 +6331,7 @@ mod tests {
         };
         let host_abi = mock_host_with_metadata(&mut metadata);
         let host = unsafe { DecoderHost::from_abi(&host_abi).unwrap() };
-        let mut decoded =
-            unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.unwrap();
+        let mut decoded = unsafe { DecoderSource::open(&source, host) }.unwrap();
         let mut output = [0; 8];
         assert_eq!(decoded.integrity_status(), FLAC_INTEGRITY_INCOMPLETE);
         assert_eq!(decoded.read(&mut output, 4), Ok(4));
@@ -6536,8 +6363,7 @@ mod tests {
         };
         let host_abi = mock_host_with_metadata(&mut metadata);
         let host = unsafe { DecoderHost::from_abi(&host_abi).unwrap() };
-        let mut decoded =
-            unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.unwrap();
+        let mut decoded = unsafe { DecoderSource::open(&source, host) }.unwrap();
         let mut output = [0; 8];
         assert_eq!(decoded.read(&mut output, 4), Ok(4));
         assert_eq!(decoded.read(&mut output, 1), Err(ENGINE_E_DECODE));
@@ -6564,10 +6390,10 @@ mod tests {
         };
         let host_abi = mock_host();
         let host = unsafe { DecoderHost::from_abi(&host_abi).unwrap() };
-        assert!(unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.is_ok());
+        assert!(unsafe { DecoderSource::open(&source, host) }.is_ok());
         source.path_length_bytes = 0;
         assert_eq!(
-            unsafe { DecoderSource::open(&source, decoder_host::DECODER_CAMEL, host) }.err(),
+            unsafe { DecoderSource::open(&source, host) }.err(),
             Some(ENGINE_E_INVALID_ARGUMENT)
         );
     }
@@ -6582,7 +6408,6 @@ mod tests {
 
     unsafe extern "C" fn dsd_open(
         context: *mut c_void,
-        _: u32,
         _: *const u8,
         _: u64,
         out_decoder: *mut *mut c_void,
@@ -6692,15 +6517,8 @@ mod tests {
             crossfade_ms: 0,
             flags: 0,
         };
-        let status = unsafe {
-            camel_engine_load_flac_v1(
-                engine,
-                &command_stamp(1),
-                &source,
-                decoder_host::DECODER_CAMEL,
-                &host,
-            )
-        };
+        let status =
+            unsafe { camel_engine_load_flac_v1(engine, &command_stamp(1), &source, &host) };
         if status != ENGINE_OK {
             unsafe { camel_engine_destroy_v1(engine) };
             return Err(status);

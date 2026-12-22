@@ -146,7 +146,7 @@ TEST(Dts, SilenceWhereTheBitstreamStopsTakesBoundedMemory) {
     for (const bool resumes : {false, true}) {
         SCOPED_TRACE(resumes ? "a gap" : "the end");
         const auto path = withSilence(resumes ? "dts-gap.wav" : "dts-tail.wav", 0, silence, resumes);
-        const auto d = openDecoder(DecoderKind::Camel, path);
+        const auto d = openDecoder(path);
         const uint64_t expected = dtsCd().frames * (resumes ? 2 : 1) + silence;
         ASSERT_EQ(d->info().totalFrames, expected);
         std::vector<float> block(size_t{4096} * 6);
@@ -182,7 +182,7 @@ TEST(Dts, ARipThatStartsWithSilenceIsStillDts) {
         SCOPED_TRACE(leading);
         const auto path = withSilence("dts-leading.wav", leading, 0, false);
         ASSERT_EQ(probeFormat(path), AudioFormat::Dts);
-        const auto d = openDecoder(DecoderKind::Camel, path);
+        const auto d = openDecoder(path);
         ASSERT_EQ(d->info().totalFrames, leading + file.frames);
         const auto decoded = readAll(*d);
         ASSERT_EQ(decoded.size(), (leading + file.frames) * 6);
@@ -219,7 +219,7 @@ TEST(Dts, AnUndecodableSecondFrameDoesNotRefuseTheTrack) {
     std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
     ASSERT_EQ(probeFormat(path), AudioFormat::Dts);
     std::unique_ptr<IDecoder> d;
-    ASSERT_NO_THROW(d = openDecoder(DecoderKind::Camel, path));
+    ASSERT_NO_THROW(d = openDecoder(path));
     EXPECT_EQ(d->info().channels, 6u);
     EXPECT_EQ(readAll(*d).size(), file.frames * 6);
 }
@@ -256,7 +256,7 @@ TEST(Dts, AWaveWithNoFrameThatDecodesIsRefusedWithoutReadingItWhole) {
     ASSERT_EQ(probeFormat(path), AudioFormat::Dts);
     IO_COUNTERS before{}, after{};
     ASSERT_TRUE(GetProcessIoCounters(GetCurrentProcess(), &before));
-    EXPECT_THROW(openDecoder(DecoderKind::Camel, path), Error);
+    EXPECT_THROW(openDecoder(path), Error);
     ASSERT_TRUE(GetProcessIoCounters(GetCurrentProcess(), &after));
     EXPECT_LT(after.ReadTransferCount - before.ReadTransferCount, uint64_t{32} << 20) << "bytes read";
     std::filesystem::remove(path);
@@ -275,33 +275,26 @@ TEST(Dts, ProbeFindsDtsInsideWave) {
 TEST(Dts, EveryWaveDecoderReadsTheSameDecode) {
     const auto& file = dtsCd();
     ASSERT_GT(file.reference.size(), 6u * 20000);
-    for (const DecoderKind kind : decodersFor(AudioFormat::Dts)) {
-        SCOPED_TRACE(decoderName(kind));
-        const auto d = openDecoder(kind, dtsPath());
-        EXPECT_TRUE(d->readsFloat());
-        EXPECT_EQ(d->info().sampleRate, 44100u);
-        EXPECT_EQ(d->info().channels, 6u);
-        EXPECT_EQ(d->info().channelMask, 0x3Fu) << "L R C LFE and the surrounds";
-        EXPECT_EQ(d->info().bitsPerSample, 24u);
-        EXPECT_EQ(d->info().totalFrames, file.frames);
-        const auto decoded = readAll(*d);
-        ASSERT_EQ(decoded.size(), file.frames * 6);
-        EXPECT_LT(worstDifference(decoded.data(), file.reference.data(), decoded.size()), kDecoderTolerance);
-    }
+    const auto d = openDecoder(dtsPath());
+    EXPECT_TRUE(d->readsFloat());
+    EXPECT_EQ(d->info().sampleRate, 44100u);
+    EXPECT_EQ(d->info().channels, 6u);
+    EXPECT_EQ(d->info().channelMask, 0x3Fu) << "L R C LFE and the surrounds";
+    EXPECT_EQ(d->info().bitsPerSample, 24u);
+    EXPECT_EQ(d->info().totalFrames, file.frames);
+    const auto decoded = readAll(*d);
+    ASSERT_EQ(decoded.size(), file.frames * 6);
+    EXPECT_LT(worstDifference(decoded.data(), file.reference.data(), decoded.size()), kDecoderTolerance);
 }
 
 TEST(Dts, SeeksToTheExactSample) {
     const auto& file = dtsCd();
-    for (const DecoderKind kind : decodersFor(AudioFormat::Dts)) {
-        SCOPED_TRACE(decoderName(kind));
-        const auto d = openDecoder(kind, dtsPath());
-        for (const uint64_t target : {uint64_t(0), uint64_t(777), file.frames / 2 + 123, file.frames - 300}) {
-            d->seek(target);
-            std::vector<float> block(size_t{256} * 6);
-            ASSERT_EQ(d->readFloat(block.data(), 256), 256u) << target;
-            EXPECT_LT(worstDifference(block.data(), file.reference.data() + target * 6, block.size()), kDecoderTolerance)
-                << target;
-        }
+    const auto d = openDecoder(dtsPath());
+    for (const uint64_t target : {uint64_t(0), uint64_t(777), file.frames / 2 + 123, file.frames - 300}) {
+        d->seek(target);
+        std::vector<float> block(size_t{256} * 6);
+        ASSERT_EQ(d->readFloat(block.data(), 256), 256u) << target;
+        EXPECT_LT(worstDifference(block.data(), file.reference.data() + target * 6, block.size()), kDecoderTolerance) << target;
     }
 }
 
@@ -356,7 +349,7 @@ TEST(Dts, PlaysOnlyWithConversionAndThenDownmixes) {
     EXPECT_EQ(played.snapshot.format, AudioFormat::Dts);
     const auto& samples = played.samples;
     ASSERT_EQ(samples.size(), file.frames * 2);
-    EXPECT_LE(worstDownmixDifference(samples, readAll(*openDecoder(DecoderKind::Camel, dtsPath()))),
+    EXPECT_LE(worstDownmixDifference(samples, readAll(*openDecoder(dtsPath()))),
               2); // TPDF dither of one LSB and float rounding
 }
 
@@ -367,32 +360,29 @@ TEST(Dts, AFrameCutBetweenTwoTracksPlaysInBoth) {
     const uint64_t words = dtsCd().frames, cut = 512 * 20 + 200; // 200 word frames into a frame
     const auto whole = dtsRun("dts-whole.wav", 1, 0, words);
     const auto first = dtsRun("dts-first.wav", 1, 0, cut), second = dtsRun("dts-second.wav", 1, cut, words);
-    for (const DecoderKind kind : decodersFor(AudioFormat::Dts)) {
-        SCOPED_TRACE(decoderName(kind));
-        const auto expected = readAll(*openDecoder(kind, whole));
-        ASSERT_EQ(expected.size(), words * 6);
-        const auto a = openDecoder(kind, first), b = openDecoder(kind, second);
-        a->playsOnInto(second);
-        b->followsOn(first);
-        const auto gotA = readAll(*a), gotB = readAll(*b);
-        ASSERT_EQ(gotA.size(), cut * 6);
-        ASSERT_EQ(gotB.size(), (words - cut) * 6);
-        EXPECT_EQ(worstDifference(gotA.data(), expected.data(), gotA.size()), 0.0f);
-        EXPECT_EQ(worstDifference(gotB.data(), expected.data() + cut * 6, gotB.size()), 0.0f);
-        b->seek(100);
-        std::vector<float> block(size_t{256} * 6);
-        ASSERT_EQ(b->readFloat(block.data(), 256), 256u);
-        EXPECT_EQ(worstDifference(block.data(), expected.data() + (cut + 100) * 6, block.size()), 0.0f) << "after a seek";
-    }
+    const auto expected = readAll(*openDecoder(whole));
+    ASSERT_EQ(expected.size(), words * 6);
+    const auto a = openDecoder(first), b = openDecoder(second);
+    a->playsOnInto(second);
+    b->followsOn(first);
+    const auto gotA = readAll(*a), gotB = readAll(*b);
+    ASSERT_EQ(gotA.size(), cut * 6);
+    ASSERT_EQ(gotB.size(), (words - cut) * 6);
+    EXPECT_EQ(worstDifference(gotA.data(), expected.data(), gotA.size()), 0.0f);
+    EXPECT_EQ(worstDifference(gotB.data(), expected.data() + cut * 6, gotB.size()), 0.0f);
+    b->seek(100);
+    std::vector<float> block(size_t{256} * 6);
+    ASSERT_EQ(b->readFloat(block.data(), 256), 256u);
+    EXPECT_EQ(worstDifference(block.data(), expected.data() + (cut + 100) * 6, block.size()), 0.0f) << "after a seek";
 }
 
 // A track that does not follow on is not joined, though it is DTS and starts within a frame.
 TEST(Dts, AnotherTrackIsNotJoined) {
     const uint64_t words = dtsCd().frames, cut = 512 * 20 + 200;
     const auto first = dtsRun("dts-alone-first.wav", 1, 0, cut), other = dtsRun("dts-other.wav", 1, 333, words);
-    const auto alone = readAll(*openDecoder(DecoderKind::Camel, first));
-    const auto otherAlone = readAll(*openDecoder(DecoderKind::Camel, other));
-    const auto a = openDecoder(DecoderKind::Camel, first), b = openDecoder(DecoderKind::Camel, other);
+    const auto alone = readAll(*openDecoder(first));
+    const auto otherAlone = readAll(*openDecoder(other));
+    const auto a = openDecoder(first), b = openDecoder(other);
     a->playsOnInto(other);
     b->followsOn(first);
     EXPECT_EQ(readAll(*a), alone);
@@ -433,6 +423,6 @@ TEST(Dts, TwoTracksOfOneRipPlayOnAsTheWholeFile) {
     std::vector<int32_t> samples(bytes.size() / 3);
     unpackSamples(reinterpret_cast<const uint8_t*>(bytes.data()), samples.size(), 24, SampleType::Int24, samples.data());
     ASSERT_EQ(samples.size(), repeats * words * 2);
-    EXPECT_LE(worstDownmixDifference(samples, readAll(*openDecoder(DecoderKind::Camel, whole))), 2);
+    EXPECT_LE(worstDownmixDifference(samples, readAll(*openDecoder(whole))), 2);
     std::filesystem::remove(out);
 }

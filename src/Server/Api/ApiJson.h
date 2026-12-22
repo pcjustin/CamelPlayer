@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Lossless JSON form of the Server API (docs/Extension-points.md #4), ready for a network transport. Enums are written
-// as stable string IDs (decoders and formats as in settings). Decoding is strict: a missing field, a wrong type or an
+// as stable string IDs (formats as in settings). Decoding is strict: a missing field, a wrong type or an
 // unknown ID throws std::invalid_argument.
 #pragma once
 #include <nlohmann/json.hpp>

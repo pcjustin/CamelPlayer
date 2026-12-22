@@ -19,7 +19,6 @@
 #include <wil/resource.h>
 #endif
 
-#include "Common/DecoderRegistry.h"
 #include "Common/platform/Paths.h"
 #include "DsdFixture.h"
 #include "Engine/decode/IDecoder.h"
@@ -116,7 +115,6 @@ struct Analysis {
             s.mode = mode;
             return s;
         };
-        o.decoders = [] { return DecoderByFormat{}; };
         o.queued = [] { return std::vector<int64_t>{}; };
         o.playback = [] { return PlaybackReads{}; };
         o.waveform = [this] {
@@ -204,7 +202,7 @@ TEST(Waveform, AFileThatFailsOnlyAtItsEndIsStillRead) {
         ASSERT_TRUE(peaks.has_value()) << name;
         EXPECT_EQ(*std::ranges::max_element(*peaks), 255) << name;
         AlbumMeasure measure({file});
-        ASSERT_TRUE(measure.run({}, 1));
+        ASSERT_TRUE(measure.run(1));
         EXPECT_TRUE(measure.result().tracks.front().has_value()) << name;
     }
 }
@@ -305,12 +303,12 @@ TEST(Waveform, ASkipEndsTheDecodingOfTheTrackThatPlayed) {
     LibraryStore store(dir);
     const auto files = flacs(dir, 2);
     addTracks(store, files);
-    openDecoder(DecoderKind::Camel, files[1]);
-    const auto original = decoderRegistry().find("camel").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("camel", original); });
+    openDecoder(files[1]);
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
     std::atomic<bool> slowOpened = false;
-    decoderRegistry().setOpener("camel", [&](const fs::path& path, std::string_view format, uint32_t bits) {
-        auto decoder = original(path, format, bits);
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
+        auto decoder = original(path, format);
         if (path.filename() != L"track0.flac") return decoder;
         slowOpened = true;
         return std::unique_ptr<IDecoder>(std::make_unique<SlowDecoder>(std::move(decoder)));

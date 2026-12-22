@@ -34,12 +34,6 @@ void printList(const char* title, const std::vector<DeviceEntry>& list) {
         std::printf("  [%zu] %s\n      id: %s\n", i, list[i].name.c_str(), list[i].id.c_str());
 }
 
-// The decoder `s` selects for `file`, by its contents.
-const char* decoderLabel(const Settings& s, const std::filesystem::path& file) {
-    const auto format = probeFormat(file);
-    return decodersFor(format).empty() ? "none" : decoderName(decoderFor(s.decoderByFormat, format));
-}
-
 // Applies --backend/--device/--ks-mode/--format/--buffer options on top of the saved settings.
 Settings settingsFromArgs(const Args& args) {
     Settings s = readSettingsForTool(settingsPath());
@@ -148,7 +142,7 @@ int cmdPlay(const Args& args) {
     }
     Settings s = settingsFromArgs(args);
     const auto file = pathFromUtf8(files[0]);
-    std::printf("backend %s, decoder %s\n", backendName(s.backend), decoderLabel(s, file));
+    std::printf("backend %s\n", backendName(s.backend));
     PlaybackEngine engine(s);
     engine.openAndPlay(file);
     engine.waitIdle();
@@ -213,7 +207,7 @@ int cmdPlayQueue(const Args& args) {
         return 2;
     }
     const Settings s = settingsFromArgs(args);
-    std::printf("backend %s, decoder %s\n", backendName(s.backend), decoderLabel(s, pathFromUtf8(files[0])));
+    std::printf("backend %s\n", backendName(s.backend));
     std::atomic<int> opens = 0;
     server::LocalServer server(
         s, {}, [&](const Settings& settings) { return std::make_unique<CountingOutput>(createOutput(settings), opens); });
@@ -303,8 +297,8 @@ int cmdCapture(const Args& args) {
     std::vector<int32_t> got(count);
     unpackSamples(bytes.data(), count, ref.info.bitsPerSample, type, got.data());
     bool same = got == ref.samples;
-    std::printf("%s: %s via %s as %s, %zu samples captured, reference %zu -> %s\n", pos[0].c_str(), decoderLabel(s, file),
-                "capture", sampleTypeName(type), count, ref.samples.size(), same ? "BIT-IDENTICAL" : "DIFFERENT");
+    std::printf("%s: %s as %s, %zu samples captured, reference %zu -> %s\n", pos[0].c_str(), "capture", sampleTypeName(type),
+                count, ref.samples.size(), same ? "BIT-IDENTICAL" : "DIFFERENT");
     return same ? 0 : 1;
 }
 

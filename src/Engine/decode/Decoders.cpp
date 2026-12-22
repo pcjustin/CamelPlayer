@@ -9,7 +9,6 @@
 #include <optional>
 #include <vector>
 
-#include "Common/DecoderRegistry.h"
 #include "Common/TrackPart.h"
 
 #include "Engine/decode/FlacStreamInfo.h"
@@ -20,9 +19,8 @@ namespace camel::audio {
 
 namespace {
 
-// Gives every decoder the same STREAMINFO MD5 (from our own parser), so the engine and reports
-// do not depend on which decoder happens to expose it. The stream ends at STREAMINFO's count: bytes after the last frame
-// are not read.
+// Gives a FLAC file's decoder the STREAMINFO MD5 of our own parser. The stream ends at STREAMINFO's count: bytes after the last
+// frame are not read.
 class WithStreamInfo final : public IDecoder {
 public:
     WithStreamInfo(std::unique_ptr<IDecoder> inner, const SourceInfo& parsed) : inner_(std::move(inner)), info_(inner_->info()) {
@@ -184,8 +182,10 @@ SourceInfo probeAacInfo(const std::filesystem::path& path) {
 
 namespace {
 
-// The built-in decoder with the corrections it needs for `format` (docs/Plan.md §3.1).
-std::unique_ptr<IDecoder> openBuiltin(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits) {
+// The decoder with the corrections it needs for `format` (docs/Plan.md §3.1).
+std::unique_ptr<IDecoder> openPlain(const std::filesystem::path& path, AudioFormat format) {
+    // A lossy stream has no source depth; it decodes to 24-bit PCM (docs/Plan.md §3.1).
+    const uint32_t lossyBits = format == AudioFormat::Dsd ? 0 : 24;
     if (format == AudioFormat::Aac) {
         auto d = openSystemAac(path, lossyBits);
         if (const auto trim = aacTrim(path, d->info())) return std::make_unique<TrimDelay>(std::move(d), *trim);
@@ -202,29 +202,12 @@ std::unique_ptr<IDecoder> openBuiltin(const std::filesystem::path& path, AudioFo
     return openCamelCodec(path, format, lossyBits);
 }
 
-void registerBuiltinOpeners() {
-    static std::once_flag once;
-    std::call_once(once, [] {
-        decoderRegistry().setOpener(decoderId(DecoderKind::Camel),
-                                    [](const std::filesystem::path& path, std::string_view id, uint32_t lossyBits) {
-                                        AudioFormat format{};
-                                        formatFromId(id, format);
-                                        return openBuiltin(path, format, lossyBits);
-                                    });
-    });
-}
+std::mutex openerMutex;
+DecoderOpener openerForTest;
 
-std::unique_ptr<IDecoder> openProbed(std::string_view decoder, const std::filesystem::path& path, AudioFormat format) {
-    if (const auto part = trackPart(path)) return std::make_unique<PartOfFile>(openProbed(decoder, part->file, format), *part);
-    // A lossy stream has no source depth; it decodes to 24-bit PCM (docs/Plan.md §3.1).
-    constexpr uint32_t kLossyBits = 24;
-    registerBuiltinOpeners();
-    const std::string_view id = formatId(format);
-    const auto entry = decoderRegistry().find(decoder);
-    if (!entry || !entry->open || std::find(entry->formats.begin(), entry->formats.end(), id) == entry->formats.end())
-        throw Error(ErrorCode::UnsupportedStream,
-                    (entry ? entry->name : std::string(decoder)) + " cannot decode " + formatName(format));
-    auto d = entry->open(path, id, format == AudioFormat::Dsd ? 0 : kLossyBits);
+std::unique_ptr<IDecoder> openProbed(const std::filesystem::path& path, AudioFormat format) {
+    if (const auto part = trackPart(path)) return std::make_unique<PartOfFile>(openProbed(part->file, format), *part);
+    auto d = decoderOpener()(path, format);
     if (format == AudioFormat::Dsd) return d;
     // The player supports 16/24-bit integer PCM sources only (docs/Plan.md §3.1).
     if (const auto bits = d->info().bitsPerSample; bits != 16 && bits != 24)
@@ -237,16 +220,22 @@ std::unique_ptr<IDecoder> openProbed(std::string_view decoder, const std::filesy
 
 } // namespace
 
-std::unique_ptr<IDecoder> openDecoder(std::string_view decoder, const std::filesystem::path& path) {
-    return openProbed(decoder, path, probeFormat(path));
+DecoderOpener decoderOpener() {
+    std::lock_guard lock(openerMutex);
+    return openerForTest ? openerForTest : openPlain;
 }
 
-std::unique_ptr<IDecoder> openDecoder(DecoderKind kind, const std::filesystem::path& path) {
-    return openDecoder(decoderId(kind), path);
+void setDecoderOpenerForTest(DecoderOpener opener) {
+    std::lock_guard lock(openerMutex);
+    openerForTest = std::move(opener);
 }
 
-std::unique_ptr<IDecoder> openDecoder(DecoderKind kind, const std::filesystem::path& path, AudioFormat format) {
-    return openProbed(decoderId(kind), path, format);
+std::unique_ptr<IDecoder> openDecoder(const std::filesystem::path& path) {
+    return openProbed(path, probeFormat(path));
+}
+
+std::unique_ptr<IDecoder> openDecoder(const std::filesystem::path& path, AudioFormat format) {
+    return openProbed(path, format);
 }
 
 } // namespace camel::audio

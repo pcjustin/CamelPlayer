@@ -72,7 +72,7 @@ TEST(FileCheck, SoundFilesPassAndDamagedOnesAreFound) {
 }
 
 TEST(FileCheck, ACheckStopsWhenCancelled) {
-    EXPECT_TRUE(checkFile(testutil::testFile("24-96k"), {}, [] { return true; }).cancelled);
+    EXPECT_TRUE(checkFile(testutil::testFile("24-96k"), [] { return true; }).cancelled);
 }
 
 TEST_F(FileCheckTest, ACheckByHandFindsTheDamagedFilesAndChangesNothing) {
@@ -81,7 +81,6 @@ TEST_F(FileCheckTest, ACheckByHandFindsTheDamagedFilesAndChangesNothing) {
     ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
     const auto before = bytesOf(dir / "music" / "damaged.flac");
     FileChecker::Options options;
-    options.decoders = [] { return camel::DecoderByFormat(); };
     options.playback = [] { return PlaybackReads(); };
     FileChecker checker(store, options);
     EXPECT_FALSE(checker.progress().running);
@@ -105,7 +104,6 @@ TEST_F(FileCheckTest, TheMonthlyCheckWaitsWhilePlaybackRunsAndComesMonthly) {
     std::atomic<bool> playing = true;
     std::atomic<int64_t> now = 100LL * 24 * 60 * 60;
     FileChecker::Options options;
-    options.decoders = [] { return camel::DecoderByFormat(); };
     options.playback = [&] {
         PlaybackReads reads;
         if (playing) reads.files.push_back(dir / "elsewhere.flac");
@@ -139,12 +137,10 @@ TEST_F(FileCheckTest, AFileCheckWaitingForPlaybackLeavesTheDriveToOtherReaders) 
     scanner.setOneAtATime(root, true);
     std::atomic<bool> reading = false, playing = true;
     FileChecker::Options options;
-    options.decoders = [&] {
-        reading = true;
-        return camel::DecoderByFormat();
-    };
+    std::atomic<int> asked = 0;
     options.playback = [&] {
         PlaybackReads reads;
+        reading = ++asked > 1;
         if (reading && playing) reads.files.push_back(dir / "music" / "16-44.1k.flac");
         return reads;
     };
@@ -172,11 +168,11 @@ TEST_F(FileCheckTest, AMonthlyCheckStoppedWaitsForItsNextMonth) {
     ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
     std::atomic<int64_t> now = 100LL * 24 * 60 * 60;
     FileChecker::Options options;
-    options.decoders = [] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
-        return camel::DecoderByFormat();
+    std::atomic<int> asked = 0;
+    options.playback = [&] {
+        if (++asked <= 3) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        return PlaybackReads();
     };
-    options.playback = [] { return PlaybackReads(); };
     options.now = [&] { return now.load(); };
     FileChecker checker(store, options);
     checker.setMonthly(true);
@@ -197,7 +193,6 @@ TEST_F(FileCheckTest, AFileChangedSinceItsCheckIsNoLongerReportedDamaged) {
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
     FileChecker::Options options;
-    options.decoders = [] { return camel::DecoderByFormat(); };
     options.playback = [] { return PlaybackReads(); };
     FileChecker checker(store, options);
     checker.check(true);

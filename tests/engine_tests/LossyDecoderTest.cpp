@@ -17,7 +17,6 @@
 #include <numbers>
 #include <string>
 #include <thread>
-#include <tuple>
 #include <utility>
 
 #include "Engine/decode/FormatProbe.h"
@@ -221,38 +220,25 @@ size_t movieBox(const std::string& m4a) {
 
 void expectSameSound(const std::filesystem::path& file, const std::filesystem::path& original) {
     EXPECT_EQ(probeFormat(file), probeFormat(original)) << file.filename();
-    for (const auto kind : decodersFor(probeFormat(original)))
-        EXPECT_EQ(decodeAll(*openDecoder(kind, file)), decodeAll(*openDecoder(kind, original)))
-            << decoderName(kind) << " on " << file.filename();
+    EXPECT_EQ(decodeAll(*openDecoder(file)), decodeAll(*openDecoder(original))) << file.filename();
 }
 
-using Case = std::tuple<size_t, DecoderKind>;
-
-std::vector<Case> cases() {
-    std::vector<Case> all;
-    for (size_t f = 0; f < std::size(kFixtures); f++)
-        for (const auto decoder : decodersFor(kFixtures[f].format)) all.emplace_back(f, decoder);
-    return all;
-}
-
-std::string caseName(const ::testing::TestParamInfo<Case>& info) {
-    const auto [index, decoder] = info.param;
-    std::string name = kFixtures[index].name;
+std::string caseName(const ::testing::TestParamInfo<size_t>& info) {
+    std::string name = kFixtures[info.param].name;
     std::replace(name.begin(), name.end(), '-', '_');
     std::replace(name.begin(), name.end(), '.', '_');
-    return name + "_" + decoderId(decoder);
+    return name;
 }
 
 } // namespace
 
-class LossyDecoder : public ::testing::TestWithParam<Case> {};
+class LossyDecoder : public ::testing::TestWithParam<size_t> {};
 
 TEST_P(LossyDecoder, MatchesTheSourceWithinTolerance) {
-    const auto [index, kind] = GetParam();
-    const auto& fixture = kFixtures[index];
+    const auto& fixture = kFixtures[GetParam()];
     const auto& source = reference();
     EXPECT_EQ(probeFormat(path(fixture)), fixture.format);
-    auto decoder = openDecoder(kind, path(fixture));
+    auto decoder = openDecoder(path(fixture));
     EXPECT_EQ(decoder->info().sampleRate, kRate);
     EXPECT_EQ(decoder->info().channels, kChannels);
     EXPECT_EQ(decoder->info().bitsPerSample, 24u);
@@ -268,13 +254,12 @@ TEST_P(LossyDecoder, MatchesTheSourceWithinTolerance) {
 }
 
 TEST_P(LossyDecoder, SeekMatchesTheLinearDecode) {
-    const auto [index, kind] = GetParam();
-    const auto& fixture = kFixtures[index];
+    const auto& fixture = kFixtures[GetParam()];
     reference();
-    auto linear = openDecoder(kind, path(fixture));
+    auto linear = openDecoder(path(fixture));
     const auto all = decodeAll(*linear);
     const uint64_t frames = all.size() / kChannels;
-    auto decoder = openDecoder(kind, path(fixture));
+    auto decoder = openDecoder(path(fixture));
     std::vector<int32_t> buffer(size_t(4096) * kChannels);
     int32_t worst = 0;
     for (const uint64_t target : {frames / 2 + 777, uint64_t(1), frames / 3, frames - 5000, uint64_t(0)}) {
@@ -294,7 +279,7 @@ TEST_P(LossyDecoder, SeekMatchesTheLinearDecode) {
     EXPECT_EQ(worst, 0);
 }
 
-INSTANTIATE_TEST_SUITE_P(Lossy, LossyDecoder, ::testing::ValuesIn(cases()), caseName);
+INSTANTIATE_TEST_SUITE_P(Lossy, LossyDecoder, ::testing::Range(size_t(0), std::size(kFixtures)), caseName);
 
 // Decoded overs clip to full scale instead of wrapping around.
 TEST(LossyDecoderPolicy, OversClipInsteadOfWrapping) {
@@ -306,47 +291,43 @@ TEST(LossyDecoderPolicy, OversClipInsteadOfWrapping) {
     const auto mp3 = testutil::tempDir() / "lossy-loud.mp3";
     testutil::copyFixture("aac-loud.m4a", aac);
     testutil::writeMp3(mp3, clipped, kRate, kBits, kChannels, true);
-    for (const auto& [file, format] : {std::pair{aac, AudioFormat::Aac}, std::pair{mp3, AudioFormat::Mp3}})
-        for (const auto kind : decodersFor(format)) {
-            const auto got = decodeAll(*openDecoder(kind, file));
-            int32_t jump = 0;
-            for (size_t i = kChannels; i < got.size(); i++) jump = std::max(jump, std::abs(got[i] - got[i - kChannels]));
-            EXPECT_LT(jump, 1 << 22) << decoderName(kind) << " wraps on " << file.filename();
-        }
+    for (const auto& [file, format] : {std::pair{aac, AudioFormat::Aac}, std::pair{mp3, AudioFormat::Mp3}}) {
+        const auto got = decodeAll(*openDecoder(file));
+        int32_t jump = 0;
+        for (size_t i = kChannels; i < got.size(); i++) jump = std::max(jump, std::abs(got[i] - got[i - kChannels]));
+        EXPECT_LT(jump, 1 << 22) << "wraps on " << file.filename();
+    }
 }
 
 // The Rust Engine path hands each decoder's float output to the device, quantized once (docs/Plan.md §5.2: lossy
 // source, no processing), for files with and without trim metadata.
 TEST(LossyDecoderPolicy, PlaysThroughTheEngineUnchanged) {
     reference();
-    for (const auto& fixture : kFixtures)
-        for (const auto kind : decodersFor(fixture.format)) {
-            const auto expected = decodeAll(*openDecoder(kind, path(fixture)));
-            const auto out = testutil::tempDir() / "lossy-capture.raw";
-            Settings settings;
-            settings.decoderByFormat[fixture.format] = kind;
-            CaptureOptions options;
-            options.file = out;
-            options.accepts = [](const DeviceFormat& f) { return f.type == SampleType::Int32; };
-            {
-                PlaybackEngine engine(settings, [&](const Settings&) { return createCaptureOutput(options); });
-                engine.openAndPlay(path(fixture));
-                engine.waitIdle();
-                ASSERT_TRUE(engine.waitForState(PlayState::Stopped, std::chrono::seconds(30)));
-                const auto snapshot = engine.snapshot();
-                ASSERT_FALSE(snapshot.error) << fixture.name << " " << decoderName(kind) << ": " << snapshot.errorDetail;
-                EXPECT_EQ(snapshot.format, fixture.format);
-            }
-            std::ifstream in(out, std::ios::binary);
-            const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            in.close();
-            std::vector<int32_t> got(bytes.size() / 4);
-            unpackSamples(reinterpret_cast<const uint8_t*>(bytes.data()), got.size(), 24, SampleType::Int32, got.data());
-            // The Engine quantizes the float decode once with TPDF dither; the adapter read rounds the same samples.
-            ASSERT_EQ(got.size(), expected.size()) << fixture.name << " via " << decoderName(kind);
-            EXPECT_LE(maxDifference(got, expected), 1) << fixture.name << " via " << decoderName(kind);
-            std::filesystem::remove(out);
+    for (const auto& fixture : kFixtures) {
+        const auto expected = decodeAll(*openDecoder(path(fixture)));
+        const auto out = testutil::tempDir() / "lossy-capture.raw";
+        CaptureOptions options;
+        options.file = out;
+        options.accepts = [](const DeviceFormat& f) { return f.type == SampleType::Int32; };
+        {
+            PlaybackEngine engine(Settings{}, [&](const Settings&) { return createCaptureOutput(options); });
+            engine.openAndPlay(path(fixture));
+            engine.waitIdle();
+            ASSERT_TRUE(engine.waitForState(PlayState::Stopped, std::chrono::seconds(30)));
+            const auto snapshot = engine.snapshot();
+            ASSERT_FALSE(snapshot.error) << fixture.name << ": " << snapshot.errorDetail;
+            EXPECT_EQ(snapshot.format, fixture.format);
         }
+        std::ifstream in(out, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        std::vector<int32_t> got(bytes.size() / 4);
+        unpackSamples(reinterpret_cast<const uint8_t*>(bytes.data()), got.size(), 24, SampleType::Int32, got.data());
+        // The Engine quantizes the float decode once with TPDF dither; the adapter read rounds the same samples.
+        ASSERT_EQ(got.size(), expected.size()) << fixture.name;
+        EXPECT_LE(maxDifference(got, expected), 1) << fixture.name;
+        std::filesystem::remove(out);
+    }
 }
 
 // An edit list that counts more edits than its box holds has only those the box holds: what follows the box is not
@@ -380,11 +361,9 @@ TEST(LossyDecoderPolicy, AnEditStartingPastTheStreamIsIgnored) {
     ASSERT_EQ(bytes[elst + 4], 0) << "the fixture's edits are 32-bit";
     bytes.replace(elst + 16, 4, be32(0x7FFFFFF0U));
     const auto file = writeFile("edit-past.m4a", bytes);
-    for (const auto kind : decodersFor(AudioFormat::Aac)) {
-        std::unique_ptr<IDecoder> decoder;
-        ASSERT_NO_THROW(decoder = openDecoder(kind, file)) << decoderName(kind);
-        EXPECT_GE(decodeAll(*decoder).size(), reference().size()) << decoderName(kind);
-    }
+    std::unique_ptr<IDecoder> decoder;
+    ASSERT_NO_THROW(decoder = openDecoder(file));
+    EXPECT_GE(decodeAll(*decoder).size(), reference().size());
 }
 
 // An edit of length 0, as a fragmented or empty_moov M4A has, says nothing of where the sound ends: the file plays whole.
@@ -397,12 +376,10 @@ TEST(LossyDecoderPolicy, AnEditOfLengthZeroIsIgnored) {
     const size_t durationBytes = bytes[elst + 4] == 1 ? 8 : 4;
     bytes.replace(elst + 12, durationBytes, std::string(durationBytes, '\0'));
     const auto file = writeFile("edit-zero.m4a", bytes);
-    for (const auto kind : decodersFor(AudioFormat::Aac)) {
-        auto decoder = openDecoder(kind, file);
-        const auto got = decodeAll(*decoder);
-        EXPECT_GE(got.size(), reference().size()) << decoderName(kind);
-        EXPECT_EQ(decoder->info().totalFrames, got.size() / kChannels) << decoderName(kind);
-    }
+    auto decoder = openDecoder(file);
+    const auto got = decodeAll(*decoder);
+    EXPECT_GE(got.size(), reference().size());
+    EXPECT_EQ(decoder->info().totalFrames, got.size() / kChannels);
     EXPECT_GE(probeAacInfo(file).totalFrames, reference().size() / kChannels) << "the length the library shows";
     const auto out = testutil::tempDir() / "lossy-edit-zero.raw";
     CaptureOptions options;
@@ -415,8 +392,7 @@ TEST(LossyDecoderPolicy, AnEditOfLengthZeroIsIgnored) {
         ASSERT_TRUE(engine.waitForState(PlayState::Stopped, std::chrono::seconds(30)));
         EXPECT_FALSE(engine.snapshot().error) << engine.snapshot().errorDetail;
     }
-    EXPECT_EQ(std::filesystem::file_size(out) / 4 / kChannels,
-              decodeAll(*openDecoder(defaultDecoder(AudioFormat::Aac), file)).size() / kChannels);
+    EXPECT_EQ(std::filesystem::file_size(out) / 4 / kChannels, decodeAll(*openDecoder(file)).size() / kChannels);
 }
 
 double toneLevel(const std::vector<int32_t>& samples, uint32_t channels, uint32_t channel, double frequency, uint32_t rate) {
@@ -431,22 +407,22 @@ double toneLevel(const std::vector<int32_t>& samples, uint32_t channels, uint32_
     return std::hypot(sine, cosine);
 }
 
-void expectExactSeeks(DecoderKind kind, const std::filesystem::path& file, const std::vector<int32_t>& all) {
-    auto decoder = openDecoder(kind, file);
+void expectExactSeeks(const std::filesystem::path& file, const std::vector<int32_t>& all) {
+    auto decoder = openDecoder(file);
     const size_t channels = decoder->info().channels;
     const size_t frames = all.size() / channels;
     for (const size_t target : {frames / 2 + 77, size_t(1), frames - 100, size_t(0)}) {
         decoder->seek(target);
         const auto rest = decodeAll(*decoder);
         const std::vector<int32_t> expected(all.begin() + std::ptrdiff_t(target * channels), all.end());
-        EXPECT_TRUE(rest == expected) << decoderName(kind) << " after a seek to " << target;
+        EXPECT_TRUE(rest == expected) << "after a seek to " << target;
     }
 }
 
 TEST(LossyDecoderPolicy, AacOfSixChannelsKeepsTheWaveOrder) {
     const auto file = testutil::tempDir() / "six.m4a";
     testutil::copyFixture("aac-six.m4a", file);
-    const auto decoder = openDecoder(DecoderKind::Camel, file);
+    const auto decoder = openDecoder(file);
     ASSERT_EQ(decoder->info().channels, 6u);
     EXPECT_EQ(decoder->info().sampleRate, 48'000u);
     EXPECT_EQ(decoder->info().channelMask, 0x3Fu);
@@ -459,38 +435,34 @@ TEST(LossyDecoderPolicy, AacOfSixChannelsKeepsTheWaveOrder) {
                           10 * toneLevel(all, 6, channel, tones[tone], 48'000))
                     << "channel " << channel << " against " << tones[tone] << " Hz";
             }
-    expectExactSeeks(DecoderKind::Camel, file, all);
+    expectExactSeeks(file, all);
 }
 
 TEST(LossyDecoderPolicy, AacOfALowRateKeepsItsRateAndChannels) {
     const auto file = testutil::tempDir() / "22k-mono.m4a";
     testutil::copyFixture("aac-22k-mono.m4a", file);
-    for (const auto kind : decodersFor(AudioFormat::Aac)) {
-        const auto decoder = openDecoder(kind, file);
-        EXPECT_EQ(decoder->info().sampleRate, 22'050u) << decoderName(kind);
-        EXPECT_EQ(decoder->info().channels, 1u) << decoderName(kind);
-        const auto all = decodeAll(*decoder);
-        const auto stored = readFile(testutil::fixtureFile("aac-22k-mono.f32"));
-        std::vector<float> symphonia(stored.size() / sizeof(float));
-        std::memcpy(symphonia.data(), stored.data(), symphonia.size() * sizeof(float));
-        ASSERT_EQ(all.size(), symphonia.size()) << decoderName(kind);
-        double worst = 0;
-        for (size_t i = 0; i < all.size(); i++)
-            worst = std::max(worst, std::abs(std::ldexp(double(all[i]), 1 - int(kBits)) - double(symphonia[i])));
-        EXPECT_LT(worst, 1e-5) << decoderName(kind);
-        expectExactSeeks(kind, file, all);
-    }
+    const auto decoder = openDecoder(file);
+    EXPECT_EQ(decoder->info().sampleRate, 22'050u);
+    EXPECT_EQ(decoder->info().channels, 1u);
+    const auto all = decodeAll(*decoder);
+    const auto stored = readFile(testutil::fixtureFile("aac-22k-mono.f32"));
+    std::vector<float> symphonia(stored.size() / sizeof(float));
+    std::memcpy(symphonia.data(), stored.data(), symphonia.size() * sizeof(float));
+    ASSERT_EQ(all.size(), symphonia.size());
+    double worst = 0;
+    for (size_t i = 0; i < all.size(); i++)
+        worst = std::max(worst, std::abs(std::ldexp(double(all[i]), 1 - int(kBits)) - double(symphonia[i])));
+    EXPECT_LT(worst, 1e-5);
+    expectExactSeeks(file, all);
 }
 
 TEST(LossyDecoderPolicy, AFragmentedAacMoviePlaysWhole) {
     const auto file = testutil::tempDir() / "fragmented.m4a";
     testutil::copyFixture("aac-fragmented.m4a", file);
-    for (const auto kind : decodersFor(AudioFormat::Aac)) {
-        const auto decoder = openDecoder(kind, file);
-        const auto all = decodeAll(*decoder);
-        EXPECT_GE(all.size() / kChannels, 11'025u) << decoderName(kind);
-        expectExactSeeks(kind, file, all);
-    }
+    const auto decoder = openDecoder(file);
+    const auto all = decodeAll(*decoder);
+    EXPECT_GE(all.size() / kChannels, 11'025u);
+    expectExactSeeks(file, all);
 }
 
 // Two MP3 files that declare their delay and padding follow each other with no gap and no extra frames.
@@ -520,9 +492,8 @@ TEST(LossyDecoderPolicy, TrimmedMp3TracksAreGapless) {
     std::ifstream in(out, std::ios::binary);
     const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     in.close();
-    const auto kind = defaultDecoder(AudioFormat::Mp3);
-    auto expected = decodeAll(*openDecoder(kind, path(kFixtures[2])));
-    const auto tail = decodeAll(*openDecoder(kind, second));
+    auto expected = decodeAll(*openDecoder(path(kFixtures[2])));
+    const auto tail = decodeAll(*openDecoder(second));
     expected.insert(expected.end(), tail.begin(), tail.end());
     std::vector<int32_t> got(bytes.size() / 4);
     unpackSamples(reinterpret_cast<const uint8_t*>(bytes.data()), got.size(), 24, SampleType::Int32, got.data());
@@ -561,7 +532,7 @@ std::filesystem::path shortDeclaredMp3() {
 // A file that holds more than its LAME frame declares plays to its end, and its length is what it holds.
 TEST(LossyDecoderPolicy, AnMp3DeclaringTooFewFramesPlaysToItsEnd) {
     const auto file = shortDeclaredMp3();
-    auto decoder = openDecoder(DecoderKind::Camel, file);
+    auto decoder = openDecoder(file);
     const uint64_t played = decodeAll(*decoder).size() / kChannels;
     EXPECT_EQ(decoder->info().totalFrames, played);
     EXPECT_NEAR(double(played), 265932.0, 3 * 1152.0) << "what mpg123 played; delay and padding meet in the middle";
@@ -572,7 +543,7 @@ TEST(LossyDecoderPolicy, AnMp3DeclaringTooManyFramesEndsWhereItsAudioDoes) {
     reference();
     const auto file = testutil::tempDir() / "lossy-truncated.mp3";
     testaudio::writeTruncated(path(kFixtures[2]), file, 0.7);
-    auto decoder = openDecoder(DecoderKind::Camel, file);
+    auto decoder = openDecoder(file);
     const uint64_t played = decodeAll(*decoder).size() / kChannels;
     EXPECT_EQ(decoder->info().totalFrames, played);
     EXPECT_NEAR(double(played), 92160.0, 1152.0) << "what mpg123 played";
@@ -581,7 +552,7 @@ TEST(LossyDecoderPolicy, AnMp3DeclaringTooManyFramesEndsWhereItsAudioDoes) {
 // The Engine shows the LAME frame's length first and the exact one once the decoder knows it; the track plays in full.
 TEST(LossyDecoderPolicy, TheEngineLearnsAnMp3sLengthWhileItPlays) {
     const auto file = shortDeclaredMp3();
-    const auto expected = decodeAll(*openDecoder(defaultDecoder(AudioFormat::Mp3), file));
+    const auto expected = decodeAll(*openDecoder(file));
     const auto out = testutil::tempDir() / "lossy-learned.raw";
     CaptureOptions options;
     options.file = out;
@@ -610,13 +581,13 @@ TEST(LossyDecoderPolicy, TheEngineLearnsAnMp3sLengthWhileItPlays) {
 TEST(LossyDecoderPolicy, AVbriFrameIsNotPlayed) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
-    const auto expected = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[3])));
+    const auto expected = decodeAll(*openDecoder(path(kFixtures[3])));
     std::string vbri = plain.substr(0, 4) + std::string(1044 - 4, '\0');
     vbri[2] = char(vbri[2] & ~0x02); // no padding: 1044 bytes at 320 kbit/s and 44.1 kHz
     const uint32_t frames = uint32_t(expected.size() / kChannels / 1152) + 1;
     vbri.replace(36, 18, "VBRI" + std::string("\0\1\0\0\0\x4b", 6) + be32(uint32_t(plain.size())) + be32(frames));
     const auto file = writeFile("vbri.mp3", vbri + plain);
-    auto decoder = openDecoder(DecoderKind::Camel, file);
+    auto decoder = openDecoder(file);
     EXPECT_EQ(decoder->estimatedFrames(), expected.size() / kChannels);
     EXPECT_EQ(decodeAll(*decoder), expected);
 }
@@ -627,11 +598,9 @@ TEST(LossyDecoderPolicy, AnMp3EndsAtALastFrameCutShort) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
     const auto file = writeFile("cut-last-frame.mp3", plain.substr(0, plain.size() - 300) + "TAG" + std::string(125, '\0'));
-    for (const auto kind : decodersFor(AudioFormat::Mp3)) {
-        std::vector<int32_t> decoded;
-        EXPECT_NO_THROW(decoded = decodeAll(*openDecoder(kind, file))) << decoderName(kind);
-        EXPECT_EQ(decoded.size() / kChannels, 132480U) << decoderName(kind) << ", as mpg123 played";
-    }
+    std::vector<int32_t> decoded;
+    EXPECT_NO_THROW(decoded = decodeAll(*openDecoder(file)));
+    EXPECT_EQ(decoded.size() / kChannels, 132480U) << "as mpg123 played";
     const auto out = testutil::tempDir() / "lossy-cut-last-frame.raw";
     CaptureOptions options;
     options.file = out;
@@ -655,9 +624,9 @@ TEST(LossyDecoderPolicy, AVbrMp3PlaysWholeAndSeeksExactly) {
         {vbrMp3(true), 5292000}, {taggedVbrMp3(), 5292000}, {vbrMp3(false), 5293440}, {vbriMp3(), 5293440}};
     for (const auto& [file, frames] : files) {
         SCOPED_TRACE(file.filename().string());
-        const auto all = decodeAll(*openDecoder(DecoderKind::Camel, file));
+        const auto all = decodeAll(*openDecoder(file));
         EXPECT_EQ(all.size() / kChannels, frames);
-        expectExactSeeks(DecoderKind::Camel, file, all);
+        expectExactSeeks(file, all);
     }
 }
 
@@ -665,8 +634,8 @@ TEST(LossyDecoderPolicy, AVbrMp3PlaysWholeAndSeeksExactly) {
 // not the first frame's bitrate, which is seconds off where the bitrate varies.
 TEST(LossyDecoderPolicy, AHeaderlessVbrLengthIsEstimatedAcrossTheFile) {
     const auto file = vbrMp3(false);
-    const uint64_t total = decodeAll(*openDecoder(DecoderKind::Camel, file)).size() / kChannels;
-    const auto decoder = openDecoder(DecoderKind::Camel, file);
+    const uint64_t total = decodeAll(*openDecoder(file)).size() / kChannels;
+    const auto decoder = openDecoder(file);
     ASSERT_EQ(decoder->info().totalFrames, 0u); // not known before it has played
     const auto off = std::abs(double(decoder->estimatedFrames()) - double(total)) / kRate;
     std::printf("headerless VBR estimate: %.2f s off of %.1f s\n", off, double(total) / kRate);
@@ -678,7 +647,7 @@ TEST(LossyDecoderPolicy, AHeaderlessVbrLengthIsEstimatedAcrossTheFile) {
 TEST(LossyDecoderPolicy, AnApeTagIsLeftOutOfAnMp3sEstimate) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
-    const uint64_t total = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[3]))).size() / kChannels;
+    const uint64_t total = decodeAll(*openDecoder(path(kFixtures[3]))).size() / kChannels;
     const auto le32 = [](uint32_t v) { return std::string{char(v), char(v >> 8), char(v >> 16), char(v >> 24)}; };
     const std::string items(400000, 'c');
     const auto ape = [&](uint32_t flags) {
@@ -686,11 +655,11 @@ TEST(LossyDecoderPolicy, AnApeTagIsLeftOutOfAnMp3sEstimate) {
     };
     const auto file =
         writeFile("ape-tag.mp3", plain + ape(0xA0000000) + items + ape(0x80000000) + "TAG" + std::string(125, '\0'));
-    const auto decoder = openDecoder(DecoderKind::Camel, file);
+    const auto decoder = openDecoder(file);
     const auto off = std::abs(double(decoder->estimatedFrames()) - double(total)) / kRate;
     std::printf("CBR behind an APE tag: %.2f s off\n", off);
     EXPECT_LT(off, 0.1);
-    EXPECT_EQ(decodeAll(*openDecoder(DecoderKind::Camel, file)).size() / kChannels, total);
+    EXPECT_EQ(decodeAll(*openDecoder(file)).size() / kChannels, total);
 }
 
 // The length the library knows, even one it estimated, shows at once; the length measured as the file plays still
@@ -700,13 +669,11 @@ TEST(LossyDecoderPolicy, AnMp3ShowsTheLibrarysLength) {
     const auto file = writeFile("library-length.mp3", readFile(path(kFixtures[3])));
     const uint64_t known = source.size() / kChannels + 5000; // not the estimate of the file itself
     rememberLibraryLength(file, known, true);
-    for (const auto kind : decodersFor(AudioFormat::Mp3)) {
-        auto decoder = openDecoder(kind, file);
-        EXPECT_EQ(decoder->info().totalFrames, 0U) << decoderName(kind);
-        EXPECT_EQ(decoder->estimatedFrames(), known) << decoderName(kind);
-        const uint64_t frames = decodeAll(*decoder).size() / kChannels;
-        EXPECT_EQ(decoder->info().totalFrames, frames) << decoderName(kind);
-    }
+    auto decoder = openDecoder(file);
+    EXPECT_EQ(decoder->info().totalFrames, 0U);
+    EXPECT_EQ(decoder->estimatedFrames(), known);
+    const uint64_t frames = decodeAll(*decoder).size() / kChannels;
+    EXPECT_EQ(decoder->info().totalFrames, frames);
 }
 
 // Without a header an MP3's length is estimated from its size; a tag before the first frame, which cover art makes
@@ -719,7 +686,7 @@ TEST(LossyDecoderPolicy, AnMp3sEstimatedLengthLeavesOutTheTagBeforeIt) {
     const uint64_t expected = probeMp3Info(plain, estimated).totalFrames;
     EXPECT_TRUE(estimated);
     EXPECT_EQ(probeMp3Info(tagged, estimated).totalFrames, expected);
-    EXPECT_EQ(openDecoder(DecoderKind::Camel, tagged)->estimatedFrames(), expected);
+    EXPECT_EQ(openDecoder(tagged)->estimatedFrames(), expected);
 }
 
 // The first frame's side info is that of a real file's first frame, which counts more bits than the frame holds; the
@@ -733,7 +700,7 @@ TEST(LossyDecoderPolicy, AnMp3FrameThatDoesNotDecodePlaysToItsEnd) {
     mp3.replace(4, side.size(), side); // after the header of a frame without CRC
     const auto file = writeFile("undecodable-frame.mp3", mp3);
     std::vector<int32_t> expected;
-    EXPECT_NO_THROW(expected = decodeAll(*openDecoder(DecoderKind::Camel, file)));
+    EXPECT_NO_THROW(expected = decodeAll(*openDecoder(file)));
     EXPECT_EQ(expected.size() / kChannels, 133632U) << "as mpg123 played";
     const auto out = testutil::tempDir() / "lossy-undecodable.raw";
     CaptureOptions options;
@@ -768,8 +735,8 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
     const auto damaged = writeFile("undecodable-packet.m4a", m4a);
     constexpr size_t kPacketSamples = size_t(1024) * kChannels;
     {
-        const auto whole = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[0])));
-        const auto decoder = openDecoder(DecoderKind::Camel, damaged);
+        const auto whole = decodeAll(*openDecoder(path(kFixtures[0])));
+        const auto decoder = openDecoder(damaged);
         const auto played = decodeAll(*decoder);
         ASSERT_EQ(played.size(), whole.size()) << "what follows keeps its place";
         const auto starts = decoder->damage();
@@ -782,7 +749,7 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
         EXPECT_EQ(decoder->damage(), starts) << "played again, it is told once";
         auto emptied = readFile(path(kFixtures[0]));
         emptied.replace(stsz + 16 + kPacket * 4, 4, be32(0));
-        const auto unread = openDecoder(DecoderKind::Camel, writeFile("empty-packet.m4a", emptied));
+        const auto unread = openDecoder(writeFile("empty-packet.m4a", emptied));
         EXPECT_EQ(decodeAll(*unread).size(), whole.size());
         ASSERT_FALSE(unread->damage().empty());
         EXPECT_EQ(unread->damage().front(), starts.front());
@@ -791,7 +758,7 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
     const auto file = writeFile("undecodable-long-packet.m4a", m4a);
     size_t played = 0;
     try {
-        played = decodeAll(*openDecoder(DecoderKind::Camel, file)).size();
+        played = decodeAll(*openDecoder(file)).size();
     } catch (const Error&) { // a refusal is as good
     }
     EXPECT_LE(played, reference().size() + 3 * kPacketSamples);
@@ -801,7 +768,7 @@ TEST(LossyDecoderPolicy, ADamagedAacPacketAtEitherEndOrOfAnotherLayoutIsSilence)
     for (const char* name : {"aac-22k-mono.m4a", "aac-six.m4a"}) {
         const auto fixture = testutil::tempDir() / name;
         testutil::copyFixture(name, fixture);
-        const auto whole = decodeAll(*openDecoder(DecoderKind::Camel, fixture));
+        const auto whole = decodeAll(*openDecoder(fixture));
         const auto original = readFile(fixture);
         const size_t stsz = original.find("stsz"), stco = original.find("stco");
         ASSERT_NE(stsz, std::string::npos);
@@ -815,7 +782,7 @@ TEST(LossyDecoderPolicy, ADamagedAacPacketAtEitherEndOrOfAnotherLayoutIsSilence)
                 const size_t size = be32At(m4a, stsz + 16 + damaged * 4);
                 m4a.replace(at, size, std::string(size, fill));
                 SCOPED_TRACE(std::string(name) + " packet " + std::to_string(damaged) + " of " + std::to_string(int(fill)));
-                const auto decoder = openDecoder(DecoderKind::Camel, writeFile("damaged-end.m4a", m4a));
+                const auto decoder = openDecoder(writeFile("damaged-end.m4a", m4a));
                 EXPECT_EQ(decodeAll(*decoder).size(), whole.size());
                 EXPECT_EQ(decoder->damage().size(), 1u);
             }
@@ -833,8 +800,8 @@ TEST(LossyDecoderPolicy, AnAacFileWithoutAWholePacketAtItsStartOpensAndPlaysFrom
         size_t size = 0;
         for (size_t s = 0; s < std::min<size_t>(damaged, be32At(m4a, stsz + 12)); s++) size += be32At(m4a, stsz + 16 + s * 4);
         m4a.replace(be32At(m4a, stco + 12), size, std::string(size, '\0'));
-        const auto whole = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[0])));
-        const auto decoder = openDecoder(DecoderKind::Camel, writeFile("damaged-start.m4a", m4a));
+        const auto whole = decodeAll(*openDecoder(path(kFixtures[0])));
+        const auto decoder = openDecoder(writeFile("damaged-start.m4a", m4a));
         const auto played = decodeAll(*decoder);
         ASSERT_EQ(played.size(), whole.size());
         EXPECT_EQ(decoder->damage(), std::vector<uint64_t>{0});

@@ -6,11 +6,6 @@ use std::ffi::c_void;
 
 use crate::{CamelTrackSourceV1, ENGINE_E_DECODE, ENGINE_E_SEEK, ENGINE_E_SOURCE_IO};
 
-// 1 to 9 were decoders since removed and are not used again.
-pub const DECODER_CAMEL: u32 = 10;
-/// Numbers from here on select a decoder the host registered at runtime; the Engine passes them through.
-pub const DECODER_REGISTERED_BASE: u32 = 0x10000;
-
 pub const HOST_OK: i32 = 0;
 pub const HOST_E_IO: i32 = -1;
 pub const HOST_E_FORMAT: i32 = -2;
@@ -49,7 +44,6 @@ pub struct CamelSourceInfoV1 {
 
 pub type DecoderOpenV1 = unsafe extern "C" fn(
     context: *mut c_void,
-    decoder_kind: u32,
     path_utf8: *const u8,
     path_length_bytes: u64,
     out_decoder: *mut *mut c_void,
@@ -146,18 +140,9 @@ pub(crate) struct DecoderSource {
     pub(crate) held: Vec<u8>,
 }
 
-pub(crate) fn is_decoder_kind(decoder_kind: u32) -> bool {
-    decoder_kind == DECODER_CAMEL || decoder_kind >= DECODER_REGISTERED_BASE
-}
-
 impl DecoderSource {
-    pub(crate) unsafe fn open(
-        source: &CamelTrackSourceV1,
-        decoder_kind: u32,
-        host: DecoderHost,
-    ) -> Result<Self, i32> {
-        if !is_decoder_kind(decoder_kind)
-            || source.path_utf8.is_null()
+    pub(crate) unsafe fn open(source: &CamelTrackSourceV1, host: DecoderHost) -> Result<Self, i32> {
+        if source.path_utf8.is_null()
             || source.path_length_bytes == 0
             || source.path_length_bytes > 32_768
             || source.path_length_bytes > usize::MAX as u64
@@ -194,7 +179,6 @@ impl DecoderSource {
         let mut decoder = std::ptr::null_mut();
         let open_status = (host.open)(
             host.context(),
-            decoder_kind,
             path.as_ptr(),
             path.len() as u64,
             &mut decoder,
@@ -502,25 +486,3 @@ fn map_host_status(status: i32) -> i32 {
 
 const _: () = assert!(std::mem::size_of::<CamelSourceInfoV1>() == 56);
 const _: () = assert!(std::mem::size_of::<CamelDecoderHostV1>() == 64);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accepts_built_in_and_registered_decoder_numbers_only() {
-        for kind in 1..=DECODER_CAMEL {
-            assert_eq!(is_decoder_kind(kind), (kind == DECODER_CAMEL), "{kind}");
-        }
-        for kind in [
-            DECODER_REGISTERED_BASE,
-            DECODER_REGISTERED_BASE + 7,
-            u32::MAX,
-        ] {
-            assert!(is_decoder_kind(kind), "{kind}");
-        }
-        for kind in [0, DECODER_CAMEL + 1, DECODER_REGISTERED_BASE - 1] {
-            assert!(!is_decoder_kind(kind), "{kind}");
-        }
-    }
-}

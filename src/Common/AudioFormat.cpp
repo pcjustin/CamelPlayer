@@ -4,10 +4,6 @@
 
 #include "Common/AudioFormat.h"
 
-#include <algorithm>
-
-#include "Common/DecoderRegistry.h"
-
 namespace camel::audio {
 
 const char* formatId(AudioFormat format) {
@@ -65,25 +61,6 @@ bool formatFromId(std::string_view id, AudioFormat& out) {
             return true;
         }
     return false;
-}
-
-std::vector<DecoderKind> decodersFor(AudioFormat format) {
-    std::vector<DecoderKind> out;
-    for (const auto& d : decoderRegistry().forFormat(formatId(format)))
-        if (d.builtin) out.push_back(*d.builtin);
-    return out;
-}
-
-bool supports(AudioFormat format, DecoderKind decoder) {
-    const auto decoders = decodersFor(format);
-    return std::find(decoders.begin(), decoders.end(), decoder) != decoders.end();
-}
-
-DecoderKind defaultDecoder(AudioFormat format) {
-    const auto id = decoderRegistry().defaultFor(formatId(format));
-    DecoderKind kind = DecoderKind::Camel;
-    if (!id || !decoderFromId(*id, kind)) return DecoderKind::Camel;
-    return kind;
 }
 
 bool isLossy(AudioFormat format) {

@@ -13,7 +13,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include "Common/DecoderKind.h"
 #include "Common/platform/LocalTime.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/SystemInfo.h"
@@ -89,8 +88,6 @@ std::string playbackText(const DiagnosticInput& input) {
         << "\n";
     out << "Backend: " << backendName(p.backend);
     if (p.activeBackend) out << " (active " << backendName(*p.activeBackend) << ")";
-    out << "\nDecoder: " << audio::decoderName(p.decoder);
-    if (p.activeDecoder) out << " (active " << audio::decoderName(*p.activeDecoder) << ")";
     out << "\n";
     if (input.includePaths && !p.pathUtf8.empty()) out << "File: " << p.pathUtf8 << "\n";
     if (p.source)

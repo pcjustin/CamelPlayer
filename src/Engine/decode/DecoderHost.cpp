@@ -13,7 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include "Common/DecoderRegistry.h"
 #include "Common/platform/Paths.h"
 #include "Engine/decode/IDecoder.h"
 
@@ -41,14 +40,7 @@ int32_t mapError(const Error& error) {
     }
 }
 
-std::string decoderFor(uint32_t number) {
-    if (number == CAMEL_DECODER_CAMEL) return decoderId(DecoderKind::Camel);
-    if (number >= CAMEL_DECODER_REGISTERED_BASE)
-        if (const auto entry = decoderRegistry().at(number - CAMEL_DECODER_REGISTERED_BASE)) return entry->id;
-    throw Error(ErrorCode::UnsupportedStream, "unknown decoder selection");
-}
-
-int32_t openDecoderHost(void* context, uint32_t kind, const uint8_t* path, uint64_t pathLength, void** outDecoder,
+int32_t openDecoderHost(void* context, const uint8_t* path, uint64_t pathLength, void** outDecoder,
                         CamelSourceInfoV1* info) noexcept {
     if (!path || !pathLength || pathLength > std::numeric_limits<size_t>::max() || !outDecoder || !info)
         return CAMEL_DECODER_HOST_E_FORMAT;
@@ -57,9 +49,7 @@ int32_t openDecoderHost(void* context, uint32_t kind, const uint8_t* path, uint6
         const std::string_view utf8(reinterpret_cast<const char*>(path), static_cast<size_t>(pathLength));
         const std::filesystem::path file = pathFromUtf8(utf8);
         auto* opened = static_cast<OpenedDecoder*>(context);
-        auto decoder = opened && opened->decoder && opened->kind == kind && opened->path == file
-                           ? std::move(opened->decoder)
-                           : openDecoder(decoderFor(kind), file);
+        auto decoder = opened && opened->decoder && opened->path == file ? std::move(opened->decoder) : openDecoder(file);
         const auto& source = decoder->info();
         auto handle = std::make_unique<DecoderHandle>();
         handle->decoder = std::move(decoder);
@@ -163,12 +153,6 @@ CamelDecoderHostV1 makeDecoderHostV1(OpenedDecoder* opened) {
     return {
         sizeof(CamelDecoderHostV1), CAMEL_ENGINE_ABI_VERSION, opened,           openDecoderHost, readDecoderHost, seekDecoderHost,
         closeDecoderHost,           lengthDecoderHost,        damageDecoderHost};
-}
-
-uint32_t abiDecoder(std::string_view decoder) {
-    if (decoder == decoderId(DecoderKind::Camel)) return CAMEL_DECODER_CAMEL;
-    const auto index = decoderRegistry().indexOf(decoder);
-    return index ? CAMEL_DECODER_REGISTERED_BASE + uint32_t(*index) : 0;
 }
 
 } // namespace camel::audio

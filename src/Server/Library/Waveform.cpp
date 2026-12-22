@@ -48,7 +48,7 @@ std::vector<uint8_t> PeakCollector::peaks() const {
 namespace {
 
 std::optional<std::vector<uint8_t>> readDsd(const std::filesystem::path& file, const std::function<bool()>& cancelled) {
-    const auto decoder = audio::openDecoder(audio::DecoderKind::Camel, file, audio::AudioFormat::Dsd);
+    const auto decoder = audio::openDecoder(file, audio::AudioFormat::Dsd);
     const auto& info = decoder->info();
     const std::unique_ptr<CamelDsdToPcm, void (*)(CamelDsdToPcm*)> converter(
         camel_dsd_to_pcm_create_v1(info.sampleRate * 8, info.channels), camel_dsd_to_pcm_destroy_v1);
@@ -73,11 +73,10 @@ std::optional<std::vector<uint8_t>> readDsd(const std::filesystem::path& file, c
 
 } // namespace
 
-std::optional<std::vector<uint8_t>> readWaveform(const std::filesystem::path& file, const DecoderByFormat& decoders,
-                                                 const std::function<bool()>& cancelled) {
+std::optional<std::vector<uint8_t>> readWaveform(const std::filesystem::path& file, const std::function<bool()>& cancelled) {
     const auto format = audio::probeFormat(file);
     if (format == audio::AudioFormat::Dsd) return readDsd(file, cancelled);
-    const auto decoder = audio::openDecoder(decoderFor(decoders, format), file);
+    const auto decoder = audio::openDecoder(file, format);
     const auto& info = decoder->info();
     if (info.channels == 0 || info.sampleRate == 0) return std::nullopt;
     PeakCollector collector(info.sampleRate, info.channels);

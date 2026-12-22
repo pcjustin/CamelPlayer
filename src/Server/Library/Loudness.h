@@ -46,10 +46,10 @@ class AlbumMeasure {
 public:
     explicit AlbumMeasure(std::vector<std::filesystem::path> files, bool waveforms = false);
 
-    // Decodes the files not yet done with the decoders `decoders` choose, on up to `threads` threads; `cancelled` stops
+    // Decodes the files not yet done on up to `threads` threads; `cancelled` stops
     // the reading between chunks. `measured(i, loudness)` is called for each file as it finishes, one at a time, with no
     // value when it could not be read. Returns whether every file is done.
-    bool run(const DecoderByFormat& decoders, unsigned threads, const std::function<bool()>& cancelled = {},
+    bool run(unsigned threads, const std::function<bool()>& cancelled = {},
              const std::function<void(size_t, const std::optional<Loudness>&)>& measured = {});
 
     AlbumLoudness result() const;                     // the files done so far and the album over them
@@ -79,7 +79,6 @@ public:
     };
     struct Options {
         std::function<ReplayGainSettings()> settings;
-        std::function<DecoderByFormat()> decoders;
         std::function<std::vector<int64_t>()> queued; // file ids of the current and upcoming queue entries
         std::function<PlaybackReads()> playback;
         std::function<bool()> coversShown;                  // the window reads covers, which take the storage first

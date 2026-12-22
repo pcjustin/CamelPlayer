@@ -463,11 +463,6 @@ bool sharedMode(const Settings& s) {
     return (s.backend == Backend::Wasapi && s.wasapi.shared) || (s.backend == Backend::CoreAudio && s.coreaudio.shared);
 }
 
-audio::DecoderKind decoderFor(const DecoderByFormat& choices, audio::AudioFormat format) {
-    if (format == audio::AudioFormat::Dts) format = audio::AudioFormat::Wav; // DTS-CD is read by the WAVE decoder
-    return choices[format].value_or(audio::defaultDecoder(format));
-}
-
 static std::string str(const json& o, const char* k, const std::string& def) {
     return o.contains(k) && o[k].is_string() ? o[k].get<std::string>() : def;
 }
@@ -819,10 +814,6 @@ std::string toJson(const Settings& s) {
     json j;
     j["schema"] = Settings::kSchemaVersion;
     j["backend"] = backendId(s.backend);
-    json decoders = json::object();
-    for (const auto format : audio::kAllFormats)
-        if (const auto decoder = s.decoderByFormat[format]) decoders[audio::formatId(format)] = audio::decoderId(*decoder);
-    j["decoderByFormat"] = decoders;
     // A new key: it was "convertWhenUnsupported" while off by default, which is ignored so that conversion starts on
     // for everyone once; versions that know only the old key keep reading theirs.
     j["convertUnsupported"] = s.convertWhenUnsupported;
@@ -919,19 +910,6 @@ Settings fromJson(const std::string& text) {
     const int schema = j.contains("schema") ? j["schema"].get<int>() : 0;
     if (schema < 0 || schema > Settings::kSchemaVersion) throw std::invalid_argument("unsupported settings schema");
     backendFromId(str(j, "backend", "wasapi"), s.backend);
-    // A choice survives only when that decoder is integrated for that format.
-    auto choose = [&](std::string_view formatId, std::string_view decoderId) {
-        audio::AudioFormat format{};
-        audio::DecoderKind decoder = audio::DecoderKind::Camel;
-        if (audio::formatFromId(formatId, format) && audio::decoderFromId(decoderId, decoder) && audio::supports(format, decoder))
-            s.decoderByFormat[format] = decoder;
-    };
-    if (schema < 3) {
-        if (j.contains("decoder") && j["decoder"].is_string()) choose("flac", j["decoder"].get<std::string>());
-    } else if (j.contains("decoderByFormat") && j["decoderByFormat"].is_object()) {
-        for (const auto& [formatId, decoderId] : j["decoderByFormat"].items())
-            if (decoderId.is_string()) choose(formatId, decoderId.get<std::string>());
-    }
     // "pcmBitsByFormat", the 16- or 24-bit choice for AAC and MP3 of earlier versions, is no longer read: a lossy stream
     // decodes to 24-bit PCM.
     s.convertWhenUnsupported = boolean(j, "convertUnsupported", true);
