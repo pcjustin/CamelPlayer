@@ -81,6 +81,8 @@ if [ -n "$sanitizers" ]; then
 fi
 
 preset=macos-$(echo "$configuration" | tr '[:upper:]' '[:lower:]')
+# A file the app no longer has would stay in its bundle from an earlier build, and be packaged.
+if [ "$configuration" = Release ] && [ "$package" = 1 ]; then rm -rf "build/$preset/CamelPlayer/CamelPlayer.app"; fi
 cmake --preset "$preset"
 cmake --build "build/obj/$preset"
 if [ "$test" = 1 ]; then
