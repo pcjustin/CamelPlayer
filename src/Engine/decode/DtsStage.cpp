@@ -172,8 +172,7 @@ private:
             std::vector<uint8_t> head;
             while (head.size() < missing + kHeaderBytes && appendWords(*words, head)) {
             }
-            if (head.size() < missing + kHeaderBytes ||
-                dts_find_sync(head.data() + missing, head.size() - missing, 0) != 0)
+            if (head.size() < missing + kHeaderBytes || dts_find_sync(head.data() + missing, head.size() - missing, 0) != 0)
                 return false;
             bytes_.insert(bytes_.end(), head.begin(), head.begin() + ptrdiff_t(missing));
             return true;
@@ -322,7 +321,8 @@ private:
         const size_t ch = info_.channels;
         if (start > next) {
             // Past the track's start, a gap is a frame that did not decode.
-            if (next > 0 && !std::ranges::binary_search(damage_, next_)) damage_.insert(std::ranges::upper_bound(damage_, next_), next_);
+            if (next > 0 && !std::ranges::binary_search(damage_, next_))
+                damage_.insert(std::ranges::upper_bound(damage_, next_), next_);
             silence_ += uint64_t(start - next); // refill() asks only with out_ empty, so the silence comes before it
             next_ = uint64_t(start);
         }

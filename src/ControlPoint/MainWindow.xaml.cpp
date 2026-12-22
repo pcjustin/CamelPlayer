@@ -2005,11 +2005,11 @@ void MainWindow::OnPaneToggleRequested(TitleBar const&, Windows::Foundation::IIn
 // Back sits in the title bar, as in other Windows apps, while a library page has somewhere to return to.
 void MainWindow::addSettingsLinks() {
     const std::pair<const wchar_t*, FrameworkElement> cards[] = {
-        {L"Settings_Library/Text", LibraryCard()},     {L"Settings_Outputs/Text", OutputsCard()},
-        {L"Settings_Playback/Text", PlaybackCard()},   {L"Settings_Dsp/Text", VolumeCard()},
-        {L"Settings_Status/Text", StatusCard()},       {L"Settings_Interface/Text", InterfaceCard()},
-        {L"Settings_Hotkeys/Text", HotkeysCard()},     {L"Settings_Computers/Text", ComputersCard()},
-        {L"Reset_Title/Text", ResetCard()},            {L"Settings_About/Text", AboutCard()},
+        {L"Settings_Library/Text", LibraryCard()},   {L"Settings_Outputs/Text", OutputsCard()},
+        {L"Settings_Playback/Text", PlaybackCard()}, {L"Settings_Dsp/Text", VolumeCard()},
+        {L"Settings_Status/Text", StatusCard()},     {L"Settings_Interface/Text", InterfaceCard()},
+        {L"Settings_Hotkeys/Text", HotkeysCard()},   {L"Settings_Computers/Text", ComputersCard()},
+        {L"Reset_Title/Text", ResetCard()},          {L"Settings_About/Text", AboutCard()},
     };
     for (const auto& [title, card] : cards) {
         HyperlinkButton link;

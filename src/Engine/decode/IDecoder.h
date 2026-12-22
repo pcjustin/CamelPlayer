@@ -62,7 +62,8 @@ std::unique_ptr<IDecoder> openDecoder(DecoderKind kind, const std::filesystem::p
 std::unique_ptr<IDecoder> openDecoder(std::string_view decoder, const std::filesystem::path& path);
 
 // The length, in frames, the library knows for an MP3: exact, as measured when it last played or declared by its
-// header, or `estimated` when it was scanned. It is the length shown until the MP3 is measured as it plays. Kept for a few recent files.
+// header, or `estimated` when it was scanned. It is the length shown until the MP3 is measured as it plays. Kept for a few recent
+// files.
 void rememberLibraryLength(const std::filesystem::path& path, uint64_t frames, bool estimated);
 
 } // namespace camel::audio

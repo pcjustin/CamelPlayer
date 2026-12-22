@@ -160,8 +160,9 @@ int32_t damageDecoderHost(void*, void* opaque, uint64_t* out, uint64_t capacity,
 } // namespace
 
 CamelDecoderHostV1 makeDecoderHostV1(OpenedDecoder* opened) {
-    return {sizeof(CamelDecoderHostV1), CAMEL_ENGINE_ABI_VERSION, opened,           openDecoderHost, readDecoderHost,
-            seekDecoderHost,            closeDecoderHost,         lengthDecoderHost, damageDecoderHost};
+    return {
+        sizeof(CamelDecoderHostV1), CAMEL_ENGINE_ABI_VERSION, opened,           openDecoderHost, readDecoderHost, seekDecoderHost,
+        closeDecoderHost,           lengthDecoderHost,        damageDecoderHost};
 }
 
 uint32_t abiDecoder(std::string_view decoder) {

@@ -51,8 +51,8 @@ Bytes readAll(IDecoder& d) {
 void expectSeeks(IDecoder& r, const Bytes& raw) {
     const uint32_t ch = r.info().channels;
     const uint64_t frames = r.info().totalFrames;
-    for (const uint64_t at : {uint64_t(0), uint64_t(1), uint64_t(kBlock - 1), uint64_t(kBlock), uint64_t(kBlock + 17), frames / 2,
-                              frames - 3}) {
+    for (const uint64_t at :
+         {uint64_t(0), uint64_t(1), uint64_t(kBlock - 1), uint64_t(kBlock), uint64_t(kBlock + 17), frames / 2, frames - 3}) {
         r.seek(at);
         const Bytes got = read(r, 64);
         ASSERT_EQ(got.size(), std::min<uint64_t>(64, frames - at) * ch) << "seek " << at;
@@ -189,8 +189,7 @@ TEST(DsdReaderTest, RealDsfMatchesIndependentParse) {
                 }
             const Bytes got = read(*r, n);
             ASSERT_EQ(got.size(), n * channels);
-            ASSERT_TRUE(std::equal(got.begin(), got.end(), expected.begin()))
-                << entry.path() << " frame " << at;
+            ASSERT_TRUE(std::equal(got.begin(), got.end(), expected.begin())) << entry.path() << " frame " << at;
         }
         EXPECT_TRUE(read(*r, 1).empty());
         compared++;

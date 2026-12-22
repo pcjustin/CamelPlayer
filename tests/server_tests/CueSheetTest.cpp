@@ -445,7 +445,8 @@ TEST_F(CueLibraryTest, AFlacsCueSheetBlockIsRead) {
     bytes.insert(bytes.begin() + ptrdiff_t(at), block.begin(), block.end());
     std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
     scan();
-    EXPECT_EQ(tracks(), (std::vector<std::string>{"1 Track 01 |  | " + kFolderAlbum + " | 44100", "2 Track 02 |  | " + kFolderAlbum + " | 44100"}));
+    EXPECT_EQ(tracks(), (std::vector<std::string>{"1 Track 01 |  | " + kFolderAlbum + " | 44100",
+                                                  "2 Track 02 |  | " + kFolderAlbum + " | 44100"}));
 }
 
 TEST_F(CueLibraryTest, ASheetOfSeveralFilesCutsEachThatHoldsSeveral) {
