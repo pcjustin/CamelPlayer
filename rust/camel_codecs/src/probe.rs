@@ -267,7 +267,6 @@ fn mp4_format(file: &mut File) -> Result<Format> {
     aac_config(file, children).map(|_| Format::Aac)
 }
 
-/// The AudioSpecificConfig of an mp4a sample description, whose boxes `children` holds.
 pub fn sound_config(input: &mut Input, children: Span) -> Result<Vec<u8>> {
     aac_config(&mut File(input), children)
 }

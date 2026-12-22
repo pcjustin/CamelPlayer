@@ -370,7 +370,6 @@ pub unsafe extern "C" fn codec_impulse(
 
 #[repr(C)]
 pub struct CodecPacketsInfo {
-    /// Set by the caller to the size it allocated.
     struct_size: u32,
     sample_rate: u32,
     channels: u32,

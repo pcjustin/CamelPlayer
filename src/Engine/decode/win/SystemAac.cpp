@@ -71,7 +71,7 @@ private:
     template <typename Function> static Function function(HMODULE library, const char* name) {
         const auto found = GetProcAddress(library, name);
         if (!found) throw Error(ErrorCode::UnsupportedStream, std::string("Media Foundation has no ") + name);
-        return reinterpret_cast<Function>(reinterpret_cast<void*>(found));
+        return reinterpret_cast<Function>(found);
     }
 
     decltype(&MFCreateMediaType) createType_ = nullptr;
