@@ -984,6 +984,17 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     } else if (!shownSkipped_) {
         shownSkipped_ = 0;
     }
+    if (const auto& p = snapshot.playback; shownDamage_ != std::pair(p.pathUtf8, p.damage.size())) {
+        shownDamage_ = {p.pathUtf8, p.damage.size()};
+        std::wstring at;
+        const uint32_t rate = p.source ? p.source->sampleRate : 0;
+        for (size_t i = 0; rate && i < std::min<size_t>(p.damage.size(), 5); ++i)
+            at += (i ? L", " : L"") + ui::formatTime(double(p.damage[i]) / rate);
+        const auto name = std::filesystem::path(ui::utf8(p.pathUtf8).c_str()).stem().wstring();
+        DamageBar().Title(ui::format(L"Playback_Damaged", {name}));
+        DamageBar().Message(ui::format(L"Playback_DamagedAt", {at}));
+        DamageBar().IsOpen(!p.damage.empty());
+    }
     const auto& s = snapshot.playback;
     if (artworkPath_ != s.pathUtf8) {
         artworkPath_ = s.pathUtf8;
