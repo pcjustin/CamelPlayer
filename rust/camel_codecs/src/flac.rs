@@ -726,15 +726,23 @@ impl Stream for Flac {
         if wanted == 0 {
             return Ok(0);
         }
-        while self.block.played == self.block.length {
-            if !self.decode_next()? {
-                return match self.info.frames {
-                    Some(_) => Err(ENDS_EARLY),
-                    None => Ok(0),
-                };
+        let mut done = 0;
+        while done < wanted {
+            if self.block.played == self.block.length {
+                // What is given stays given: an error comes again at the next read.
+                match self.decode_next() {
+                    Ok(true) => continue,
+                    _ if done > 0 => break,
+                    Ok(false) if self.info.frames.is_none() => return Ok(0),
+                    Ok(false) => return Err(ENDS_EARLY),
+                    Err(error) => return Err(error),
+                }
             }
+            done += self
+                .block
+                .give(&mut out[done * channels..wanted * channels], channels);
         }
-        Ok(self.block.give(&mut out[..wanted * channels], channels))
+        Ok(done)
     }
 
     fn seek(&mut self, frame: u64) -> Result<()> {

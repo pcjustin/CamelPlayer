@@ -74,7 +74,7 @@ struct CloseCodec {
 class CamelCodec final : public IDecoder {
 public:
     CamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits)
-        : file_(platform::pathOfAnyLength(path), platform::OpenFor::ScatteredReading) {
+        : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading) {
         const CodecSource source = sourceOf(file_, path);
         CodecInfo found{};
         found.struct_size = sizeof found;

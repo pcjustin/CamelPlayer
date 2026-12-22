@@ -522,9 +522,8 @@ fn tags_before_and_bytes_between_and_behind_the_frames_are_passed_over() {
     assert_eq!(decode(&mut flac, 4096), (file.interleaved(), None));
     flac.seek(50 * 576 - 10).unwrap();
     let mut out = [0; 40];
-    assert_eq!(flac.read(&mut out), Ok(10));
     assert_eq!(flac.read(&mut out), Ok(20));
-    assert_eq!(out, file.interleaved()[50 * 576 * 2..][..40]);
+    assert_eq!(out, file.interleaved()[(50 * 576 - 10) * 2..][..40]);
     // Of unknown length it ends with the last frame.
     let mut open_end = file.finish(0, [576, 576], &[]);
     open_end.extend(&junk);
