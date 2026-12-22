@@ -43,7 +43,6 @@ $hostLicenses = [ordered]@{
     pkgconf = 'ISC AND BSD-2-Clause AND BSD-4-Clause (getopt) AND GPL-2.0-or-later WITH Autoconf-exception-generic (pkg.m4)'
     icu = 'Unicode-3.0'; 'vcpkg-make' = 'MIT'; 'vcpkg-cmake' = 'MIT'; 'vcpkg-cmake-config' = 'MIT'; 'vcpkg-cmake-get-vars' = 'MIT'; 'vcpkg-msbuild' = 'MIT'
     'vcpkg-pkgconfig-get-modules' = 'MIT'; 'vcpkg-tool-meson' = 'MIT (port scripts) AND Apache-2.0 (Meson)'
-    yasm = 'BSD-2-Clause AND BSD-3-Clause AND (Artistic-1.0 OR GPL-2.0-only OR LGPL-2.0-only) (bitvect)'
 }
 foreach ($port in $hostLicenses.Keys) {
     $share = Join-Path $root "vcpkg_installed\x64-windows\share\$port"

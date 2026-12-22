@@ -95,7 +95,6 @@ vcpkg host ports used while building the native libraries above. None is linked 
 | `vcpkg-msbuild` | 2023-08-08 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-msbuild/) |
 | `vcpkg-pkgconfig-get-modules` | 2024-04-03 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-pkgconfig-get-modules/) |
 | `vcpkg-tool-meson` | 1.9.0#10 | MIT (port scripts) AND Apache-2.0 (Meson) | [Notices](third_party/licenses/build-tools/vcpkg-tool-meson/) |
-| `yasm` | 1.3.0#8 | BSD-2-Clause AND BSD-3-Clause AND (Artistic-1.0 OR GPL-2.0-only OR LGPL-2.0-only) (bitvect) | [Notices](third_party/licenses/build-tools/yasm/) |
 
 ## Online services
 
