@@ -30,7 +30,7 @@ enum {
     CODEC_DSD = 6,
     CODEC_DTS = 7,
     CODEC_ADPCM = 8,
-    CODEC_AAC = 9 // codec_probe only
+    CODEC_AAC = 9 // codec_probe only; codec_packets_open reads its packets
 };
 enum { CODEC_INTEGER = 0, CODEC_FLOAT = 1, CODEC_RAW_DSD = 2 };
 
@@ -70,6 +70,22 @@ int32_t codec_damage(CodecStream* stream, uint64_t* out, size_t capacity, size_t
 // Describes the impulse response a WAVE file holds, 16-, 24- or 32-bit integer or 32- or 64-bit float, and fills `out`,
 // unless it is null, with its interleaved samples, full scale 1: whole frames in `samples` of them, `*got` the frames.
 int32_t codec_impulse(const CodecSource* source, CodecInfo* info, double* out, size_t samples, size_t* got, const char** why);
+
+// The packets of an AAC-LC file, MP4 or ADTS, for a decoder of the system; each holds 1,024 frames.
+typedef struct CodecPackets CodecPackets;
+typedef struct CodecPacketsInfo {
+    uint32_t struct_size; // set by the caller: sizeof(CodecPacketsInfo)
+    uint32_t sample_rate;
+    uint32_t channels;
+    uint32_t config_size;
+    uint8_t config[64];        // the AudioSpecificConfig
+    uint64_t total_frames;     // encoder delay and padding included, UINT64_MAX while unknown
+    uint64_t estimated_frames; // the same as far as the first packets tell
+} CodecPacketsInfo;
+int32_t codec_packets_open(const CodecSource* source, CodecPackets** packets, CodecPacketsInfo* info, const char** why);
+void codec_packets_close(CodecPackets* packets);
+// Reads a packet, counted from 0, into `out`. `*got` is 0 only past the last one.
+int32_t codec_packets_read(CodecPackets* packets, uint32_t packet, uint8_t* out, size_t capacity, size_t* got, const char** why);
 
 #ifdef __cplusplus
 }

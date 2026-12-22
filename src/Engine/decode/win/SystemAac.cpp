@@ -1,0 +1,288 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include <windows.h>
+
+#include <mfapi.h>
+#include <mferror.h>
+#include <mftransform.h>
+#include <wil/com.h>
+#include <wmcodecdsp.h>
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "Engine/decode/CodecSource.h"
+#include "Engine/decode/DecoderImpl.h"
+#include "Engine/decode/Quantize.h"
+
+namespace camel::audio {
+namespace {
+
+constexpr uint32_t kPacketFrames = 1024;
+constexpr uint32_t kWarmUpPackets = 2;
+constexpr size_t kLargestPacket = 8192;
+
+void require(HRESULT result, ErrorCode kind, const char* what) {
+    if (SUCCEEDED(result)) return;
+    std::array<char, 16> code{};
+    snprintf(code.data(), code.size(), " (0x%08lX)", static_cast<unsigned long>(result));
+    throw Error(kind, std::string("Media Foundation: ") + what + code.data());
+}
+
+class MediaFoundation {
+public:
+    static const MediaFoundation& get() {
+        static const MediaFoundation loaded;
+        return loaded;
+    }
+
+    wil::com_ptr<IMFMediaType> mediaType() const {
+        wil::com_ptr<IMFMediaType> type;
+        require(createType_(&type), ErrorCode::UnsupportedStream, "no media type");
+        return type;
+    }
+
+    wil::com_ptr<IMFSample> sample(DWORD bytes) const {
+        wil::com_ptr<IMFMediaBuffer> buffer;
+        wil::com_ptr<IMFSample> sample;
+        require(createBuffer_(bytes, &buffer), ErrorCode::DecodeFailed, "no buffer");
+        require(createSample_(&sample), ErrorCode::DecodeFailed, "no sample");
+        require(sample->AddBuffer(buffer.get()), ErrorCode::DecodeFailed, "no buffer in the sample");
+        return sample;
+    }
+
+private:
+    MediaFoundation() {
+        const HMODULE library = LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!library) throw Error(ErrorCode::UnsupportedStream, "Windows' media features, which decode AAC, are not installed");
+        createType_ = function<decltype(createType_)>(library, "MFCreateMediaType");
+        createSample_ = function<decltype(createSample_)>(library, "MFCreateSample");
+        createBuffer_ = function<decltype(createBuffer_)>(library, "MFCreateMemoryBuffer");
+        CO_MTA_USAGE_COOKIE kept{};
+        require(CoIncrementMTAUsage(&kept), ErrorCode::UnsupportedStream, "no COM");
+    }
+
+    template <typename Function> static Function function(HMODULE library, const char* name) {
+        const auto found = GetProcAddress(library, name);
+        if (!found) throw Error(ErrorCode::UnsupportedStream, std::string("Media Foundation has no ") + name);
+        return reinterpret_cast<Function>(reinterpret_cast<void*>(found));
+    }
+
+    decltype(&MFCreateMediaType) createType_ = nullptr;
+    decltype(&MFCreateSample) createSample_ = nullptr;
+    decltype(&MFCreateMemoryBuffer) createBuffer_ = nullptr;
+};
+
+class AacTransform {
+public:
+    explicit AacTransform(const CodecPacketsInfo& stream) : stream_(stream) {
+        const auto& media = MediaFoundation::get();
+        require(CoCreateInstance(__uuidof(CMSAACDecMFT), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&transform_)),
+                ErrorCode::UnsupportedStream, "no AAC decoder");
+        const auto input = media.mediaType();
+        HEAACWAVEINFO wave{};
+        wave.wAudioProfileLevelIndication = 0xFE;
+        std::vector<uint8_t> description(sizeof wave - sizeof wave.wfx);
+        std::memcpy(description.data(), &wave.wPayloadType, description.size());
+        description.insert(description.end(), stream.config, stream.config + stream.config_size);
+        input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+        input->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
+        input->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, stream.sample_rate);
+        input->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, stream.channels);
+        input->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 0);
+        input->SetBlob(MF_MT_USER_DATA, description.data(), UINT32(description.size()));
+        require(transform_->SetInputType(0, input.get(), 0), ErrorCode::UnsupportedStream, "unsupported AAC stream");
+        chooseOutput();
+        require(transform_->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0), ErrorCode::DecodeFailed, "cannot start");
+    }
+
+    uint32_t channelMask() const { return channelMask_; }
+
+    void decode(std::span<const uint8_t> packet, std::vector<float>& out) {
+        const auto sample = MediaFoundation::get().sample(DWORD(packet.size()));
+        wil::com_ptr<IMFMediaBuffer> buffer;
+        BYTE* bytes = nullptr;
+        require(sample->GetBufferByIndex(0, &buffer), ErrorCode::DecodeFailed, "no buffer");
+        require(buffer->Lock(&bytes, nullptr, nullptr), ErrorCode::DecodeFailed, "no buffer");
+        std::memcpy(bytes, packet.data(), packet.size());
+        buffer->Unlock();
+        buffer->SetCurrentLength(DWORD(packet.size()));
+        require(transform_->ProcessInput(0, sample.get(), 0), ErrorCode::DecodeFailed, "damaged AAC");
+        collect(out);
+    }
+
+    void drain(std::vector<float>& out) {
+        require(transform_->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0), ErrorCode::DecodeFailed, "cannot drain");
+        collect(out);
+    }
+
+    void flush() { require(transform_->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0), ErrorCode::SeekFailed, "cannot flush"); }
+
+private:
+    void chooseOutput() {
+        for (DWORD index = 0;; index++) {
+            wil::com_ptr<IMFMediaType> type;
+            require(transform_->GetOutputAvailableType(0, index, &type), ErrorCode::UnsupportedStream, "no float output");
+            GUID kind{};
+            UINT32 channels = 0;
+            UINT32 rate = 0;
+            type->GetGUID(MF_MT_SUBTYPE, &kind);
+            type->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels);
+            type->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate);
+            if (kind != MFAudioFormat_Float || channels != stream_.channels || rate != stream_.sample_rate) continue;
+            require(transform_->SetOutputType(0, type.get(), 0), ErrorCode::UnsupportedStream, "no float output");
+            type->GetUINT32(MF_MT_AUDIO_CHANNEL_MASK, &channelMask_);
+            break;
+        }
+        MFT_OUTPUT_STREAM_INFO info{};
+        require(transform_->GetOutputStreamInfo(0, &info), ErrorCode::UnsupportedStream, "no output");
+        output_ = MediaFoundation::get().sample(info.cbSize);
+        require(output_->GetBufferByIndex(0, &outputBuffer_), ErrorCode::UnsupportedStream, "no output");
+    }
+
+    void collect(std::vector<float>& out) {
+        for (;;) {
+            outputBuffer_->SetCurrentLength(0);
+            MFT_OUTPUT_DATA_BUFFER data{0, output_.get(), 0, nullptr};
+            DWORD status = 0;
+            const HRESULT result = transform_->ProcessOutput(0, 1, &data, &status);
+            wil::com_ptr<IMFCollection> events;
+            events.attach(data.pEvents);
+            if (result == MF_E_TRANSFORM_NEED_MORE_INPUT) return;
+            require(result, ErrorCode::DecodeFailed, "damaged AAC");
+            BYTE* bytes = nullptr;
+            DWORD size = 0;
+            require(outputBuffer_->Lock(&bytes, nullptr, &size), ErrorCode::DecodeFailed, "no output");
+            const size_t had = out.size();
+            out.resize(had + size / sizeof(float));
+            std::memcpy(out.data() + had, bytes, (out.size() - had) * sizeof(float));
+            outputBuffer_->Unlock();
+        }
+    }
+
+    CodecPacketsInfo stream_;
+    wil::com_ptr<IMFTransform> transform_;
+    wil::com_ptr<IMFSample> output_;
+    wil::com_ptr<IMFMediaBuffer> outputBuffer_;
+    UINT32 channelMask_ = 0;
+};
+
+struct ClosePackets {
+    void operator()(CodecPackets* packets) const { codec_packets_close(packets); }
+};
+
+class SystemAac final : public IDecoder {
+public:
+    SystemAac(const std::filesystem::path& path, uint32_t lossyBits)
+        : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading), stream_(openPackets(path)), transform_(stream_) {
+        info_.sampleRate = stream_.sample_rate;
+        info_.channels = stream_.channels;
+        info_.bitsPerSample = lossyBits;
+        info_.totalFrames = stream_.total_frames == UINT64_MAX ? 0 : stream_.total_frames;
+        if (info_.channels > 2) info_.channelMask = transform_.channelMask();
+    }
+
+    const SourceInfo& info() const override { return info_; }
+    uint64_t estimatedFrames() const override { return info_.totalFrames ? info_.totalFrames : stream_.estimated_frames; }
+
+    size_t read(int32_t* dst, size_t frames) override {
+        floats_.resize(frames * info_.channels);
+        const size_t got = readFloat(floats_.data(), frames);
+        for (size_t i = 0, n = got * info_.channels; i < n; i++) dst[i] = quantize(floats_[i], info_.bitsPerSample);
+        return got;
+    }
+
+    bool readsFloat() const override { return true; }
+    size_t readFloat(float* dst, size_t frames) override {
+        const size_t wanted = info_.totalFrames ? size_t(std::min<uint64_t>(frames, info_.totalFrames - position_)) : frames;
+        size_t done = 0;
+        while (done < wanted && (ready() || decodeNext())) {
+            const size_t taken = std::min(wanted - done, ready());
+            std::copy_n(decoded_.data() + given_ * info_.channels, taken * info_.channels, dst + done * info_.channels);
+            given_ += taken;
+            done += taken;
+        }
+        position_ += done;
+        if (!done && frames && !info_.totalFrames) info_.totalFrames = position_;
+        return done;
+    }
+
+    void seek(uint64_t frame) override {
+        if (info_.totalFrames && frame >= info_.totalFrames) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
+        const uint64_t packet = frame / kPacketFrames;
+        const uint64_t first = packet - std::min<uint64_t>(packet, kWarmUpPackets);
+        if (packet > UINT32_MAX) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
+        transform_.flush();
+        decoded_.clear();
+        given_ = 0;
+        ended_ = false;
+        next_ = uint32_t(first);
+        for (uint64_t left = frame - first * kPacketFrames;;) {
+            const size_t passed = size_t(std::min<uint64_t>(left, ready()));
+            given_ += passed;
+            left -= passed;
+            if (!left && ready()) break;
+            if (!decodeNext()) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
+        }
+        position_ = frame;
+    }
+
+private:
+    CodecPacketsInfo openPackets(const std::filesystem::path& path) {
+        const CodecSource source = codecSource(file_, path);
+        CodecPacketsInfo found{};
+        found.struct_size = sizeof found;
+        CodecPackets* packets = nullptr;
+        const char* why = "";
+        const int32_t code = codec_packets_open(&source, &packets, &found, &why);
+        packets_.reset(packets);
+        checkCodec(code, why);
+        return found;
+    }
+
+    size_t ready() const { return decoded_.size() / info_.channels - given_; }
+
+    bool decodeNext() {
+        if (ended_) return false;
+        decoded_.clear();
+        given_ = 0;
+        size_t size = 0;
+        const char* why = "";
+        checkCodec(codec_packets_read(packets_.get(), next_, packet_.data(), packet_.size(), &size, &why), why);
+        if (size) {
+            transform_.decode({packet_.data(), size}, decoded_);
+            next_++;
+        } else {
+            transform_.drain(decoded_);
+            ended_ = true;
+        }
+        return true;
+    }
+
+    platform::FileHandle file_;
+    std::unique_ptr<CodecPackets, ClosePackets> packets_;
+    CodecPacketsInfo stream_;
+    AacTransform transform_;
+    SourceInfo info_;
+    std::array<uint8_t, kLargestPacket> packet_{};
+    std::vector<float> decoded_;
+    std::vector<float> floats_;
+    size_t given_ = 0;
+    uint64_t position_ = 0;
+    uint32_t next_ = 0;
+    bool ended_ = false;
+};
+
+} // namespace
+
+std::unique_ptr<IDecoder> openSystemAac(const std::filesystem::path& path, uint32_t lossyBits) {
+    return std::make_unique<SystemAac>(path, lossyBits);
+}
+
+} // namespace camel::audio

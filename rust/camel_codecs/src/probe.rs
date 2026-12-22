@@ -30,7 +30,8 @@ fn unsupported<T>(why: impl Into<String>) -> Result<T> {
 
 /// `None` for a file no rule here knows.
 pub fn probe(source: Box<dyn Source>) -> Result<Option<Format>> {
-    let mut file = File(Input::new(source));
+    let mut input = Input::new(source);
+    let mut file = File(&mut input);
     let Some(head) = file.at::<12>(0)? else {
         return unsupported("file is too short to identify");
     };
@@ -81,9 +82,9 @@ fn part<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
     out
 }
 
-struct File(Input);
+struct File<'a>(&'a mut Input);
 
-impl File {
+impl File<'_> {
     /// The bytes at `offset`, `None` when the file ends before them.
     fn at<const N: usize>(&mut self, offset: u64) -> Result<Option<[u8; N]>> {
         let mut out = [0; N];
@@ -244,13 +245,13 @@ fn mpeg_frame_length(header: &[u8; 4]) -> Option<usize> {
 }
 
 fn mp4_format(file: &mut File) -> Result<Format> {
-    let Some(movie) = mp4::movie(&mut file.0)? else {
+    let Some(movie) = mp4::movie(file.0)? else {
         return unsupported("MP4 file has no movie box");
     };
-    let Some((_, media)) = mp4::sound_track(&mut file.0, movie)? else {
+    let Some((_, media)) = mp4::sound_track(file.0, movie)? else {
         return unsupported("MP4 file has no audio track");
     };
-    let Some((codec, children)) = mp4::sound_entry(&mut file.0, media)? else {
+    let Some((codec, children)) = mp4::sound_entry(file.0, media)? else {
         return unsupported("MP4 audio track has no valid sample description");
     };
     match &codec {
@@ -263,22 +264,32 @@ fn mp4_format(file: &mut File) -> Result<Format> {
             ))
         }
     }
-    let esds = match mp4::find_box(&mut file.0, children, b"esds")? {
-        None => mp4::find_path(&mut file.0, children, &[b"wave", b"esds"])?,
+    aac_config(file, children).map(|_| Format::Aac)
+}
+
+/// The AudioSpecificConfig of an mp4a sample description, whose boxes `children` holds.
+pub fn sound_config(input: &mut Input, children: Span) -> Result<Vec<u8>> {
+    aac_config(&mut File(input), children)
+}
+
+fn aac_config(file: &mut File, children: Span) -> Result<Vec<u8>> {
+    let esds = match mp4::find_box(file.0, children, b"esds")? {
+        None => mp4::find_path(file.0, children, &[b"wave", b"esds"])?,
         found => found,
     };
     match esds {
-        Some(esds) => esds_format(file, esds),
+        Some(esds) => esds_config(file, esds),
         None => unsupported("MP4 audio track has no codec configuration"),
     }
 }
 
 /// The esds box names the codec inside an mp4a sample entry: only AAC-LC is played. MPEG audio is refused, as the MP3
 /// decoder reads MPEG audio streams only.
-fn esds_format(file: &mut File, esds: Span) -> Result<Format> {
+fn esds_config(file: &mut File, esds: Span) -> Result<Vec<u8>> {
     const NO_STREAM: &str = "MP4 audio has no valid ES descriptor";
     const NO_DECODER: &str = "MP4 audio has no decoder configuration";
     const NO_CONFIG: &str = "AAC has no audio specific config";
+    const MOST_CONFIG: u64 = 64;
     let Some((mut at, _)) = descriptor(file, esds.start + 4, esds.end, 0x03)? else {
         return unsupported(NO_STREAM);
     };
@@ -312,12 +323,13 @@ fn esds_format(file: &mut File, esds: Span) -> Result<Format> {
     let Some((at, length @ 1..)) = descriptor(file, at + 13, esds.end, 0x05)? else {
         return unsupported(NO_CONFIG);
     };
-    let mut config = [0; 2];
-    if !file.fill(at, &mut config[..length.min(2) as usize])? {
+    let mut config = vec![0; length.min(MOST_CONFIG) as usize];
+    if !file.fill(at, &mut config)? {
         return unsupported(NO_CONFIG);
     }
+    let second = config.get(1).copied().unwrap_or(0);
     let kind = match config[0] >> 3 {
-        31 => 32 + ((config[0] & 7) << 3 | config[1] >> 5),
+        31 => 32 + ((config[0] & 7) << 3 | second >> 5),
         kind => kind,
     };
     if kind != 2 {
@@ -325,7 +337,7 @@ fn esds_format(file: &mut File, esds: Span) -> Result<Format> {
             "AAC audio object type {kind} is not supported (AAC-LC only)"
         ));
     }
-    Ok(Format::Aac)
+    Ok(config)
 }
 
 /// An MPEG-4 descriptor of kind `tag` at `at`: where its payload starts, and its length, up to four bytes of 7 bits.
