@@ -78,6 +78,7 @@ final class Alerts {
     var error: Bar?
     var receiver: Bar?
     var skipped: Bar?
+    var damaged: Bar?
 
     @ObservationIgnored private var zone = ""
     @ObservationIgnored private var revision: UInt64 = 0
@@ -86,6 +87,7 @@ final class Alerts {
     @ObservationIgnored private var left: UInt64 = 0
     @ObservationIgnored private var skips: UInt64?
     @ObservationIgnored private var asking = ""
+    @ObservationIgnored private var damage: (path: String, count: Int) = ("", 0)
 
     /// A receiver waits while it opens for the command just sent, so this is heard before that command is done.
     func hear(_ playback: Server.PlaybackSnapshot, _ words: Words) {
@@ -133,6 +135,12 @@ final class Alerts {
             skipped = Bar(title: words("Playback_Skipped", String(skip.title)), message: words.error(skip.code))
         }
         skips = serial
+        let path = String(playback.pathUtf8), at = playback.damage.map { clock(Int64(playback.seconds($0) * 1000)) }
+        if path != damage.path || at.count != damage.count {
+            damage = (path, at.count)
+            damaged = at.isEmpty ? nil : Bar(title: words("Playback_Damaged", fileTitle(path)),
+                                             message: words("Playback_DamagedAt", at.prefix(5).joined(separator: ", ")))
+        }
     }
 
     private func ask(_ words: Words) -> Bar {

@@ -339,6 +339,7 @@ json toJson(const PlaybackSnapshot& p) {
             {"output", optionalJson(p.output)},
             {"plan", optionalJson(p.plan)},
             {"md5", p.md5 ? json(nameOf(*p.md5, kMd5States)) : json(nullptr)},
+            {"damage", p.damage},
             {"backend", backendId(p.backend)},
             {"decoder", decoderId(p.decoder)},
             {"activeBackend", p.activeBackend ? json(backendId(*p.activeBackend)) : json(nullptr)},
@@ -374,6 +375,11 @@ PlaybackSnapshot playbackFrom(const json& j) {
     p.output = optional<DeviceFormat>(j, "output", deviceFormatFrom);
     p.plan = optional<OutputPlan>(j, "plan", planFrom);
     p.md5 = optional<Md5State>(j, "md5", [](const json& v) { return enumFrom(v, kMd5States, "MD5 state"); });
+    if (j.contains("damage"))
+        for (const auto& at : array(j, "damage")) {
+            if (!at.is_number_unsigned()) invalid("damage is not a list of unsigned integers");
+            p.damage.push_back(at.get<uint64_t>());
+        }
     p.backend = backendFrom(field(j, "backend"));
     p.decoder = decoderFrom(field(j, "decoder"));
     p.activeBackend = optional<Backend>(j, "activeBackend", backendFrom);

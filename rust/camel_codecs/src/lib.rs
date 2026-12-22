@@ -99,8 +99,8 @@ pub trait Stream: Send {
     fn seek(&mut self, frame: u64) -> Result<()>;
 
     /// The first frame of each stretch of damaged audio given as silence so far, rising.
-    fn damage(&self) -> &[u64] {
-        &[]
+    fn damage(&self) -> Vec<u64> {
+        Vec::new()
     }
 }
 

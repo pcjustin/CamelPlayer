@@ -244,6 +244,14 @@ impl Packets {
             .map_or(0, |run| run.3)
     }
 
+    pub fn first_of(&self, packet: u32) -> u64 {
+        self.frame_runs()
+            .find(|run| packet - run.0 < run.2)
+            .map_or(0, |run| {
+                run.1 + u64::from(packet - run.0) * u64::from(run.3)
+            })
+    }
+
     /// The packet with a frame that the track has, and its first frame.
     pub fn packet_of(&self, frame: u64) -> (u32, u64) {
         self.frame_runs()

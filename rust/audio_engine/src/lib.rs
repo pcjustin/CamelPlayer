@@ -865,12 +865,13 @@ fn sample_words(bytes: &[u8], sample_bytes: usize, words: &mut Vec<i32>) {
 
 // What queries report about the source. Decoder I/O holds `source` for its whole duration, so queries read this
 // copy, which every source change refreshes while still holding `source`.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct SourceView {
     info: CamelSourceInfoV1,
     decoded_position: u64,
     integrity_status: u32,
     has_reference_md5: bool,
+    damage: Vec<u64>,
 }
 
 impl SourceView {
@@ -880,6 +881,7 @@ impl SourceView {
             decoded_position: source.position(),
             integrity_status: source.integrity_status(),
             has_reference_md5: source.has_reference_md5(),
+            damage: source.damage.clone(),
         }
     }
 }
@@ -898,7 +900,7 @@ impl CamelEngine {
     }
 
     fn view(&self) -> Option<SourceView> {
-        *self.source_view.lock().unwrap()
+        self.source_view.lock().unwrap().clone()
     }
 
     // Caller holds `source`; render must be drained. The source's converter starts a new segment at the next prefill.
@@ -2438,7 +2440,7 @@ pub unsafe extern "C" fn camel_engine_get_timeline_v1(
         timeline.playback_state = engine.playback_state.load(Ordering::Acquire) as u32;
         timeline.reserved = 0;
         timeline.command = command;
-        timeline.decoded_position_frames = source.map_or(0, |s| s.decoded_position);
+        timeline.decoded_position_frames = source.as_ref().map_or(0, |s| s.decoded_position);
         timeline.submitted_position_frames = engine.submitted_position.load(Ordering::Acquire);
         timeline.audible_position_frames = engine.audible_position.load(Ordering::Acquire);
         timeline.total_frames = engine.heard_view().map_or(0, |s| s.info.total_frames);
@@ -2516,6 +2518,40 @@ pub unsafe extern "C" fn camel_engine_get_flac_integrity_v1(
         integrity.has_reference_md5 = u32::from(source.has_reference_md5);
         integrity.total_frames = source.info.total_frames;
         integrity.position_frames = source.decoded_position;
+        ENGINE_OK
+    })) {
+        Ok(status) => status,
+        Err(_) => ENGINE_E_PANIC,
+    }
+}
+
+/// # Safety
+/// `engine` must reference a live handle, `count` a writable place, and `out` `capacity` of them, or be null with none.
+///
+/// Where the track heard gave silence for damage: the first frame of each stretch, rising. `count` gets how many there
+/// are, of which the first `capacity` go to `out`.
+#[no_mangle]
+pub unsafe extern "C" fn camel_engine_get_damage_v1(
+    engine: *mut CamelEngine,
+    out: *mut u64,
+    capacity: u64,
+    count: *mut u64,
+) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        if engine.is_null() || count.is_null() || (out.is_null() && capacity > 0) {
+            return ENGINE_E_INVALID_ARGUMENT;
+        }
+        let damage = (*engine)
+            .heard_view()
+            .map(|view| view.damage)
+            .unwrap_or_default();
+        *count = damage.len() as u64;
+        let given = damage
+            .len()
+            .min(usize::try_from(capacity).unwrap_or(usize::MAX));
+        if given > 0 {
+            std::slice::from_raw_parts_mut(out, given).copy_from_slice(&damage[..given]);
+        }
         ENGINE_OK
     })) {
         Ok(status) => status,
@@ -3494,6 +3530,7 @@ mod tests {
             seek: Some(mock_seek),
             close: Some(mock_close),
             length: None,
+            damage: None,
         }
     }
 
@@ -3507,6 +3544,7 @@ mod tests {
             seek: Some(mock_seek),
             close: Some(mock_close),
             length: None,
+            damage: None,
         }
     }
 
@@ -3520,6 +3558,7 @@ mod tests {
             seek: Some(blocking_seek),
             close: Some(blocking_close),
             length: None,
+            damage: None,
         }
     }
 
@@ -3533,6 +3572,7 @@ mod tests {
             seek: Some(mock_seek),
             close: Some(mock_close),
             length: None,
+            damage: None,
         }
     }
 
@@ -4160,6 +4200,7 @@ mod tests {
             seek: Some(tone_seek),
             close: Some(tone_close),
             length: None,
+            damage: None,
         }
     }
 
@@ -5530,7 +5571,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<CamelCommandStampV1>(), 32);
         assert_eq!(std::mem::size_of::<CamelTrackSourceV1>(), 64);
         assert_eq!(std::mem::size_of::<CamelSourceInfoV1>(), 56);
-        assert_eq!(std::mem::size_of::<CamelDecoderHostV1>(), 56);
+        assert_eq!(std::mem::size_of::<CamelDecoderHostV1>(), 64);
         assert_eq!(std::mem::size_of::<CamelRenderRequestV1>(), 32);
         assert_eq!(std::mem::size_of::<CamelRenderResultV1>(), 32);
         assert_eq!(std::mem::size_of::<CamelEngineStateV1>(), 152);
@@ -6645,6 +6686,7 @@ mod tests {
             seek: Some(dsd_seek),
             close: Some(dsd_close),
             length: None,
+            damage: None,
         };
         let path = b"mock.dsf";
         let source = CamelTrackSourceV1 {

@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "Common/AudioTypes.h"
 #include "Engine/decode/IDecoder.h"
@@ -34,6 +35,7 @@ struct EngineSnapshot {
     std::optional<DeviceFormat> output; // set while a stream is open
     std::optional<OutputPlan> plan;     // how the source reaches `output`, and what that means for the indicator
     std::optional<Md5State> md5;        // FLAC only; kept after the track ends until another file starts
+    std::vector<uint64_t> damage;       // where the file gave silence for damage, in source frames; kept as md5 is
     Backend backend = Backend::Wasapi;
     DecoderKind decoder = DecoderKind::Sndfile; // for the current file; FLAC's choice before a file is known
     OutputStatus outputStatus;

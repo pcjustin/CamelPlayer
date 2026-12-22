@@ -458,6 +458,7 @@ public:
             snap_.file = file_;
             snap_.source = source;
             snap_.md5.reset();
+            snap_.damage.clear();
             snap_.total = total;
             snap_.format = format_;
             snap_.decoder = displayedDecoder(settings_);
@@ -883,6 +884,7 @@ private:
             reportAudible();
             refreshNextSlot();
             refreshMd5();
+            refreshDamage();
             refreshTotal();
             followLoad();
             checkBuffering();
@@ -907,6 +909,16 @@ private:
             std::lock_guard lock(snapMutex_);
             if (snap_.md5 == md5) return;
             snap_.md5 = md5;
+        }
+        publish();
+    }
+
+    void refreshDamage() {
+        auto damage = rust_->damage();
+        {
+            std::lock_guard lock(snapMutex_);
+            if (snap_.damage == damage) return;
+            snap_.damage = std::move(damage);
         }
         publish();
     }
@@ -1346,6 +1358,7 @@ private:
             snap_.file = file_;
             snap_.source.reset();
             snap_.md5.reset();
+            snap_.damage.clear();
             snap_.total = 0;
             snap_.outputStatus = {};
         }
@@ -1772,6 +1785,7 @@ private:
         snap_.plan = plan_;
         snap_.source = source;
         snap_.md5.reset();
+        snap_.damage.clear();
         snap_.total = next.shown;
     }
 

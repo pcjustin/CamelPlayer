@@ -19,6 +19,7 @@ struct PlaybackBar: View {
             line(model.alerts.error) { model.alerts.error = nil }
             line(model.alerts.receiver) { model.alerts.receiver = nil }
             line(model.alerts.skipped) { model.alerts.skipped = nil }
+            line(model.alerts.damaged) { model.alerts.damaged = nil }
             VStack(spacing: 4) {
                 Timeline(model: model)
                 HStack(spacing: 8) {

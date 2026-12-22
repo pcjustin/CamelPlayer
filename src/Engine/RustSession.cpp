@@ -258,6 +258,15 @@ Md5State RustSession::md5State() const noexcept {
     }
 }
 
+std::vector<uint64_t> RustSession::damage() const {
+    uint64_t count = 0;
+    if (camel_engine_get_damage_v1(engine_, nullptr, 0, &count) != CAMEL_ENGINE_OK || !count) return {};
+    std::vector<uint64_t> damage(size_t(std::min<uint64_t>(count, 1 << 16)));
+    if (camel_engine_get_damage_v1(engine_, damage.data(), damage.size(), &count) != CAMEL_ENGINE_OK) return {};
+    damage.resize(size_t(std::min<uint64_t>(count, damage.size())));
+    return damage;
+}
+
 uint64_t RustSession::totalFrames() const noexcept {
     CamelEngineStateV1 state{sizeof(CamelEngineStateV1), CAMEL_ENGINE_ABI_VERSION};
     return camel_engine_get_state_v1(engine_, &state) == CAMEL_ENGINE_OK ? state.total_frames : 0;
