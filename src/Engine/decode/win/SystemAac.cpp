@@ -14,7 +14,10 @@
 #include <array>
 #include <cstring>
 #include <memory>
+#include <optional>
+#include <set>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "Engine/decode/CodecSource.h"
@@ -26,6 +29,7 @@ namespace {
 
 constexpr uint32_t kPacketFrames = 1024;
 constexpr uint32_t kWarmUpPackets = 2;
+constexpr uint32_t kOpeningPackets = 64;
 constexpr size_t kLargestPacket = 8192;
 
 void require(HRESULT result, ErrorCode kind, const char* what) {
@@ -195,6 +199,21 @@ private:
     UINT32 channelMask_ = 0;
 };
 
+std::optional<AacTransform> transformThatDecodes(const CodecPacketsInfo& stream, std::span<const uint8_t> packet) {
+    try {
+        AacTransform transform(stream, packet);
+        std::vector<float> decoded;
+        transform.decode(packet, decoded);
+        transform.drain(decoded);
+        if (decoded.empty()) return std::nullopt;
+        transform.flush();
+        return transform;
+    } catch (const Error& error) {
+        if (error.code() != ErrorCode::DecodeFailed) throw;
+        return std::nullopt;
+    }
+}
+
 struct ClosePackets {
     void operator()(CodecPackets* packets) const { codec_packets_close(packets); }
 };
@@ -203,7 +222,7 @@ class SystemAac final : public IDecoder {
 public:
     SystemAac(const std::filesystem::path& path, uint32_t lossyBits)
         : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading), stream_(openPackets(path)),
-          transform_(stream_, readPacket(0)) {
+          transform_(openTransform()) {
         info_.sampleRate = transform_.sampleRate();
         info_.channels = transform_.channels();
         info_.bitsPerSample = lossyBits;
@@ -259,6 +278,13 @@ public:
         position_ = frame;
     }
 
+    std::vector<uint64_t> damage() const override {
+        std::vector<uint64_t> starts;
+        for (const uint32_t packet : damaged_)
+            if (!packet || !damaged_.contains(packet - 1)) starts.push_back(uint64_t(packet) * kPacketFrames * rateFactor());
+        return starts;
+    }
+
 private:
     CodecPacketsInfo openPackets(const std::filesystem::path& path) {
         const CodecSource source = codecSource(file_, path);
@@ -275,24 +301,65 @@ private:
     uint32_t rateFactor() const { return transform_.sampleRate() / stream_.sample_rate; }
     size_t ready() const { return decoded_.size() / info_.channels - given_; }
 
-    std::span<const uint8_t> readPacket(uint32_t index) {
+    std::optional<std::span<const uint8_t>> readPacket(uint32_t index) {
         size_t size = 0;
         const char* why = "";
-        checkCodec(codec_packets_read(packets_.get(), index, packet_.data(), packet_.size(), &size, &why), why);
-        return {packet_.data(), size};
+        const int32_t code = codec_packets_read(packets_.get(), index, packet_.data(), packet_.size(), &size, &why);
+        if (code == CODEC_E_CORRUPT && why != std::string_view("the file ends early")) return std::nullopt;
+        checkCodec(code, why);
+        return std::span<const uint8_t>(packet_.data(), size);
+    }
+
+    AacTransform openTransform() {
+        for (uint32_t index = 0; index < kOpeningPackets; index++) {
+            const auto packet = readPacket(index);
+            if (!packet) continue;
+            if (packet->empty()) break;
+            if (auto transform = transformThatDecodes(stream_, *packet)) {
+                opening_.assign(packet->begin(), packet->end());
+                return std::move(*transform);
+            }
+        }
+        throw Error(ErrorCode::DecodeFailed, "Media Foundation: damaged AAC");
+    }
+
+    bool decodes(std::span<const uint8_t> packet) {
+        if (std::ranges::equal(packet, silent_)) return true;
+        if (!checker_) checker_.emplace(stream_, opening_);
+        checked_.clear();
+        try {
+            checker_->decode(packet, checked_);
+            checker_->drain(checked_);
+            checker_->flush();
+        } catch (const Error&) {
+            checker_.reset();
+            return false;
+        }
+        if (std::ranges::any_of(checked_, [](float sample) { return sample != 0.0F; })) return true;
+        if (!transformThatDecodes(stream_, packet)) return false;
+        silent_.assign(packet.begin(), packet.end());
+        return true;
     }
 
     bool decodeNext() {
         if (ended_) return false;
         decoded_.clear();
         given_ = 0;
-        if (const auto packet = readPacket(next_); !packet.empty()) {
-            transform_.decode(packet, decoded_);
-            next_++;
-        } else {
+        const auto packet = readPacket(next_);
+        if (packet && packet->empty()) {
             transform_.drain(decoded_);
             ended_ = true;
+            return true;
         }
+        if (packet && decodes(*packet)) {
+            transform_.decode(*packet, decoded_);
+        } else {
+            transform_.drain(decoded_);
+            transform_.flush();
+            decoded_.resize(decoded_.size() + size_t(kPacketFrames) * rateFactor() * info_.channels);
+            damaged_.insert(next_);
+        }
+        next_++;
         return true;
     }
 
@@ -300,7 +367,12 @@ private:
     std::array<uint8_t, kLargestPacket> packet_{};
     std::unique_ptr<CodecPackets, ClosePackets> packets_;
     CodecPacketsInfo stream_;
+    std::vector<uint8_t> opening_;
     AacTransform transform_;
+    std::optional<AacTransform> checker_;
+    std::vector<float> checked_;
+    std::vector<uint8_t> silent_;
+    std::set<uint32_t> damaged_;
     SourceInfo info_;
     std::vector<float> decoded_;
     std::vector<float> floats_;

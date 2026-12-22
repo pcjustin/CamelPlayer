@@ -767,8 +767,6 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
     m4a.replace(at, size, std::string(size, char(0)));
     const auto damaged = writeFile("undecodable-packet.m4a", m4a);
     constexpr size_t kPacketSamples = size_t(1024) * kChannels;
-    EXPECT_GE(decodeAll(*openDecoder(DecoderKind::Camel, damaged)).size() + kPacketSamples, reference().size());
-#ifdef __APPLE__
     {
         const auto whole = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[0])));
         const auto decoder = openDecoder(DecoderKind::Camel, damaged);
@@ -776,7 +774,7 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
         ASSERT_EQ(played.size(), whole.size()) << "what follows keeps its place";
         const auto starts = decoder->damage();
         ASSERT_EQ(starts.size(), 1u);
-        const auto first = ptrdiff_t(starts[0] * kChannels), packet = ptrdiff_t(1024 * kChannels);
+        const auto first = ptrdiff_t(starts[0] * kChannels), packet = ptrdiff_t(1024) * kChannels;
         EXPECT_TRUE(std::equal(played.begin(), played.begin() + first, whole.begin()));
         EXPECT_TRUE(std::all_of(played.begin() + first, played.begin() + first + packet, [](int32_t s) { return s == 0; }));
         EXPECT_TRUE(std::equal(played.begin() + first + 2 * packet, played.end(), whole.begin() + first + 2 * packet));
@@ -789,7 +787,6 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
         ASSERT_FALSE(unread->damage().empty());
         EXPECT_EQ(unread->damage().front(), starts.front());
     }
-#endif
     for (size_t e = 0; e < be32At(m4a, stts + 8); e++) m4a.replace(stts + 16 + e * 8, 4, be32(1U << 24));
     const auto file = writeFile("undecodable-long-packet.m4a", m4a);
     size_t played = 0;
@@ -798,6 +795,32 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
     } catch (const Error&) { // a refusal is as good
     }
     EXPECT_LE(played, reference().size() + 3 * kPacketSamples);
+}
+
+TEST(LossyDecoderPolicy, ADamagedAacPacketAtEitherEndOrOfAnotherLayoutIsSilence) {
+    for (const char* name : {"aac-22k-mono.m4a", "aac-six.m4a"}) {
+        const auto fixture = testutil::tempDir() / name;
+        testutil::copyFixture(name, fixture);
+        const auto whole = decodeAll(*openDecoder(DecoderKind::Camel, fixture));
+        const auto original = readFile(fixture);
+        const size_t stsz = original.find("stsz"), stco = original.find("stco");
+        ASSERT_NE(stsz, std::string::npos);
+        ASSERT_NE(stco, std::string::npos);
+        const size_t packets = be32At(original, stsz + 12);
+        for (const size_t damaged : {size_t(0), size_t(5), packets - 1}) {
+            for (const char fill : {'\0', 'U', '\xFF'}) {
+                auto m4a = original;
+                size_t at = be32At(m4a, stco + 12);
+                for (size_t s = 0; s < damaged; s++) at += be32At(m4a, stsz + 16 + s * 4);
+                const size_t size = be32At(m4a, stsz + 16 + damaged * 4);
+                m4a.replace(at, size, std::string(size, fill));
+                SCOPED_TRACE(std::string(name) + " packet " + std::to_string(damaged) + " of " + std::to_string(int(fill)));
+                const auto decoder = openDecoder(DecoderKind::Camel, writeFile("damaged-end.m4a", m4a));
+                EXPECT_EQ(decodeAll(*decoder).size(), whole.size());
+                EXPECT_EQ(decoder->damage().size(), 1u);
+            }
+        }
+    }
 }
 
 // Some taggers store the iTunes genre as one byte of text; a decoder that read it as a number refused the whole file.
