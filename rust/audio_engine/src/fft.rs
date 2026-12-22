@@ -110,8 +110,7 @@ impl ComplexFft {
 
     fn forward(&self, data: &mut [Complex]) {
         let n = self.n;
-        for i in 0..n {
-            let j = self.reversed[i];
+        for (i, &j) in self.reversed.iter().enumerate() {
             if i < j {
                 data.swap(i, j);
             }

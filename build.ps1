@@ -59,6 +59,8 @@ if ($LASTEXITCODE) { throw "the app did not build ($LASTEXITCODE), see $log" }
 & (Join-Path $root 'msbuild\compile-commands.ps1') -MSBuild $msbuild -Configuration $Configuration
 
 if ($Test) {
+    cargo clippy --locked --manifest-path (Join-Path $root 'rust\Cargo.toml') --workspace --all-targets '--' -D warnings
+    if ($LASTEXITCODE) { throw "Clippy failed ($LASTEXITCODE)" }
     cargo test --locked --manifest-path (Join-Path $root 'rust\Cargo.toml') --workspace
     if ($LASTEXITCODE) { throw "Rust tests failed ($LASTEXITCODE)" }
     & (Join-Path $root "build\$Configuration\tests\tests.exe") --gtest_brief=1

@@ -7,12 +7,15 @@
 #include <windows.h>
 #endif
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <random>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "Common/AudioFormat.h"
@@ -47,10 +50,21 @@ inline constexpr int kSlowdown = 1;
 inline constexpr int kPairingSlowdown = 1;
 #endif
 
-// build\testtmp (next to build\<Configuration>\tests\tests.exe); avoids %TEMP%, which Storage Sense may wipe.
+// build\testtmp (next to build\<Configuration>\tests\tests.exe); avoids %TEMP%, which Storage Sense may wipe. A GoogleTest
+// shard has a folder of its own in it, as many tests use fixed names.
 inline std::filesystem::path tempDir() {
+    static const std::string shard = [] {
+#if defined(_WIN32)
+        char index[16]{};
+        GetEnvironmentVariableA("GTEST_SHARD_INDEX", index, DWORD(sizeof index));
+#else
+        const char* set = std::getenv("GTEST_SHARD_INDEX");
+        const std::string_view index = set ? set : "";
+#endif
+        return std::string_view(index).empty() ? std::string() : "shard-" + std::string(index);
+    }();
     const auto exe = camel::platform::programPath();
-    auto dir = exe.parent_path().parent_path().parent_path() / L"testtmp";
+    auto dir = exe.parent_path().parent_path().parent_path() / L"testtmp" / shard;
     std::filesystem::create_directories(dir);
     return dir;
 }
