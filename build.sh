@@ -2,7 +2,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# The Mac's build.cmd: build.sh [-Configuration Release|Debug] [-Test] [-NoPackage] [-Asan] [-Ubsan] [-Sanitizers]
+# The Mac's build.cmd: build.sh [-Configuration Release|Debug] [-Test] [-NoPackage] [-Asan] [-Ubsan] [-Fuzz] [-Sanitizers]
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 configuration=Release test=0 package=1 sanitizers=
@@ -13,7 +13,8 @@ while [ $# -gt 0 ]; do
     -NoPackage) package=0 ;;
     -Asan) sanitizers=asan ;;
     -Ubsan) sanitizers=ubsan ;;
-    -Sanitizers) sanitizers="asan ubsan tsan" ;;
+    -Fuzz) sanitizers=fuzz ;;
+    -Sanitizers) sanitizers="asan ubsan tsan fuzz" ;;
     *) echo "unknown switch $1" >&2; exit 2 ;;
     esac
     shift
@@ -43,8 +44,42 @@ suite() {
     bridge_tests "$1" "${1#macos-}"
 }
 
+# The targets of msbuild/sanitizers.ps1, ten minutes each, four at once. Apple's clang has no libFuzzer; Homebrew's has.
+fuzz() {
+    cmake --preset macos-fuzz
+    cmake --build build/obj/macos-fuzz --target network zip
+    for crate in camel_codecs dts_core; do
+        (cd "rust/$crate" && cargo +nightly-aarch64-apple-darwin fuzz build --target-dir ../../build/cargo-fuzz)
+    done
+    mkdir -p build/logs
+    xargs -P 4 -n 3 sh -c '
+        name=$(basename "$1") log=build/logs/fuzz-$(basename "$1").log
+        mkdir -p "build/fuzz/$name"
+        "$1" "build/fuzz/$name" "$2" -max_total_time=600 -timeout=10 -rss_limit_mb=2048 "-max_len=$3" \
+            "-artifact_prefix=build/fuzz/$name-" >"$log" 2>&1 || { echo "fuzzing $name failed, see $log" >&2; exit 1; }
+        echo "$name: $(grep "^Done" "$log")"' sh <<END
+$1/probe tests/fixtures 131072
+$1/flac rust/camel_codecs/fuzz/seeds/flac 65536
+$1/pcm rust/camel_codecs/fuzz/seeds/pcm 4096
+$1/dsd rust/camel_codecs/fuzz/seeds/dsd 16384
+$1/alac rust/camel_codecs/fuzz/seeds/alac 16384
+$1/aac rust/camel_codecs/fuzz/seeds/aac 16384
+$1/adpcm rust/camel_codecs/fuzz/seeds/adpcm 4096
+$1/dts rust/camel_codecs/fuzz/seeds/dts 16384
+$1/mp3 rust/camel_codecs/fuzz/seeds/mp3 16384
+$1/frames tests/fixtures 65536
+build/macos-fuzz/fuzz/network src/Tools/fuzz/seeds/network 131072
+build/macos-fuzz/fuzz/zip src/Tools/fuzz/seeds/zip 131072
+END
+}
+
 if [ -n "$sanitizers" ]; then
-    for sanitizer in $sanitizers; do suite "macos-$sanitizer"; done
+    for sanitizer in $sanitizers; do
+        case $sanitizer in
+        fuzz) fuzz build/cargo-fuzz/aarch64-apple-darwin/release ;;
+        *) suite "macos-$sanitizer" ;;
+        esac
+    done
     exit
 fi
 

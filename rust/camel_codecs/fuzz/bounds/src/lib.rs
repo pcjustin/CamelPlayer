@@ -6,6 +6,7 @@
 //! `.SCOV$CM` and `.SCOVP$M`, where the counters and their table go, between them. LLVM takes each start 8 bytes on. A
 //! crate of its own, with no function to instrument: in a module that gets coverage, LLVM would add symbols of these
 //! names and rename the ones below.
+#![cfg(windows)]
 
 #[used]
 #[unsafe(export_name = "__start___sancov_cntrs")]
