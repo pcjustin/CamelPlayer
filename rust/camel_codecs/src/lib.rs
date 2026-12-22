@@ -97,6 +97,11 @@ pub trait Stream: Send {
 
     /// The next read starts exactly at `frame`, with the samples a decode from the start has there.
     fn seek(&mut self, frame: u64) -> Result<()>;
+
+    /// The first frame of each stretch of damaged audio given as silence so far, rising.
+    fn damage(&self) -> &[u64] {
+        &[]
+    }
 }
 
 /// Opens a file whose format is known.

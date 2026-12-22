@@ -391,6 +391,9 @@ pub struct Flac {
     next: u64,
     /// What of that frame lies before the target of a seek.
     skip: usize,
+    damage: Vec<u64>,
+    /// Where the last stretch of silence given for damage ends.
+    damaged_to: Option<u64>,
 }
 
 impl Flac {
@@ -448,6 +451,8 @@ impl Flac {
             },
             next: 0,
             skip: 0,
+            damage: Vec::new(),
+            damaged_to: None,
             input,
             info,
         };
@@ -487,20 +492,24 @@ impl Flac {
         }
         let from = self.input.position();
         let end = self.input.size().min(from + RESYNC);
-        let mut later = false;
+        let mut later = None;
         while let Some(header) = self.search(end)? {
             let start = self.start(&header);
             if wanted.is_none_or(|wanted| start == wanted) {
                 return Ok(Some(header));
             }
-            later |= wanted.is_some_and(|wanted| start > wanted);
+            if wanted.is_some_and(|wanted| start > wanted) {
+                later = later.or(Some((self.input.position(), header)));
+            }
             self.input.consume(1);
         }
-        self.input.seek(from);
-        match later {
-            true => Err(Error::Corrupt(c"a frame is missing")),
-            false => Ok(None),
+        // The frames before it are missing.
+        if let Some((at, header)) = later {
+            self.input.seek(at);
+            return Ok(Some(header));
         }
+        self.input.seek(from);
+        Ok(None)
     }
 
     /// Moves to the next header that fits the stream, at most to `end`.
@@ -537,6 +546,12 @@ impl Flac {
         let Some(header) = self.next_header(Some(self.next))? else {
             return Ok(false);
         };
+        let start = self.start(&header);
+        if start > self.next {
+            let missing = (start - self.next).min(self.fixed_block.max(4096));
+            self.silence(missing as usize);
+            return Ok(true);
+        }
         // What plain samples take, which encoders fall back to. A frame may still be longer.
         let depth = self.info.bits_per_sample as usize + 1;
         let plain = LONGEST_HEADER + header.channels * (header.block * depth / 8 + 128);
@@ -559,9 +574,34 @@ impl Flac {
                 {
                     wanted = bytes.len() * 2;
                 }
+                // Past its sync, so that the next frame is looked for.
+                Err(error @ Error::Corrupt(_)) if left > bytes.len() as u64 || error != ENDS_EARLY => {
+                    self.input.consume(1);
+                    self.silence(header.block);
+                    return Ok(true);
+                }
                 Err(error) => return Err(error),
             }
         }
+    }
+
+    /// Gives `frames` of silence in place of damaged or missing ones.
+    fn silence(&mut self, frames: usize) {
+        if self.damaged_to != Some(self.next) {
+            if let Err(at) = self.damage.binary_search(&self.next) {
+                self.damage.insert(at, self.next); // once, though a seek plays it again
+            }
+        }
+        let block = &mut self.block;
+        block.stride = HISTORY + frames;
+        block.samples.clear();
+        block.samples.resize(block.stride * self.shape.channels, 0);
+        block.stereo = Stereo::Independent;
+        block.length = frames;
+        block.played = self.skip.min(frames);
+        self.skip = 0;
+        self.next += frames as u64;
+        self.damaged_to = Some(self.next);
     }
 
     fn position(&self) -> u64 {
@@ -761,6 +801,10 @@ impl Stream for Flac {
         self.next = place.sample;
         self.skip = (frame - place.sample) as usize;
         Ok(())
+    }
+
+    fn damage(&self) -> &[u64] {
+        &self.damage
     }
 }
 
