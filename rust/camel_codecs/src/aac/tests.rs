@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::mp4::tests::Bytes;
+use crate::mp4::tests::{boxed, Bytes};
 
 const MOVIE: &[u8] = include_bytes!("../../../../tests/fixtures/aac.m4a");
 const ADTS: &[u8] = include_bytes!("../../../../tests/fixtures/aac.aac");
@@ -102,4 +102,133 @@ fn a_configuration_tells_rate_and_channels() {
     assert!(read_config(&[0x12, 0x14]).is_err());
     assert!(read_config(&[0x16, 0x90]).is_err());
     assert!(read_config(&[]).is_err());
+}
+
+fn words(values: &[u32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_be_bytes())
+        .collect()
+}
+
+enum Placed {
+    FromFragment,
+    InTheFile,
+    BehindTheLast,
+}
+
+fn fragmented(packets: &[Vec<u8>], placed: &Placed, usual_size: bool) -> Vec<u8> {
+    let movie_start = MOVIE.windows(4).position(|name| name == b"esds").unwrap() - 4;
+    let size = u32::from_be_bytes(MOVIE[movie_start..][..4].try_into().unwrap()) as usize;
+    let esds = &MOVIE[movie_start..][..size];
+    let entry = [&[0; 7], &[1][..], &[0; 20], esds].concat();
+    let description = [words(&[0, 1]), boxed(b"mp4a", &entry)].concat();
+    let empty = |kind| boxed(kind, &words(&[0, 0]));
+    let table = [
+        boxed(b"stsd", &description),
+        empty(b"stts"),
+        empty(b"stsc"),
+        boxed(b"stsz", &words(&[0, 0, 0])),
+        empty(b"stco"),
+    ]
+    .concat();
+    let media = [
+        boxed(b"mdhd", &words(&[0, 0, 0, 44_100, 0, 0])),
+        boxed(b"hdlr", &[&[0; 8], &b"soun"[..], &[0; 13]].concat()),
+        boxed(b"minf", &boxed(b"stbl", &table)),
+    ]
+    .concat();
+    let track = [
+        boxed(b"tkhd", &words(&[0, 0, 0, 7, 0, 0])),
+        boxed(b"mdia", &media),
+    ]
+    .concat();
+    let usual = [
+        boxed(b"trex", &words(&[0, 6, 1, 1, 1, 0])),
+        boxed(b"trex", &words(&[0, 7, 1, 1024, 0, 0])),
+    ]
+    .concat();
+    let movie = [boxed(b"trak", &track), boxed(b"mvex", &usual)].concat();
+    let mut file = [boxed(b"ftyp", b"iso5\0\0\0\0"), boxed(b"moov", &movie)].concat();
+    for part in packets.chunks(9) {
+        let other = [
+            boxed(b"tfhd", &words(&[0x2_0010, 6, 5])),
+            boxed(b"trun", &words(&[1, 1, 0])),
+        ];
+        let other = boxed(b"traf", &other.concat());
+        let build = |start: u32| {
+            let mut header = match placed {
+                Placed::FromFragment => vec![0x2_0000, 7],
+                Placed::InTheFile => vec![1, 7, 0, start],
+                Placed::BehindTheLast => vec![0, 7],
+            };
+            if usual_size {
+                header[0] |= 0x10;
+                header.push(part[0].len() as u32);
+            }
+            let runs: Vec<u8> = part
+                .chunks(5)
+                .enumerate()
+                .flat_map(|(index, run)| {
+                    let mut fields = vec![0x800, run.len() as u32];
+                    if index == 0 && !matches!(placed, Placed::BehindTheLast) {
+                        fields[0] |= 1;
+                        let from_file = matches!(placed, Placed::InTheFile);
+                        fields.push(if from_file {
+                            0
+                        } else {
+                            start - file.len() as u32
+                        });
+                    }
+                    if !usual_size {
+                        fields[0] |= 0x200;
+                    }
+                    for packet in run {
+                        if !usual_size {
+                            fields.push(packet.len() as u32);
+                        }
+                        fields.push(0);
+                    }
+                    boxed(b"trun", &words(&fields))
+                })
+                .collect();
+            let track = boxed(b"traf", &[boxed(b"tfhd", &words(&header)), runs].concat());
+            let other = match placed {
+                Placed::BehindTheLast => {
+                    let base = [
+                        boxed(b"tfhd", &words(&[0x10, 6, 5])),
+                        boxed(b"trun", &words(&[1, 1, start - 5 - file.len() as u32])),
+                    ];
+                    boxed(b"traf", &base.concat())
+                }
+                _ => other.clone(),
+            };
+            boxed(
+                b"moof",
+                &[boxed(b"mfhd", &words(&[0, 1])), other, track].concat(),
+            )
+        };
+        let start = file.len() + build(file.len() as u32 + 1000).len() + 8 + 5;
+        let fragment = build(start as u32);
+        file.extend(fragment);
+        file.extend(boxed(b"mdat", &[vec![0xAA; 5], part.concat()].concat()));
+    }
+    file
+}
+
+#[test]
+fn a_fragmented_movie_gives_every_packet() {
+    let wanted = all(&mut open(ADTS).unwrap());
+    let alike: Vec<Vec<u8>> = (0..30).map(|packet| vec![packet; 40]).collect();
+    for placed in [
+        Placed::FromFragment,
+        Placed::InTheFile,
+        Placed::BehindTheLast,
+    ] {
+        for (packets, usual_size) in [(&wanted, false), (&alike, true)] {
+            let mut movie = open(&fragmented(packets, &placed, usual_size)).unwrap();
+            assert_eq!(movie.frames(), Some(packets.len() as u64 * 1024));
+            assert!(all(&mut movie) == *packets);
+        }
+    }
 }

@@ -103,6 +103,7 @@ public:
     }
 
     uint32_t channelMask() const { return channelMask_; }
+    uint32_t rateFactor() const { return rateFactor_; }
 
     void decode(std::span<const uint8_t> packet, std::vector<float>& out) {
         const auto sample = MediaFoundation::get().sample(DWORD(packet.size()));
@@ -135,7 +136,10 @@ private:
             type->GetGUID(MF_MT_SUBTYPE, &kind);
             type->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels);
             type->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate);
-            if (kind != MFAudioFormat_Float || channels != stream_.channels || rate != stream_.sample_rate) continue;
+            const bool sameRate = rate == stream_.sample_rate;
+            if (kind != MFAudioFormat_Float || channels != stream_.channels || (!sameRate && rate != 2 * stream_.sample_rate))
+                continue;
+            rateFactor_ = sameRate ? 1 : 2;
             require(transform_->SetOutputType(0, type.get(), 0), ErrorCode::UnsupportedStream, "no float output");
             type->GetUINT32(MF_MT_AUDIO_CHANNEL_MASK, &channelMask_);
             break;
@@ -171,6 +175,7 @@ private:
     wil::com_ptr<IMFSample> output_;
     wil::com_ptr<IMFMediaBuffer> outputBuffer_;
     UINT32 channelMask_ = 0;
+    uint32_t rateFactor_ = 1;
 };
 
 struct ClosePackets {
@@ -181,15 +186,17 @@ class SystemAac final : public IDecoder {
 public:
     SystemAac(const std::filesystem::path& path, uint32_t lossyBits)
         : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading), stream_(openPackets(path)), transform_(stream_) {
-        info_.sampleRate = stream_.sample_rate;
+        info_.sampleRate = stream_.sample_rate * transform_.rateFactor();
         info_.channels = stream_.channels;
         info_.bitsPerSample = lossyBits;
-        info_.totalFrames = stream_.total_frames == UINT64_MAX ? 0 : stream_.total_frames;
+        info_.totalFrames = stream_.total_frames == UINT64_MAX ? 0 : stream_.total_frames * transform_.rateFactor();
         if (info_.channels > 2) info_.channelMask = transform_.channelMask();
     }
 
     const SourceInfo& info() const override { return info_; }
-    uint64_t estimatedFrames() const override { return info_.totalFrames ? info_.totalFrames : stream_.estimated_frames; }
+    uint64_t estimatedFrames() const override {
+        return info_.totalFrames ? info_.totalFrames : stream_.estimated_frames * transform_.rateFactor();
+    }
 
     size_t read(int32_t* dst, size_t frames) override {
         floats_.resize(frames * info_.channels);
@@ -215,7 +222,8 @@ public:
 
     void seek(uint64_t frame) override {
         if (info_.totalFrames && frame >= info_.totalFrames) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
-        const uint64_t packet = frame / kPacketFrames;
+        const uint64_t packetFrames = uint64_t(kPacketFrames) * transform_.rateFactor();
+        const uint64_t packet = frame / packetFrames;
         const uint64_t first = packet - std::min<uint64_t>(packet, kWarmUpPackets);
         if (packet > UINT32_MAX) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
         transform_.flush();
@@ -223,7 +231,7 @@ public:
         given_ = 0;
         ended_ = false;
         next_ = uint32_t(first);
-        for (uint64_t left = frame - first * kPacketFrames;;) {
+        for (uint64_t left = frame - first * packetFrames;;) {
             const size_t passed = size_t(std::min<uint64_t>(left, ready()));
             given_ += passed;
             left -= passed;
