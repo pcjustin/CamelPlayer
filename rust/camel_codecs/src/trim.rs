@@ -72,6 +72,17 @@ impl<S: Stream> Stream for Trimmed<S> {
         self.position = frame;
         Ok(())
     }
+
+    fn damage(&self) -> Vec<u64> {
+        let mut damage: Vec<u64> = self
+            .inner
+            .damage()
+            .iter()
+            .map(|&at| at.saturating_sub(self.delay))
+            .collect();
+        damage.dedup();
+        damage
+    }
 }
 
 #[cfg(test)]

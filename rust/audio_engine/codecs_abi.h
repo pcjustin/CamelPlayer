@@ -64,6 +64,9 @@ void codec_close(CodecStream* stream);
 int32_t codec_read(CodecStream* stream, int32_t* out, size_t frames, size_t* got, const char** why);
 int32_t codec_read_float(CodecStream* stream, float* out, size_t frames, size_t* got, const char** why);
 int32_t codec_seek(CodecStream* stream, uint64_t frame, const char** why);
+// Where damaged audio was given as silence so far: the first frame of each stretch, rising. `*count` is how many there
+// are, of which the first `capacity` go to `out`.
+int32_t codec_damage(CodecStream* stream, uint64_t* out, size_t capacity, size_t* count);
 // Describes the impulse response a WAVE file holds, 16-, 24- or 32-bit integer or 32- or 64-bit float, and fills `out`,
 // unless it is null, with its interleaved samples, full scale 1: whole frames in `samples` of them, `*got` the frames.
 int32_t codec_impulse(const CodecSource* source, CodecInfo* info, double* out, size_t samples, size_t* got, const char** why);

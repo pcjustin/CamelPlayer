@@ -152,11 +152,23 @@ int32_t lengthDecoderHost(void*, void* opaque, uint64_t* totalFrames) noexcept {
     return CAMEL_DECODER_HOST_OK;
 }
 
+int32_t damageDecoderHost(void*, void* opaque, uint64_t* out, uint64_t capacity, uint64_t* count) noexcept {
+    if (!opaque || !count || (capacity && !out)) return CAMEL_DECODER_HOST_E_FORMAT;
+    try {
+        const auto damage = static_cast<DecoderHandle*>(opaque)->decoder->damage();
+        *count = damage.size();
+        std::copy_n(damage.begin(), std::min<uint64_t>(capacity, damage.size()), out);
+        return CAMEL_DECODER_HOST_OK;
+    } catch (...) {
+        return CAMEL_DECODER_HOST_E_DECODE;
+    }
+}
+
 } // namespace
 
 CamelDecoderHostV1 makeDecoderHostV1(OpenedDecoder* opened) {
-    return {sizeof(CamelDecoderHostV1), CAMEL_ENGINE_ABI_VERSION, opened, openDecoderHost, readDecoderHost, seekDecoderHost,
-            closeDecoderHost,           lengthDecoderHost};
+    return {sizeof(CamelDecoderHostV1), CAMEL_ENGINE_ABI_VERSION, opened,           openDecoderHost, readDecoderHost,
+            seekDecoderHost,            closeDecoderHost,         lengthDecoderHost, damageDecoderHost};
 }
 
 uint32_t abiDecoder(std::string_view decoder) {

@@ -130,6 +130,15 @@ public:
         position_ = frame;
     }
 
+    std::vector<uint64_t> damage() const override {
+        size_t count = 0;
+        if (codec_damage(stream_.get(), nullptr, 0, &count) != CODEC_OK || !count) return {};
+        std::vector<uint64_t> damage(count);
+        if (codec_damage(stream_.get(), damage.data(), count, &count) != CODEC_OK) return {};
+        damage.resize(std::min(count, damage.size()));
+        return damage;
+    }
+
 private:
     size_t counted(size_t got, size_t asked) {
         position_ += got;

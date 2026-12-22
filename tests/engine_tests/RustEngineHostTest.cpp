@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -70,6 +71,11 @@ CamelFlacIntegrityV1 flacIntegrity(CamelEngine* engine) {
         sizeof(CamelFlacIntegrityV1), CAMEL_ENGINE_ABI_VERSION, UINT32_MAX, UINT32_MAX, UINT64_MAX, UINT64_MAX};
     EXPECT_EQ(camel_engine_get_flac_integrity_v1(engine, &integrity), CAMEL_ENGINE_OK);
     return integrity;
+}
+
+// The codec set plays a damaged frame as silence and goes on; a file cut short still ends in an error.
+int32_t expectedEnd(uint32_t decoderKind, std::string_view file) {
+    return decoderKind == CAMEL_DECODER_CAMEL && file == "damaged" ? CAMEL_ENGINE_END : CAMEL_ENGINE_E_DECODE;
 }
 
 void destroyEngine(CamelEngine* engine) {
@@ -350,7 +356,7 @@ TEST(RustEngineHost, ReportsIncompleteUnavailableAndFailedFlacIntegrity) {
             while (status == CAMEL_ENGINE_OK) {
                 status = camel_engine_read_decoded_v1(engine, chunk.data(), 4096, &framesRead);
             }
-            EXPECT_EQ(status, CAMEL_ENGINE_E_DECODE) << decoderKind << " " << name;
+            EXPECT_EQ(status, expectedEnd(decoderKind, name)) << decoderKind << " " << name;
             integrity = flacIntegrity(engine);
             EXPECT_EQ(integrity.status, CAMEL_FLAC_INTEGRITY_FAILED) << decoderKind << " " << name;
             EXPECT_EQ(integrity.has_reference_md5, 1u) << decoderKind << " " << name;
@@ -398,7 +404,10 @@ TEST(RustEngineHost, CorruptAndTruncatedFlacFailIntegrityForEveryDecoder) {
             uint64_t framesRead = 0;
             int32_t status = CAMEL_ENGINE_OK;
             while (status == CAMEL_ENGINE_OK) status = camel_engine_read_decoded_v1(engine, chunk.data(), 4096, &framesRead);
-            EXPECT_EQ(status, CAMEL_ENGINE_E_DECODE) << name << " " << decoderKind;
+            EXPECT_EQ(status, expectedEnd(decoderKind, name)) << name << " " << decoderKind;
+            uint64_t damaged = 0;
+            EXPECT_EQ(camel_engine_get_damage_v1(engine, nullptr, 0, &damaged), CAMEL_ENGINE_OK);
+            EXPECT_EQ(damaged != 0, expectedEnd(decoderKind, name) == CAMEL_ENGINE_END) << name << " " << decoderKind;
             const auto integrity = flacIntegrity(engine);
             EXPECT_EQ(integrity.status, CAMEL_FLAC_INTEGRITY_FAILED) << name << " " << decoderKind;
             EXPECT_EQ(integrity.has_reference_md5, 1u) << name << " " << decoderKind;

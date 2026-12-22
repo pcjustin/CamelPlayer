@@ -96,6 +96,8 @@ public:
         restart(frame);
     }
 
+    std::vector<uint64_t> damage() const override { return damage_; }
+
     void playsOnInto(const std::filesystem::path& next) override {
         std::lock_guard lock(neighborsMutex_);
         nextFile_ = next;
@@ -319,6 +321,8 @@ private:
         if (end <= next || start >= end || pcm.channels != info_.channels || pcm.channel_mask != info_.channelMask) return;
         const size_t ch = info_.channels;
         if (start > next) {
+            // Past the track's start, a gap is a frame that did not decode.
+            if (next > 0 && !std::ranges::binary_search(damage_, next_)) damage_.insert(std::ranges::upper_bound(damage_, next_), next_);
             silence_ += uint64_t(start - next); // refill() asks only with out_ empty, so the silence comes before it
             next_ = uint64_t(start);
         }
@@ -338,6 +342,7 @@ private:
     std::optional<int64_t> readLimit_; // the stream offset probe() reads no further than
     uint64_t next_ = 0;                // track position of the next sample appended to out_
     uint64_t silence_ = 0;             // frames of silence readFloat() gives before out_, where the bitstream has none
+    std::vector<uint64_t> damage_;
     std::function<void(int64_t, const DtsPcm&)> onFrame_;
     std::vector<int32_t> words16_;
     std::vector<uint8_t> bytes_;

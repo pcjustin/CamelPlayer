@@ -304,6 +304,31 @@ pub unsafe extern "C" fn codec_seek(
 }
 
 /// # Safety
+/// `stream` comes from `codec_open`, or is null; `out` holds `capacity` places, or is null with none, and `count` is
+/// writable.
+#[no_mangle]
+pub unsafe extern "C" fn codec_damage(
+    stream: *mut CodecStream,
+    out: *mut u64,
+    capacity: usize,
+    count: *mut usize,
+) -> i32 {
+    if count.is_null() || (out.is_null() && capacity > 0) {
+        return CODEC_E_ARG;
+    }
+    *count = 0;
+    on_stream(stream, ptr::null_mut(), |decoder, _| {
+        let damage = decoder.damage();
+        *count = damage.len();
+        let given = damage.len().min(capacity);
+        if given > 0 {
+            slice::from_raw_parts_mut(out, given).copy_from_slice(&damage[..given]);
+        }
+        Ok(())
+    })
+}
+
+/// # Safety
 /// `source` points to a `CodecSource` as codecs_abi.h describes it, or is null, `info`, `got` and `why` to writable
 /// places, the last or null, and `out` to `samples` samples, or is null.
 #[no_mangle]

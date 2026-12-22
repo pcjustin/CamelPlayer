@@ -194,6 +194,7 @@ PlaybackSnapshot playback(const audio::EngineSnapshot& s) {
     p.output = s.output;
     p.plan = s.plan;
     p.md5 = s.md5;
+    p.damage = s.damage;
     p.backend = s.backend;
     p.decoder = s.decoder;
     if (s.output) {

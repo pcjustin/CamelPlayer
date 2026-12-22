@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <vector>
 
 #include "Common/AudioTypes.h"
 #include "Common/DecoderKind.h"
@@ -104,6 +105,8 @@ public:
 
     // For the audible track, even while the decoder already reads the queued one.
     Md5State md5State() const noexcept;
+    // Where the audible track gave silence for damage: the first source frame of each stretch.
+    std::vector<uint64_t> damage() const;
     // The audible track's length in source frames, 0 while unknown; a decoder may learn it while the track plays.
     uint64_t totalFrames() const noexcept;
 

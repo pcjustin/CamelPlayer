@@ -575,7 +575,9 @@ impl Flac {
                     wanted = bytes.len() * 2;
                 }
                 // Past its sync, so that the next frame is looked for.
-                Err(error @ Error::Corrupt(_)) if left > bytes.len() as u64 || error != ENDS_EARLY => {
+                Err(error @ Error::Corrupt(_))
+                    if left > bytes.len() as u64 || error != ENDS_EARLY =>
+                {
                     self.input.consume(1);
                     self.silence(header.block);
                     return Ok(true);
@@ -803,8 +805,8 @@ impl Stream for Flac {
         Ok(())
     }
 
-    fn damage(&self) -> &[u64] {
-        &self.damage
+    fn damage(&self) -> Vec<u64> {
+        self.damage.clone()
     }
 }
 

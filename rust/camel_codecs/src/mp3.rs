@@ -1357,6 +1357,8 @@ pub struct Decoder {
     reservoir: Vec<u8>,
     channels: [Channel; 2],
     scratch: Scratch,
+    /// The last frame decoded did so in part or not at all, and plays as silence where it did not.
+    pub damaged: bool,
 }
 
 /// A frame's work space, kept so it need not be allocated or cleared.
@@ -1442,6 +1444,7 @@ impl Decoder {
             &h,
         )
         .ok();
+        self.damaged = side.is_none();
         let data = &frame[at..];
         let available = self.reservoir.len();
         let begin = side
@@ -1476,6 +1479,7 @@ impl Decoder {
                 .map(|g| g.part2_3_length)
                 .sum();
             if missing || spectrum(&h, &side, gr, &mut b, &mut scales, xr, is).is_err() {
+                self.damaged |= !missing;
                 *xr = [[0.0; 576]; 2];
             }
             for ch in 0..channels {

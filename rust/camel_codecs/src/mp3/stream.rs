@@ -59,6 +59,9 @@ pub struct Mp3 {
     /// Whether every frame has the first's bitrate, as far as where the bitrate puts frames confirms; unknown until
     /// a frame far ahead is wanted.
     constant: Option<bool>,
+    damage: Vec<u64>,
+    /// Where the last stretch of silence given for damage ends.
+    damaged_to: Option<u64>,
 }
 
 impl Mp3 {
@@ -94,6 +97,8 @@ impl Mp3 {
             frame: Vec::new(),
             padded: None,
             constant: None,
+            damage: Vec::new(),
+            damaged_to: None,
         };
         let (at, first) = stream
             .find(start, None)?
@@ -334,6 +339,21 @@ impl Mp3 {
     fn samples_per_frame(&self) -> usize {
         self.first.samples()
     }
+
+    /// Notes frame `n` where it was damaged.
+    fn noted(&mut self, n: usize) {
+        if !self.decoder.damaged {
+            return;
+        }
+        let per_frame = self.samples_per_frame() as u64;
+        let first = n as u64 * per_frame;
+        if self.damaged_to != Some(first) {
+            if let Err(at) = self.damage.binary_search(&first) {
+                self.damage.insert(at, first);
+            }
+        }
+        self.damaged_to = Some(first + per_frame);
+    }
 }
 
 impl Stream for Mp3 {
@@ -366,6 +386,7 @@ impl Stream for Mp3 {
                     }
                     break;
                 }
+                self.noted(self.next);
                 self.cut(self.next)?;
                 self.next += 1;
             }
@@ -376,6 +397,10 @@ impl Stream for Mp3 {
             filled += count;
         }
         Ok(filled / self.info.channels as usize)
+    }
+
+    fn damage(&self) -> Vec<u64> {
+        self.damage.clone()
     }
 
     fn seek(&mut self, frame: u64) -> Result<()> {
@@ -419,6 +444,7 @@ impl Stream for Mp3 {
             self.frame(target)?;
             self.next += 1;
             self.decoder.decode(&self.frame, &mut self.pending)?;
+            self.noted(target);
             self.cut(target)?;
             self.taken = skip.min(self.pending.len());
         }

@@ -94,6 +94,9 @@ pub struct Alac {
     /// The samples of the packet before, of which those from `from` on were not given yet.
     block: Vec<i32>,
     from: usize,
+    damage: Vec<u64>,
+    /// Where the last stretch of silence given for damage ends.
+    damaged_to: Option<u64>,
 }
 
 pub fn open(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
@@ -129,6 +132,8 @@ pub fn open(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
         packet: 0,
         block: Vec::new(),
         from: 0,
+        damage: Vec::new(),
+        damaged_to: None,
     };
     match track.edit {
         // Most files' edit is the whole track, told in the movie's coarser time.
@@ -143,8 +148,28 @@ pub fn open(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
 }
 
 impl Alac {
-    /// The next packet into `out`, which holds the frames of any.
+    /// The next packet into `out`, which holds the frames of any; silence where it is damaged.
     fn decode(&mut self, packet: u32, out: &mut [i32]) -> Result<usize> {
+        match self.decode_packet(packet, out) {
+            Err(error @ Error::Corrupt(_)) if error != ENDS_EARLY => {
+                let frames = self.packets.frames_of(packet) as usize;
+                out.get_mut(..frames * self.info.channels as usize)
+                    .ok_or(error)?
+                    .fill(0);
+                let first = self.packets.first_of(packet);
+                if self.damaged_to != Some(first) {
+                    if let Err(at) = self.damage.binary_search(&first) {
+                        self.damage.insert(at, first);
+                    }
+                }
+                self.damaged_to = Some(first + frames as u64);
+                Ok(frames)
+            }
+            read => read,
+        }
+    }
+
+    fn decode_packet(&mut self, packet: u32, out: &mut [i32]) -> Result<usize> {
         let config = &self.decoder.config;
         let (offset, size) = self.packets.find(packet);
         // Samples that are not compressed, and room for the rest of a packet.
@@ -227,6 +252,10 @@ impl Stream for Alac {
         self.packet = packet + 1;
         self.from = (frame - first) as usize * channels;
         Ok(())
+    }
+
+    fn damage(&self) -> Vec<u64> {
+        self.damage.clone()
     }
 }
 

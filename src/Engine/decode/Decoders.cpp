@@ -41,7 +41,8 @@ public:
             if (md5_) md5_->update(dst, got * info_.channels);
         } else {
             ended_ = true;
-            if (md5_ && info_.md5 && md5_->finish() != *info_.md5)
+            // Damage played as silence fails the checksum as the Engine knows; the track still plays on.
+            if (md5_ && info_.md5 && md5_->finish() != *info_.md5 && inner_->damage().empty())
                 throw Error(ErrorCode::DecodeFailed, std::string(kFlacMd5Mismatch));
         }
         return got;
@@ -54,6 +55,7 @@ public:
         md5_.reset();
         if (!frame && info_.md5) md5_ = std::make_unique<FlacMd5>(info_.bitsPerSample);
     }
+    std::vector<uint64_t> damage() const override { return inner_->damage(); }
 
 private:
     std::unique_ptr<IDecoder> inner_;
@@ -81,6 +83,7 @@ public:
         inner_->seek(frame);
         position_ = frame;
     }
+    std::vector<uint64_t> damage() const override { return inner_->damage(); }
 
 private:
     std::unique_ptr<IDecoder> inner_;
@@ -117,6 +120,13 @@ public:
             throw Error(ErrorCode::SeekFailed, "seek target is past the end");
         inner_->seekExactly(first_ + frame);
         position_ = frame;
+    }
+    std::vector<uint64_t> damage() const override {
+        const auto end = info().totalFrames ? first_ + info().totalFrames : UINT64_MAX;
+        std::vector<uint64_t> damage;
+        for (const uint64_t at : inner_->damage())
+            if (at >= first_ && at < end) damage.push_back(at - first_);
+        return damage;
     }
 
 private:
@@ -173,6 +183,7 @@ public:
         }
         position_ = frame;
     }
+    std::vector<uint64_t> damage() const override { return inner_->damage(); }
 
 private:
     size_t counted(size_t got, size_t asked) {
@@ -208,6 +219,12 @@ public:
         if (lengthKnown_ && frame >= info_.totalFrames) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
         inner_->seek(priming_ + frame);
         position_ = frame;
+    }
+    std::vector<uint64_t> damage() const override {
+        auto damage = inner_->damage();
+        for (auto& at : damage) at = at > priming_ ? at - priming_ : 0;
+        damage.erase(std::unique(damage.begin(), damage.end()), damage.end());
+        return damage;
     }
 
 private:
