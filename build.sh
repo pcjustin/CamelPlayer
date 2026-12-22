@@ -52,6 +52,7 @@ preset=macos-$(echo "$configuration" | tr '[:upper:]' '[:lower:]')
 cmake --preset "$preset"
 cmake --build "build/obj/$preset"
 if [ "$test" = 1 ]; then
+    cargo clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
     cargo test --locked --manifest-path rust/Cargo.toml --workspace
     "build/$preset/tests/tests" --gtest_brief=1
     bridge_tests "$preset" ""
