@@ -984,8 +984,8 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     } else if (!shownSkipped_) {
         shownSkipped_ = 0;
     }
-    if (const auto& p = snapshot.playback; shownDamage_ != std::pair(p.pathUtf8, p.damage.size())) {
-        shownDamage_ = {p.pathUtf8, p.damage.size()};
+    if (const auto& p = snapshot.playback; shownDamage_ != std::pair(p.pathUtf8, p.damage)) {
+        shownDamage_ = {p.pathUtf8, p.damage};
         std::wstring at;
         const uint32_t rate = p.source ? p.source->sampleRate : 0;
         for (size_t i = 0; rate && i < std::min<size_t>(p.damage.size(), 5); ++i)
