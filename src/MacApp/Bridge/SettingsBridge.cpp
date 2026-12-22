@@ -168,20 +168,6 @@ std::string eqText(const EqSettings& eq, uint32_t rate) {
     return formatEqualizerApo(eq.bands, audio::analyzeDsp(audio::eqChain(shown), rate).preampDb);
 }
 
-std::vector<audio::DecoderKind> decoders(audio::AudioFormat format) {
-    return audio::decodersFor(format);
-}
-
-audio::DecoderKind decoder(const server::SettingsDto& settings, audio::AudioFormat format) {
-    return decoderFor(settings.decoderByFormat, format);
-}
-
-server::SettingsDto withDecoder(const server::SettingsDto& settings, audio::AudioFormat format, audio::DecoderKind decoder) {
-    auto changed = settings;
-    changed.decoderByFormat[format] = decoder;
-    return changed;
-}
-
 server::SettingsDto playbackReset(const server::SettingsDto& settings) {
     return server::settingsDto(resetPlayback(server::nativeSettings(settings)));
 }

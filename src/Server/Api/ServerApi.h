@@ -311,7 +311,7 @@ struct PlaybackSnapshot {
     std::optional<audio::Md5State> md5; // FLAC only
     std::vector<uint64_t> damage;       // source frames where the file gave silence for damage
     Backend backend = Backend::Wasapi;
-    audio::DecoderKind decoder = audio::DecoderKind::Sndfile;
+    audio::DecoderKind decoder = audio::DecoderKind::Camel;
     std::optional<Backend> activeBackend;
     std::optional<audio::DecoderKind> activeDecoder;
     std::string outputMode, outputDetail;

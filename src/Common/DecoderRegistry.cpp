@@ -88,14 +88,7 @@ struct Builtins {
         const auto builtin = [&](DecoderKind kind, std::vector<std::string> formats) {
             r.add({decoderId(kind), decoderName(kind), std::move(formats), kind, {}});
         };
-        // Registration order is the order settings list decoders in.
-        // DTS-CD is read by the WAVE decoders. The codec set is every format's default (RC-R15).
-        builtin(DecoderKind::Symphonia, {"flac", "alac", "wav", "aiff", "aac", "dts"});
-        builtin(DecoderKind::DrFlac, {"flac"});
-        builtin(DecoderKind::Sndfile, {"flac", "wav", "aiff", "dts", "adpcm"});
-        builtin(DecoderKind::DrWav, {"wav", "aiff", "dts"});
-        builtin(DecoderKind::Mpg123, {"mp3"});
-        builtin(DecoderKind::DsdNexus, {"dsd"});
+        // Registration order is the order decoders are listed in. DTS-CD is read by the WAVE decoder.
         builtin(DecoderKind::Camel, {"flac", "alac", "wav", "aiff", "mp3", "dts", "dsd", "adpcm", "aac"});
         for (const char* format : {"flac", "alac", "wav", "aiff", "mp3", "dts", "dsd", "adpcm", "aac"})
             r.setDefault(format, decoderId(DecoderKind::Camel));

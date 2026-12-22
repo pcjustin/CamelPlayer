@@ -2287,13 +2287,6 @@ private:
         if (playback.transitions != z.seenTransitions) return; // committed on the next pass
         if (playback.queuedFiles == 0) z.chain.clear();        // a restarted stream forgets queued files
         if (!playback.output || !z.q.entryId || !z.q.track) return;
-        // Opening the next file while mpg123 scans this one would wait behind the scan's reads, and this thread with it,
-        // which holds back every command: it waits for the scan, or for the last seconds of the track.
-        if (playback.decoder == audio::DecoderKind::Mpg123 && playback.source && !playback.source->totalFrames) {
-            constexpr uint64_t kLastSeconds = 20;
-            const uint64_t left = playback.total > playback.position ? playback.total - playback.position : 0;
-            if (left > kLastSeconds * playback.source->sampleRate) return;
-        }
         // Predicting copies the policy, which is costly for a large queue; it is redone only when its inputs changed.
         const QueueCheck check{z.q.policy.revision(), z.q.entryId, {z.chain.begin(), z.chain.end()}, playback.nextSlotFree};
         if (check == z.checked) return;

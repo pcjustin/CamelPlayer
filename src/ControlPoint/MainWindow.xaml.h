@@ -275,8 +275,6 @@ private:
     // The output parameters' controls (OutputSettingsPanel's groups), filled from and read into the object given.
     void showOutputParameters(const camel::server::SettingsDto& p);
     void readOutputParameters(camel::server::SettingsDto& p);
-    // One decoder selector per format with more than one integrated decoder.
-    std::array<std::pair<Microsoft::UI::Xaml::Controls::ComboBox, camel::audio::AudioFormat>, 3> decoderCombos();
     void settingsChanged();
     void updateBackendGroups();
     void refreshFromServer();

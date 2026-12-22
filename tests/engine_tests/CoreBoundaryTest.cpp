@@ -183,9 +183,9 @@ TEST(SettingsBoundary, UnknownIdsDoNotOverwriteOutputs) {
     Backend backend = Backend::Ks;
     EXPECT_FALSE(backendFromId("WASAPI", backend));
     EXPECT_EQ(backend, Backend::Ks);
-    DecoderKind decoder = DecoderKind::DrFlac;
+    auto decoder = DecoderKind(255);
     EXPECT_FALSE(decoderFromId("unknown", decoder));
-    EXPECT_EQ(decoder, DecoderKind::DrFlac);
+    EXPECT_EQ(decoder, DecoderKind(255));
     EXPECT_FALSE(sampleTypeFromId("invalid"));
     for (auto type : {SampleType::Int16, SampleType::Int24, SampleType::Int24In32, SampleType::Int32, SampleType::Float32})
         EXPECT_EQ(sampleTypeFromId(sampleTypeId(type)), type);
@@ -263,17 +263,14 @@ TEST(SettingsMigration, TheLossyOutputDepthChoiceIsDropped) {
 }
 
 TEST(SettingsBoundary, DecoderChoicesKeepOnlyIntegratedPairs) {
-    const auto settings = fromJson(R"({"schema":3,"decoderByFormat":{"flac":"symphonia","alac":"ffmpeg",
-        "ogg":"ffmpeg","mp3":"sndfile","wav":"drflac","aiff":7}})");
-    auto expected = flacChoice(DecoderKind::Symphonia);
-    EXPECT_EQ(settings.decoderByFormat, expected);
-    EXPECT_EQ(fromJson(R"({"schema":3,"decoderByFormat":{"flac":"mpg123"}})").decoderByFormat, DecoderByFormat{});
+    const auto settings = fromJson(R"({"schema":3,"decoderByFormat":{"flac":"camel","alac":"ffmpeg","ogg":"camel","aiff":7}})");
+    EXPECT_EQ(settings.decoderByFormat, flacChoice(DecoderKind::Camel));
     EXPECT_EQ(fromJson(R"({"schema":3,"decoderByFormat":["flac"]})").decoderByFormat, DecoderByFormat{});
-    // A choice of a decoder that MP3, AAC and ADPCM no longer have plays with the default.
-    const std::pair<const char*, const char*> alone[] = {{"mp3", "ffmpeg"},  {"mp3", "symphonia"}, {"mp3", "drmp3"},
-                                                         {"mp3", "minimp3"}, {"aac", "ffmpeg"},    {"adpcm", "ffmpeg"},
-                                                         {"adpcm", "drwav"}};
-    for (const auto& [format, decoder] : alone) {
+    // A saved choice of a decoder since removed plays with the default.
+    const std::pair<const char*, const char*> removed[] = {{"flac", "symphonia"}, {"flac", "drflac"},  {"wav", "drwav"},
+                                                           {"aiff", "sndfile"},   {"mp3", "mpg123"},   {"mp3", "minimp3"},
+                                                           {"dsd", "dsdnexus"},   {"aac", "symphonia"}};
+    for (const auto& [format, decoder] : removed) {
         const auto chosen =
             fromJson(std::string(R"({"schema":3,"decoderByFormat":{")") + format + R"(":")" + decoder + R"("}})").decoderByFormat;
         AudioFormat parsed{};
@@ -294,13 +291,13 @@ TEST(SettingsMigration, LoadingV1PersistsTheMigratedSchema) {
         out << R"({"schema":1,"decoder":"drflac"})";
     }
     const auto settings = loadSettings(file);
-    EXPECT_EQ(decoderFor(settings.decoderByFormat, AudioFormat::Flac), DecoderKind::DrFlac);
+    EXPECT_EQ(decoderFor(settings.decoderByFormat, AudioFormat::Flac), DecoderKind::Camel);
     std::ifstream in(file, std::ios::binary);
     std::stringstream contents;
     contents << in.rdbuf();
     in.close();
     EXPECT_NE(contents.str().find(R"("schema": )" + std::to_string(Settings::kSchemaVersion)), std::string::npos);
-    EXPECT_NE(contents.str().find(R"("flac": "drflac")"), std::string::npos);
+    EXPECT_EQ(contents.str().find("drflac"), std::string::npos);
     std::filesystem::remove(file);
 }
 
@@ -334,7 +331,7 @@ TEST(SettingsBoundary, ResettingOneGroupKeepsTheOther) {
     settings.asio.bufferSize = 2048;
     settings.wasapi.deviceId = "endpoint";
     settings.convertWhenUnsupported = false;
-    settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::DrFlac;
+    settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::Camel;
     settings.language = "zh-TW";
     settings.closeAction = CloseAction::Exit;
     settings.trayNoticeShown = settings.firstRunDone = true;
@@ -767,7 +764,7 @@ TEST(SettingsBoundary, AllFieldsAndModesSurvivePersistence) {
     for (auto mode : {KsMode::Auto, KsMode::WaveRtEvent, KsMode::WaveRtPoll, KsMode::Standard}) {
         Settings settings;
         settings.backend = Backend::Asio;
-        settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::Sndfile;
+        settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::Camel;
         settings.language = "zh-TW";
         settings.lastFile = L"C:\\music\\album.flac";
         settings.wasapi = {"endpoint", true, ResampleQuality::Quick, false, WasapiPeriod::Custom, 12.5, SampleType::Int24In32};

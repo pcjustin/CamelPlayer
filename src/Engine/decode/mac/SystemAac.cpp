@@ -47,7 +47,7 @@ public:
         return done;
     }
     // ExtAudioFileSeek lands without the previous packets' overlap, so it seeks early and decodes up to the target, or
-    // decodes from the start, as LossySeek does for the other decoders.
+    // decodes from the start.
     void seek(uint64_t frame) override {
         if (frame >= info_.totalFrames) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
         constexpr uint64_t kPreroll = 4608;

@@ -435,7 +435,7 @@ extension camel.audio.DspNode {
     }
 }
 
-// MARK: Status and decoders
+// MARK: Status
 
 struct StatusSettings: View {
     let model: AppModel
@@ -466,22 +466,6 @@ struct StatusSettings: View {
             Text(model.words(key)).foregroundStyle(look.color(.textFillColorSecondary))
             Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-struct DecoderSettings: View {
-    let model: AppModel
-
-    var body: some View {
-        choice("Settings_Decoder.Header", .Flac)
-        choice("Settings_WavDecoder.Header", .Wav)
-        choice("Settings_AiffDecoder.Header", .Aiff)
-    }
-
-    private func choice(_ key: String, _ format: camel.audio.AudioFormat) -> some View {
-        Choice(name: model.words(key), value: Binding { Bridge.decoder(model.settings, format) } set: { decoder in
-            model.change { $0 = Bridge.withDecoder($0, format, decoder) }
-        }, choices: Bridge.decoders(format).map { ($0, String(Bridge.decoderText($0))) })
     }
 }
 

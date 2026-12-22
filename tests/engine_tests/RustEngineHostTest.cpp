@@ -74,8 +74,8 @@ CamelFlacIntegrityV1 flacIntegrity(CamelEngine* engine) {
 }
 
 // The codec set plays a damaged frame as silence and goes on; a file cut short still ends in an error.
-int32_t expectedEnd(uint32_t decoderKind, std::string_view file) {
-    return decoderKind == CAMEL_DECODER_CAMEL && file == "damaged" ? CAMEL_ENGINE_END : CAMEL_ENGINE_E_DECODE;
+int32_t expectedEnd(std::string_view file) {
+    return file == "damaged" ? CAMEL_ENGINE_END : CAMEL_ENGINE_E_DECODE;
 }
 
 void destroyEngine(CamelEngine* engine) {
@@ -153,7 +153,7 @@ TEST(RustEngineHost, PrefillAndRenderPackPcmAndReportStarvation) {
         ASSERT_TRUE(reference.error.empty()) << reference.error;
         auto* engine = createEngine(rateOf(path));
         ASSERT_NE(engine, nullptr);
-        ASSERT_EQ(loadSource(engine, path, CAMEL_DECODER_SNDFILE), CAMEL_ENGINE_OK);
+        ASSERT_EQ(loadSource(engine, path, CAMEL_DECODER_CAMEL), CAMEL_ENGINE_OK);
         const CamelCommandStampV1 play{sizeof(CamelCommandStampV1), CAMEL_ENGINE_ABI_VERSION, 2, 2, 1};
         ASSERT_EQ(camel_engine_play_v1(engine, &play), CAMEL_ENGINE_OK);
 
@@ -192,7 +192,7 @@ TEST(RustEngineHost, PrefillAndRenderPackPcmAndReportStarvation) {
 TEST(RustEngineHost, PlaybackCommandsExposeSeparateTimelinePositions) {
     auto* engine = createEngine(44100);
     ASSERT_NE(engine, nullptr);
-    ASSERT_EQ(loadSource(engine, testutil::testFile("16-44.1k"), CAMEL_DECODER_SNDFILE), CAMEL_ENGINE_OK);
+    ASSERT_EQ(loadSource(engine, testutil::testFile("16-44.1k"), CAMEL_DECODER_CAMEL), CAMEL_ENGINE_OK);
 
     CamelCommandStampV1 play{sizeof(CamelCommandStampV1), CAMEL_ENGINE_ABI_VERSION, 2, 2, 1};
     ASSERT_EQ(camel_engine_play_v1(engine, &play), CAMEL_ENGINE_OK);
@@ -231,7 +231,7 @@ TEST(RustEngineHost, PlaybackCommandsExposeSeparateTimelinePositions) {
 }
 
 // An extension decoder reaches the Engine through CAMEL_DECODER_REGISTERED_BASE + its registry index
-// (docs/Extension-points.md #1); here a second name for libsndfile.
+// (docs/Extension-points.md #1); here a second name for the codec set.
 TEST(RustEngineHost, RegisteredDecoderNumberDecodesThroughTheHost) {
     static std::once_flag once;
     std::call_once(once, [] {
@@ -240,7 +240,7 @@ TEST(RustEngineHost, RegisteredDecoderNumberDecodesThroughTheHost) {
                                              {"flac"},
                                              std::nullopt,
                                              [](const std::filesystem::path& path, std::string_view, uint32_t) {
-                                                 return camel::audio::openDecoder(camel::audio::DecoderKind::Sndfile, path);
+                                                 return camel::audio::openDecoder(camel::audio::DecoderKind::Camel, path);
                                              }});
     });
     const uint32_t number = camel::audio::abiDecoder("test/host-alias");
@@ -268,8 +268,7 @@ TEST(RustEngineHost, RegisteredDecoderNumberDecodesThroughTheHost) {
 }
 
 TEST(RustEngineHost, AllFlacDecodersMatchIndependentReferenceAndSeekExactly) {
-    constexpr std::array<uint32_t, 4> decoders = {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE,
-                                                  CAMEL_DECODER_CAMEL};
+    constexpr std::array<uint32_t, 1> decoders = {CAMEL_DECODER_CAMEL};
     for (const auto* name : {"16-44.1k", "24-96k"}) {
         const auto path = testutil::testFile(name);
         const auto reference = camel::audio::testaudio::referenceDecode(path);
@@ -325,8 +324,7 @@ TEST(RustEngineHost, AllFlacDecodersMatchIndependentReferenceAndSeekExactly) {
 }
 
 TEST(RustEngineHost, ReportsIncompleteUnavailableAndFailedFlacIntegrity) {
-    constexpr std::array<uint32_t, 4> decoders = {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE,
-                                                  CAMEL_DECODER_CAMEL};
+    constexpr std::array<uint32_t, 1> decoders = {CAMEL_DECODER_CAMEL};
     for (const auto decoderKind : decoders) {
         auto* engine = createEngine(rateOf(testutil::testFile("no-md5")));
         ASSERT_NE(engine, nullptr);
@@ -356,7 +354,7 @@ TEST(RustEngineHost, ReportsIncompleteUnavailableAndFailedFlacIntegrity) {
             while (status == CAMEL_ENGINE_OK) {
                 status = camel_engine_read_decoded_v1(engine, chunk.data(), 4096, &framesRead);
             }
-            EXPECT_EQ(status, expectedEnd(decoderKind, name)) << decoderKind << " " << name;
+            EXPECT_EQ(status, expectedEnd(name)) << decoderKind << " " << name;
             integrity = flacIntegrity(engine);
             EXPECT_EQ(integrity.status, CAMEL_FLAC_INTEGRITY_FAILED) << decoderKind << " " << name;
             EXPECT_EQ(integrity.has_reference_md5, 1u) << decoderKind << " " << name;
@@ -370,7 +368,7 @@ TEST(RustEngineHost, FullTrackRangeFinalizesIntegrityAndMissingMd5StaysUnavailab
     ASSERT_NE(engine, nullptr);
     const auto full = camel::audio::testaudio::referenceDecode(testutil::testFile("24-96k"));
     ASSERT_TRUE(full.error.empty()) << full.error;
-    ASSERT_EQ(loadSource(engine, testutil::testFile("24-96k"), CAMEL_DECODER_SNDFILE, 0, full.info.totalFrames, true),
+    ASSERT_EQ(loadSource(engine, testutil::testFile("24-96k"), CAMEL_DECODER_CAMEL, 0, full.info.totalFrames, true),
               CAMEL_ENGINE_OK);
     std::array<int32_t, size_t{4096} * 2> chunk{};
     uint64_t framesRead = 0;
@@ -382,7 +380,7 @@ TEST(RustEngineHost, FullTrackRangeFinalizesIntegrityAndMissingMd5StaysUnavailab
 
     engine = createEngine(rateOf(testutil::testFile("no-md5")));
     ASSERT_NE(engine, nullptr);
-    ASSERT_EQ(loadSource(engine, testutil::testFile("no-md5"), CAMEL_DECODER_SNDFILE), CAMEL_ENGINE_OK);
+    ASSERT_EQ(loadSource(engine, testutil::testFile("no-md5"), CAMEL_DECODER_CAMEL), CAMEL_ENGINE_OK);
     status = CAMEL_ENGINE_OK;
     while (status == CAMEL_ENGINE_OK) status = camel_engine_read_decoded_v1(engine, chunk.data(), 4096, &framesRead);
     ASSERT_EQ(status, CAMEL_ENGINE_END);
@@ -393,8 +391,7 @@ TEST(RustEngineHost, FullTrackRangeFinalizesIntegrityAndMissingMd5StaysUnavailab
 }
 
 TEST(RustEngineHost, CorruptAndTruncatedFlacFailIntegrityForEveryDecoder) {
-    constexpr std::array<uint32_t, 4> decoders = {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE,
-                                                  CAMEL_DECODER_CAMEL};
+    constexpr std::array<uint32_t, 1> decoders = {CAMEL_DECODER_CAMEL};
     for (const auto* name : {"damaged", "truncated"}) {
         for (const auto decoderKind : decoders) {
             auto* engine = createEngine();
@@ -404,10 +401,10 @@ TEST(RustEngineHost, CorruptAndTruncatedFlacFailIntegrityForEveryDecoder) {
             uint64_t framesRead = 0;
             int32_t status = CAMEL_ENGINE_OK;
             while (status == CAMEL_ENGINE_OK) status = camel_engine_read_decoded_v1(engine, chunk.data(), 4096, &framesRead);
-            EXPECT_EQ(status, expectedEnd(decoderKind, name)) << name << " " << decoderKind;
+            EXPECT_EQ(status, expectedEnd(name)) << name << " " << decoderKind;
             uint64_t damaged = 0;
             EXPECT_EQ(camel_engine_get_damage_v1(engine, nullptr, 0, &damaged), CAMEL_ENGINE_OK);
-            EXPECT_EQ(damaged != 0, expectedEnd(decoderKind, name) == CAMEL_ENGINE_END) << name << " " << decoderKind;
+            EXPECT_EQ(damaged != 0, expectedEnd(name) == CAMEL_ENGINE_END) << name << " " << decoderKind;
             const auto integrity = flacIntegrity(engine);
             EXPECT_EQ(integrity.status, CAMEL_FLAC_INTEGRITY_FAILED) << name << " " << decoderKind;
             EXPECT_EQ(integrity.has_reference_md5, 1u) << name << " " << decoderKind;
@@ -421,7 +418,7 @@ TEST(RustEngineHost, BytesAfterTheLastFlacFrameEndTheTrackWholeForEveryDecoder) 
     const auto path = testutil::testFile("trailing");
     camel::audio::SourceInfo parsed;
     ASSERT_TRUE(camel::audio::readFlacStreamInfo(path, parsed));
-    for (const auto decoderKind : {CAMEL_DECODER_SYMPHONIA, CAMEL_DECODER_DR_FLAC, CAMEL_DECODER_SNDFILE, CAMEL_DECODER_CAMEL}) {
+    for (const auto decoderKind : {CAMEL_DECODER_CAMEL}) {
         auto* engine = createEngine();
         ASSERT_NE(engine, nullptr);
         ASSERT_EQ(loadSource(engine, path, decoderKind), CAMEL_ENGINE_OK) << decoderKind;
@@ -442,7 +439,7 @@ TEST(RustEngineHost, BytesAfterTheLastFlacFrameEndTheTrackWholeForEveryDecoder) 
 TEST(RustEngineHost, SourceRangeIsEnforced) {
     auto* engine = createEngine();
     ASSERT_NE(engine, nullptr);
-    ASSERT_EQ(loadSource(engine, testutil::testFile("24-96k"), CAMEL_DECODER_SNDFILE, 100, 180, true), CAMEL_ENGINE_OK);
+    ASSERT_EQ(loadSource(engine, testutil::testFile("24-96k"), CAMEL_DECODER_CAMEL, 100, 180, true), CAMEL_ENGINE_OK);
     std::array<int32_t, 512> samples{};
     uint64_t framesRead = 0;
     EXPECT_EQ(camel_engine_read_decoded_v1(engine, samples.data(), CAMEL_ENGINE_MAX_RENDER_UNITS + 1, &framesRead),
@@ -463,7 +460,7 @@ TEST(RustEngineHost, LoadsUnicodeSourcePathThroughHostAbi) {
     std::filesystem::copy_file(testutil::testFile("16-44.1k"), path, std::filesystem::copy_options::overwrite_existing);
     auto* engine = createEngine(rateOf(path));
     ASSERT_NE(engine, nullptr);
-    ASSERT_EQ(loadSource(engine, path, CAMEL_DECODER_SYMPHONIA), CAMEL_ENGINE_OK);
+    ASSERT_EQ(loadSource(engine, path, CAMEL_DECODER_CAMEL), CAMEL_ENGINE_OK);
     std::array<int32_t, 2> samples{};
     uint64_t framesRead = 0;
     EXPECT_EQ(camel_engine_read_decoded_v1(engine, samples.data(), 1, &framesRead), CAMEL_ENGINE_OK);

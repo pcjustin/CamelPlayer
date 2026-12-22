@@ -94,10 +94,6 @@ inline Choices dsdPcmRates() {
     return {std::begin(kDsdPcmRates), std::end(kDsdPcmRates)};
 }
 
-std::vector<audio::DecoderKind> decoders(audio::AudioFormat format);
-audio::DecoderKind decoder(const server::SettingsDto& settings, audio::AudioFormat format);
-server::SettingsDto withDecoder(const server::SettingsDto& settings, audio::AudioFormat format, audio::DecoderKind decoder);
-
 server::SettingsDto playbackReset(const server::SettingsDto& settings);
 server::SettingsDto interfaceReset(const server::SettingsDto& settings);
 

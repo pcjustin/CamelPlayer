@@ -29,8 +29,8 @@
 "Reset_InterfaceText.Text" = "Language, theme, what closing the window does, the queue panel, the first-run guide, the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.";
 "Reset_InterfaceConfirm" = "The language follows the Mac again after a restart; closing the window keeps CamelPlayer in the menu bar; the queue panel closes; the first-run guide counts as not shown; track list columns share the room 3:2:2 again.";
 "Reset_OpenFolder.Content" = "Show in Finder";
-"Reset_PlaybackConfirm" = "Output goes back to CoreAudio following the Mac’s default output, and every backend setting, conversion and decoder choice to its default. The library, statistics and interface settings stay.";
-"Reset_PlaybackText.Text" = "Backend, devices, every backend setting, conversion, decoders and the library scan’s speed return to their defaults (CoreAudio following the Mac’s default output).";
+"Reset_PlaybackConfirm" = "Output goes back to CoreAudio following the Mac’s default output, and every backend setting and conversion to its default. The library, statistics and interface settings stay.";
+"Reset_PlaybackText.Text" = "Backend, devices, every backend setting, conversion and the library scan’s speed return to their defaults (CoreAudio following the Mac’s default output).";
 "Settings_MonoNote.Text" = "Mixes left and right into one and sends it to both channels after the rest of the DSP, at half of each so nothing clips. Unlike the Mac’s own Play stereo audio as mono, it works in exclusive mode and on network players, AirPlay and HQPlayer. It applies to every output, and takes DSD sources through the DSP as well, so they are mixed too.";
 "Settings_WindowKeysText.Text" = "Space play / pause · ⌘→ next track · ⌘← previous track · ⇧⌘→ forward 10 s · ⇧⌘← back 10 s · ⌘[ or the mouse back button: back in the library pages · ⌘F search · ⌘L go to playing. The playback keys do nothing while you type in a text box or a dialog or menu is open.";
 "Share_Shared" = "Shared (the Mac’s mixer, converted)";

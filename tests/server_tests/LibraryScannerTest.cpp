@@ -596,7 +596,7 @@ TEST_F(LibraryScannerTest, Mp3MetadataUsesDeclaredLengthsAndEstimatesTheRestWith
 #endif
         EXPECT_EQ(estimated, !header);
         // Playback learns the exact length by the end of the file.
-        auto decoder = openDecoder(DecoderKind::Mpg123, path);
+        auto decoder = openDecoder(DecoderKind::Camel, path);
         std::vector<int32_t> buffer(size_t(4096) * 2);
         while (decoder->read(buffer.data(), 4096)) {
         }
@@ -949,7 +949,7 @@ TEST_F(LibraryScannerTest, AacMetadataUsesContainerTimingWithoutDecodingAudio) {
     const auto path = dir / "music" / "album" / "track.m4a";
     testutil::copyFixture("aac-short.m4a", path);
     const auto expected = probeAacInfo(path);
-    EXPECT_EQ(expected.totalFrames, openDecoder(DecoderKind::Symphonia, path)->info().totalFrames);
+    EXPECT_EQ(expected.totalFrames, openDecoder(DecoderKind::Camel, path)->info().totalFrames);
     std::ifstream input(path, std::ios::binary);
     std::vector<char> bytes((std::istreambuf_iterator<char>(input)), {});
     input.close();

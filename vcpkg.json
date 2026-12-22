@@ -10,9 +10,7 @@
     },
     "nlohmann-json",
     "gtest",
-    "drlibs",
     "libflac",
-    "mpg123",
     "mp3lame",
     "soxr",
     "libebur128",
@@ -24,7 +22,6 @@
       "name": "sqlite3",
       "features": [ "fts5" ]
     },
-    "dsd-nexus",
     {
       "name": "libsndfile",
       "default-features": false,

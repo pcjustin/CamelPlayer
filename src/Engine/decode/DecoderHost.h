@@ -30,8 +30,8 @@ struct OpenedDecoder {
 // `opened`, when given, outlives the host.
 CamelDecoderHostV1 makeDecoderHostV1(OpenedDecoder* opened = nullptr);
 
-// The C ABI decoder number for a decoder in decoderRegistry(): built-ins keep CAMEL_DECODER_SYMPHONIA..DSD_NEXUS, others
-// are CAMEL_DECODER_REGISTERED_BASE + their registration index. 0 for an unknown ID.
+// The C ABI decoder number for a decoder in decoderRegistry(): CAMEL_DECODER_CAMEL for the built-in one, others are
+// CAMEL_DECODER_REGISTERED_BASE + their registration index. 0 for an unknown ID.
 uint32_t abiDecoder(std::string_view decoder);
 
 } // namespace camel::audio

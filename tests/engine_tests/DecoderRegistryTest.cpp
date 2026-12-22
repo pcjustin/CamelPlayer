@@ -29,19 +29,19 @@ std::vector<std::string> ids(std::string_view format) {
     return out;
 }
 
-// A second name for libsndfile, as an extension decoder would appear.
+// A second name for the codec set, as an extension decoder would appear.
 const char* registerAlias() {
     static std::once_flag once;
     std::call_once(once, [] {
-        decoderRegistry().add({"test/sndfile-alias",
+        decoderRegistry().add({"test/alias",
                                "Test alias",
                                {"flac"},
                                std::nullopt,
                                [](const std::filesystem::path& path, std::string_view, uint32_t) {
-                                   return openDecoder(DecoderKind::Sndfile, path);
+                                   return openDecoder(DecoderKind::Camel, path);
                                }});
     });
-    return "test/sndfile-alias";
+    return "test/alias";
 }
 
 std::vector<int32_t> decodeAll(IDecoder& d) {
@@ -54,15 +54,9 @@ std::vector<int32_t> decodeAll(IDecoder& d) {
 
 } // namespace
 
-TEST(DecoderRegistry, BuiltInIdsKeepTheirOrderAndTheCodecSetIsTheDefault) {
-    EXPECT_EQ(ids("flac"), (std::vector<std::string>{"symphonia", "drflac", "sndfile", "camel"}));
-    EXPECT_EQ(ids("alac"), (std::vector<std::string>{"symphonia", "camel"}));
-    for (const char* format : {"wav", "aiff"})
-        EXPECT_EQ(ids(format), (std::vector<std::string>{"symphonia", "sndfile", "drwav", "camel"})) << format;
-    EXPECT_EQ(ids("aac"), (std::vector<std::string>{"symphonia", "camel"}));
-    EXPECT_EQ(ids("mp3"), (std::vector<std::string>{"mpg123", "camel"}));
-    EXPECT_EQ(ids("adpcm"), (std::vector<std::string>{"sndfile", "camel"}));
-    EXPECT_EQ(ids("dsd"), (std::vector<std::string>{"dsdnexus", "camel"}));
+TEST(DecoderRegistry, TheCodecSetIsTheOnlyBuiltInDecoder) {
+    for (const char* format : {"alac", "wav", "aiff", "aac", "mp3", "adpcm", "dsd", "dts"})
+        EXPECT_EQ(ids(format), std::vector<std::string>{"camel"}) << format;
     EXPECT_TRUE(ids("opus").empty());
     for (const AudioFormat format : kAllFormats) EXPECT_EQ(defaultDecoder(format), DecoderKind::Camel) << formatName(format);
     for (const DecoderKind kind : kAllDecoders) EXPECT_EQ(decoderRegistry().find(decoderId(kind))->builtin, kind);
@@ -80,7 +74,7 @@ TEST(DecoderRegistry, TheCodecSetIsOfferedForTheFormatsItDecodes) {
 }
 
 TEST(DecoderRegistry, RejectsDuplicateAndUnknownIds) {
-    EXPECT_THROW(decoderRegistry().add({"sndfile", "again", {"flac"}, std::nullopt, {}}), std::invalid_argument);
+    EXPECT_THROW(decoderRegistry().add({"camel", "again", {"flac"}, std::nullopt, {}}), std::invalid_argument);
     EXPECT_THROW(decoderRegistry().setOpener("no-such-decoder", {}), std::invalid_argument);
     EXPECT_FALSE(decoderRegistry().find("no-such-decoder"));
     EXPECT_THROW(openDecoder(std::string_view("no-such-decoder"), testutil::testFile("16-44.1k")), Error);
@@ -89,10 +83,10 @@ TEST(DecoderRegistry, RejectsDuplicateAndUnknownIds) {
 TEST(DecoderRegistry, RegisteredDecoderOpensLikeABuiltInOnlyForItsFormats) {
     const char* alias = registerAlias();
     EXPECT_EQ(ids("flac").back(), alias);
-    EXPECT_EQ(decodersFor(AudioFormat::Flac).size(), 4u); // the built-in choice list is unchanged
+    EXPECT_EQ(decodersFor(AudioFormat::Flac).size(), 1u); // the built-in choice list is unchanged
     const auto file = testutil::testFile("16-44.1k");
     auto viaAlias = openDecoder(std::string_view(alias), file);
-    auto direct = openDecoder(DecoderKind::Sndfile, file);
+    auto direct = openDecoder(DecoderKind::Camel, file);
     EXPECT_EQ(viaAlias->info().totalFrames, direct->info().totalFrames);
     EXPECT_EQ(decodeAll(*viaAlias), decodeAll(*direct));
 
@@ -108,10 +102,8 @@ TEST(DecoderRegistry, RegisteredDecoderOpensLikeABuiltInOnlyForItsFormats) {
 }
 
 TEST(DecoderRegistry, AbiNumbersKeepBuiltInsAndNumberRegisteredDecoders) {
-    EXPECT_EQ(abiDecoder("sndfile"), CAMEL_DECODER_SNDFILE);
-    EXPECT_EQ(abiDecoder("dsdnexus"), CAMEL_DECODER_DSD_NEXUS);
-    EXPECT_EQ(abiDecoder("mpg123"), CAMEL_DECODER_MPG123);
-    EXPECT_EQ(abiDecoder("minimp3"), 0u); // removed
+    EXPECT_EQ(abiDecoder("camel"), CAMEL_DECODER_CAMEL);
+    EXPECT_EQ(abiDecoder("mpg123"), 0u); // removed
     EXPECT_EQ(abiDecoder("no-such-decoder"), 0u);
     const char* alias = registerAlias();
     EXPECT_EQ(abiDecoder(alias), CAMEL_DECODER_REGISTERED_BASE + *decoderRegistry().indexOf(alias));

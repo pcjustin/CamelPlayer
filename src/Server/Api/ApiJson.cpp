@@ -163,10 +163,16 @@ Backend backendFrom(const json& v) {
     return b;
 }
 
+// 0.6 refuses a playback state whose decoder it does not know, and names its own, so until kApiOldest passes 2 one of its
+// ids stands for the decoder that replaced them all.
+json decoderJson(DecoderKind) {
+    return "symphonia";
+}
+
 DecoderKind decoderFrom(const json& v) {
-    DecoderKind d = DecoderKind::Sndfile;
-    if (!v.is_string() || !decoderFromId(v.get<std::string>(), d)) invalid("unknown decoder");
-    return d;
+    static constexpr std::string_view kKnown[] = {"symphonia", "drflac", "sndfile", "drwav", "mpg123", "dsdnexus", "camel"};
+    if (!v.is_string() || std::ranges::find(kKnown, v.get<std::string>()) == std::end(kKnown)) invalid("unknown decoder");
+    return DecoderKind::Camel;
 }
 
 AudioFormat formatFrom(const json& v) {
@@ -179,7 +185,7 @@ json toJson(const TrackSource& s) {
     return {{"path", s.pathUtf8()},
             {"first", s.range().first},
             {"end", s.range().endExclusive ? json(*s.range().endExclusive) : json(nullptr)},
-            {"decoder", s.decoder() ? json(decoderId(*s.decoder())) : json(nullptr)}};
+            {"decoder", s.decoder() ? decoderJson(*s.decoder()) : json(nullptr)}};
 }
 
 TrackSource trackSourceFrom(const json& j) {
@@ -341,9 +347,9 @@ json toJson(const PlaybackSnapshot& p) {
             {"md5", p.md5 ? json(nameOf(*p.md5, kMd5States)) : json(nullptr)},
             {"damage", p.damage},
             {"backend", backendId(p.backend)},
-            {"decoder", decoderId(p.decoder)},
+            {"decoder", decoderJson(p.decoder)},
             {"activeBackend", p.activeBackend ? json(backendId(*p.activeBackend)) : json(nullptr)},
-            {"activeDecoder", p.activeDecoder ? json(decoderId(*p.activeDecoder)) : json(nullptr)},
+            {"activeDecoder", p.activeDecoder ? decoderJson(*p.activeDecoder) : json(nullptr)},
             {"outputMode", p.outputMode},
             {"outputDetail", p.outputDetail},
             {"outputAdjustments", p.outputAdjustments},

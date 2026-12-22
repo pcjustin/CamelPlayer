@@ -16,7 +16,7 @@ cargo-fuzz = true
 [dependencies]
 camel_codecs = { path = ".." }
 libfuzzer-sys = "0.4"
-sancov_bounds = { path = "../../dts_core/fuzz/bounds" }
+sancov_bounds = { path = "bounds" }
 
 [[bin]]
 name = "probe"

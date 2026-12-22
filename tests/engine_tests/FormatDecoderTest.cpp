@@ -390,7 +390,7 @@ TEST(FormatDecoderPolicy, AReadFailureIsNotTheEndOfTheTrack) {
             testaudio::writeWav(path, signal, spec.sampleRate, spec.bits, spec.channels);
         else
             testaudio::writeAiff(path, signal, spec.sampleRate, spec.bits, spec.channels);
-        auto decoder = openDecoder(DecoderKind::Sndfile, path);
+        auto decoder = openDecoder(DecoderKind::Camel, path);
         std::vector<int32_t> buffer(size_t{4096} * spec.channels);
         ASSERT_EQ(decoder->read(buffer.data(), 4096), 4096U);
         const HANDLE other = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -422,7 +422,7 @@ TEST(FormatDecoderPolicy, AReadFailureWhilePlayingIsReportedNotFinished) {
     options.file = testutil::tempDir() / "format-read-failure.raw";
     options.realtime = true;
     PlaybackEngine engine(Settings{}, [&](const Settings&) { return createCaptureOutput(options); });
-    engine.openAndPlay(path, DecoderKind::Sndfile);
+    engine.openAndPlay(path);
     ASSERT_TRUE(engine.waitForState(PlayState::Playing, std::chrono::seconds(5)));
     const HANDLE other = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                      OPEN_EXISTING, 0, nullptr);
@@ -438,18 +438,8 @@ TEST(FormatDecoderPolicy, AReadFailureWhilePlayingIsReportedNotFinished) {
 }
 #endif
 
-TEST(FormatDecoderPolicy, DecoderMustSupportTheFileFormat) {
-    const auto& spec = kSpecs[0];
-    reference(spec);
-    expectRejected(DecoderKind::DrFlac, fixture(AudioFormat::Wav, spec));
-    expectRejected(DecoderKind::DrFlac, fixture(AudioFormat::Alac, spec));
-    expectRejected(DecoderKind::Sndfile, fixture(AudioFormat::Alac, spec));
-    expectRejected(DecoderKind::DrWav, fixture(AudioFormat::Alac, spec));
-    expectRejected(DecoderKind::DrWav, testutil::testFile("16-44.1k"));
-}
-
-// Local real-world samples (testdata/, not in Git): every registered decoder agrees on every sample.
-TEST(FormatDecoderPolicy, RealSamplesAgreeAcrossDecoders) {
+// Local real-world samples (testdata/, not in Git): each plays to the length it declares.
+TEST(FormatDecoderPolicy, RealSamplesPlayToTheirLength) {
     std::filesystem::path testdata;
     for (auto d = std::filesystem::current_path(); !d.empty() && d != d.root_path(); d = d.parent_path())
         if (std::filesystem::exists(d / "testdata")) {
@@ -460,22 +450,17 @@ TEST(FormatDecoderPolicy, RealSamplesAgreeAcrossDecoders) {
     for (const char* name : {"sample-6s.wav", "sample-2.alac", "01 - Dont Know Why.m4a"}) {
         const auto path = testdata / name;
         if (!std::filesystem::exists(path)) continue;
-        std::optional<std::vector<int32_t>> first;
         for (const auto decoder : decodersFor(probeFormat(path))) {
             auto opened = openDecoder(decoder, path);
             const auto samples = readAll(*opened);
             EXPECT_EQ(samples.size(), opened->info().totalFrames * opened->info().channels)
                 << decoderName(decoder) << " " << name;
-            if (!first)
-                first = samples;
-            else
-                EXPECT_TRUE(samples == *first) << decoderName(decoder) << " differs on " << name;
         }
     }
 }
 
 TEST(FormatDecoderPolicy, EveryFlacDecoderEndsAtStreamInfosCountBeforeBytesAfterTheLastFrame) {
-    const auto expected = readAll(*openDecoder(DecoderKind::DrFlac, testutil::testFile("24-96k")));
+    const auto expected = testaudio::referenceDecode(testutil::testFile("24-96k")).samples;
     for (const auto kind : decodersFor(AudioFormat::Flac)) {
         auto decoder = openDecoder(kind, testutil::testFile("trailing"));
         EXPECT_TRUE(decoder->info().md5) << decoderName(kind);
@@ -489,7 +474,7 @@ TEST(FormatDecoderPolicy, EveryFlacDecoderEndsAtStreamInfosCountBeforeBytesAfter
 }
 
 #if defined(_WIN32)
-TEST(FormatDecoderPolicy, LibsndfileAndSymphoniaOpenAFlacWithoutReadingItsCover) {
+TEST(FormatDecoderPolicy, AFlacOpensWithoutReadingItsCover) {
     const testaudio::GenSpec spec{"cover", 96000, 24, 2, 1.0};
     const auto plain = testutil::tempDir() / "cover-plain.flac", covered = testutil::tempDir() / "cover-3mb.flac";
     testaudio::writeFlac(plain, spec);
@@ -545,7 +530,7 @@ std::vector<uint8_t> id3Tag(uint32_t size, bool footer) {
 
 } // namespace
 
-// Behind two ID3v2 tags, or one with a footer, a FLAC keeps its MD5 check and libsndfile still reads past its cover.
+// Behind two ID3v2 tags, or one with a footer, a FLAC keeps its MD5 check and still opens without reading its cover.
 TEST(FormatDecoderPolicy, AFlacBehindId3TagsKeepsItsMd5AndLeavesItsCoverUnread) {
     const testaudio::GenSpec spec{"tagged", 44100, 16, 2, 1.0};
     const auto plain = testutil::tempDir() / "tagged-plain.flac";
@@ -577,7 +562,7 @@ TEST(FormatDecoderPolicy, AFlacBehindId3TagsKeepsItsMd5AndLeavesItsCoverUnread) 
         EXPECT_TRUE(readFlacStreamInfo(file, parsed) && parsed.md5) << name;
         IO_COUNTERS before{}, after{};
         GetProcessIoCounters(GetCurrentProcess(), &before);
-        auto decoder = openDecoder(DecoderKind::Sndfile, file);
+        auto decoder = openDecoder(DecoderKind::Camel, file);
         GetProcessIoCounters(GetCurrentProcess(), &after);
         EXPECT_LT(after.ReadTransferCount - before.ReadTransferCount, 512u * 1024) << name;
         EXPECT_TRUE(decoder->info().md5) << name;

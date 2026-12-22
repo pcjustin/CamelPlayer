@@ -5,6 +5,11 @@
 // IMA and Microsoft ADPCM in WAVE files, with their own decoder choice: every decoder reads the same 16-bit samples,
 // which play unchanged as a lossy source without "convert when unsupported".
 #include <gtest/gtest.h>
+#if defined(_WIN32)
+#include <windows.h>
+#define ENABLE_SNDFILE_WINDOWS_PROTOTYPES 1
+#endif
+#include <sndfile.h>
 
 #include <algorithm>
 #include <fstream>
@@ -42,6 +47,20 @@ std::vector<int32_t> readAll(IDecoder& d) {
     return out;
 }
 
+std::vector<int32_t> libsndfileDecode(const std::filesystem::path& path) {
+    SF_INFO info{};
+#if defined(_WIN32)
+    SNDFILE* file = sf_wchar_open(path.c_str(), SFM_READ, &info);
+#else
+    SNDFILE* file = sf_open(path.c_str(), SFM_READ, &info);
+#endif
+    if (!file) return {};
+    std::vector<int16_t> samples(size_t(info.frames) * size_t(info.channels));
+    samples.resize(size_t(sf_readf_short(file, samples.data(), info.frames)) * size_t(info.channels));
+    sf_close(file);
+    return {samples.begin(), samples.end()};
+}
+
 class Adpcm : public ::testing::TestWithParam<bool> {};
 
 } // namespace
@@ -52,7 +71,7 @@ TEST_P(Adpcm, IsFoundByItsFormatTag) {
 
 TEST_P(Adpcm, EveryDecoderReadsTheSameSamples) {
     const auto path = adpcmFile(GetParam());
-    const auto reference = readAll(*openDecoder(DecoderKind::Sndfile, path));
+    const auto reference = libsndfileDecode(path);
     ASSERT_GE(reference.size(), size_t(44100) * 2);
     for (const DecoderKind kind : decodersFor(AudioFormat::Adpcm)) {
         SCOPED_TRACE(decoderName(kind));
@@ -64,17 +83,10 @@ TEST_P(Adpcm, EveryDecoderReadsTheSameSamples) {
         const auto samples = readAll(*d);
         EXPECT_EQ(d->info().totalFrames * 2, samples.size());
         // libsndfile plays the silence that fills up the last block too; the fact chunk of its IMA files counts it.
-        EXPECT_EQ(samples.size(), kind == DecoderKind::Camel && GetParam() ? size_t(44100) * 2 : reference.size());
+        EXPECT_EQ(samples.size(), GetParam() ? size_t(44100) * 2 : reference.size());
         ASSERT_LE(samples.size(), reference.size());
         EXPECT_TRUE(std::equal(samples.begin(), samples.end(), reference.begin())) << "differs from libsndfile";
     }
-}
-
-TEST(AdpcmSettings, KeepsItsDefaultWhateverWaveDecoderIsChosen) {
-    DecoderByFormat choices;
-    choices[AudioFormat::Wav] = DecoderKind::DrWav;
-    EXPECT_EQ(decoderFor(choices, AudioFormat::Adpcm), DecoderKind::Camel);
-    EXPECT_EQ(decodersFor(AudioFormat::Adpcm), (std::vector<DecoderKind>{DecoderKind::Sndfile, DecoderKind::Camel}));
 }
 
 TEST_P(Adpcm, EveryDecoderSeeksExactly) {

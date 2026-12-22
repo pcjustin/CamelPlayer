@@ -30,7 +30,6 @@ cp CHANGELOG.md THIRD-PARTY-NOTICES.md guide/*.md third_party/dependencies.json 
 cp -R third_party/licenses "$resources/licenses"
 xattr -cr "$app"
 
-for library in "$app"/Contents/Frameworks/*.dylib; do sign "$library"; done
 sign --identifier io.github.pcjustin.CamelPlayer.Updater "$app/Contents/Helpers/CamelUpdater"
 
 # The installation check compares the app with this list. Signing the app writes the list's own hash into the program, which

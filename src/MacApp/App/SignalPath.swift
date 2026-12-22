@@ -92,9 +92,7 @@ struct SignalPath: Equatable {
         add(words("SignalPath_File"), format == .Dsd // the decoder counts byte frames of eight DSD samples
             ? "\(dsd(source.sampleRate)) · \(String(format: "%.4f", Double(source.sampleRate) * 8 / 1e6)) MHz · \(channels)"
             : "\(known) · \(rate(Double(source.sampleRate))) kHz" + (lossySource ? "" : " · \(bits)-bit") + " · \(channels)", read)
-        var decoder = String(Bridge.decoderText(playback.decoder))
-        // The WAVE decoders read a DTS-CD bitstream that the Rust DTS core then decodes.
-        if format == .Dts { decoder = words("SignalPath_DtsCore", decoder) }
+        let decoder = String(Bridge.decoderText(playback.decoder))
         add(words("SignalPath_Decoder"), lossySource ? "\(decoder) · \(bits)-bit PCM" : decoder, read)
 
         stage = .processing
