@@ -434,6 +434,73 @@ TEST(LossyDecoderPolicy, AnEditOfLengthZeroIsIgnored) {
               decodeAll(*openDecoder(DecoderKind::Symphonia, file)).size() / kChannels);
 }
 
+double toneLevel(const std::vector<int32_t>& samples, uint32_t channels, uint32_t channel, double frequency, uint32_t rate) {
+    double sine = 0;
+    double cosine = 0;
+    for (size_t i = 4096; i * channels < samples.size(); i++) {
+        const double phase = 2 * std::numbers::pi * frequency * double(i) / rate;
+        const double value = samples[i * channels + channel];
+        sine += value * std::sin(phase);
+        cosine += value * std::cos(phase);
+    }
+    return std::hypot(sine, cosine);
+}
+
+void expectExactSeeks(DecoderKind kind, const std::filesystem::path& file, const std::vector<int32_t>& all) {
+    auto decoder = openDecoder(kind, file);
+    const size_t channels = decoder->info().channels;
+    const size_t frames = all.size() / channels;
+    for (const size_t target : {frames / 2 + 77, size_t(1), frames - 100, size_t(0)}) {
+        decoder->seek(target);
+        const auto rest = decodeAll(*decoder);
+        const std::vector<int32_t> expected(all.begin() + std::ptrdiff_t(target * channels), all.end());
+        EXPECT_TRUE(rest == expected) << decoderName(kind) << " after a seek to " << target;
+    }
+}
+
+TEST(LossyDecoderPolicy, AacOfSixChannelsKeepsTheWaveOrder) {
+    const auto file = testutil::tempDir() / "six.m4a";
+    testutil::copyFixture("aac-six.m4a", file);
+    const auto decoder = openDecoder(DecoderKind::Camel, file);
+    ASSERT_EQ(decoder->info().channels, 6u);
+    EXPECT_EQ(decoder->info().sampleRate, 48'000u);
+    EXPECT_EQ(decoder->info().channelMask, 0x3Fu);
+    const auto all = decodeAll(*decoder);
+    const std::vector<double> tones{300, 400, 500, 50, 600, 700};
+    for (uint32_t channel = 0; channel < 6; channel++)
+        for (uint32_t tone = 0; tone < 6; tone++)
+            if (tone != channel) {
+                EXPECT_GT(toneLevel(all, 6, channel, tones[channel], 48'000),
+                          10 * toneLevel(all, 6, channel, tones[tone], 48'000))
+                    << "channel " << channel << " against " << tones[tone] << " Hz";
+            }
+    expectExactSeeks(DecoderKind::Camel, file, all);
+}
+
+TEST(LossyDecoderPolicy, AacOfALowRateKeepsItsRateAndChannels) {
+    const auto file = testutil::tempDir() / "22k-mono.m4a";
+    testutil::copyFixture("aac-22k-mono.m4a", file);
+    for (const auto kind : decodersFor(AudioFormat::Aac)) {
+        const auto decoder = openDecoder(kind, file);
+        EXPECT_EQ(decoder->info().sampleRate, 22'050u) << decoderName(kind);
+        EXPECT_EQ(decoder->info().channels, 1u) << decoderName(kind);
+        const auto all = decodeAll(*decoder);
+        EXPECT_EQ(all.size(), 11'025u) << decoderName(kind);
+        expectExactSeeks(kind, file, all);
+    }
+}
+
+TEST(LossyDecoderPolicy, AFragmentedAacMoviePlaysWhole) {
+    const auto file = testutil::tempDir() / "fragmented.m4a";
+    testutil::copyFixture("aac-fragmented.m4a", file);
+    for (const auto kind : decodersFor(AudioFormat::Aac)) {
+        const auto decoder = openDecoder(kind, file);
+        const auto all = decodeAll(*decoder);
+        EXPECT_GE(all.size() / kChannels, 11'025u) << decoderName(kind);
+        expectExactSeeks(kind, file, all);
+    }
+}
+
 // Two MP3 files that declare their delay and padding follow each other with no gap and no extra frames.
 TEST(LossyDecoderPolicy, TrimmedMp3TracksAreGapless) {
     reference();

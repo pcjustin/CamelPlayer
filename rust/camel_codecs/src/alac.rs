@@ -139,9 +139,14 @@ pub fn open(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
         // Most files' edit is the whole track, told in the movie's coarser time.
         Some(edit)
             if edit.start < frames
-                && (edit.start > 0 || edit.frames.saturating_add(edit.step) < frames) =>
+                && (edit.start > 0
+                    || edit.frames > 0 && edit.frames.saturating_add(edit.step) < frames) =>
         {
-            Ok(Box::new(Trimmed::new(alac, edit.start, Some(edit.frames))?))
+            Ok(Box::new(Trimmed::new(
+                alac,
+                edit.start,
+                (edit.frames > 0).then_some(edit.frames),
+            )?))
         }
         _ => Ok(Box::new(alac)),
     }

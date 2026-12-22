@@ -283,7 +283,8 @@ std::unique_ptr<IDecoder> openBuiltin(DecoderKind kind, const std::filesystem::p
 #ifdef __APPLE__
     if (kind == DecoderKind::Camel && format == AudioFormat::Aac) return openSystemAac(path, lossyBits);
 #endif
-    if (kind == DecoderKind::Camel && format != AudioFormat::Dts) return openCamelCodec(path, format, lossyBits);
+    if (kind == DecoderKind::Camel && format != AudioFormat::Dts && format != AudioFormat::Aac)
+        return openCamelCodec(path, format, lossyBits);
     if (format == AudioFormat::Dsd) return openAdapter(kind, path, 0); // raw DSD, not PCM
     // ADPCM decodes to exact 16-bit samples, which libsndfile seeks exactly.
     if (format == AudioFormat::Adpcm) return openAdapter(kind, path, lossyBits);
@@ -296,12 +297,14 @@ std::unique_ptr<IDecoder> openBuiltin(DecoderKind kind, const std::filesystem::p
             kind == DecoderKind::Camel);
     std::unique_ptr<IDecoder> d;
     // mpg123 seeks an MP3 exactly by itself; Symphonia lands on an AAC target after warm-up.
-    if (isLossy(format) && kind != DecoderKind::Mpg123)
+    if (kind == DecoderKind::Camel)
+        d = openSystemAac(path, lossyBits);
+    else if (isLossy(format) && kind != DecoderKind::Mpg123)
         d = std::make_unique<LossySeek>(kind, path, lossyBits, lossyLengthDeclared(path));
     else
         d = openAdapter(kind, path, lossyBits);
     // A trim that starts past the end of the stream, as a damaged edit list may say, is not kept: the file plays whole.
-    if (format == AudioFormat::Aac && kind == DecoderKind::Symphonia)
+    if (format == AudioFormat::Aac)
         if (const auto trim = mp4EncoderTrim(path, d->info().sampleRate);
             trim && (!d->info().totalFrames || trim->priming < d->info().totalFrames))
             d = std::make_unique<TrimDelay>(std::move(d), *trim);

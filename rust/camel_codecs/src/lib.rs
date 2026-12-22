@@ -6,6 +6,7 @@
 //! opens through `open` and plays through `Stream`, reading its file through a `Source`.
 #![forbid(unsafe_code)]
 
+mod aac;
 mod adpcm;
 mod alac;
 mod dsd;
@@ -20,6 +21,7 @@ mod trim;
 
 use std::ffi::CStr;
 
+pub use aac::AacPackets;
 pub use input::{Input, Source};
 pub use pcm::Impulse;
 pub use probe::{probe, Refused};

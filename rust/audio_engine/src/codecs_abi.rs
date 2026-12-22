@@ -9,7 +9,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::{mem, ptr, slice};
 
 use camel_codecs::{
-    open, probe, Encoding, Error, Format, Impulse, Refused, Result, Source, Stream, StreamInfo,
+    open, probe, AacPackets, Encoding, Error, Format, Impulse, Refused, Result, Source, Stream,
+    StreamInfo,
 };
 
 const CODEC_OK: i32 = 0;
@@ -365,6 +366,109 @@ pub unsafe extern "C" fn codec_impulse(
         read.unwrap_or(Err((CODEC_E_PANIC, c"the reader failed"))),
         why,
     )
+}
+
+#[repr(C)]
+pub struct CodecPacketsInfo {
+    struct_size: u32,
+    sample_rate: u32,
+    channels: u32,
+    config_size: u32,
+    config: [u8; 64],
+    total_frames: u64,
+    estimated_frames: u64,
+}
+
+pub struct CodecPackets(Option<AacPackets>);
+
+/// # Safety
+/// `source` points to a `CodecSource` as codecs_abi.h describes it, or is null, `packets` and `info` to writable places,
+/// or are null, and `why` to one or is null.
+#[no_mangle]
+pub unsafe extern "C" fn codec_packets_open(
+    source: *const CodecSource,
+    packets: *mut *mut CodecPackets,
+    info: *mut CodecPacketsInfo,
+    why: *mut *const c_char,
+) -> i32 {
+    let Some(source) = source.as_ref() else {
+        return answer(Err((CODEC_E_ARG, c"no source")), why);
+    };
+    if packets.is_null()
+        || info.is_null()
+        || (*info).struct_size < mem::size_of::<CodecPacketsInfo>() as u32
+    {
+        return answer(Err((CODEC_E_ARG, c"no place for the packets")), why);
+    }
+    *packets = ptr::null_mut();
+    let source = CallerSource(*source);
+    let opened = catch_unwind(AssertUnwindSafe(|| {
+        let found = AacPackets::open(Box::new(source)).map_err(describe)?;
+        let mut config = [0; 64];
+        let size = found.config().len().min(config.len());
+        config[..size].copy_from_slice(&found.config()[..size]);
+        *info = CodecPacketsInfo {
+            struct_size: mem::size_of::<CodecPacketsInfo>() as u32,
+            sample_rate: found.sample_rate(),
+            channels: found.channels(),
+            config_size: size as u32,
+            config,
+            total_frames: found.frames().unwrap_or(u64::MAX),
+            estimated_frames: found.estimated_frames(),
+        };
+        *packets = Box::into_raw(Box::new(CodecPackets(Some(found))));
+        Ok(())
+    }));
+    answer(
+        opened.unwrap_or(Err((CODEC_E_PANIC, c"the packet reader failed"))),
+        why,
+    )
+}
+
+/// # Safety
+/// `packets` comes from `codec_packets_open` and is not used afterwards, or is null.
+#[no_mangle]
+pub unsafe extern "C" fn codec_packets_close(packets: *mut CodecPackets) {
+    if !packets.is_null() {
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(Box::from_raw(packets))));
+    }
+}
+
+/// # Safety
+/// `packets` comes from `codec_packets_open`, or is null; `out` holds `capacity` bytes, or is null, and `got` and `why`
+/// are writable, or null.
+#[no_mangle]
+pub unsafe extern "C" fn codec_packets_read(
+    packets: *mut CodecPackets,
+    packet: u32,
+    out: *mut u8,
+    capacity: usize,
+    got: *mut usize,
+    why: *mut *const c_char,
+) -> i32 {
+    let Some(opened) = packets.as_mut() else {
+        return answer(Err((CODEC_E_ARG, c"no packets")), why);
+    };
+    if out.is_null() || got.is_null() || capacity > isize::MAX as usize {
+        return answer(Err((CODEC_E_ARG, c"no buffer")), why);
+    }
+    *got = 0;
+    let Some(reader) = opened.0.as_mut() else {
+        return answer(
+            Err((CODEC_E_PANIC, c"the packet reader failed earlier")),
+            why,
+        );
+    };
+    let out = slice::from_raw_parts_mut(out, capacity);
+    let read = catch_unwind(AssertUnwindSafe(|| reader.read(packet, out)));
+    let result = match read {
+        Ok(read) => read.map(|bytes| *got = bytes).map_err(describe),
+        Err(_) => {
+            opened.0 = None;
+            Err((CODEC_E_PANIC, c"the packet reader failed"))
+        }
+    };
+    answer(result, why)
 }
 
 #[cfg(test)]

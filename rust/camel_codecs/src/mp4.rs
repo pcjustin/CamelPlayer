@@ -169,6 +169,9 @@ impl Packets {
         };
         let sizes = find_box(input, table, b"stsz")?.ok_or(NO_SOUND)?;
         let head = at::<12>(input, sizes.start)?.ok_or(NO_SOUND)?;
+        if head[8..] == [0; 4] {
+            return Ok(Self::default());
+        }
         let size = u32::from_be_bytes(part(&head, 4));
         let mut packets = Self {
             size,
@@ -197,6 +200,68 @@ impl Packets {
         });
         packets.count = u64::from(packets.count).min(timed).min(placed) as u32;
         Ok(packets)
+    }
+
+    fn read_fragments(input: &mut Input, movie: Span, track: Span) -> Result<Self> {
+        let track_id = track_id(input, track)?.ok_or(NO_SOUND)?;
+        let usual = usual_packet(input, movie, track_id)?.ok_or(NO_SOUND)?;
+        let mut packets = Self::default();
+        let mut sound = 0;
+        let mut rest = Span {
+            start: 0,
+            end: input.size(),
+        };
+        while let Some(fragment) = find_box(input, rest, b"moof")? {
+            rest.start = fragment.end;
+            let mut data = fragment.start - 8;
+            let mut inside = fragment;
+            while let Some(part) = find_box(input, inside, b"traf")? {
+                inside.start = part.end;
+                let Some(header) = FragmentHeader::read(input, part, fragment, data, usual)? else {
+                    return Err(NO_SOUND);
+                };
+                let wanted = header.track_id == track_id;
+                let mut runs = part;
+                data = header.base;
+                while let Some(run) = find_box(input, runs, b"trun")? {
+                    runs.start = run.end;
+                    let run = Run::read(input, run, header.base, data, header.usual)?;
+                    let bytes: u64 = run
+                        .packets
+                        .iter()
+                        .map(|packet| u64::from(packet.size))
+                        .sum();
+                    data = run.start.saturating_add(bytes);
+                    if wanted {
+                        sound += bytes;
+                        if sound > input.size() {
+                            return Err(NO_SOUND);
+                        }
+                        packets.append(&run);
+                    }
+                }
+            }
+        }
+        Ok(packets)
+    }
+
+    fn append(&mut self, run: &Run) {
+        if run.packets.is_empty() {
+            return;
+        }
+        let count = run.packets.len() as u32;
+        self.chunks.push(run.start);
+        if self.per_chunk.last().is_none_or(|last| last.1 != count) {
+            self.per_chunk.push((self.chunks.len() as u32, count));
+        }
+        self.count += count;
+        for packet in &run.packets {
+            self.sizes.push(packet.size);
+            match self.frames.last_mut() {
+                Some((alike, frames)) if *frames == packet.frames => *alike += 1,
+                _ => self.frames.push((1, packet.frames)),
+            }
+        }
     }
 
     pub fn count(&self) -> u32 {
@@ -312,6 +377,169 @@ impl Packets {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct UsualPacket {
+    frames: u32,
+    size: u32,
+}
+
+struct FragmentHeader {
+    track_id: u32,
+    base: u64,
+    usual: UsualPacket,
+}
+
+impl FragmentHeader {
+    fn read(
+        input: &mut Input,
+        within: Span,
+        fragment: Span,
+        behind: u64,
+        usual: UsualPacket,
+    ) -> Result<Option<Self>> {
+        const BASE: u32 = 0x1;
+        const DESCRIPTION: u32 = 0x2;
+        const FRAMES: u32 = 0x8;
+        const SIZE: u32 = 0x10;
+        const FROM_FRAGMENT: u32 = 0x2_0000;
+        let Some(header) = find_box(input, within, b"tfhd")? else {
+            return Ok(None);
+        };
+        let mut fields = Fields::of(input, header);
+        let (Some(flags), Some(track_id)) = (fields.next()?, fields.next()?) else {
+            return Ok(None);
+        };
+        let mut base = if flags & FROM_FRAGMENT != 0 {
+            fragment.start - 8
+        } else {
+            behind
+        };
+        let mut usual = usual;
+        if flags & BASE != 0 {
+            let (Some(high), Some(low)) = (fields.next()?, fields.next()?) else {
+                return Ok(None);
+            };
+            base = u64::from(high) << 32 | u64::from(low);
+        }
+        if flags & DESCRIPTION != 0 {
+            fields.next()?;
+        }
+        if flags & FRAMES != 0 {
+            usual.frames = fields.next()?.unwrap_or(usual.frames);
+        }
+        if flags & SIZE != 0 {
+            usual.size = fields.next()?.unwrap_or(usual.size);
+        }
+        Ok(Some(Self {
+            track_id,
+            base,
+            usual,
+        }))
+    }
+}
+
+struct Run {
+    start: u64,
+    packets: Vec<UsualPacket>,
+}
+
+impl Run {
+    fn read(
+        input: &mut Input,
+        within: Span,
+        base: u64,
+        behind: u64,
+        usual: UsualPacket,
+    ) -> Result<Self> {
+        const OFFSET: u32 = 0x1;
+        const FIRST_FLAGS: u32 = 0x4;
+        const FRAMES: u32 = 0x100;
+        const SIZE: u32 = 0x200;
+        const FLAGS: u32 = 0x400;
+        const SHOWN: u32 = 0x800;
+        let whole = input.size();
+        let mut fields = Fields::of(input, within);
+        let flags = fields.next()?.ok_or(NO_SOUND)?;
+        let count = fields.next()?.ok_or(NO_SOUND)?;
+        let start = if flags & OFFSET != 0 {
+            let offset = fields.next()?.ok_or(NO_SOUND)?.cast_signed();
+            base.checked_add_signed(offset.into()).ok_or(NO_SOUND)?
+        } else {
+            behind
+        };
+        if flags & FIRST_FLAGS != 0 {
+            fields.next()?;
+        }
+        if flags & SIZE == 0
+            && (usual.size == 0 || u64::from(count) > whole / u64::from(usual.size))
+        {
+            return Err(NO_SOUND);
+        }
+        let mut packets = Vec::new();
+        for _ in 0..count {
+            let mut packet = usual;
+            if flags & FRAMES != 0 {
+                packet.frames = fields.next()?.ok_or(NO_SOUND)?;
+            }
+            if flags & SIZE != 0 {
+                packet.size = fields.next()?.ok_or(NO_SOUND)?;
+            }
+            for unused in [FLAGS, SHOWN] {
+                if flags & unused != 0 {
+                    fields.next()?;
+                }
+            }
+            packets.push(packet);
+        }
+        Ok(Self { start, packets })
+    }
+}
+
+struct Fields<'a> {
+    input: &'a mut Input,
+    rest: Span,
+}
+
+impl<'a> Fields<'a> {
+    fn of(input: &'a mut Input, rest: Span) -> Self {
+        Self { input, rest }
+    }
+
+    fn next(&mut self) -> Result<Option<u32>> {
+        if self.rest.end - self.rest.start < 4 {
+            return Ok(None);
+        }
+        let field = at(self.input, self.rest.start)?.map(u32::from_be_bytes);
+        self.rest.start += 4;
+        Ok(field)
+    }
+}
+
+fn track_id(input: &mut Input, track: Span) -> Result<Option<u32>> {
+    let Some(header) = find_box(input, track, b"tkhd")? else {
+        return Ok(None);
+    };
+    Ok(at::<24>(input, header.start)?
+        .map(|head| u32::from_be_bytes(part(&head, if head[0] == 1 { 20 } else { 12 }))))
+}
+
+fn usual_packet(input: &mut Input, movie: Span, track_id: u32) -> Result<Option<UsualPacket>> {
+    let Some(mut extends) = find_box(input, movie, b"mvex")? else {
+        return Ok(None);
+    };
+    while let Some(track) = find_box(input, extends, b"trex")? {
+        extends.start = track.end;
+        let head = at::<20>(input, track.start)?;
+        if let Some(head) = head.filter(|head| u32::from_be_bytes(part(head, 4)) == track_id) {
+            return Ok(Some(UsualPacket {
+                frames: u32::from_be_bytes(part(&head, 12)),
+                size: u32::from_be_bytes(part(&head, 16)),
+            }));
+        }
+    }
+    Ok(None)
+}
+
 /// `count` entries of `N` numbers from the input's position on.
 fn words<const N: usize, T>(
     input: &mut Input,
@@ -369,11 +597,15 @@ impl Track {
             return Err(Error::Unsupported(c"a sound track of another codec"));
         }
         let time_scale = time_scale(input, media, b"mdhd")?.ok_or(NO_SOUND)?;
+        let mut packets = Packets::read(input, media)?;
+        if packets.count == 0 {
+            packets = Packets::read_fragments(input, movie, track)?;
+        }
         Ok(Self {
             description,
             time_scale,
             edit: edit(input, movie, track, time_scale)?,
-            packets: Packets::read(input, media)?,
+            packets,
         })
     }
 

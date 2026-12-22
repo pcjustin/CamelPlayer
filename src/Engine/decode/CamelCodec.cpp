@@ -6,8 +6,6 @@
 // delay and give exact lengths themselves.
 #include "Engine/decode/DecoderImpl.h"
 
-#include <codecs_abi.h>
-
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -15,8 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "Common/platform/FileHandle.h"
-#include "Common/platform/Paths.h"
+#include "Engine/decode/CodecSource.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/Quantize.h"
 
@@ -47,26 +44,6 @@ uint32_t codecOf(AudioFormat format) {
     return 0;
 }
 
-void check(int32_t code, const char* why) {
-    if (code == CODEC_OK) return;
-    const auto kind = code == CODEC_E_IO            ? ErrorCode::FileOpen
-                      : code == CODEC_E_UNSUPPORTED ? ErrorCode::UnsupportedStream
-                      : code == CODEC_E_PAST_END    ? ErrorCode::SeekFailed
-                                                    : ErrorCode::DecodeFailed;
-    throw Error(kind, std::string("camel_codecs: ") + why);
-}
-
-int64_t readAt(void* context, uint64_t offset, uint8_t* out, size_t len) {
-    const auto got = static_cast<const platform::FileHandle*>(context)->readAt(offset, out, len);
-    return got ? int64_t(*got) : CODEC_E_IO;
-}
-
-CodecSource sourceOf(platform::FileHandle& file, const std::filesystem::path& path) {
-    const auto size = file.size();
-    if (!size) throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
-    return {&file, *size, &readAt};
-}
-
 struct CloseCodec {
     void operator()(CodecStream* stream) const { codec_close(stream); }
 };
@@ -75,14 +52,14 @@ class CamelCodec final : public IDecoder {
 public:
     CamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits)
         : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading) {
-        const CodecSource source = sourceOf(file_, path);
+        const CodecSource source = codecSource(file_, path);
         CodecInfo found{};
         found.struct_size = sizeof found;
         CodecStream* stream = nullptr;
         const char* why = "";
         const int32_t code = codec_open(&source, codecOf(format), &stream, &found, &why);
         stream_.reset(stream);
-        check(code, why);
+        checkCodec(code, why);
         float_ = found.encoding == CODEC_FLOAT;
         info_.sampleRate = found.sample_rate;
         info_.channels = found.channels;
@@ -105,7 +82,7 @@ public:
         size_t got = 0;
         const char* why = "";
         if (!float_) {
-            check(codec_read(stream_.get(), dst, frames, &got, &why), why);
+            checkCodec(codec_read(stream_.get(), dst, frames, &got, &why), why);
             return counted(got, frames);
         }
         samples_.resize(frames * info_.channels);
@@ -119,7 +96,7 @@ public:
     size_t readFloat(float* dst, size_t frames) override {
         size_t got = 0;
         const char* why = "";
-        check(codec_read_float(stream_.get(), dst, frames, &got, &why), why);
+        checkCodec(codec_read_float(stream_.get(), dst, frames, &got, &why), why);
         return counted(got, frames);
     }
 
@@ -159,12 +136,12 @@ private:
 
 std::optional<AudioFormat> formatByContent(const std::filesystem::path& path) {
     platform::FileHandle file(platform::pathOfAnyLength(path), platform::OpenFor::Reading);
-    const CodecSource source = sourceOf(file, path);
+    const CodecSource source = codecSource(file, path);
     uint32_t found = 0;
     char why[160] = "";
     const int32_t code = codec_probe(&source, &found, why, sizeof why);
     if (code == CODEC_E_UNSUPPORTED) throw Error(ErrorCode::UnsupportedStream, why);
-    check(code, why);
+    checkCodec(code, why);
     for (const AudioFormat format : kAllFormats)
         if (codecOf(format) == found) return format;
     return std::nullopt;

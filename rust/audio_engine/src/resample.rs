@@ -366,7 +366,7 @@ mod tests {
         let resampled = |quality: u32, output_rate: u32| {
             let mut resampler = Resampler::new(44_100, output_rate, 1, quality).unwrap();
             let mut output = Vec::new();
-            resampler.process(&input, &mut output).unwrap();
+            resampler.process(input, &mut output).unwrap();
             resampler.flush(&mut output).unwrap();
             output
         };
