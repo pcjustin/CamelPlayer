@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // AAC through the system's decoder (docs/Task-breakdown.md RC-R20): ExtAudioFile trims the encoder delay and padding
-// and seeks exactly by itself.
+// the file declares.
 #include "Engine/decode/DecoderImpl.h"
 
 #include <AudioToolbox/ExtendedAudioFile.h>
@@ -12,6 +12,7 @@
 #include <iterator>
 #include <vector>
 
+#include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/Quantize.h"
 
 namespace camel::audio {
@@ -84,14 +85,16 @@ private:
             throw Error(ErrorCode::UnsupportedStream, "AudioToolbox: unsupported AAC stream");
         info_.sampleRate = uint32_t(source.mSampleRate);
         info_.channels = source.mChannelsPerFrame;
-        // An edit that leaves nothing, as a damaged edit list may say, is not kept: the file plays whole.
+        // ExtAudioFile takes 2,112 frames of delay for granted where the file declares none, which may be sound, and keeps
+        // an edit that leaves nothing, as a damaged edit list may say: both play whole.
         AudioFilePacketTableInfo table{};
         UInt32 tableSize = sizeof table;
-        if (frames <= 0 && ExtAudioFileGetProperty(file_.get(), kExtAudioFileProperty_PacketTable, &tableSize, &table) == noErr) {
+        if ((frames <= 0 || !mp4EncoderTrim(path_, info_.sampleRate)) &&
+            ExtAudioFileGetProperty(file_.get(), kExtAudioFileProperty_PacketTable, &tableSize, &table) == noErr) {
             table.mNumberValidFrames += table.mPrimingFrames + table.mRemainderFrames;
             table.mPrimingFrames = table.mRemainderFrames = 0;
             if (ExtAudioFileSetProperty(file_.get(), kExtAudioFileProperty_PacketTable, sizeof table, &table) == noErr)
-                ExtAudioFileGetProperty(file_.get(), kExtAudioFileProperty_FileLengthFrames, &framesSize, &frames);
+                frames = table.mNumberValidFrames; // the length property keeps what it told before
         }
         info_.totalFrames = uint64_t(std::max<SInt64>(frames, 0));
         const UInt32 bytes = sizeof(float) * info_.channels;
