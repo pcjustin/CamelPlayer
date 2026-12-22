@@ -534,7 +534,7 @@ fn tags_before_and_bytes_between_and_behind_the_frames_are_passed_over() {
 }
 
 #[test]
-fn damage_gives_an_error_and_no_wrong_sample() {
+fn damage_is_silence_and_no_wrong_sample() {
     let (file, bytes) = long_file(false);
     let all = file.interleaved();
     let start = bytes.len() - file.bytes.len();
@@ -554,7 +554,14 @@ fn damage_gives_an_error_and_no_wrong_sample() {
         };
         let (got, error) = decode(&mut flac, 4096);
         assert!(error.is_some() || got.len() == all.len(), "round {round}");
-        assert_eq!(got, all[..got.len()], "round {round}");
+        assert!(round % 4 < 2 || error.is_none(), "round {round}: {error:?}");
+        assert_eq!(flac.damage().is_empty(), got == all[..got.len()], "round {round}");
+        let channels = flac.info().channels as usize;
+        for (frame, (got, want)) in got.chunks(channels).zip(all.chunks(channels)).enumerate() {
+            let silent = got.iter().all(|&sample| sample == 0);
+            let damaged = flac.damage().first().is_some_and(|&first| first <= frame as u64);
+            assert!(got == want || silent && damaged, "round {round}, frame {frame}");
+        }
         let _ = flac.seek(next() as u64 % 60_000);
         let _ = decode(&mut flac, 512);
     }
