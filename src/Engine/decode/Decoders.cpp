@@ -120,8 +120,7 @@ private:
     uint64_t position_ = 0;
 };
 
-#ifndef __APPLE__
-// Removes the encoder delay and padding an MP4 declares, which Media Foundation leaves in. The inner decoder must
+// Removes the encoder delay and padding an MP4 declares, which the system leaves in. The inner decoder must
 // seek exactly.
 class TrimDelay final : public IDecoder {
 public:
@@ -170,7 +169,6 @@ std::optional<EncoderTrim> aacTrim(const std::filesystem::path& path, const Sour
     const auto trim = mp4EncoderTrim(path, info.sampleRate);
     return trim && (!info.totalFrames || trim->priming < info.totalFrames) ? trim : std::nullopt;
 }
-#endif
 
 } // namespace
 
@@ -180,9 +178,7 @@ size_t IDecoder::readFloat(float*, size_t) {
 
 SourceInfo probeAacInfo(const std::filesystem::path& path) {
     auto info = openSystemAac(path, 24)->info();
-#ifndef __APPLE__
     if (const auto trim = aacTrim(path, info)) info.totalFrames = trim->validFrames(info.totalFrames);
-#endif
     return info;
 }
 
@@ -192,9 +188,7 @@ namespace {
 std::unique_ptr<IDecoder> openBuiltin(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits) {
     if (format == AudioFormat::Aac) {
         auto d = openSystemAac(path, lossyBits);
-#ifndef __APPLE__
         if (const auto trim = aacTrim(path, d->info())) return std::make_unique<TrimDelay>(std::move(d), *trim);
-#endif
         return d;
     }
     // The decoder reads the bitstream as PCM, which the DTS stage decodes and seeks exactly. One sample per word frame
