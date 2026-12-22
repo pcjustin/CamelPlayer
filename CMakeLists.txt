@@ -141,6 +141,9 @@ camel_library(Engine)
 target_include_directories(Engine PRIVATE rust/symphonia_ffi rust/audio_engine)
 target_link_libraries(Engine PUBLIC OutputBridge camel_audio_engine
     MPG123::libmpg123 SndFile::sndfile "${DSDNEXUS_LIBRARY}" "${SOXR_LIBRARY}")
+if(APPLE)
+    target_link_libraries(Engine PUBLIC "-framework AudioToolbox")
+endif()
 
 camel_library(Server)
 target_compile_definitions(Server PRIVATE CAMEL_VERSION=${CAMEL_VERSION})

@@ -98,8 +98,11 @@ struct Builtins {
         builtin(DecoderKind::DrWav, {"wav", "aiff", "dts"});
         builtin(DecoderKind::Mpg123, {"mp3"});
         builtin(DecoderKind::DsdNexus, {"dsd"});
-        builtin(DecoderKind::Camel,
-                {"flac", "alac", "wav", "aiff", "mp3", "dts", "dsd", "adpcm"}); // each format joins as its decoder passes
+        builtin(DecoderKind::Camel, {"flac", "alac", "wav", "aiff", "mp3", "dts", "dsd", "adpcm",
+#ifdef __APPLE__
+                                     "aac" // by the system's decoder; Windows' is to come (RC-R20)
+#endif
+                                    });
         for (const char* format : {"flac", "wav", "aiff", "dts", "adpcm"}) r.setDefault(format, decoderId(DecoderKind::Sndfile));
         for (const char* format : {"alac", "aac"}) r.setDefault(format, decoderId(DecoderKind::Symphonia));
         r.setDefault("mp3", decoderId(DecoderKind::Mpg123));

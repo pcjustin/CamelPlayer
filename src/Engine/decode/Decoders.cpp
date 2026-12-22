@@ -280,6 +280,9 @@ namespace {
 // A built-in decoder with the corrections it needs for `format` (docs/Plan.md §3.1).
 std::unique_ptr<IDecoder> openBuiltin(DecoderKind kind, const std::filesystem::path& path, AudioFormat format,
                                       uint32_t lossyBits) {
+#ifdef __APPLE__
+    if (kind == DecoderKind::Camel && format == AudioFormat::Aac) return openSystemAac(path, lossyBits);
+#endif
     if (kind == DecoderKind::Camel && format != AudioFormat::Dts) return openCamelCodec(path, format, lossyBits);
     if (format == AudioFormat::Dsd) return openAdapter(kind, path, 0); // raw DSD, not PCM
     // ADPCM decodes to exact 16-bit samples, which libsndfile seeks exactly.
