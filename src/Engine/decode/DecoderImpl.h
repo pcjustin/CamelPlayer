@@ -24,6 +24,12 @@ std::optional<AudioFormat> formatByContent(const std::filesystem::path& path);
 std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits);
 // AAC by the system's decoder, the set's choice for AAC.
 std::unique_ptr<IDecoder> openSystemAac(const std::filesystem::path& path, uint32_t lossyBits);
+// The length the library knows for an MP3 (IDecoder.h, rememberLibraryLength).
+struct LibraryLength {
+    uint64_t frames = 0;
+    bool estimated = false;
+};
+std::optional<LibraryLength> libraryLength(const std::filesystem::path& path);
 // Opens another DTS-CD file as `words` was opened, for a neighboring track's bytes.
 using WordsOpener = std::function<std::unique_ptr<IDecoder>(const std::filesystem::path&)>;
 // Decodes the DTS bitstream that `words`, a 16-bit stereo WAVE decoder, reads from a DTS-CD file, with CamelPlayer's own

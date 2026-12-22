@@ -512,11 +512,11 @@ TEST_F(LibraryScannerTest, IndexesSidecarsAndEnforcesContentAndDepthScope) {
 TEST_F(LibraryScannerTest, FlacMetadataDoesNotOpenAPlaybackDecoder) {
     using namespace camel::audio;
     audio();
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k"));
+    const auto original = decoderRegistry().find("camel").value().open;
+    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("camel", original); });
     std::atomic<int> opens = 0;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    decoderRegistry().setOpener("camel", [&](const fs::path& path, std::string_view format, uint32_t bits) {
         ++opens;
         return original(path, format, bits);
     });
@@ -1077,9 +1077,9 @@ TEST_F(LibraryScannerTest, CancellationAfterAPublishedBatchRetainsUnseenFiles) {
 }
 
 TEST_F(LibraryScannerTest, SlowDirectoryDoesNotBlockCompletedWorkers) {
-    auto decoder = camel::audio::openDecoder(camel::audio::DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
+    auto decoder = camel::audio::openDecoder(camel::audio::DecoderKind::Camel, testutil::testFile("16-44.1k"));
     auto& registry = camel::audio::decoderRegistry();
-    const auto id = camel::audio::decoderId(camel::audio::DecoderKind::Sndfile);
+    const auto id = camel::audio::decoderId(camel::audio::DecoderKind::Camel);
     const auto opener = registry.find(id).value().open;
     auto restore = wil::scope_exit([&] { registry.setOpener(id, opener); });
     std::promise<void> release, started;
@@ -1116,12 +1116,12 @@ TEST_F(LibraryScannerTest, SlowDirectoryDoesNotBlockCompletedWorkers) {
 TEST_F(LibraryScannerTest, SlowFileDoesNotBlockPublishingOtherFilesInTheSameDirectory) {
     using namespace camel::audio;
     using namespace camel::audio::testaudio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k"));
+    const auto original = decoderRegistry().find("camel").value().open;
+    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("camel", original); });
     std::promise<void> started, release;
     const auto gate = release.get_future().share();
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    decoderRegistry().setOpener("camel", [&](const fs::path& path, std::string_view format, uint32_t bits) {
         if (path.filename() == "slow.wav") {
             started.set_value();
             gate.wait();
@@ -1158,12 +1158,12 @@ TEST_F(LibraryScannerTest, FingerprintsDeferDuringAScanAndResumeAfterItFinishes)
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k"));
+    const auto original = decoderRegistry().find("camel").value().open;
+    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("camel", original); });
     std::promise<void> started, release;
     const auto gate = release.get_future().share();
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    decoderRegistry().setOpener("camel", [&](const fs::path& path, std::string_view format, uint32_t bits) {
         started.set_value();
         gate.wait();
         return original(path, format, bits);
@@ -1509,11 +1509,11 @@ TEST_F(LibraryScannerTest, AStorageThatMissedAnEditIsScannedSooner) {
 
 TEST_F(LibraryScannerTest, AReachableRootIsOnlineBeforeItsScanFinishes) {
     using namespace camel::audio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k"));
+    const auto original = decoderRegistry().find("camel").value().open;
+    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("camel", original); });
     std::atomic<bool> release = false;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    decoderRegistry().setOpener("camel", [&](const fs::path& path, std::string_view format, uint32_t bits) {
         while (!release) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         return original(path, format, bits);
     });
@@ -1533,11 +1533,11 @@ TEST_F(LibraryScannerTest, AReachableRootIsOnlineBeforeItsScanFinishes) {
 
 TEST_F(LibraryScannerTest, AlbumsAppearWithEachBatchOfAFirstScan) {
     using namespace camel::audio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k"));
+    const auto original = decoderRegistry().find("camel").value().open;
+    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("camel", original); });
     std::atomic<bool> release = false;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    decoderRegistry().setOpener("camel", [&](const fs::path& path, std::string_view format, uint32_t bits) {
         while (path.filename() == L"late.wav" && !release) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         return original(path, format, bits);
     });
@@ -1571,11 +1571,11 @@ TEST_F(LibraryScannerTest, AlbumsAppearWithEachBatchOfAFirstScan) {
 
 TEST_F(LibraryScannerTest, AnotherRootIsAddedAndScannedWhileALongScanRuns) {
     using namespace camel::audio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k"));
+    const auto original = decoderRegistry().find("camel").value().open;
+    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("camel", original); });
     std::atomic<bool> release = false;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    decoderRegistry().setOpener("camel", [&](const fs::path& path, std::string_view format, uint32_t bits) {
         while (path.filename() == L"late.wav" && !release) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         return original(path, format, bits);
     });
@@ -1616,11 +1616,11 @@ TEST_F(LibraryScannerTest, AnUnchangedTrackWithoutAnAlbumIsGroupedByTheNextScan)
 
 TEST_F(LibraryScannerTest, PlaybackReducesDirectoryWorkersAndPauseRestoresConcurrency) {
     using namespace camel::audio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(DecoderKind::Camel, testutil::testFile("16-44.1k"));
+    const auto original = decoderRegistry().find("camel").value().open;
+    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("camel", original); });
     std::atomic<int> active = 0, maximum = 0;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    decoderRegistry().setOpener("camel", [&](const fs::path& path, std::string_view format, uint32_t bits) {
         const auto workers = ++active;
         auto done = wil::scope_exit([&] { --active; });
         int previous = maximum.load();

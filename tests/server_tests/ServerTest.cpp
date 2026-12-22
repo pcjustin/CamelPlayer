@@ -432,7 +432,7 @@ TEST_P(ServerTest, FileErrorsRemainVisibleAndNextSelectionRecovers) {
 TEST_P(ServerTest, TrackDecoderOverrideSurvivesSettingsAndDoesNotChangeGlobalPreference) {
     auto s = send(select("24-96k", CommandKind::OpenAndPlay, DecoderKind::Sndfile));
     EXPECT_EQ(s.playback.decoder, DecoderKind::Sndfile);
-    EXPECT_EQ(decoderFor(s.settings.decoderByFormat, AudioFormat::Flac), DecoderKind::Sndfile);
+    EXPECT_EQ(decoderFor(s.settings.decoderByFormat, AudioFormat::Flac), DecoderKind::Camel);
     send(command(CommandKind::Pause));
     Command c = command(CommandKind::ApplySettings);
     c.settings = s.settings;
@@ -451,7 +451,7 @@ TEST_P(ServerTest, UnrelatedSettingsDoNotRestartPlaybackAndRequestedStateIsSepar
     ASSERT_EQ(s.playback.state, PlaybackState::Playing);
     EXPECT_EQ(s.settings.backend, Backend::Wasapi);
     EXPECT_EQ(s.playback.activeBackend, Backend::Wasapi);
-    EXPECT_EQ(s.playback.activeDecoder, DecoderKind::Sndfile);
+    EXPECT_EQ(s.playback.activeDecoder, DecoderKind::Camel);
     const int opens = probe.opens.load();
 
     auto requested = s.settings;
@@ -468,7 +468,7 @@ TEST_P(ServerTest, UnrelatedSettingsDoNotRestartPlaybackAndRequestedStateIsSepar
     EXPECT_EQ(s.settings.ks.packetCount, 8);
     EXPECT_EQ(s.playback.state, PlaybackState::Playing);
     EXPECT_EQ(s.playback.activeBackend, Backend::Wasapi);
-    EXPECT_EQ(s.playback.activeDecoder, DecoderKind::Sndfile);
+    EXPECT_EQ(s.playback.activeDecoder, DecoderKind::Camel);
 }
 
 TEST_P(ServerTest, RequestedBackendRemainsVisibleWhenActivationFails) {

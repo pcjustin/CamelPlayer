@@ -208,7 +208,7 @@ DecoderByFormat flacChoice(DecoderKind decoder) {
     return choices;
 }
 
-TEST(SettingsMigration, GlobalDecoderChoiceBecomesTheFlacChoiceAndNewSettingsUseSndfile) {
+TEST(SettingsMigration, GlobalDecoderChoiceBecomesTheFlacChoiceAndNewSettingsUseTheCodecSet) {
     for (const int schema : {1, 2})
         for (const auto decoder : audio::decodersFor(AudioFormat::Flac)) {
             const auto json =
@@ -222,26 +222,16 @@ TEST(SettingsMigration, GlobalDecoderChoiceBecomesTheFlacChoiceAndNewSettingsUse
         }
 
     EXPECT_EQ(Settings{}.decoderByFormat, DecoderByFormat{});
-    EXPECT_EQ(decoderFor(Settings{}.decoderByFormat, AudioFormat::Flac), DecoderKind::Sndfile);
+    EXPECT_EQ(decoderFor(Settings{}.decoderByFormat, AudioFormat::Flac), DecoderKind::Camel);
     EXPECT_EQ(fromJson(R"({"schema":2})").decoderByFormat, DecoderByFormat{});
     EXPECT_EQ(fromJson(R"({"schema":3,"decoder":"drflac"})").decoderByFormat, DecoderByFormat{});
 }
 
-TEST(SettingsBoundary, RegistryDefaultsFollowThePlan) {
-    const DecoderByFormat none;
-    EXPECT_EQ(decoderFor(none, AudioFormat::Flac), DecoderKind::Sndfile);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Alac), DecoderKind::Symphonia);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Wav), DecoderKind::Sndfile);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Aiff), DecoderKind::Sndfile);
+TEST(SettingsBoundary, TheCodecSetPlaysEveryFormatByDefault) {
     for (const auto format : kAllFormats) {
-        const auto decoders = decodersFor(format);
-        if (decoders.empty()) continue;
-        EXPECT_TRUE(supports(format, defaultDecoder(format))) << formatName(format);
+        EXPECT_EQ(decoderFor(DecoderByFormat{}, format), DecoderKind::Camel) << formatName(format);
+        EXPECT_TRUE(supports(format, DecoderKind::Camel)) << formatName(format);
     }
-    EXPECT_EQ(decoderFor(none, AudioFormat::Aac), DecoderKind::Symphonia);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Mp3), DecoderKind::Mpg123);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Dsd), DecoderKind::DsdNexus);
-    EXPECT_EQ(decodersFor(AudioFormat::Dsd).size(), 2u);
 }
 
 TEST(SettingsBoundary, ConversionIsOnByDefaultWithHighQualityResampling) {
@@ -280,17 +270,15 @@ TEST(SettingsBoundary, DecoderChoicesKeepOnlyIntegratedPairs) {
     EXPECT_EQ(fromJson(R"({"schema":3,"decoderByFormat":{"flac":"mpg123"}})").decoderByFormat, DecoderByFormat{});
     EXPECT_EQ(fromJson(R"({"schema":3,"decoderByFormat":["flac"]})").decoderByFormat, DecoderByFormat{});
     // A choice of a decoder that MP3, AAC and ADPCM no longer have plays with the default.
-    const std::tuple<const char*, const char*, DecoderKind> alone[] = {
-        {"mp3", "ffmpeg", DecoderKind::Mpg123},    {"mp3", "symphonia", DecoderKind::Mpg123},
-        {"mp3", "drmp3", DecoderKind::Mpg123},     {"mp3", "minimp3", DecoderKind::Mpg123},
-        {"aac", "ffmpeg", DecoderKind::Symphonia}, {"adpcm", "ffmpeg", DecoderKind::Sndfile},
-        {"adpcm", "drwav", DecoderKind::Sndfile}};
-    for (const auto& [format, decoder, kept] : alone) {
+    const std::pair<const char*, const char*> alone[] = {{"mp3", "ffmpeg"},  {"mp3", "symphonia"}, {"mp3", "drmp3"},
+                                                         {"mp3", "minimp3"}, {"aac", "ffmpeg"},    {"adpcm", "ffmpeg"},
+                                                         {"adpcm", "drwav"}};
+    for (const auto& [format, decoder] : alone) {
         const auto chosen =
             fromJson(std::string(R"({"schema":3,"decoderByFormat":{")") + format + R"(":")" + decoder + R"("}})").decoderByFormat;
         AudioFormat parsed{};
         ASSERT_TRUE(formatFromId(format, parsed));
-        EXPECT_EQ(decoderFor(chosen, parsed), kept) << format << " " << decoder;
+        EXPECT_EQ(decoderFor(chosen, parsed), defaultDecoder(parsed)) << format << " " << decoder;
     }
 }
 

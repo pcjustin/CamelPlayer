@@ -40,27 +40,6 @@ struct ScanGate {
     bool stop = false;
 };
 
-// The length the library knows for an MP3 (IDecoder.h, rememberLibraryLength).
-struct LibraryLength {
-    uint64_t frames = 0;
-    bool estimated = false;
-};
-
-std::mutex libraryLengthsMutex;
-std::vector<std::pair<std::filesystem::path, LibraryLength>> libraryLengths; // the latest last
-
-std::filesystem::path libraryLengthKey(const std::filesystem::path& path) {
-    return path.lexically_normal();
-}
-
-std::optional<LibraryLength> libraryLength(const std::filesystem::path& path) {
-    const std::filesystem::path key = libraryLengthKey(path);
-    const std::scoped_lock lock(libraryLengthsMutex);
-    for (const auto& [stored, length] : std::views::reverse(libraryLengths))
-        if (sameIgnoringAsciiCase(stored, key)) return length;
-    return std::nullopt;
-}
-
 // One libmpg123 stream of the file, which mpg123 sees from byte `start` on.
 class Stream {
 public:
@@ -431,15 +410,6 @@ private:
 
 std::unique_ptr<IDecoder> openMpg123(const std::filesystem::path& path, uint32_t lossyBits) {
     return std::make_unique<Mpg123Decoder>(path, lossyBits, true);
-}
-
-void rememberLibraryLength(const std::filesystem::path& path, uint64_t frames, bool estimated) {
-    constexpr size_t kKept = 8;
-    const std::filesystem::path key = libraryLengthKey(path);
-    const std::scoped_lock lock(libraryLengthsMutex);
-    std::erase_if(libraryLengths, [&](const auto& e) { return sameIgnoringAsciiCase(e.first, key); });
-    libraryLengths.emplace_back(key, LibraryLength{frames, estimated});
-    if (libraryLengths.size() > kKept) libraryLengths.erase(libraryLengths.begin());
 }
 
 SourceInfo probeMp3Info(const std::filesystem::path& path, bool& estimated) {

@@ -70,10 +70,10 @@ TEST_P(Adpcm, EveryDecoderReadsTheSameSamples) {
     }
 }
 
-TEST(AdpcmSettings, PlaysWithLibsndfileWhateverWaveDecoderIsChosen) {
+TEST(AdpcmSettings, KeepsItsDefaultWhateverWaveDecoderIsChosen) {
     DecoderByFormat choices;
     choices[AudioFormat::Wav] = DecoderKind::DrWav;
-    EXPECT_EQ(decoderFor(choices, AudioFormat::Adpcm), DecoderKind::Sndfile);
+    EXPECT_EQ(decoderFor(choices, AudioFormat::Adpcm), DecoderKind::Camel);
     EXPECT_EQ(decodersFor(AudioFormat::Adpcm), (std::vector<DecoderKind>{DecoderKind::Sndfile, DecoderKind::Camel}));
 }
 
@@ -94,7 +94,7 @@ TEST_P(Adpcm, EveryDecoderSeeksExactly) {
 
 TEST_P(Adpcm, PlaysUnchangedAsALossySourceWithoutConversion) {
     const auto path = adpcmFile(GetParam());
-    const auto expected = readAll(*openDecoder(DecoderKind::Sndfile, path));
+    const auto expected = readAll(*openDecoder(defaultDecoder(AudioFormat::Adpcm), path));
     const auto out = testutil::tempDir() / "adpcm-capture.raw";
     std::filesystem::remove(out);
     Settings settings;

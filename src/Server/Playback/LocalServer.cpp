@@ -2206,13 +2206,13 @@ private:
         persistSoon();
     }
 
-    // mpg123 scans the whole stream while it plays, so its length, once known, replaces a scan-time estimate.
+    // An MP3 that declares no length is measured as it plays; once known, its length replaces a scan-time estimate.
     void recordPlaybackLength(Zone& z) {
         if (!library_ || !z.q.entryId) return;
         const auto binding = z.q.libraryEntries.find(z.q.entryId);
         if (binding == z.q.libraryEntries.end() || !binding->second.file || binding->second.lengthRecorded) return;
         const auto playback = z.engine->snapshot();
-        if (!playback.source || !playback.source->totalFrames || playback.decoder != audio::DecoderKind::Mpg123 ||
+        if (!playback.source || !playback.source->totalFrames || playback.format != audio::AudioFormat::Mp3 ||
             playback.file != pathFromUtf8(entry(z, z.q.entryId).source.pathUtf8()))
             return;
         binding->second.lengthRecorded = true;
