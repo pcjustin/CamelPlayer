@@ -939,6 +939,28 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketOfAbsurdLengthIsRefused) {
     const auto damaged = writeFile("undecodable-packet.m4a", m4a);
     EXPECT_EQ(decodeAll(*openDecoder(DecoderKind::Symphonia, damaged)).size(), reference().size())
         << "of its own length it plays as silence";
+#ifdef __APPLE__
+    {
+        const auto whole = decodeAll(*openDecoder(DecoderKind::Camel, path(kFixtures[0])));
+        const auto decoder = openDecoder(DecoderKind::Camel, damaged);
+        const auto played = decodeAll(*decoder);
+        ASSERT_EQ(played.size(), whole.size()) << "what follows keeps its place";
+        const auto starts = decoder->damage();
+        ASSERT_EQ(starts.size(), 1u);
+        const auto first = ptrdiff_t(starts[0] * kChannels), packet = ptrdiff_t(1024 * kChannels);
+        EXPECT_TRUE(std::equal(played.begin(), played.begin() + first, whole.begin()));
+        EXPECT_TRUE(std::all_of(played.begin() + first, played.begin() + first + packet, [](int32_t s) { return s == 0; }));
+        EXPECT_TRUE(std::equal(played.begin() + first + 2 * packet, played.end(), whole.begin() + first + 2 * packet));
+        decoder->seek(starts[0]);
+        EXPECT_EQ(decoder->damage(), starts) << "played again, it is told once";
+        auto emptied = readFile(path(kFixtures[0]));
+        emptied.replace(stsz + 16 + kPacket * 4, 4, be32(0));
+        const auto unread = openDecoder(DecoderKind::Camel, writeFile("empty-packet.m4a", emptied));
+        EXPECT_EQ(decodeAll(*unread).size(), whole.size());
+        ASSERT_FALSE(unread->damage().empty());
+        EXPECT_EQ(unread->damage().front(), starts.front());
+    }
+#endif
     for (size_t e = 0; e < be32At(m4a, stts + 8); e++) m4a.replace(stts + 16 + e * 8, 4, be32(1U << 24));
     const auto file = writeFile("undecodable-long-packet.m4a", m4a);
     EXPECT_ANY_THROW(decodeAll(*openDecoder(DecoderKind::Symphonia, file)));
