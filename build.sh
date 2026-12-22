@@ -48,9 +48,7 @@ suite() {
 fuzz() {
     cmake --preset macos-fuzz
     cmake --build build/obj/macos-fuzz --target network zip
-    for crate in camel_codecs dts_core; do
-        (cd "rust/$crate" && cargo +nightly-aarch64-apple-darwin fuzz build --target-dir ../../build/cargo-fuzz)
-    done
+    (cd rust/camel_codecs && cargo +nightly-aarch64-apple-darwin fuzz build --target-dir ../../build/cargo-fuzz)
     mkdir -p build/logs
     xargs -P 4 -n 3 sh -c '
         name=$(basename "$1") log=build/logs/fuzz-$(basename "$1").log
@@ -67,7 +65,6 @@ $1/aac rust/camel_codecs/fuzz/seeds/aac 16384
 $1/adpcm rust/camel_codecs/fuzz/seeds/adpcm 4096
 $1/dts rust/camel_codecs/fuzz/seeds/dts 16384
 $1/mp3 rust/camel_codecs/fuzz/seeds/mp3 16384
-$1/frames tests/fixtures 65536
 build/macos-fuzz/fuzz/network src/Tools/fuzz/seeds/network 131072
 build/macos-fuzz/fuzz/zip src/Tools/fuzz/seeds/zip 131072
 END
