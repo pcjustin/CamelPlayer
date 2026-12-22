@@ -428,6 +428,7 @@ private:
     uint64_t shownReceiverLeft_ = 0;
     // A skip from before the first snapshot of the zone followed is not told.
     std::optional<uint64_t> shownSkipped_;
+    std::pair<std::string, std::vector<uint64_t>> shownDamage_;
     std::string skipZone_;
     void showReceiverVolumes();
     void showStartWithWindows();

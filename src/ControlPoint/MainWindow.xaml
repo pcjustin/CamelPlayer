@@ -1110,6 +1110,7 @@
                 <!-- An AirPlay receiver that left the group while the others play on. -->
                 <InfoBar x:Name="ReceiverBar" Severity="Warning" IsOpen="False" IsClosable="True" />
                 <InfoBar x:Name="SkipBar" Severity="Warning" IsOpen="False" IsClosable="True" />
+                <InfoBar x:Name="DamageBar" Severity="Warning" IsOpen="False" IsClosable="True" />
             </StackPanel>
             <Grid Grid.Row="1" ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
