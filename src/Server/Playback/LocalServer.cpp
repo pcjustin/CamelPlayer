@@ -1315,7 +1315,7 @@ private:
         if (z.engine->snapshot().state == audio::PlayState::Stopped && !z.q.entries.empty() &&
             (!current || z.q.policy.unavailable(current->entryId))) {
             const auto next = z.q.policy.next(false);
-            if (!next) throw std::invalid_argument("queue entries are unavailable");
+            if (!next) throw unreachable(z, current ? current->entryId : z.q.entries.front().id);
             startEntry(z, *next, true);
         } else
             z.engine->play();
@@ -1571,6 +1571,7 @@ private:
                 clearQueue(z);
                 break;
             case CommandKind::QueueSelect:
+                if (z.q.policy.unavailable(c.entryId)) throw unreachable(z, c.entryId);
                 startEntry(z, z.q.policy.select(c.entryId), true);
                 break;
             case CommandKind::Next:
@@ -1828,7 +1829,7 @@ private:
             z.q.track.reset();
             z.q.restored.reset();
             z.chain.clear();
-            throw std::invalid_argument("queue entry is unavailable");
+            throw unreachable(z, ids[selected]);
         }
         return ids[selected];
     }
@@ -2145,6 +2146,11 @@ private:
         return *std::find_if(z.q.entries.begin(), z.q.entries.end(), [&](const QueueEntry& e) { return e.id == id; });
     }
 
+    // Its storage is away, as a NAS not connected: said as of any file that cannot be opened, with where it is.
+    audio::Error unreachable(const Zone& z, uint64_t id) const {
+        return {audio::ErrorCode::FileOpen, entry(z, id).source.pathUtf8()};
+    }
+
     // Library sources arrive as lowercase index keys; the file opens and shows under its on-disk spelling, which is
     // set once, when the entry is first opened. The scan stored it, so a share is asked only for a file it did not: a
     // NAS busy reading the playing file took most of a second to answer, before the next track could open.
@@ -2166,7 +2172,7 @@ private:
     // crossfade is on (docs/Plan.md §5.4); restarting the same entry does not.
     void startEntry(Zone& z, const QueuePosition& position, bool play, bool afterEnd = false) {
         if (play && !afterEnd && !mayPlay(z)) play = false;
-        if (z.q.policy.unavailable(position.entryId)) throw std::invalid_argument("queue entry is unavailable");
+        if (z.q.policy.unavailable(position.entryId)) throw unreachable(z, position.entryId);
         z.q.restored.reset();
         if (!afterEnd) z.q.failuresInARow = 0;
         z.engine->waitIdle();
