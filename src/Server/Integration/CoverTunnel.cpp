@@ -4,6 +4,7 @@
 
 #include "Server/Integration/CoverTunnel.h"
 
+#include <algorithm>
 #include <fstream>
 #include <regex>
 #include <stdexcept>
@@ -20,7 +21,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// A failed download is tried again this much later, or at once when the setting changes.
+// A failed download, or a tunnel without an address, is tried again this much later, or at once when the setting changes.
 constexpr auto kDownloadRetry = std::chrono::minutes(1);
 
 std::string randomKey() {
@@ -111,7 +112,7 @@ void CoverTunnel::serve(std::vector<uint8_t> jpeg) {
 
 std::string CoverTunnel::url() const {
     std::lock_guard lock(mutex_);
-    if (tunnel_.empty() || key_.empty()) return {};
+    if (status_.state != State::Ready || key_.empty()) return {};
     return tunnel_ + "/" + key_ + ".jpg";
 }
 
@@ -163,9 +164,15 @@ void CoverTunnel::run(const std::stop_token& stop) {
             continue;
         }
         if (process_->ended()) {
+            const bool named = !tunnel_.empty();
             lock.unlock();
             halt();
+            if (!named) fail("cloudflared ended without an address");
             lock.lock();
+            if (!named) {
+                startAt_ = Clock::now() + kDownloadRetry;
+                continue;
+            }
             log::warn("Cover tunnel: cloudflared ended, starting it again");
             status_.state = State::Starting;
             startAt_ = Clock::now() + options_.restart;
@@ -173,6 +180,19 @@ void CoverTunnel::run(const std::stop_token& stop) {
         }
         auto wake = now + std::chrono::seconds(1);
         if (!playing_ && idleSince_ + options_.idle < wake) wake = idleSince_ + options_.idle;
+        if (status_.state == State::Starting && !tunnel_.empty()) {
+            if (now >= readyAt_) {
+                status_.state = State::Ready;
+                fetched_ = false;
+                offerAgainAt_ = now + options_.offerAgain;
+                log::info("Cover tunnel: ready");
+            } else {
+                wake = std::min(wake, readyAt_);
+            }
+        } else if (offerAgainAt_ && now >= *offerAgainAt_) {
+            offerAgainAt_.reset();
+            if (!fetched_ && !key_.empty()) key_ = randomKey();
+        }
         changed_.wait_until(lock, stop, wake, changedSince);
     }
 }
@@ -254,8 +274,9 @@ bool CoverTunnel::start() {
                     std::lock_guard lock(mutex_);
                     if (tunnel_.empty()) {
                         tunnel_ = *url;
-                        status_.state = State::Ready;
-                        log::info("Cover tunnel: ready");
+                        readyAt_ = Clock::now() + options_.settle;
+                        ++version_;
+                        changed_.notify_all();
                     }
                 }
                 pending.erase(0, end + 1);
@@ -301,7 +322,10 @@ void CoverTunnel::serveHttp(const std::stop_token& stop) {
         std::string body;
         {
             std::lock_guard lock(mutex_);
-            if (!key_.empty() && request.starts_with("GET /" + key_ + ".jpg ")) body.assign(cover_.begin(), cover_.end());
+            if (!key_.empty() && request.starts_with("GET /" + key_ + ".jpg ")) {
+                body.assign(cover_.begin(), cover_.end());
+                fetched_ = true;
+            }
         }
         sendAll(client, body.empty() ? std::string("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                                      : "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: " +
