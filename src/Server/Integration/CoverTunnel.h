@@ -45,6 +45,12 @@ public:
         // The command line running the tunnel to http://127.0.0.1:<port>; tests run a stand-in.
         std::function<std::string(const std::filesystem::path& executable, uint16_t port)> command;
         std::chrono::milliseconds idle = std::chrono::minutes(10), restart{3000};
+        // From cloudflared naming its address until the address is given out: Cloudflare's DNS has it a few seconds later,
+        // and keeps a "not found" for a minute.
+        std::chrono::milliseconds settle = std::chrono::seconds(10);
+        // A cover nobody has fetched this long after that gets a new address, once: Discord's servers may have known the
+        // tunnel later still, and keep the failure for about half a minute.
+        std::chrono::milliseconds offerAgain = std::chrono::seconds(45);
     };
     enum class State : uint8_t { Off, Downloading, Starting, Ready, Failed };
     struct Status {
@@ -79,7 +85,9 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable_any changed_;
     bool enabled_ = false, playing_ = false, verified_ = false;
-    std::chrono::steady_clock::time_point idleSince_, startAt_;
+    std::chrono::steady_clock::time_point idleSince_, startAt_, readyAt_;
+    std::optional<std::chrono::steady_clock::time_point> offerAgainAt_;
+    bool fetched_ = false; // a cover, since the tunnel was ready
     uint64_t version_ = 0;
     Status status_;
     std::string tunnel_; // https://<name>.trycloudflare.com once cloudflared reports it

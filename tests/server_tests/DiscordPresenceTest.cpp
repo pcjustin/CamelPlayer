@@ -571,6 +571,7 @@ TEST(CoverTunnel, ServesTheCoverWhilePlayingAndStopsWhenIdle) {
     CoverTunnel::Options options;
     options.executable = cmd;
     options.sha256 = update::sha256File(cmd);
+    options.settle = {};
     options.idle = std::chrono::milliseconds(500);
     options.command = [&](const std::filesystem::path& executable, uint16_t local) {
         port = local;
@@ -614,6 +615,7 @@ TEST(CoverTunnel, CloudflaredHoldsNoneOfTheProgramsSockets) {
     CoverTunnel::Options options;
     options.executable = cmd;
     options.sha256 = update::sha256File(cmd);
+    options.settle = {};
     options.command = [&](const std::filesystem::path& executable, uint16_t) {
         return "\"" + utf8Of(executable) +
                R"(" /c "echo Your quick Tunnel: https://test-tunnel.trycloudflare.com && ping -n 60 127.0.0.1 > nul")";
@@ -634,6 +636,73 @@ TEST(CoverTunnel, CloudflaredHoldsNoneOfTheProgramsSockets) {
 #endif
 
 #if !defined(_WIN32)
+// An address asked for before Cloudflare's DNS has it is "not found" for a minute, for Discord too.
+TEST(CoverTunnel, TheAddressIsGivenOutOnceItHasSettled) {
+    CoverTunnel::Options options;
+    options.executable = "/bin/sh";
+    options.sha256 = update::sha256File(options.executable);
+    options.settle = std::chrono::milliseconds(700);
+    options.command = [](const std::filesystem::path&, uint16_t) {
+        return std::string(R"(/bin/sh -c "echo https://test-tunnel.trycloudflare.com; exec sleep 60")");
+    };
+    CoverTunnel tunnel(options);
+    tunnel.serve({0xFF, 0xD8, 0xFF, 0xD9});
+    tunnel.setEnabled(true);
+    const auto before = std::chrono::steady_clock::now();
+    tunnel.setPlaying(true);
+    ASSERT_TRUE(waitFor([&] { return !tunnel.url().empty(); }));
+    EXPECT_GE(std::chrono::steady_clock::now() - before, options.settle);
+    EXPECT_EQ(tunnel.status().state, CoverTunnel::State::Ready);
+}
+
+// Discord keeps a failed fetch of a new tunnel's address for about half a minute, so the cover gets another address once.
+TEST(CoverTunnel, ACoverNobodyFetchedIsOfferedAgainOnce) {
+    for (const bool fetched : {false, true}) {
+        std::atomic<uint16_t> port{0};
+        CoverTunnel::Options options;
+        options.executable = "/bin/sh";
+        options.sha256 = update::sha256File(options.executable);
+        options.settle = {};
+        options.offerAgain = std::chrono::milliseconds(1000);
+        options.command = [&](const std::filesystem::path&, uint16_t local) {
+            port = local;
+            return std::string(R"(/bin/sh -c "echo https://test-tunnel.trycloudflare.com; exec sleep 60")");
+        };
+        CoverTunnel tunnel(options);
+        tunnel.serve({0xFF, 0xD8, 0xFF, 0xD9});
+        tunnel.setEnabled(true);
+        tunnel.setPlaying(true);
+        ASSERT_TRUE(waitFor([&] { return !tunnel.url().empty(); }));
+        const auto first = tunnel.url();
+        if (fetched) {
+            const auto path = first.substr(std::string("https://test-tunnel.trycloudflare.com").size());
+            EXPECT_EQ(http::get("http://127.0.0.1:" + std::to_string(port.load()) + path, "image/jpeg", {}, 1 << 20).status, 200u);
+        }
+        EXPECT_EQ(waitFor([&] { return tunnel.url() != first; }, std::chrono::milliseconds(2500)), !fetched);
+        const auto second = tunnel.url();
+        EXPECT_FALSE(waitFor([&] { return tunnel.url() != second; }, std::chrono::milliseconds(2500)));
+    }
+}
+
+// As when Cloudflare refuses another tunnel for now, which asking again every few seconds would only prolong.
+TEST(CoverTunnel, OneThatEndsWithoutAnAddressIsNotStartedAgainAtOnce) {
+    std::atomic<int> starts{0};
+    CoverTunnel::Options options;
+    options.executable = "/bin/sh";
+    options.sha256 = update::sha256File(options.executable);
+    options.restart = std::chrono::milliseconds(100);
+    options.command = [&](const std::filesystem::path&, uint16_t) {
+        ++starts;
+        return std::string(R"(/bin/sh -c "echo quick tunnel provisioning failed")");
+    };
+    CoverTunnel tunnel(options);
+    tunnel.setEnabled(true);
+    tunnel.setPlaying(true);
+    ASSERT_TRUE(waitFor([&] { return tunnel.status().state == CoverTunnel::State::Failed; }, std::chrono::seconds(3)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    EXPECT_EQ(starts, 1);
+}
+
 // cloudflared for the Mac comes in a .tgz: checked before it is unpacked, and again as the program that runs.
 TEST(CoverTunnel, TheMacsArchiveIsCheckedUnpackedAndRun) {
     const auto folder = testutil::tempDir() / "cover tunnel archive"; // a space, as in Application Support
@@ -654,6 +723,7 @@ TEST(CoverTunnel, TheMacsArchiveIsCheckedUnpackedAndRun) {
         options.executable = cloudflaredIn(folder / "data");
         options.downloadUrl = web.base() + "/cloudflared.tgz";
         options.archiveSha256 = archiveSha256;
+        options.settle = {};
         options.sha256 = sha256;
         CoverTunnel tunnel(options);
         tunnel.serve({0xFF, 0xD8, 0xFF, 0xD9});
