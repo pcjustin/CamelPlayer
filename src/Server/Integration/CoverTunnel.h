@@ -51,6 +51,9 @@ public:
         // A cover nobody has fetched this long after that gets a new address, once: Discord's servers may have known the
         // tunnel later still, and keep the failure for about half a minute.
         std::chrono::milliseconds offerAgain = std::chrono::seconds(45);
+        // Whether the tunnel's address answers: Cloudflare can name one that never works, and cloudflared does not notice.
+        // Such a tunnel is replaced, later each time. Tests answer for it.
+        std::function<bool(const std::string& address, const std::stop_token& stop)> answers;
     };
     enum class State : uint8_t { Off, Downloading, Starting, Ready, Failed };
     struct Status {
@@ -88,6 +91,7 @@ private:
     std::chrono::steady_clock::time_point idleSince_, startAt_, readyAt_;
     std::optional<std::chrono::steady_clock::time_point> offerAgainAt_;
     bool fetched_ = false; // a cover, since the tunnel was ready
+    int unanswered_ = 0;   // tunnels replaced in a row
     uint64_t version_ = 0;
     Status status_;
     std::string tunnel_; // https://<name>.trycloudflare.com once cloudflared reports it

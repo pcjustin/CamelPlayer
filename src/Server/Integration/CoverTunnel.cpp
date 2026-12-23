@@ -66,6 +66,16 @@ CoverTunnel::CoverTunnel(Options options) : options_(std::move(options)) {
         options_.command = [](const std::filesystem::path& executable, uint16_t port) {
             return "\"" + utf8Of(executable) + "\" tunnel --no-autoupdate --url http://127.0.0.1:" + std::to_string(port);
         };
+    if (!options_.answers)
+        options_.answers = [](const std::string& address, const std::stop_token& stop) {
+            CancellationToken cancel;
+            const std::stop_callback onStop(stop, [&] { cancel.cancel(); });
+            try {
+                return http::get(address, "*/*", cancel, size_t{1} << 20).status < 500; // serveHttp's 404
+            } catch (const std::exception&) {
+                return false;
+            }
+        };
     const platform::Socket listener = platform::openTcp();
     if (listener != platform::kNoSocket && !platform::bindTo(listener, {.address = platform::kLoopbackAddress}) &&
         platform::listenAt(listener, 8)) {
@@ -191,7 +201,25 @@ void CoverTunnel::run(const std::stop_token& stop) {
             }
         } else if (offerAgainAt_ && now >= *offerAgainAt_) {
             offerAgainAt_.reset();
-            if (!fetched_ && !key_.empty()) key_ = randomKey();
+            bool alive = fetched_;
+            if (!alive) {
+                const auto address = tunnel_;
+                lock.unlock();
+                alive = options_.answers(address, stop);
+                lock.lock();
+            }
+            if (alive) {
+                unanswered_ = 0;
+                if (!fetched_ && !key_.empty()) key_ = randomKey();
+                continue;
+            }
+            status_.state = State::Starting;
+            startAt_ = Clock::now() + options_.restart * (1 << std::min(unanswered_++, 10));
+            lock.unlock();
+            halt();
+            log::warn("Cover tunnel: its address does not answer, starting another");
+            lock.lock();
+            continue;
         }
         changed_.wait_until(lock, stop, wake, changedSince);
     }
