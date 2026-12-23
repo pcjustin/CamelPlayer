@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -309,7 +310,7 @@ private:
                 restored = false;
             }
         }
-        if (starting && !dataBackup.empty()) restoreData(dataBackup);
+        if (starting && !dataBackup.empty() && !restoreData(dataBackup)) restored = false;
         if (!restored) return false;
         fs::remove(journal, error);
         fs::remove_all(backup_, error);
@@ -319,18 +320,43 @@ private:
 
     // A file without a copy was made by the new version and goes; without the folder of copies nothing is known, and
     // the data stays as it is.
-    void restoreData(const fs::path& dataBackup) const {
+    bool restoreData(const fs::path& dataBackup) const {
         std::error_code error;
         if (!fs::is_directory(dataBackup, error)) {
             log(L"the data's copy is gone; the data is left as it is");
-            return;
+            return true;
         }
-        for (const auto* name : files::kDataFiles) {
-            if (fs::exists(dataBackup / name, error))
-                fs::copy_file(dataBackup / name, o_.data / name, fs::copy_options::overwrite_existing, error);
-            else
-                fs::remove(o_.data / name, error);
+        bool restored = true;
+        for (const std::wstring_view name : files::kDataFiles) {
+            const auto file = o_.data / name;
+            if (!fs::exists(dataBackup / name, error)) {
+                fs::remove(file, error);
+                continue;
+            }
+            if (putBack(dataBackup / name, file)) continue;
+            log(L"could not restore the data's " + std::wstring(name) + L"; its copy is kept in " + dataBackup.wstring());
+            restored = false;
+            const bool walFilesFollow = name == L"library.db";
+            if (walFilesFollow) break;
         }
+        return restored;
+    }
+
+    static bool putBack(const fs::path& copy, const fs::path& file) {
+        auto beside = file;
+        beside += L".restored";
+        std::error_code error;
+        fs::copy_file(copy, beside, fs::copy_options::overwrite_existing, error);
+        if (error) {
+            fs::remove(beside, error);
+            const bool linkedWithoutRoomForACopy = CreateHardLinkW(beside.c_str(), copy.c_str(), nullptr) != 0;
+            if (!linkedWithoutRoomForACopy) return false;
+        }
+        error.clear();
+        fs::rename(beside, file, error);
+        if (!error) return true;
+        fs::remove(beside, error);
+        return false;
     }
 
     void snapshotData() {
@@ -377,8 +403,7 @@ private:
         if (restored) fs::remove(o_.app / files::kJournal, error);
         for (const auto& name : moved_) removeEmptyFolders(backup_, name);
         if (fs::is_empty(backup_, error)) fs::remove(backup_, error);
-        if (launched_) restoreData(o_.dataBackup);
-        if (restored) fs::remove_all(o_.dataBackup, error);
+        if (!launched_ || restoreData(o_.dataBackup)) fs::remove_all(o_.dataBackup, error);
         fs::remove(o_.data / files::kStarted, error);
         fs::remove(o_.data / files::kStarting, error);
         writeResult(o_.data, kind, o_.version);
