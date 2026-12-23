@@ -803,6 +803,34 @@ TEST_F(RemoteServerTest, AnImportedPlaylistsUploadIsRemoved) {
 
 // Connections that never send a request are few at a time: those past the limit close at once, rather than each
 // holding a thread for ten seconds, and paired devices still connect (CR3-R02-02).
+// The next connection does not wait for a call whose own connection is gone: waiting for it under the lock such a call
+// may need stopped the Server API for good.
+TEST_F(RemoteServerTest, ACallThatOutlivesItsConnectionHoldsUpNoOther) {
+    std::promise<void> asked, go;
+    ApiServer::Options options;
+    options.port = 0;
+    options.loopbackOnly = true;
+    options.calls = [&](const std::string& call, const json&) -> std::optional<ApiSession::Answer> {
+        if (call != "slow") return std::nullopt;
+        asked.set_value();
+        go.get_future().wait();
+        return ApiSession::Answer{nullptr, {}};
+    };
+    ApiServer slow(*local, options);
+    const auto device = RemoteServer::pair("127.0.0.1", slow.port(), "Test Control", "").token;
+    auto raw = rawConnection(slow.port(), device);
+    raw->send(R"({"id":1,"call":"slow"})");
+    asked.get_future().wait();
+    raw.reset();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (slow.connections() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_EQ(slow.connections(), 0U);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    rawConnection(slow.port(), device);
+    go.set_value();
+}
+
 TEST_F(RemoteServerTest, ConnectionsThatSayNothingAreLimited) {
     std::vector<camel::platform::Socket> idle;
     idle.reserve(100);

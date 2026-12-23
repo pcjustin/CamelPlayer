@@ -14,7 +14,9 @@
 
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
+#include "FakeHttp.h"
 #include "MacApp/Bridge/ServerBridge.h"
+#include "MacApp/Bridge/UpdateBridge.h"
 #include "OutputBridge/PaceCheck.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Network/AirPlay.h"
@@ -419,5 +421,25 @@ TEST(SettingsBridge, AFolderChosenOnADriveNotConnectedIsNoDataFolder) {
     EXPECT_EQ(dataFolderChosen(), "");
     if (!kept.empty()) setenv("CAMELPLAYER_DATA", kept.c_str(), 1);
     unsetenv("CAMELPLAYER_KEY");
+    std::filesystem::remove_all(dir);
+}
+
+TEST(UpdateBridge, ACheckKeepsADownloadWaitingToBeInstalled) {
+    const testutil::FakeHttp github;
+    const auto dir = testutil::tempDir() / "update-bridge";
+    std::filesystem::create_directories(dir);
+    const std::string temp = std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "";
+    setenv("CAMELPLAYER_UPDATE_URL", github.base().c_str(), 1);
+    setenv("CAMELPLAYER_DATA", dir.c_str(), 1);
+    setenv("TMPDIR", dir.c_str(), 1);
+    sameRelease();
+    const auto file = server::update::tempDirectory() / "download";
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file) << "files";
+    newerRelease();
+    EXPECT_TRUE(std::filesystem::exists(file));
+    unsetenv("CAMELPLAYER_UPDATE_URL");
+    unsetenv("CAMELPLAYER_DATA");
+    temp.empty() ? unsetenv("TMPDIR") : setenv("TMPDIR", temp.c_str(), 1);
     std::filesystem::remove_all(dir);
 }

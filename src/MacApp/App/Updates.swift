@@ -64,7 +64,7 @@ final class Updates {
 
     /// A check not asked for passes over a version skipped, and says nothing of a failure.
     func check(asked: Bool) async {
-        // The check clears the temp folder, where the download is.
+        // What a check finds would take the place of the release downloaded.
         if fetching || prepared != nil {
             if asked, let release { checkSaid = words("Update_Found", String(release.version)) }
             return offer()
@@ -164,6 +164,7 @@ final class Updates {
         }
         let started = Bridge.startUpdater(release, files)
         if started.fault.kind != .None {
+            prepared = nil
             repair ? offerRepair() : offer()
             return fail(words("Update_StartFailed", String(started.fault.detail)))
         }

@@ -144,6 +144,7 @@ TEST_F(DuplicateTracksTest, KeepingAnotherCopyAfterwardsShowsThatOne) {
     hideAllBut(copies[0].track.id);
     hideAllBut(copies[1].track.id);
     EXPECT_EQ(trackCount(store), 3);
-    for (const auto& copy : libraryHealth(store).duplicates.at(0).copies)
+    const auto health = libraryHealth(store);
+    for (const auto& copy : health.duplicates.at(0).copies)
         EXPECT_EQ(copy.hidden, copy.track.id != copies[1].track.id);
 }
