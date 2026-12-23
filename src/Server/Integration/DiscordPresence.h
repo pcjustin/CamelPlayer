@@ -25,13 +25,12 @@ std::string discordFormat(const PlaybackSnapshot& playback);
 // The activity for a snapshot, or nullopt while nothing plays; `nowMs` is the Unix time in ms.
 std::optional<DiscordActivity> discordActivity(const Snapshot& snapshot, const DiscordTexts& texts, int64_t nowMs);
 
-// Where cloudflared is kept in the data folder `data`; nowhere, and so without covers, on the Mac, whose build is not
-// one file to download.
-inline std::filesystem::path cloudflaredIn([[maybe_unused]] const std::filesystem::path& data) {
+// Where cloudflared is kept in the data folder `data`.
+inline std::filesystem::path cloudflaredIn(const std::filesystem::path& data) {
 #if defined(_WIN32)
     return data / L"tools" / L"cloudflared.exe";
 #else
-    return {};
+    return data / "tools" / "cloudflared";
 #endif
 }
 

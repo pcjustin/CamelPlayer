@@ -35,6 +35,13 @@ std::string randomKey() {
     return key;
 }
 
+// `file` out of the .tgz `archive`, into the archive's folder.
+void unpack(const std::filesystem::path& archive, const std::string& file) {
+    const auto finished = platform::runForItsOutput("/usr/bin/tar -xzf \"" + utf8Of(archive) + "\" -C \"" +
+                                                    utf8Of(archive.parent_path()) + "\" " + file);
+    if (!finished || finished->exitCode != 0) throw std::runtime_error("the archive cannot be unpacked");
+}
+
 void sendAll(platform::Socket socket, std::string_view data) {
     while (!data.empty()) {
         const int sent = platform::sendSome(socket, data);
@@ -199,8 +206,18 @@ bool CoverTunnel::prepare(const std::stop_token& stop) {
                 [&](const char* data, size_t size) { out.write(data, std::streamsize(size)); });
             if (!out) throw std::runtime_error("cannot write " + partial.filename().string());
         }
-        if (update::sha256File(partial) != options_.sha256) throw std::runtime_error("the SHA-256 does not match");
-        std::filesystem::rename(partial, executable);
+        const auto check = [](const std::filesystem::path& file, const std::string& sha256) {
+            if (update::sha256File(file) != sha256) throw std::runtime_error("the SHA-256 does not match");
+        };
+        if (options_.archiveSha256.empty()) {
+            check(partial, options_.sha256);
+            std::filesystem::rename(partial, executable);
+        } else {
+            check(partial, options_.archiveSha256);
+            unpack(partial, executable.filename().string());
+            std::filesystem::remove(partial, ec);
+            check(executable, options_.sha256);
+        }
         return true;
     } catch (const std::exception& e) {
         std::filesystem::remove(partial, ec);

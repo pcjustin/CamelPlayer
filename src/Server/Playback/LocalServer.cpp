@@ -3284,6 +3284,11 @@ private:
             const bool own = z.settings.volume.mode == VolumeMode::Player;
             const std::string hqplayer = own && z.backend == Backend::HQPlayer ? z.output : "";
             if (hqplayer != z.volumeHQPlayer) {
+                // HQPlayer gets the level it was muted at back once it no longer plays.
+                if (const auto level = z.volumeHQPlayer.empty() ? std::nullopt : z.volume->current(); level && level->muted) {
+                    if (z.backend == Backend::HQPlayer && z.output == z.volumeHQPlayer) z.engine->pause();
+                    z.engine->waitIdle();
+                }
                 z.volumeHQPlayer = hqplayer;
                 z.volumePlayer.reset();
                 z.volumeUdn.clear();
@@ -3547,6 +3552,11 @@ private:
         deferredWorker_.join();
         deviceWatcher.reset();
         for (auto& zone : zones_) {
+            // Paused first, as a level given back would be heard.
+            if (zone->volume) {
+                zone->engine->pause();
+                zone->engine->waitIdle();
+            }
             restorePlayerLevel(*zone);
             zone->volume.reset();
         }

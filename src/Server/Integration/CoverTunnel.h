@@ -29,11 +29,19 @@ std::optional<std::string> quickTunnelUrl(std::string_view line);
 class CoverTunnel {
 public:
     struct Options {
-        std::filesystem::path executable; // cloudflared.exe, downloaded here the first time it is needed
+        std::filesystem::path executable; // cloudflared, downloaded here the first time it is needed
         // A pinned release, checked against its SHA-256 before it ever runs.
+#if defined(_WIN32)
         std::string downloadUrl =
             "https://github.com/cloudflare/cloudflared/releases/download/2026.10.7/cloudflared-windows-amd64.exe";
         std::string sha256 = "2493dbc168923bb3e59e5e7716f71deced92992eea9acd6e9d74f84ac7751343";
+        std::string archiveSha256; // of the .tgz that holds it, where it does not come as one file
+#else
+        std::string downloadUrl =
+            "https://github.com/cloudflare/cloudflared/releases/download/2026.10.7/cloudflared-darwin-arm64.tgz";
+        std::string sha256 = "2136431d5eb467bf447d2ee514b713e192719b143aec1d9e09bf7dc290d5bb12";
+        std::string archiveSha256 = "3586ccf397e98e5f437e60e7c307ca6ac463e110580503af8bb8e6f9ebf831bd";
+#endif
         // The command line running the tunnel to http://127.0.0.1:<port>; tests run a stand-in.
         std::function<std::string(const std::filesystem::path& executable, uint16_t port)> command;
         std::chrono::milliseconds idle = std::chrono::minutes(10), restart{3000};

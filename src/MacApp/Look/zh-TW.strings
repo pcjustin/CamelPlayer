@@ -57,3 +57,4 @@
 "ServerFolder_Note" = "播放的電腦上、它的使用者能存取的資料夾，包括 NAS 的共用資料夾。在 Windows 電腦上，輸入 \\\\電腦名稱 可列出那台電腦的共用資料夾；不會要求密碼。";
 "ServerFolder_PathPlaceholder" = "D:\\Music、\\\\NAS\\Music 或 /Volumes/Music";
 "Error_NoDataFolder" = "CamelPlayer 找不到或無法建立 ~/Library/Application Support 中的資料夾，因此無法啟動。請確認該資料夾存在且你的帳號可以寫入。";
+"Settings_DiscordCoversNote.Text" = "播放時，Discord 會顯示曲名、演出者、專輯、進度和訊號路徑狀態。Discord 只能從公開網址讀圖，所以封面會經由 Cloudflare 的匿名通道提供，通道只在播放時開啟；第一次開啟時會下載 cloudflared（約 20 MB）。";

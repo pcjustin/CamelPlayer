@@ -63,6 +63,8 @@ struct HQPlayerVolume::Impl {
         {
             std::scoped_lock lock(mutex);
             stopping = true;
+            // Nothing else knows the level it was muted at.
+            if (std::exchange(muted, false)) toWrite = keptDb;
         }
         wake.notify_all();
         working.join();
@@ -124,7 +126,7 @@ struct HQPlayerVolume::Impl {
                 ending = stopping;
             }
             try {
-                // A level set just before the end, such as the one a sleep timer's fade gives back, is still sent.
+                // A level set just before the end, such as the one a mute or a sleep timer's fade gives back, is still sent.
                 if (ending) {
                     if (connected) write();
                     return;
