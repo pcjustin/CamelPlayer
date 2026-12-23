@@ -25,6 +25,7 @@
 #include "Common/util/DataMove.h"
 #include "Engine/ImpulseResponse.h"
 #include "RepeatedPlay.h"
+#include "SkippedTrack.h"
 #include "NowPlaying.h"
 
 namespace winrt::CamelPlayer::implementation {
@@ -432,9 +433,8 @@ private:
     std::map<std::string, std::chrono::steady_clock::time_point> receiverMovedAt_;
     uint64_t shownReceiverLeft_ = 0;
     // A skip from before the first snapshot of the zone followed is not told.
-    std::optional<uint64_t> shownSkipped_;
+    ui::SkipsTold skipsTold_;
     std::pair<std::string, std::vector<uint64_t>> shownDamage_;
-    std::string skipZone_;
     void showReceiverVolumes();
     void showStartWithWindows();
     void openNowPlaying(ui::NowPlayingState state);
@@ -613,6 +613,7 @@ private:
     // Switching backend keeps the same hardware; false when the new backend lists no matching device.
     void showStatusNotices(const camel::server::PlaybackSnapshot& s);
     void showError(camel::audio::ErrorCode code, const std::string& detail, camel::Backend backend);
+    void showErrorDot();
     void showReceiverAsking();
     void showNowPlaying(const ui::NowPlaying& was);
     winrt::fire_and_forget readPlayingFolders(int64_t file);
