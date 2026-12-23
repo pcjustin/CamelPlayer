@@ -39,6 +39,23 @@ final class AppTests: XCTestCase {
         XCTAssertFalse(trail.canGoBack, "choosing a page starts afresh")
     }
 
+    func testEscapeCancelsAQuestionWhoseReturnDoesToo() async {
+        _ = NSApplication.shared
+        var taken = false
+        let press = Timer(timeInterval: 0.2, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                              characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+                taken = NSApp.modalWindow?.performKeyEquivalent(with: escape) == true
+                if !taken { NSApp.abortModal() }
+            }
+        }
+        RunLoop.main.add(press, forMode: .modalPanel)
+        let yes = await Dialog.ask("Delete?", primary: "Delete", cancel: "取消", safe: true)
+        XCTAssertTrue(taken)
+        XCTAssertFalse(yes)
+    }
+
     func testARowsTimeAndAvatar() {
         XCTAssertEqual(clock(0), "0:00")
         XCTAssertEqual(clock(754_900), "12:34")

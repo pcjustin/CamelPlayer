@@ -131,7 +131,14 @@ enum Dialog {
         alert.informativeText = text
         let yes = alert.addButton(withTitle: primary), no = alert.addButton(withTitle: cancel)
         no.keyEquivalent = safe ? "\r" : "\u{1b}"
-        if safe { yes.keyEquivalent = "" }
+        if safe {
+            yes.keyEquivalent = ""
+            // A button has one key, and Escape cancels too.
+            let escape = NSButton(title: "", target: no, action: #selector(NSButton.performClick))
+            (escape.keyEquivalent, escape.isBordered, escape.frame) = ("\u{1b}", false, .zero)
+            escape.setAccessibilityElement(false)
+            alert.window.contentView?.addSubview(escape)
+        }
         alert.accessoryView = accessory
         set?(yes)
         if let accessory { alert.window.initialFirstResponder = accessory as? NSControl ?? accessory.subviews.first }
