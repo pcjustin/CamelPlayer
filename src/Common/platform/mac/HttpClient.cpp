@@ -167,6 +167,8 @@ LanHttpReply requestOnLan(const LanHttpRequest& lan) {
         return true;
     };
     const Easy easy(lan.url, lan.userAgent, transfer);
+    // A device could otherwise have this Mac ask itself or the internet.
+    curl_easy_setopt(easy.get(), CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(easy.get(), CURLOPT_PROXY, "");
     curl_easy_setopt(easy.get(), CURLOPT_CUSTOMREQUEST, lan.method.c_str());
     if (lan.method == "HEAD") curl_easy_setopt(easy.get(), CURLOPT_NOBODY, 1L);

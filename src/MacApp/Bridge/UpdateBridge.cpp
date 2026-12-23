@@ -6,6 +6,7 @@
 
 #include <fstream>
 #include <iterator>
+#include <mutex>
 
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
@@ -28,17 +29,26 @@ template <class Call> auto found(const char* what, const Call& call) noexcept ->
     }
 }
 
+// Before the first download can be there; a later one may be waiting to be installed.
+void cleanTempOnce() {
+    static std::once_flag cleaned;
+    std::call_once(cleaned, [] { update::cleanTemp(dataDirectory()); });
+}
+
 } // namespace
 
 ReleaseOutcome newerRelease() noexcept {
     return found("update check", [] {
-        update::cleanTemp(dataDirectory());
+        cleanTempOnce();
         return update::check(CAMEL_VERSION_STRING);
     });
 }
 
 ReleaseOutcome sameRelease() noexcept {
-    return found("repair", [] { return update::releaseOf(CAMEL_VERSION_STRING); });
+    return found("repair", [] {
+        cleanTempOnce();
+        return update::releaseOf(CAMEL_VERSION_STRING);
+    });
 }
 
 PreparedOutcome Download::run(const update::Release& release) const noexcept {
