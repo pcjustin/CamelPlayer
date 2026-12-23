@@ -37,7 +37,10 @@ std::filesystem::path spellingOnDisk(const std::filesystem::path& path) {
         std::error_code error;
         for (const auto& entry : std::filesystem::directory_iterator(spelled, error)) {
             const auto listed = entry.path().filename();
-            if (listed == part) break;
+            if (listed == part) {
+                name = part;
+                break;
+            }
             if (lowercasedPath(listed) == lowercasedPath(part)) name = listed;
         }
         spelled /= name;

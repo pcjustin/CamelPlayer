@@ -83,6 +83,7 @@ public:
     AudioObjectID device() {
         std::lock_guard lock(mutex_);
         const AudioObjectID now = systemDefault();
+        if (held_ != kAudioObjectUnknown && outputStreams(held_).empty()) held_ = kAudioObjectUnknown; // unplugged
         if (held_ == kAudioObjectUnknown) return now;
         if (now == held_ || now == standIn_) return held_;
         // macOS chose it because of a hold taken or given back, or of the last one unplugged.
@@ -274,6 +275,7 @@ public:
                 status_ = {};
                 status_.mode = cfg_.shared ? "CoreAudio shared" : "CoreAudio exclusive · hog";
                 status_.bufferFrames = get<UInt32>(device_, address(kAudioDevicePropertyBufferFrameSize)).value_or(0);
+                status_.latencyFrames = latencyOf(streams[0]);
                 status_.detail = "physical " + (physical ? describe(*physical) : std::string("?")) + ", " +
                                  (cfg_.deviceId.empty() ? "system default: " : "") + name;
             }
@@ -283,6 +285,9 @@ public:
                 std::initializer_list<AudioObjectPropertySelector>{kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyHogMode,
                                                                    kAudioDevicePropertyNominalSampleRate},
                 [this] { check(); });
+            if (cfg_.shared)
+                streamListener_ = std::make_unique<Listener>(
+                    stream_, std::initializer_list<AudioObjectPropertySelector>{kAudioStreamPropertyVirtualFormat}, [this] { check(); });
         } catch (...) {
             close();
             throw;
@@ -300,6 +305,7 @@ public:
     }
 
     void close() override {
+        streamListener_.reset();
         listener_.reset();
         if (proc_) {
             AudioDeviceStop(device_, proc_); // waits for a running IOProc to return
@@ -335,6 +341,14 @@ public:
     }
 
 private:
+    // What the device adds between an IOProc's buffer and what is heard: far more than a buffer for AirPlay and Bluetooth.
+    uint32_t latencyOf(AudioStreamID stream) const {
+        UInt32 frames = get<UInt32>(stream, address(kAudioStreamPropertyLatency)).value_or(0);
+        for (const auto selector : {kAudioDevicePropertyLatency, kAudioDevicePropertySafetyOffset})
+            frames += get<UInt32>(device_, address(selector, kAudioObjectPropertyScopeOutput)).value_or(0);
+        return frames;
+    }
+
     void openShared(AudioStreamID stream) {
         if (const pid_t owner = hogOwner(device_); owner != -1)
             throw Error(ErrorCode::DeviceInUse, "CoreAudio device held exclusively by process " + std::to_string(owner));
@@ -380,15 +394,19 @@ private:
     void check() {
         if (raised_) return;
         if (!get<UInt32>(device_, address(kAudioDevicePropertyDeviceIsAlive)).value_or(0)) {
-            raised_ = true;
-            raiseError(Error(ErrorCode::DeviceLost, "CoreAudio device disconnected"));
+            if (!raised_.exchange(true)) raiseError(Error(ErrorCode::DeviceLost, "CoreAudio device disconnected"));
         } else if (const pid_t owner = hogOwner(device_); cfg_.shared ? owner != -1 : owner != getpid()) {
-            raised_ = true;
-            raiseError(Error(ErrorCode::DeviceInUse, "CoreAudio device taken exclusively by process " + std::to_string(owner)));
-        } else if (get<Float64>(device_, address(kAudioDevicePropertyNominalSampleRate)).value_or(0) != fmt_.sampleRate) {
-            raised_ = true;
-            raiseRestart();
+            if (!raised_.exchange(true))
+                raiseError(Error(ErrorCode::DeviceInUse, "CoreAudio device taken exclusively by process " + std::to_string(owner)));
+        } else if (get<Float64>(device_, address(kAudioDevicePropertyNominalSampleRate)).value_or(0) != fmt_.sampleRate ||
+                   (cfg_.shared && otherChannels())) {
+            if (!raised_.exchange(true)) raiseRestart();
         }
+    }
+
+    bool otherChannels() const {
+        const auto format = get<AudioStreamBasicDescription>(stream_, address(kAudioStreamPropertyVirtualFormat));
+        return format && format->mChannelsPerFrame != fmt_.channels;
     }
 
     static OSStatus ioProc(AudioObjectID, const AudioTimeStamp*, const AudioBufferList*, const AudioTimeStamp*,
@@ -398,6 +416,10 @@ private:
         AudioBuffer& buffer = out->mBuffers[0];
         const size_t bytesPerFrame = self->fmt_.bytesPerFrame(), frames = buffer.mDataByteSize / bytesPerFrame;
         auto* data = static_cast<uint8_t*>(buffer.mData);
+        if (buffer.mNumberChannels != self->fmt_.channels) { // changed while playing: check() starts again
+            memset(data, 0, buffer.mDataByteSize);
+            return noErr;
+        }
         const size_t got = self->source_->render(data, frames);
         if (got < frames && !self->source_->writesSilence())
             memset(data + got * bytesPerFrame, 0, (frames - got) * bytesPerFrame);
@@ -413,7 +435,7 @@ private:
     bool hogged_ = false;
     std::optional<AudioStreamBasicDescription> nonMixable_;
     std::atomic<bool> raised_{false};
-    std::unique_ptr<Listener> listener_;
+    std::unique_ptr<Listener> listener_, streamListener_;
     mutable std::mutex statusMutex_;
     OutputStatus status_;
 };
@@ -508,8 +530,10 @@ std::string defaultCoreAudioDevice() {
 }
 
 std::unique_ptr<DeviceWatcher> watchDefaultRenderDevice(std::function<void()> onDefaultChanged) {
+    // Of the devices too: when one held is unplugged, macOS has named the next default long before.
     return std::make_unique<Listener>(
-        kAudioObjectSystemObject, std::initializer_list<AudioObjectPropertySelector>{kAudioHardwarePropertyDefaultOutputDevice},
+        kAudioObjectSystemObject,
+        std::initializer_list<AudioObjectPropertySelector>{kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices},
         [last = defaultDevice(), changed = std::move(onDefaultChanged)]() mutable {
             if (const AudioObjectID now = defaultDevice(); now != last) {
                 last = now;

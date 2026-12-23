@@ -35,10 +35,11 @@ using Key = std::array<uint8_t, kCipherKeyBytes + kMacKeyBytes>;
     throw std::runtime_error(std::string("secret ") + what);
 }
 
+// Beside the data folder, whose files may be moved elsewhere and leave it empty.
 std::filesystem::path keyFile() {
     const auto folder = defaultDataFolder();
     if (folder.empty()) fail("key has no folder");
-    return folder / "secrets.key";
+    return folder.parent_path() / "CamelPlayer.key";
 }
 
 bool readKey(const std::filesystem::path& file, Key& key) {
@@ -55,7 +56,7 @@ bool readKey(const std::filesystem::path& file, Key& key) {
 void makeKey(const std::filesystem::path& file) {
     std::error_code error;
     std::filesystem::create_directories(file.parent_path(), error);
-    std::string temporary = (file.parent_path() / "secrets.key.XXXXXX").native();
+    std::string temporary = (file.parent_path() / "CamelPlayer.key.XXXXXX").native();
     const int fd = mkstemp(temporary.data());
     if (fd < 0) fail("key cannot be made");
     Key key{};

@@ -38,18 +38,39 @@ void snapshotData(const Options& o) {
 
 // A file without a copy was made by the new version and goes; without the folder of copies nothing is known, and the
 // data stays as it is.
-void restoreData(const Options& o, const Host& host) {
+// False when a file could not be put back; it is then as the new version left it, and its copy is kept.
+bool restoreData(const Options& o, const Host& host) {
     std::error_code error;
     if (!fs::is_directory(o.dataBackup, error)) {
         if (host.log) host.log(L"the data's copy is gone; the data is left as it is");
-        return;
+        return true;
     }
+    bool restored = true;
     for (const auto* name : files::kDataFiles) {
-        if (fs::exists(o.dataBackup / name, error))
-            fs::copy_file(o.dataBackup / name, o.data / name, fs::copy_options::overwrite_existing, error);
-        else
-            fs::remove(o.data / name, error);
+        const auto copy = o.dataBackup / name, file = o.data / name;
+        if (!fs::exists(copy, error)) {
+            fs::remove(file, error);
+            continue;
+        }
+        // Moved, which needs no room on a full disk; from another volume, copied whole before it takes the file's place.
+        fs::rename(copy, file, error);
+        if (!error) continue;
+        auto beside = file;
+        beside += ".restored";
+        error.clear();
+        fs::copy_file(copy, beside, fs::copy_options::overwrite_existing, error);
+        if (!error) fs::rename(beside, file, error);
+        if (!error) continue;
+        restored = false;
+        if (host.log) host.log(L"a file of the data could not be put back; its copy is kept in " + o.dataBackup.wstring());
+        fs::remove(beside, error);
     }
+    return restored;
+}
+
+// The player opened again meanwhile keeps the data open: it ends first, however long that takes.
+void waitForPlayer(const Host& host) {
+    while (host.playerRunning()) std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
 void removeSignals(const Options& o) {
@@ -82,10 +103,10 @@ Outcome install(const Options& o, const Host& host) {
     const auto log = [&](const std::string& text) {
         if (host.log) host.log(std::wstring(text.begin(), text.end()));
     };
-    const auto keepOld = [&](const wchar_t* kind) {
+    const auto keepOld = [&](const wchar_t* kind, bool restored = true) {
         std::error_code error;
         fs::remove_all(other, error);
-        fs::remove_all(o.dataBackup, error);
+        if (restored) fs::remove_all(o.dataBackup, error);
         removeSignals(o);
         writeResult(o.data, kind, o.version);
         host.startPlayer(o.app / files::kPlayer);
@@ -97,7 +118,10 @@ Outcome install(const Options& o, const Host& host) {
         if (copyfile(o.files.c_str(), other.c_str(), nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE) != 0)
             fail("the new app cannot be copied");
         removeSignals(o);
-        snapshotData(o);
+        do {
+            waitForPlayer(host);
+            snapshotData(o);
+        } while (host.playerRunning());
         if (!exchange()) fail("the new app cannot take the old one's place");
     } catch (const std::exception& e) {
         log(std::string("installing failed: ") + e.what());
@@ -112,8 +136,7 @@ Outcome install(const Options& o, const Host& host) {
             log("the old app cannot be put back; it is left beside the new one");
             return Outcome::RolledBack;
         }
-        restoreData(o, host);
-        return keepOld(L"failed");
+        return keepOld(L"failed", restoreData(o, host));
     }
     fs::remove_all(other, error);
     fs::remove_all(o.dataBackup, error);

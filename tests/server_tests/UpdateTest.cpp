@@ -251,6 +251,11 @@ TEST(Update, CleansTheTempFolderOnlyWhenNoUpdateIsRunning) {
     EXPECT_FALSE(update::signalStarted(data)) << "a second start finds the first signal: the updater has gone";
     EXPECT_FALSE(update::readResult(data));
     EXPECT_FALSE(fs::exists(data / camel::updatefiles::kStarted));
+    const auto copy = update::tempDirectory() / camel::updatefiles::kDataBackup;
+    writeText(copy / "library.db", "the data a roll-back could not put back");
+    update::cleanTemp(data);
+    EXPECT_TRUE(fs::exists(copy / "library.db"));
+    fs::remove_all(copy);
     update::cleanTemp(data);
     EXPECT_FALSE(fs::exists(update::tempDirectory()));
 }
@@ -796,7 +801,7 @@ struct MacInstall {
         options = {app, files, data, dir / "temp" / "data-backup", L"0.1.1", L"0.1.0", {}};
         host.startTimeout = std::chrono::milliseconds(500);
         host.launchGrace = std::chrono::milliseconds(0);
-        host.playerRunning = [] { return true; };
+        host.playerRunning = [this] { return !started.empty(); };
         host.endPlayer = [] {};
         host.startPlayer = [this](const fs::path& program) {
             started.push_back(readText(program));
@@ -864,6 +869,37 @@ TEST(MacUpdate, ARollBackKeepsTheDataWhenItsCopyIsGone) {
     EXPECT_EQ(readText(f.app / camel::updatefiles::kPlayer), "old");
     EXPECT_EQ(readText(f.data / "settings.json"), "settings-new");
     EXPECT_EQ(readText(f.data / "library.db"), "db-old");
+}
+
+// Opened from the Dock while the new app was being copied.
+TEST(MacUpdate, ThePlayerOpenedAgainEndsBeforeItsDataIsCopied) {
+    MacInstall f("mac-update-opened");
+    f.broken = true;
+    int asked = 0;
+    f.host.playerRunning = [&] {
+        if (!f.started.empty()) return true;
+        if (++asked < 3) return true;
+        writeText(f.data / "library.db", "db-saved-since");
+        return false;
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    f.expectOldVersion(update::Result::Kind::Failed);
+    EXPECT_EQ(readText(f.data / "library.db"), "db-saved-since");
+}
+
+TEST(MacUpdate, ACopyThatCannotBePutBackIsKept) {
+    MacInstall f("mac-update-not-put-back");
+    f.broken = true;
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& program) {
+        start(program);
+        if (f.started.back() != "new") return;
+        fs::remove(f.data / "library.db");
+        writeText(f.data / "library.db" / "x", "a folder takes no file's place");
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(readText(f.data / "settings.json"), "settings-old");
+    EXPECT_EQ(readText(f.options.dataBackup / "library.db"), "db-old");
 }
 
 TEST(MacUpdate, AnAppThatCannotBeCopiedLeavesTheOldOne) {

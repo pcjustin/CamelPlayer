@@ -30,7 +30,8 @@ CFStringRef cfText(const std::string& text) {
 // The startup disk and what the Finder shows under /Volumes: other disks, disk images and mounted shares.
 std::vector<BrowsableFolder> drives() {
     struct statfs* mounts = nullptr;
-    const int count = getmntinfo(&mounts, MNT_NOWAIT);
+    const int count = getmntinfo_r_np(&mounts, MNT_NOWAIT);
+    const std::unique_ptr<struct statfs, decltype(&free)> kept(mounts, free);
     std::vector<BrowsableFolder> out;
     for (int i = 0; i < count; i++) {
         const auto& mount = mounts[i];
