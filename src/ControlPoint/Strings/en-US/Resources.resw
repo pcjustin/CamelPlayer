@@ -245,7 +245,7 @@
   <data name="FileCheck_Files" xml:space="preserve"><value>{0} files</value></data>
   <data name="FileCheck_Files_One" xml:space="preserve"><value>{0} file</value></data>
   <data name="FileCheck_Unreadable" xml:space="preserve"><value>Cannot be opened</value></data>
-  <data name="FileCheck_Damaged" xml:space="preserve"><value>Stops before its end: damaged or cut short</value></data>
+  <data name="FileCheck_Damaged" xml:space="preserve"><value>Some of it cannot be read: damaged or cut short</value></data>
   <data name="FileCheck_CutShort" xml:space="preserve"><value>Shorter than its length says: cut short</value></data>
   <data name="FileCheck_ChecksumMismatch" xml:space="preserve"><value>Its audio does not match the checksum it keeps</value></data>
   <data name="Settings_OneAtATimeMark" xml:space="preserve"><value>one file at a time</value></data>

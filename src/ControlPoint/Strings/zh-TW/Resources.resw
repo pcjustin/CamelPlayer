@@ -245,7 +245,7 @@
   <data name="FileCheck_Files" xml:space="preserve"><value>{0} 個檔案</value></data>
   <data name="FileCheck_Files_One" xml:space="preserve"><value>{0} 個檔案</value></data>
   <data name="FileCheck_Unreadable" xml:space="preserve"><value>無法開啟</value></data>
-  <data name="FileCheck_Damaged" xml:space="preserve"><value>讀不到結尾：檔案損壞或被截斷</value></data>
+  <data name="FileCheck_Damaged" xml:space="preserve"><value>有部分讀不出來：檔案損壞或被截斷</value></data>
   <data name="FileCheck_CutShort" xml:space="preserve"><value>比標示的長度短：檔案被截斷</value></data>
   <data name="FileCheck_ChecksumMismatch" xml:space="preserve"><value>音訊和它保存的校驗碼不符</value></data>
   <data name="Settings_OneAtATimeMark" xml:space="preserve"><value>一次讀一個檔案</value></data>
