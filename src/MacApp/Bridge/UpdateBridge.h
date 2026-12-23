@@ -53,7 +53,7 @@ CheckOutcome checkInstallation(bool full) noexcept;
 std::string fileLines(const server::update::InstallCheck& check, const std::string& missing, const std::string& damaged);
 
 // What the updater left to be told; signalled, as it waits for that, when it just started this version.
-std::optional<server::update::Result> updateResult();
+std::optional<server::update::Result> updateResult(bool installedOnly);
 void signalStarting();
 // The changes since the version replaced.
 std::string changesSince(const std::string& previous);

@@ -66,6 +66,10 @@ pub struct Mp3 {
     damaged_to: Option<u64>,
     follows: Option<u64>,
     frames_lost: bool,
+    /// Whether `frame` stands for one lost to its header.
+    stands_in: bool,
+    /// The last stretch without a frame, up to the frame behind it.
+    gap: (u64, u64),
 }
 
 impl Mp3 {
@@ -105,6 +109,8 @@ impl Mp3 {
             damaged_to: None,
             follows: None,
             frames_lost: false,
+            stands_in: false,
+            gap: (0, 0),
         };
         let (at, first) = stream
             .find(start, None, RESYNC)?
@@ -213,7 +219,9 @@ impl Mp3 {
 
     fn follow(&mut self, at: u64, length: usize) -> Result<()> {
         self.frames_lost = false;
-        if let Some(end) = self.follows.filter(|&end| end != at) {
+        if std::mem::take(&mut self.stands_in) {
+            self.decoder.forget_main_data();
+        } else if let Some(end) = self.follows.filter(|&end| end != at) {
             self.decoder.forget_main_data();
             let behind_tags = self.past_tags(end)?;
             self.frames_lost = behind_tags != at && !self.another_stream_at(behind_tags)?;
@@ -228,25 +236,55 @@ impl Mp3 {
         self.input.read_exact(&mut self.frame)
     }
 
-    /// The frame after the one at `at`, or the first.
+    /// The header of the frame the walk put at `at`; None where it is one lost to its header, whose bytes are there.
+    fn sound(&mut self, at: u64) -> Result<Option<Header>> {
+        let first = self.first;
+        Ok(self.header(at, Some(&first))?.filter(|h| h.bitrate != 0))
+    }
+
+    /// Loads in place of the lost frame at `at` one that says nothing.
+    fn stand_in(&mut self, at: u64) -> Result<()> {
+        self.load(self.frames[0], 4)?;
+        self.frame[1] |= 1; // no CRC
+        self.frame[2] &= !2; // no padding
+        self.frame.resize(self.plain(), 0);
+        self.decoder.forget_main_data();
+        self.follows = Some(at + self.plain() as u64);
+        self.frames_lost = true;
+        self.stands_in = true;
+        Ok(())
+    }
+
+    fn plain(&self) -> usize {
+        self.first.length() - usize::from(self.first.padding)
+    }
+
+    /// The frame after the one at `at`, or the first. In a stream of constant bitrate a frame lost to its header keeps
+    /// its place, where the bitrate puts it.
     fn after(&mut self, at: Option<u64>) -> Result<Option<u64>> {
         let first = self.first;
         let found = match at {
             None => self.find(self.start, Some(&first), RESYNC)?,
             Some(last) => {
-                let h = self.header(last, None)?.ok_or(Error::Io)?;
-                let next = last + h.length() as u64;
-                match self.header(next, Some(&first))? {
-                    Some(h) if h.bitrate != 0 => Some((next, h)),
-                    _ => {
-                        let behind_tags = self.past_tags(next)?;
-                        let found = self.find(behind_tags, Some(&first), LARGEST_GAP)?;
-                        if found.is_none() {
-                            self.end = self.end.min(next);
-                        }
-                        found
-                    }
+                let length = self.sound(last)?.map_or(self.plain(), |h| h.length());
+                let next = last + length as u64;
+                if self.sound(next)?.is_some() {
+                    return Ok(Some(next));
                 }
+                if (self.gap.0..self.gap.1).contains(&last) && next > self.gap.1 {
+                    return Ok(Some(self.gap.1));
+                }
+                if !(self.gap.0..=self.gap.1).contains(&next) {
+                    let behind_tags = self.past_tags(next)?;
+                    let Some((at, _)) = self.find(behind_tags, Some(&first), LARGEST_GAP)? else {
+                        self.end = self.end.min(next);
+                        return Ok(None);
+                    };
+                    self.gap = (behind_tags, at);
+                }
+                let (from, to) = self.gap;
+                let lost = from <= next && to - next >= self.plain() as u64 / 2;
+                return Ok(Some(if lost && self.constant()? { next } else { to }));
             }
         };
         Ok(found.map(|(at, _)| at))
@@ -361,7 +399,10 @@ impl Mp3 {
         let Some(at) = self.offset(n)? else {
             return Ok(false);
         };
-        let h = self.header(at, None)?.ok_or(Error::Io)?;
+        let Some(h) = self.sound(at)? else {
+            self.stand_in(at)?;
+            return Ok(true);
+        };
         self.load(at, h.length())?;
         self.follow(at, h.length())?;
         Ok(true)
@@ -475,7 +516,7 @@ impl Stream for Mp3 {
             prime_from -= 1;
             let from = self.offset(prime_from)?.ok_or(Error::Io)?;
             let to = self.offset(prime_from + 1)?.ok_or(Error::Io)?;
-            primed += (to - from) as usize - self.first.static_bytes();
+            primed += ((to - from) as usize).saturating_sub(self.first.static_bytes());
         }
         self.decoder.reset();
         self.follows = None;

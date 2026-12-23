@@ -25,13 +25,28 @@ struct Merging: Identifiable {
     let title: String
 }
 
-/// Rows of a listing an action is for, read when it runs.
+/// Rows of a listing an action is for: those shown as it was offered, whatever the list shows once it runs.
 @MainActor
 struct Selection {
     let store: RowStore
-    let indexes: IndexSet
+    private let indexes: IndexSet
+    private let revision: UInt64?
+    private let held: [Row]?
 
-    func rows() async throws -> [Row] { try await store.rows(at: indexes) }
+    init(store: RowStore, indexes: IndexSet) {
+        (self.store, self.indexes, revision, held) = (store, indexes, store.revision, store.held(indexes))
+    }
+
+    /// The whole list as the Server has it now.
+    init(all store: RowStore) {
+        (self.store, indexes, revision, held) = (store, IndexSet(0..<store.total), store.revision, nil)
+    }
+
+    /// Those not all here are read, which a library changed since refuses.
+    func rows() async throws -> [Row] {
+        if let held { return held }
+        return try await store.rows(at: indexes, revision)
+    }
 }
 
 extension Server.PlaylistSource {
@@ -63,7 +78,7 @@ extension AppModel {
         submit(command)
     }
 
-    /// What the rows hold, once read; a library changed since they were selected refuses them.
+    /// What the rows hold, once read.
     func with(_ selection: Selection, _ act: ([Row]) async -> Void) async {
         do { await act(try await selection.rows()) } catch ServerFault.changed {
             show(Notice(kind: .warning, title: words("Library_SelectionChangedTitle"), message: words("Library_SelectionChangedText")))
@@ -83,13 +98,13 @@ extension AppModel {
 
     // MARK: Favorites and statistics
 
-    func setFavorite(_ favorite: Bool, files: [Int64]) {
+    func setFavorite(_ favorite: Bool, files: [Int64], refused: @escaping @MainActor () -> Void = {}) {
         guard !files.isEmpty else { return }
         var command = Server.Command()
         command.kind = .SetFavorite
         command.favorite = favorite
         for file in Set(files) { command.tracks.push_back(Server.LibraryTrackKey(file: file)) }
-        submit(command)
+        submit(command) { if $0 == nil { refused() } }
     }
 
     func setFavorite(_ favorite: Bool, albums: [Int64]) {
@@ -112,7 +127,7 @@ extension AppModel {
 
     func heart(_ row: Row, in store: RowStore) {
         store.mark([row.file], favorite: !row.favorite)
-        setFavorite(!row.favorite, files: [row.file])
+        setFavorite(!row.favorite, files: [row.file]) { store.mark([row.file], favorite: row.favorite) }
     }
 
     private func resetStatistics(_ rows: [Row]) async {
@@ -144,7 +159,9 @@ extension AppModel {
             await with(selection) { rows in
                 let files = rows.map(\.file).filter { $0 != 0 }
                 selection.store.mark(files, favorite: favorite)
-                setFavorite(favorite, files: files)
+                setFavorite(favorite, files: files) {
+                    for was in [true, false] { selection.store.mark(rows.filter { $0.favorite == was }.map(\.file), favorite: was) }
+                }
                 await reload()
             }
         }
@@ -215,7 +232,7 @@ extension AppModel {
     /// Replaces the queue with the whole list: its tracks, or those of its albums in album order.
     func play(all rows: RowStore, albums: Bool, shuffled: Bool) {
         Task {
-            await with(Selection(store: rows, indexes: IndexSet(0..<rows.total))) { rows in
+            await with(Selection(all: rows)) { rows in
                 var paths = rows.map(\.value).filter { !$0.isEmpty }
                 if albums {
                     let ids = rows.map(\.id)
@@ -230,7 +247,7 @@ extension AppModel {
     /// A playlist named after the list, holding what it lists now.
     func save(all rows: RowStore, albums: Bool, named name: String) {
         Task {
-            await with(Selection(store: rows, indexes: IndexSet(0..<rows.total))) {
+            await with(Selection(all: rows)) {
                 await add(Bridge.Sources($0.compactMap { albums ? $0.albumSource : $0.trackSource }), to: nil, named: name)
             }
         }
@@ -400,28 +417,29 @@ extension AppModel {
     /// The playing track where a list shows it, otherwise on its album's page.
     func goToPlaying() {
         guard let link, playing.file != 0 else { return }
-        let playing = playing, order = settings.libraryOrder
+        let playing = playing, order = settings.libraryOrder, page = trail.page
         Task {
             var place: Int64 = -1
-            switch trail.page {
+            switch page {
             case .tag(.albums), .albums, .genre, .year:
                 let sort = order.albumSort, down = order.albumsDescending
-                let filter = trail.page.filter
+                let filter = page.filter
                 place = (try? await link.read { $0.albumPosition(sort, down, filter.value, playing.album, $1) }) ?? -1
             case .tag(.folders), .folder:
                 let folders = playing.folders.isEmpty ? await folders(of: playing.file) : playing.folders
-                guard let last = folders.last, self.playing.file == playing.file else { return }
+                guard let last = folders.last, self.playing.file == playing.file, trail.page == page else { return }
                 self.playing.folders = folders
                 sought = playing.file
                 if !settings.folderTree { open(.folder(last)) }
                 return
             case .tag(.tracks), .tracks:
                 let sort = order.trackSort, down = order.tracksDescending
-                let filter = trail.page.filter
+                let filter = page.filter
                 place = (try? await link.read { $0.trackPosition(sort, down, filter.value, playing.file, $1) }) ?? -1
             default: break
             }
-            if place >= 0 { return show(Int(place), select: trail.page.listsTracks) }
+            guard trail.page == page else { return }
+            if place >= 0 { return show(Int(place), select: page.listsTracks) }
             guard playing.album > 0 else { return }
             open(.album(playing.album, title: playing.albumTitle))
             sought = playing.file

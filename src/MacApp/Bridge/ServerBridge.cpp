@@ -109,6 +109,15 @@ StampOutcome ServerBridge::submit(const server::Command& command) const noexcept
     return guarded({}, [&] { return server_->submit(command); });
 }
 
+server::DataRecovery ServerBridge::dataRecovery() const noexcept {
+    try {
+        return server_->dataRecovery();
+    } catch (const std::exception& e) {
+        log::warn("what the Server recovered cannot be asked: %s", e.what());
+        return {};
+    }
+}
+
 void ServerBridge::listen(void* context, void (*event)(void*, const server::Snapshot*)) const {
     {
         std::scoped_lock lock(listener_->mutex);

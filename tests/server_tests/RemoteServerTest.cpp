@@ -7,6 +7,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
+#include <fcntl.h>
 #include <sys/socket.h>
 #endif
 
@@ -755,7 +756,7 @@ std::string pairRequest(const std::string& body, const std::string& length = {})
 // A pairing request that is not one is answered 400, as any other malformed request is, not dropped (CR3-R02-04).
 TEST_F(RemoteServerTest, AMalformedPairingRequestIsAnsweredWithBadRequest) {
     for (const auto& request : {pairRequest("not json"), pairRequest(R"({"code":"123456"})"), pairRequest(R"({"name":7})"),
-                                pairRequest("{}", "99999999999999999999999")}) {
+                                pairRequest("{}", "99999999999999999999999"), pairRequest("\"\xff\""), pairRequest("\xff")}) {
         const auto head = answerTo(api->port(), request);
         ASSERT_TRUE(head) << request;
         EXPECT_TRUE(head->starts_with("HTTP/1.1 400")) << request << "\n" << *head;
@@ -912,6 +913,171 @@ TEST_F(RemoteServerTest, APairingNoticeToAControlPointThatStoppedReadingHoldsUpN
     pairing.get();
     EXPECT_TRUE(done) << "a command waited on the notice";
 }
+
+// The same with calls it goes on sending, more than run at once: the answer that says so holds up no one either.
+TEST_F(RemoteServerTest, CallsWithoutEndFromAControlPointThatStoppedReadingHoldUpNoCommand) {
+    const camel::platform::Socket stalled = connectTo(api->port(), 1024);
+    remote::sendAll(stalled, "GET /api HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
+                             "Authorization: Bearer " +
+                                 token + "\r\n\r\n");
+    const auto tracks = local->browseTracks(0, 10, std::nullopt).tracks;
+    Command add;
+    add.kind = CommandKind::QueueAdd;
+    for (int i = 0; i < 2000; ++i) add.sources.emplace_back(tracks.at(size_t(i) % tracks.size()).path);
+    Command clear;
+    clear.kind = CommandKind::QueueClear;
+    for (int i = 0; i < 30; ++i) {
+        local->submit(add);
+        local->waitIdle();
+        local->submit(clear);
+        local->waitIdle();
+    }
+    for (int id = 1; id <= 40; ++id)
+        remote::sendAll(stalled, websocket::encodeFrame(websocket::Opcode::Text,
+                                                                json{{"id", id}, {"call", "playlists"}}.dump(),
+                                                                std::array<uint8_t, 4>{1, 2, 3, 4}));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    auto command = std::async(std::launch::async, [&] {
+        for (int i = 0; i < 2; ++i) {
+            Command stop;
+            stop.kind = CommandKind::Stop;
+            local->submit(stop);
+            local->waitIdle();
+        }
+    });
+    const bool done = command.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+    camel::platform::closeSocket(stalled);
+    command.get();
+    EXPECT_TRUE(done) << "a command waited on the answer";
+}
+
+TEST_F(RemoteServerTest, AMessageNestedWithoutEndClosesItsConnectionOnly) {
+    const auto raw = rawConnection(api->port(), token);
+    raw->send(R"({"id":1,"call":"playlists","args":)" + std::string(200000, '[') + std::string(200000, ']') + "}");
+    while (raw->read(1 << 26)) {
+    }
+    EXPECT_TRUE(remote->connected());
+    EXPECT_NO_THROW(remote->playlists());
+}
+
+// 0.6 cannot read a Mac's snapshots, and says that it needs an update when no API version fits.
+TEST_F(RemoteServerTest, AControlPointThatDoesNotKnowCoreAudioIsToldItNeedsAnUpdate) {
+    const auto hello = json::parse(rawConnection(api->port(), token)->read(1 << 26).value()).at("hello");
+#if defined(_WIN32)
+    EXPECT_EQ(hello["api"]["min"], kApiOldest);
+#else
+    EXPECT_GT(hello["api"]["min"], kApiVersion);
+#endif
+    EXPECT_EQ(remote->hello()["api"]["min"], kApiOldest);
+}
+
+// Revoked between the check of its token and its connection's start.
+TEST_F(RemoteServerTest, ADeviceRevokedWhileItConnectsIsCutOffToo) {
+    for (int i = 0; i < 200; ++i) {
+        const auto laptop = RemoteServer::pair("127.0.0.1", api->port(), "Laptop", api->pairingCode());
+        const camel::platform::Socket s = connectTo(api->port());
+        remote::sendAll(s, "GET /api HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                           "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
+                           "Authorization: Bearer " +
+                               laptop.token + "\r\n\r\n");
+        // At another moment of the connecting each time.
+        const auto then = std::chrono::steady_clock::now() + std::chrono::microseconds(i * 2);
+        while (std::chrono::steady_clock::now() < then) {
+        }
+        EXPECT_TRUE(api->revoke(laptop.device));
+        // A client that hears nothing of it: only the Server ends the connection.
+        std::string rest;
+        const auto head = remote::readHead(s, rest, 16384, std::chrono::seconds(2));
+        if (head && head->starts_with("HTTP/1.1 101")) {
+            remote::Connection raw(s, true, rest);
+            const auto ended = std::async(std::launch::async, [&] {
+                while (raw.read(1 << 26)) {
+                }
+            });
+            const bool cutOff = ended.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+            raw.shut();
+            ASSERT_TRUE(cutOff) << i;
+        } else {
+            camel::platform::closeSocket(s);
+        }
+    }
+}
+
+#if !defined(_WIN32)
+TEST_F(RemoteServerTest, AnUploadThatCannotBeKeptIsRefused) {
+    const auto uploads = dir / "data" / "uploads";
+    std::filesystem::create_directories(uploads);
+    std::filesystem::permissions(uploads, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+    for (const auto* path : {"/upload?name=room.wav", "/playlist?name=a.m3u8"}) {
+        const auto head = answerTo(api->port(), "POST " + std::string(path) +
+                                                    " HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nAuthorization: Bearer " +
+                                                    token + "\r\nConnection: close\r\n\r\nabcd");
+        ASSERT_TRUE(head);
+        EXPECT_TRUE(head->starts_with("HTTP/1.1 500")) << *head;
+    }
+    std::filesystem::permissions(uploads, std::filesystem::perms::owner_all);
+}
+
+// What answers at the Server's address may be another program: no try leaves its connection open.
+TEST_F(RemoteServerTest, AnAnswerThatIsNoServersLeavesNoConnectionOpen) {
+    const auto listener = camel::platform::openTcp();
+    ASSERT_FALSE(camel::platform::bindTo(listener, {camel::platform::kLoopbackAddress, 0}));
+    ASSERT_TRUE(camel::platform::listenAt(listener, 8));
+    std::thread stranger([&] {
+        for (;;) {
+            const auto client = camel::platform::acceptFrom(listener);
+            if (client == camel::platform::kNoSocket) return;
+            std::string rest;
+            remote::readHead(client, rest, 16384, std::chrono::seconds(1));
+            remote::sendAll(client, "garbage\r\n\r\n");
+            camel::platform::closeSocket(client);
+        }
+    });
+    const auto open = [] {
+        int count = 0;
+        for (int fd = 0; fd < 1024; ++fd) count += fcntl(fd, F_GETFD) != -1;
+        return count;
+    };
+    RemoteServer::Options options;
+    options.host = "127.0.0.1";
+    options.port = camel::platform::boundTo(listener)->port;
+    options.token = token;
+    const int before = open();
+    for (int i = 0; i < 20; ++i) {
+        EXPECT_THROW(RemoteServer::pair(options.host, options.port, "Laptop", ""), std::exception);
+        EXPECT_THROW(RemoteServer{options}, std::exception);
+    }
+    EXPECT_LT(open(), before + 10);
+    camel::platform::closeSocket(listener);
+    stranger.join();
+}
+
+// A greeting whose parts are of another kind ended the program once the Server was looked for by its ID.
+TEST_F(RemoteServerTest, AGreetingThatCannotBeReadIsNotKept) {
+    const auto port = api->port();
+    const auto greeting = remote->hello();
+    api.reset();
+    const auto listener = camel::platform::openTcp();
+    camel::platform::claimPortAlone(listener);
+    ASSERT_FALSE(camel::platform::bindTo(listener, {camel::platform::kLoopbackAddress, port}));
+    ASSERT_TRUE(camel::platform::listenAt(listener, 8));
+    const auto client = camel::platform::acceptFrom(listener);
+    std::string rest;
+    const auto head = remote::readHead(client, rest, 16384, std::chrono::seconds(2));
+    ASSERT_TRUE(head);
+    const auto key = websocket::parseHead(*head).header("sec-websocket-key");
+    remote::sendAll(client, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                            "Sec-WebSocket-Accept: " +
+                                websocket::acceptKey(key) + "\r\n\r\n" +
+                                websocket::encodeFrame(websocket::Opcode::Text,
+                                                               R"({"hello":{"server":1,"api":{"min":1,"max":2}}})"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(remote->hello(), greeting);
+    camel::platform::closeSocket(client);
+    camel::platform::closeSocket(listener);
+}
+#endif
 
 TEST_F(RemoteServerTest, AServerFallenSilentIsGivenUpAndAnIdleOneKept) {
     using namespace std::chrono_literals;

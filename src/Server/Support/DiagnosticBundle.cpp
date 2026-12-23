@@ -120,6 +120,10 @@ std::string devicesText(const DiagnosticInput& input) {
 
 bool isPathStart(std::string_view text, size_t at) {
     if (text.substr(at).starts_with("\\\\")) return true;
+    // A Mac's path; not the slash of a rate such as MB/s, of "44.1 kHz / 16" or of a web address.
+    if (text[at] == '/')
+        return at + 1 < text.size() && text[at + 1] != ' ' && text[at + 1] != '/' &&
+               (at == 0 || std::string_view(" \t\r\n\"'([=").find(text[at - 1]) != std::string_view::npos);
     if (at + 2 >= text.size() || !std::isalpha(uint8_t(text[at])) || text[at + 1] != ':') return false;
     if (text[at + 2] != '\\' && text[at + 2] != '/') return false;
     return at == 0 || !std::isalnum(uint8_t(text[at - 1]));

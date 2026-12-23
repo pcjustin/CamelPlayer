@@ -6,7 +6,7 @@ import CamelServer
 import XCTest
 
 @MainActor
-private func eventually(_ what: String, _ holds: () -> Bool) async throws {
+func eventually(_ what: String, _ holds: () -> Bool) async throws {
     for _ in 0..<500 where !holds() { try await Task.sleep(for: .milliseconds(10)) }
     XCTAssertTrue(holds(), what)
 }
@@ -33,9 +33,10 @@ final class ServerLinkTests: XCTestCase {
         var command = Server.Command()
         command.kind = .SetShuffle
         command.shuffle = .init(true)
-        let stamp = try link.submit(command)
+        var stamp: Server.CommandStamp?
+        link.submit(command) { stamp = $0 }
         try await eventually("the snapshot after the command") { shuffled }
-        XCTAssertGreaterThanOrEqual(link.snapshot.command.id, stamp.id)
+        XCTAssertGreaterThanOrEqual(link.snapshot.command.id, try XCTUnwrap(stamp).id)
         await link.close()
     }
 
@@ -140,6 +141,17 @@ final class PagedRowsTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         let asked = await library.asked
         XCTAssertEqual(asked.filter { $0 == 200 }.count, 4)
+    }
+
+    func testAPageGivenUpOnIsAskedForOnceTheLibraryAnswersAgain() async throws {
+        let rows = try await listing()
+        rows.arrived = { range in if range?.contains(200) == true { _ = rows[200] } }
+        await library.fail(times: 4)
+        XCTAssertNil(rows[200])
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(rows[200])
+        rows.refresh()
+        try await eventually("the page given up on") { rows[200] == 200 }
     }
 
     func testOnlyThePagesReadLastAreKept() async throws {

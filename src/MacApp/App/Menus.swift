@@ -116,6 +116,13 @@ struct MenuButton<Label: View, Style: ButtonStyle>: View {
 /// A question over the window.
 @MainActor
 enum Dialog {
+    /// The menu bar's icon has a window too, which holds no sheet.
+    private static func show(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) })
+        else { return alert.runModal() }
+        return await alert.beginSheetModal(for: window)
+    }
+
     /// `safe` makes Cancel the answer to Return.
     static func ask(_ title: String, _ text: String = "", primary: String, cancel: String, safe: Bool = false,
                     accessory: NSView? = nil, set: ((NSButton) -> Void)? = nil) async -> Bool {
@@ -128,16 +135,14 @@ enum Dialog {
         alert.accessoryView = accessory
         set?(yes)
         if let accessory { alert.window.initialFirstResponder = accessory }
-        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return false }
-        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+        return await show(alert) == .alertFirstButtonReturn
     }
 
     static func tell(_ title: String, _ text: String, close: String, accessory: NSView? = nil) async {
         let alert = NSAlert()
         (alert.messageText, alert.informativeText, alert.accessoryView) = (title, text, accessory)
         alert.addButton(withTitle: close)
-        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return }
-        await alert.beginSheetModal(for: window)
+        _ = await show(alert)
     }
 
     /// A text of any length, such as a release's notes.
@@ -150,8 +155,7 @@ enum Dialog {
         }
         (alert.messageText, alert.accessoryView) = (title, scroll)
         alert.addButton(withTitle: close)
-        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return }
-        await alert.beginSheetModal(for: window)
+        _ = await show(alert)
     }
 
     /// A line of text, or nothing when it was cancelled. `usable` says whether the primary button takes what is typed.

@@ -13,6 +13,7 @@ namespace camel::audio {
 namespace {
 
 constexpr auto kResyncEvery = std::chrono::seconds(2);
+constexpr double kApartSeconds = 5.0; // more than a follower's resampler makes up for (GroupSync.cpp)
 constexpr size_t kGains = 16;
 
 bool isLocal(Backend backend) {
@@ -59,6 +60,7 @@ Settings EngineGroup::sessionSettings(const Session& s, bool follower) const {
         settings.ks.dsdOutput = DsdOutput::Pcm;
         settings.coreaudio.dsdOutput = DsdOutput::Pcm;
     }
+    if (settings.volume.mode == VolumeMode::Software) settings.volume.db += fadeDb_;
     return settings;
 }
 
@@ -69,7 +71,7 @@ void EngineGroup::place() {
         auto& link = *sessions_[i].link;
         link.delaySeconds = double(sessions_[i].delayMs - clockDelay) / 1000.0;
         link.follower = grouped && i != leader_;
-        link.clock = grouped ? &clock_ : nullptr;
+        link.clock = grouped && !sessions_[i].lost ? &clock_ : nullptr;
         if (sessions_[i].engine) sessions_[i].engine->setLoadGroup(grouped ? this : nullptr, !grouped || i == leader_);
     }
 }
@@ -78,14 +80,16 @@ void EngineGroup::setMembers(std::vector<Member> members, size_t clock) {
     std::unique_lock lock(mutex_);
     if (members.empty()) return;
     if (clock >= members.size()) clock = 0;
-    const EngineSnapshot before = leader().snapshot();
+    const EngineSnapshot before = reported();
     std::vector<Session> kept;
     std::vector<size_t> joined;
+    std::optional<size_t> led;
     for (auto& member : members) {
         auto found = std::ranges::find_if(sessions_, [&](const Session& s) { return s.engine && s.key == member.key; });
         // The zone's own session stays its first, whatever its key was before the zone became a group.
         if (found == sessions_.end() && kept.empty()) found = sessions_.begin();
         if (found != sessions_.end() && found->engine) {
+            if (found == sessions_.begin() + std::ptrdiff_t(leader_)) led = kept.size();
             kept.push_back(std::move(*found));
         } else {
             Session s;
@@ -100,6 +104,11 @@ void EngineGroup::setMembers(std::vector<Member> members, size_t clock) {
     for (auto& gone : sessions_)
         if (gone.engine) gone.engine->stop();
     sessions_ = std::move(kept);
+    if (sessions_.size() == 1) sessions_.front().lost.reset();
+    if (sessions_[clock].lost) {
+        const auto plays = std::ranges::find_if(sessions_, [](const Session& s) { return !s.lost; });
+        clock = led && !sessions_[*led].lost ? *led : plays != sessions_.end() ? size_t(plays - sessions_.begin()) : clock;
+    }
     leader_ = clock;
     for (const size_t i : joined) {
         Session& s = sessions_[i];
@@ -110,12 +119,50 @@ void EngineGroup::setMembers(std::vector<Member> members, size_t clock) {
     place();
     for (size_t i = 0; i < sessions_.size(); ++i) {
         Session& s = sessions_[i];
-        s.lost.reset();
-        s.detail.clear();
         if (std::ranges::find(joined, i) == joined.end())
             s.engine->applySettings(sessionSettings(s, sessions_.size() > 1 && i != leader_));
     }
-    for (const size_t i : joined) resync(sessions_[i], before);
+    if (led != leader_) takeOver(before);
+    for (const size_t i : joined)
+        if (i != leader_) resync(sessions_[i], before);
+}
+
+// The session made the clock goes on where the one before it was, as in its own counts, which the zone compares.
+void EngineGroup::takeOver(const EngineSnapshot& before) {
+    Session& s = sessions_[leader_];
+    if (s.engine->snapshot().file != before.file) {
+        resync(s, before);
+        s.engine->waitIdle();
+    }
+    const auto now = s.engine->snapshot();
+    // A follower may have come to the track's end a moment before the clock.
+    const bool ended = now.state == PlayState::Stopped && !now.error && before.state != PlayState::Stopped;
+    trackEnds_ = before.trackEnds - now.trackEnds + ended;
+    transitions_ = before.transitions - now.transitions;
+}
+
+// Another track starts, on the members lost too: their devices may be back.
+void EngineGroup::takeBack() {
+    std::unique_lock lock(mutex_);
+    for (Session& s : sessions_) {
+        s.lost.reset();
+        s.detail.clear();
+        s.refused.clear();
+        s.soughtAhead = false;
+    }
+    place();
+}
+
+EngineSnapshot EngineGroup::reported() const {
+    auto now = leader().snapshot();
+    now.trackEnds += trackEnds_;
+    now.transitions += transitions_;
+    return now;
+}
+
+void EngineGroup::trimQueued() {
+    const size_t queued = leader().snapshot().queuedFiles;
+    while (queued_.size() > queued) queued_.pop_front();
 }
 
 std::vector<EngineGroup::MemberState> EngineGroup::members() const {
@@ -131,6 +178,8 @@ std::vector<EngineGroup::MemberState> EngineGroup::members() const {
 // resampler takes it the rest of the way.
 void EngineGroup::resync(Session& s, const EngineSnapshot& leader) {
     s.resynced = std::chrono::steady_clock::now();
+    s.refused.clear();
+    s.soughtAhead = false;
     if (leader.file.empty() || leader.state == PlayState::Stopped) {
         s.engine->stop();
         return;
@@ -140,10 +189,26 @@ void EngineGroup::resync(Session& s, const EngineSnapshot& leader) {
     if (leader.state == PlayState::Playing) s.engine->play();
 }
 
+// A follower that has to buffer is taken to where the clock will be by then, and left alone until it plays; one in step
+// is given the files queued before it joined.
+void EngineGroup::catchUp(Session& s, const EngineSnapshot& leader, const EngineSnapshot& follower) {
+    if (follower.bufferingSeconds) {
+        s.resynced = std::chrono::steady_clock::now(); // once it has buffered, it takes a moment to play
+        if (!leader.source || leader.position >= leader.total || std::exchange(s.soughtAhead, true)) return;
+        // The less is left to play, the shorter the wait.
+        const double left = double(leader.total - leader.position);
+        const double wait = double(*follower.bufferingSeconds) * leader.source->sampleRate;
+        s.engine->seek(leader.position + uint64_t(wait * left / (left + wait)));
+    } else if (follower.nextSlotFree && follower.queuedFiles < queued_.size()) {
+        const Queued& next = queued_[follower.queuedFiles];
+        if (next.file != s.refused && !s.engine->queueNext(next.file, next.gainDb, next.crossfadeMs)) s.refused = next.file;
+    }
+}
+
 void EngineGroup::tend() {
     std::unique_lock lock(mutex_);
     if (sessions_.size() < 2) return;
-    auto ls = leader().snapshot();
+    auto ls = reported();
     // The clock's device failed: the next member that plays takes over as the clock, playing on where it is.
     if (ls.error && deviceFault(*ls.error)) {
         const auto next = std::ranges::find_if(sessions_, [&](const Session& s) { return &s != &sessions_[leader_] && !s.lost; });
@@ -154,14 +219,16 @@ void EngineGroup::tend() {
             old.engine->stop();
             log::warn("zone group: %s failed (%s), the clock passes to %s", old.key.c_str(), ls.errorDetail.c_str(),
                       next->key.c_str());
+            if (next->engine->snapshot().state == PlayState::Playing) ls.state = PlayState::Playing;
             leader_ = size_t(next - sessions_.begin());
             place();
-            old.link->clock = nullptr;
+            takeOver(ls);
             // As the clock it plays as its own output does, DSD no longer turned to PCM as a follower's.
             leader().applySettings(sessionSettings(sessions_[leader_], false));
-            ls = leader().snapshot();
+            ls = reported();
         }
     }
+    trimQueued();
     const auto now = std::chrono::steady_clock::now();
     for (size_t i = 0; i < sessions_.size(); ++i) {
         Session& s = sessions_[i];
@@ -179,8 +246,13 @@ void EngineGroup::tend() {
             // A follower reaches a track's end a moment before the clock, and takes the next one a moment after it.
             const uint32_t rate = ls.source ? ls.source->sampleRate : 0;
             const bool settled = ls.position >= rate / 2 && (!ls.total || ls.position + 2 * uint64_t(rate) < ls.total);
-            const bool apart = fs.file != ls.file || fs.state != PlayState::Playing;
-            if (apart && settled && now - s.resynced >= kResyncEvery) resync(s, ls);
+            const uint64_t between = std::max(fs.position, ls.position) - std::min(fs.position, ls.position);
+            const bool plays = fs.state == PlayState::Playing && between < uint64_t(kApartSeconds * rate);
+            if (fs.file != ls.file || !(plays || fs.bufferingSeconds)) {
+                if (settled && now - s.resynced >= kResyncEvery) resync(s, ls);
+            } else {
+                catchUp(s, ls, fs);
+            }
         } else if (ls.state == PlayState::Paused && fs.state == PlayState::Playing) {
             s.engine->pause();
         } else if (ls.state == PlayState::Stopped && fs.state != PlayState::Stopped) {
@@ -210,16 +282,19 @@ void EngineGroup::remember(const std::filesystem::path& file, double gainDb) {
 
 void EngineGroup::openAndPlay(const std::filesystem::path& file, double gainDb, bool afterEnd) {
     remember(file, gainDb);
+    takeBack();
     forEach([&](PlaybackEngine& e) { e.openAndPlay(file, gainDb, afterEnd); });
 }
 
 void EngineGroup::crossfadeTo(const std::filesystem::path& file, double gainDb) {
     remember(file, gainDb);
+    takeBack();
     forEach([&](PlaybackEngine& e) { e.crossfadeTo(file, gainDb); });
 }
 
 void EngineGroup::load(const std::filesystem::path& file, double gainDb) {
     remember(file, gainDb);
+    takeBack();
     forEach([&](PlaybackEngine& e) { e.load(file, gainDb); });
 }
 
@@ -246,6 +321,10 @@ void EngineGroup::stop() {
 }
 
 void EngineGroup::seek(uint64_t frame) {
+    {
+        std::unique_lock lock(mutex_);
+        for (Session& s : sessions_) s.soughtAhead = false;
+    }
     forEach([&](PlaybackEngine& e) { e.seek(frame); });
 }
 
@@ -256,6 +335,14 @@ void EngineGroup::applySettings(const Settings& settings) {
     own.engine->applySettings(sessionSettings(own, sessions_.size() > 1 && leader_ != 0));
 }
 
+void EngineGroup::fade(double db) {
+    std::unique_lock lock(mutex_);
+    fadeDb_ = db;
+    for (size_t i = 0; i < sessions_.size(); ++i)
+        if (Session& s = sessions_[i]; !s.lost && s.settings.volume.mode == VolumeMode::Software)
+            s.engine->applySettings(sessionSettings(s, sessions_.size() > 1 && i != leader_));
+}
+
 bool EngineGroup::showControlPanel() {
     std::shared_lock lock(mutex_);
     return sessions_.front().engine->showControlPanel();
@@ -263,17 +350,22 @@ bool EngineGroup::showControlPanel() {
 
 bool EngineGroup::queueNext(const std::filesystem::path& file, double gainDb, uint32_t crossfadeMs) {
     remember(file, gainDb);
-    std::shared_lock lock(mutex_);
+    std::unique_lock lock(mutex_);
     const bool queued = leader().queueNext(file, gainDb, crossfadeMs);
-    if (queued)
-        for (size_t i = 0; i < sessions_.size(); ++i)
-            if (i != leader_ && !sessions_[i].lost) sessions_[i].engine->queueNext(file, gainDb, crossfadeMs);
-    return queued;
+    if (!queued) return false;
+    queued_.push_back({file, gainDb, crossfadeMs});
+    trimQueued();
+    for (size_t i = 0; i < sessions_.size(); ++i)
+        if (i != leader_ && !sessions_[i].lost) sessions_[i].engine->queueNext(file, gainDb, crossfadeMs);
+    return true;
 }
 
 bool EngineGroup::clearNext() {
-    std::shared_lock lock(mutex_);
+    std::unique_lock lock(mutex_);
+    const bool waits = !leader().snapshot().nextSlotFree;
+    trimQueued();
     const bool cleared = leader().clearNext();
+    if (cleared && waits && !queued_.empty()) queued_.pop_back();
     for (size_t i = 0; i < sessions_.size(); ++i)
         if (i != leader_ && !sessions_[i].lost) sessions_[i].engine->clearNext();
     return cleared;
@@ -285,7 +377,7 @@ void EngineGroup::discardPreloads() {
 
 EngineSnapshot EngineGroup::snapshot() const {
     std::shared_lock lock(mutex_);
-    return leader().snapshot();
+    return reported();
 }
 
 void EngineGroup::setListener(std::function<void()> listener) {

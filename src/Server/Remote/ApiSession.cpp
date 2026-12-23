@@ -21,6 +21,8 @@ using nlohmann::json;
 
 namespace {
 
+constexpr int kMaxDepth = 64;
+
 [[noreturn]] void invalid(const std::string& what) {
     throw std::invalid_argument("API message: " + what);
 }
@@ -87,7 +89,11 @@ ApiSession::~ApiSession() {
 void ApiSession::receive(std::string_view message) {
     json j;
     try {
-        j = json::parse(message);
+        // What is nested deeper would overflow the stack when copied.
+        j = json::parse(message, [](int depth, json::parse_event_t, json&) {
+            if (depth > kMaxDepth) invalid("nested too deep");
+            return true;
+        });
     } catch (const json::exception& e) {
         invalid(e.what());
     }
@@ -104,15 +110,17 @@ void ApiSession::receive(std::string_view message) {
     auto call = j["call"].get<std::string>();
     json args = j.contains("args") ? j["args"] : json::array();
     CancellationToken token;
-    {
+    const bool busy = [&] {
         std::lock_guard lock(state_->mutex);
         if (state_->calls.contains(id)) invalid("a call id already under way");
-        if (state_->calls.size() >= kMaxCalls) {
-            state_->sendQuietly({{"id", id}, {"error", {{"code", "busy"}, {"message", "too many calls at once"}}}});
-            return;
-        }
+        if (state_->calls.size() >= kMaxCalls) return true;
         state_->calls.emplace(id, token);
         ++state_->running;
+        return false;
+    }();
+    if (busy) {
+        state_->sendQuietly({{"id", id}, {"error", {{"code", "busy"}, {"message", "too many calls at once"}}}});
+        return;
     }
     std::thread([s = state_, id, call = std::move(call), args = std::move(args), token] {
         Caller who;

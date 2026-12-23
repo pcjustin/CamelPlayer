@@ -466,6 +466,16 @@ TEST_F(CueLibraryTest, ASheetOfSeveralFilesCutsEachThatHoldsSeveral) {
                                              "3 Three | P | Set | 44100", "4 Four | P | Set | 44100"}));
 }
 
+// A Mac's disks keep a name's accents apart from their letters where a program wrote them so.
+TEST_F(CueLibraryTest, ASheetNamesItsFilesWhateverTheirComposition) {
+    audio("cafe\xCC\x81 1.flac");
+    audio("cafe\xCC\x81 2.flac");
+    const std::string tracks = "TRACK 01 AUDIO\nTITLE \"One\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Two\"\nINDEX 01 00:01:00\n";
+    sheet("FILE \"caf\xC3\xA9 1.flac\" WAVE\n" + tracks + "FILE \"caf\xC3\xA9 2.flac\" WAVE\n" + tracks);
+    scan();
+    EXPECT_EQ(parts().size(), 4u);
+}
+
 // As a library of an earlier version is after its upgrade: the file was one track, played, loved and listed.
 TEST_F(CueLibraryTest, AFileCutLaterPassesItsPlacesAndFavoritesOnAndKeepsItsPlays) {
     audio();

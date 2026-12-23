@@ -115,10 +115,10 @@ std::optional<Measured> measure(const std::filesystem::path& file, const std::fu
                 frames = decoder->read(integers.data(), kFrames);
                 for (size_t i = 0; i < frames * info.channels; ++i) floats[i] = float(integers[i]) * scale;
             }
-        } catch (const audio::Error&) {
+        } catch (const audio::Error& e) {
             // A FLAC whose length or MD5 disagrees with its STREAMINFO fails only at its end, as playback reports;
-            // what was decoded before stands.
-            if (decoded == 0) throw;
+            // what was decoded before stands. A file that could not be read on is no shorter for it.
+            if (decoded == 0 || e.code() == audio::ErrorCode::FileOpen) throw;
             break;
         }
         if (frames == 0) break;
@@ -500,10 +500,14 @@ bool LoudnessAnalyzer::waveformsNow(const std::stop_token& stop) {
         });
     }
     for (const auto& track : playing) {
+        int64_t root = 0;
         if (track.file) {
-            if (waveformFailed_.contains(track.file)) continue;
+            if (waveformFailed_.contains(track.file) || away_.contains(track.file)) continue;
             auto db = store_.openReader();
             if (storedWaveform(db, track.file)) continue;
+            auto online = db.prepare("SELECT id FROM roots WHERE online=1 AND id=(SELECT root_id FROM files WHERE id=?)");
+            if (!online.bind(1, track.file).step()) continue;
+            root = online.integer(0);
         } else if (playingWaveform(track.path)) {
             continue;
         }
@@ -522,7 +526,7 @@ bool LoudnessAnalyzer::waveformsNow(const std::stop_token& stop) {
         if (stop.stop_requested() || !waveformsOn()) return true;
         if (!peaks && !stillPlaying()) return true;
         if (!peaks) {
-            if (track.file) waveformFailed_.insert(track.file);
+            if (track.file) fail(waveformFailed_, {track.file, track.path, root});
             continue;
         }
         if (track.file) {

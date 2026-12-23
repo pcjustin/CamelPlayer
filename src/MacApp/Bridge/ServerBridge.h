@@ -276,7 +276,8 @@ public:
     DoneOutcome writeDiagnostics(const std::string& file, bool includePaths, const std::string& version) const noexcept;
     server::DiscordStatus discordStatus() const { return server_->discordStatus(); }
     void setDiscordTexts(const server::DiscordTexts& texts) const { server_->setDiscordTexts(texts); }
-    server::DataRecovery dataRecovery() const { return server_->dataRecovery(); }
+    // Nothing when another computer's cannot be asked.
+    server::DataRecovery dataRecovery() const noexcept;
 
 private:
     std::shared_ptr<server::IServer> server_;

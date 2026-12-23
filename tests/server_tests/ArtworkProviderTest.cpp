@@ -6,6 +6,8 @@
 // parent folder for disc subfolders, network providers only with consent, failures and cancellation.
 #include <gtest/gtest.h>
 
+#include <chrono>
+
 #include <fstream>
 #include <stdexcept>
 #include <string>
@@ -165,4 +167,8 @@ TEST(ArtworkProvider, AlbumDiscSuffixIsRemovedOnlyAtEnd) {
     EXPECT_EQ(albumTitleWithoutDiscSuffix("Album (碟3)"), "Album");
     EXPECT_EQ(albumTitleWithoutDiscSuffix("Album Discography"), "Album Discography");
     EXPECT_EQ(albumTitleWithoutDiscSuffix("CD1 Album"), "CD1 Album");
+    const auto start = std::chrono::steady_clock::now();
+    const std::string endless(100000, 'a');
+    EXPECT_EQ(albumTitleWithoutDiscSuffix(endless + " CD1"), endless);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
 }

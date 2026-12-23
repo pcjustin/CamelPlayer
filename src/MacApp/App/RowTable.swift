@@ -425,7 +425,7 @@ struct RowTable: NSViewRepresentable {
 
         /// ⌘I shows the file of the first track selected.
         func showDetails() -> Bool {
-            guard let first = indexes(table.selectedRowIndexes).first, let row = rows[first], row.value.hasPrefix("/") else { return false }
+            guard let first = indexes(table.selectedRowIndexes).first, let row = rows[first], row.value.hasPrefix("/") || row.file != 0 else { return false }
             parent.model.showDetails(row)
             return true
         }

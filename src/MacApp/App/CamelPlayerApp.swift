@@ -100,6 +100,8 @@ final class Program: NSObject, NSApplicationDelegate {
         asking = true
         defer { asking = false }
         menuBar?.show()
+        // The window comes forward from the main queue.
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
         let words = model.words
         let text = [("Exit_ZonesPlaying", model.zonesStopping), ("Exit_ControlPoints", model.link?.connected ?? [])]
             .filter { !$0.1.isEmpty }.map { words($0.0, $0.1.joined(separator: "\n")) }.joined(separator: "\n\n")

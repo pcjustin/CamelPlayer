@@ -400,7 +400,7 @@ public:
         // Discord's cover comes from the file or its folder, as the playback bar's does, at 512 px; cloudflared lives in
         // the data folder, so without one there are no covers.
         discord_ = std::make_unique<DiscordPresence>(
-            settingsFile_.empty() ? std::filesystem::path() : settingsFile_.parent_path() / L"tools" / L"cloudflared.exe",
+            settingsFile_.empty() ? std::filesystem::path() : cloudflaredIn(settingsFile_.parent_path()),
             [](const std::string& path, const CancellationToken& token) -> std::vector<uint8_t> {
                 const std::filesystem::path file = audioFileOf(pathFromUtf8(path));
                 ArtworkQuery query;
@@ -1353,6 +1353,13 @@ private:
             settings_.adoptQueueChoices = false;
     }
 
+    // After a write that failed the next save writes it all, an empty queue too: no entry has the id 0.
+    static void writeWhole(Zone& z) {
+        z.saved = {};
+        z.saved.entries = z.saved.order = {0};
+        z.savedRows.clear();
+    }
+
     // Waits for the zone's last write, which a move of its rows must follow.
     static void finishWrite(Zone& z) {
         if (!z.sessionWrite.valid()) return;
@@ -1360,6 +1367,7 @@ private:
             z.sessionWrite.get();
         } catch (const std::exception& e) {
             log::warn("session: %s", e.what());
+            writeWhole(z);
         }
     }
 
@@ -1455,8 +1463,7 @@ private:
                 z.sessionWrite.get();
             } catch (const std::exception& e) {
                 log::warn("session: %s", e.what());
-                z.saved = {}; // nothing of it is in the database: the next save writes it all
-                z.savedRows.clear();
+                writeWhole(z);
             }
         }
         const auto playback = z.engine->snapshot();
@@ -3256,11 +3263,8 @@ private:
     void fadeForSleep(Zone& z, double gain) {
         if (std::abs(gain - z.sleepGain) < 0.02 && (gain < 1.0 || z.sleepGain == 1.0)) return;
         z.sleepGain = gain;
-        if (z.settings.volume.mode == VolumeMode::Software) {
-            auto faded = z.settings;
-            if (gain < 1.0) faded.volume.db = gain > 0 ? faded.volume.db + 20.0 * std::log10(gain) : -120.0;
-            z.engine->applySettings(faded);
-        } else if (z.settings.volume.mode == VolumeMode::Player && z.volume && z.backend != Backend::AirPlay) {
+        z.engine->fade(gain > 0 ? std::max(20.0 * std::log10(gain), -120.0) : -120.0);
+        if (z.settings.volume.mode == VolumeMode::Player && z.volume && z.backend != Backend::AirPlay) {
             if (gain < 1.0 && !z.sleepLevel)
                 if (const auto level = z.volume->current()) z.sleepLevel = level->level;
             if (z.sleepLevel) z.volume->setLevel(uint32_t(std::lround(*z.sleepLevel * gain)));

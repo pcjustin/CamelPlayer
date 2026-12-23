@@ -497,9 +497,6 @@ struct InterfaceSettings: View {
                on: model.setting { $0.artistPictures == .Allowed } _: { $0.artistPictures = $1 ? .Allowed : .Refused })
         Switch(name: words("Settings_Discord.Header"), text: words("Settings_Discord.OnContent"),
                on: model.setting(\.discord.enabled) { $0.discord.enabled = $1 })
-        Switch(text: words("Settings_DiscordCovers.OnContent"), on: model.setting(\.discord.covers) { $0.discord.covers = $1 })
-            .disabled(!model.settings.discord.enabled)
-        Note(words("Settings_DiscordCoversNote.Text"))
         if !discord.isEmpty { Note(discord) }
         Switch(name: words("Settings_FolderTree.Header"), text: words("Settings_FolderTree.OnContent"),
                on: model.setting(\.folderTree) { $0.folderTree = $1 })

@@ -638,15 +638,15 @@ public:
         port_ = camel::platform::boundTo(udp_).value_or(camel::platform::Endpoint{}).port;
         thread_ = std::thread([this] { serve(); });
     }
-    // A responder in `group` on `port` over the loopback interface, as the Chord Poly: it answers only a query from the
+    // A responder in `group` on `port` over the interface `local`, as the Chord Poly: it answers only a query from the
     // group's port, and only to the group.
-    FakeMdns(const std::string& group, uint16_t port) : group_(group), port_(port) {
+    FakeMdns(const std::string& group, uint16_t port, camel::platform::Ipv4 local = camel::platform::kLoopbackAddress)
+        : group_(group), port_(port) {
         udp_ = camel::platform::openUdp();
         camel::platform::sharePort(udp_);
         camel::platform::bindTo(udp_, {camel::platform::kAnyAddress, port});
-        camel::platform::joinGroup(udp_, camel::platform::ipv4FromText(group).value_or(camel::platform::kAnyAddress),
-                                   camel::platform::kLoopbackAddress);
-        camel::platform::multicastThrough(udp_, camel::platform::kLoopbackAddress);
+        camel::platform::joinGroup(udp_, camel::platform::ipv4FromText(group).value_or(camel::platform::kAnyAddress), local);
+        camel::platform::multicastThrough(udp_, local);
         thread_ = std::thread([this] { serve(); });
     }
     ~FakeMdns() {

@@ -75,9 +75,17 @@ fn tags_and_damage_between_adts_frames_are_passed_over() {
     assert_eq!(all(&mut open(&noise).unwrap()), wanted);
     let mut broken = ADTS.to_vec();
     broken[at] = 0;
-    let mut without = wanted.clone();
-    without.remove(40);
-    assert_eq!(all(&mut open(&broken).unwrap()), without);
+    let mut packets = open(&broken).unwrap();
+    let mut out = [0; 8192];
+    let damaged = Err(Error::Corrupt(c"a damaged AAC packet"));
+    for (packet, wanted) in wanted.iter().enumerate() {
+        let size = packets.read(packet as u32, &mut out);
+        match packet {
+            40 => assert_eq!(size, damaged),
+            _ => assert_eq!(out[..size.unwrap()], wanted[..]),
+        }
+    }
+    assert_eq!(packets.read(PACKETS as u32, &mut out), Ok(0));
 }
 
 #[test]

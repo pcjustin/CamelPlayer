@@ -34,6 +34,10 @@
 #include "LameFixture.h"
 #include "Common/platform/Paths.h"
 #include "TestUtil.h"
+#if defined(__APPLE__)
+#include "Server/Library/LibraryIdentity.h"
+#include "MacDiskImage.h"
+#endif
 
 using namespace camel::server;
 namespace fs = std::filesystem;
@@ -1448,6 +1452,132 @@ TEST_F(LibraryScannerTest, MonitorScansChangesAndReconnectsAnOfflineRoot) {
     ASSERT_TRUE(waitFor([&] { return count(store, "SELECT online FROM roots WHERE removed IS NULL") == 1; }));
     EXPECT_EQ(count(store), 1);
 }
+
+// Gone and back between two checks of the storage, and seen away only by the scan its loss started.
+TEST_F(LibraryScannerTest, AStorageBackBeforeTheNextCheckIsWatchedAgain) {
+    audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    scanner.addRoot(dir / "music");
+    std::atomic<int> checks = 0;
+    LibraryMonitor::Options options;
+    options.pollInterval = std::chrono::milliseconds(0);
+    options.offlineInterval = std::chrono::seconds(4);
+    options.coalesce = std::chrono::milliseconds(100);
+    options.reachable = [&](const fs::path&) {
+        ++checks;
+        return true;
+    };
+    LibraryMonitor monitor(store, options);
+    ASSERT_TRUE(waitFor([&] { return count(store) == 1; }));
+    ASSERT_TRUE(waitFor([&] { return checks >= 2; }));
+    fs::rename(dir / "music", dir / "away");
+    ASSERT_TRUE(waitFor([&] { return count(store, "SELECT online FROM roots") == 0; }));
+    fs::rename(dir / "away", dir / "music");
+    ASSERT_TRUE(waitFor([&] { return count(store, "SELECT online FROM roots") == 1; }));
+    audio("two.flac");
+    EXPECT_TRUE(waitFor([&] { return count(store) == 2; }, std::chrono::seconds(10)));
+}
+
+// A Mac numbers a volume anew each time it is mounted.
+TEST_F(LibraryScannerTest, AnotherMountOfItsStorageKeepsEveryRecord) {
+    audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto file = count(store, "SELECT id FROM files WHERE available=1");
+    store.write([](sqlite::Database& db) { db.exec("UPDATE files SET volume_serial=volume_serial+1"); }).get();
+    const auto report = scanner.scan(root);
+    ASSERT_TRUE(report.complete);
+    EXPECT_EQ(report.updated, 0);
+    EXPECT_EQ(report.moved, 0);
+    EXPECT_EQ(count(store, "SELECT id FROM files"), file);
+}
+
+TEST_F(LibraryScannerTest, AnEmptyFolderWhereTheStorageWasLosesNoFile) {
+    const auto file = audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto key = "library_storage:" + std::to_string(root);
+    const auto keep = [&](const std::string& storage) {
+        std::string before;
+        store
+            .write([&](sqlite::Database& db) {
+                auto row = db.prepare("SELECT value FROM app_state WHERE key=?");
+                if (row.bind(1, key).step()) before = row.text(0);
+                db.prepare("INSERT OR REPLACE INTO app_state(key,value) VALUES(?,?)").bind(1, key).bind(2, storage).run();
+            })
+            .get();
+        return before;
+    };
+    const auto storage = keep("another storage");
+    fs::remove(file);
+    const auto report = scanner.scan(root);
+    EXPECT_FALSE(report.complete);
+    EXPECT_EQ(report.diagnostics.size(), 1u);
+    EXPECT_EQ(count(store), 1);
+    keep(storage);
+    EXPECT_TRUE(scanner.scan(root).complete); // emptied on the storage it was scanned on
+    EXPECT_EQ(count(store), 0);
+}
+
+#if defined(__APPLE__)
+TEST_F(LibraryScannerTest, AStorageUnmountedAndMountedAgainKeepsItsFiles) {
+    testutil::MacDiskImage other(dir / "other", "APFS");
+    testutil::MacDiskImage disk(dir / "disk", "APFS");
+    ASSERT_TRUE(other.mounted && disk.mounted);
+    fs::copy_file(testutil::testFile("16-44.1k"), disk.root / "one.flac");
+    const auto volume = [&] { return library::fileVersion(disk.root / "one.flac").volume; };
+    const auto before = volume();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(disk.root);
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto file = count(store, "SELECT id FROM files WHERE kind='audio' AND available=1");
+    ASSERT_TRUE(disk.detach());
+    EXPECT_FALSE(scanner.scan(root).complete); // the empty folder it was mounted at
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE kind='audio' AND available=1"), 1);
+    ASSERT_TRUE(other.detach());
+    ASSERT_TRUE(disk.attach());
+    RecordProperty("volumeChanged", volume() != before);
+    const auto report = scanner.scan(root);
+    EXPECT_TRUE(report.complete);
+    EXPECT_EQ(report.updated, 0);
+    EXPECT_EQ(count(store, "SELECT id FROM files WHERE kind='audio'"), file);
+}
+
+// The notifications name both spellings, and the old one still opens the folder.
+TEST_F(LibraryScannerTest, AFolderRenamedOnlyInCaseIsListedOnce) {
+    audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto file = count(store, "SELECT id FROM files WHERE available=1");
+    const auto music = camel::pathFromUtf8([&] {
+        auto db = store.openReader();
+        auto row = db.prepare("SELECT path FROM roots");
+        row.step();
+        return row.text(0);
+    }());
+    fs::rename(music / "album", music / "ALBUM");
+    const auto report = scanner.scan(root, {}, {music / "ALBUM", music / "album"});
+    EXPECT_TRUE(report.complete) << (report.diagnostics.empty() ? "" : report.diagnostics.front());
+    EXPECT_EQ(count(store), 1);
+    EXPECT_EQ(count(store, "SELECT id FROM files WHERE available=1"), file);
+}
+
+TEST_F(LibraryScannerTest, FoldersThatDifferOnlyInCaseAreToldApart) {
+    const testutil::MacDiskImage disk(dir / "disk", "Case-sensitive APFS");
+    ASSERT_TRUE(disk.mounted);
+    for (const auto* name : {"Music", "music", "MUSIC"}) fs::create_directory(disk.root / name);
+    for (const auto* name : {"Music", "music", "MUSIC"})
+        EXPECT_EQ(camel::platform::spellingOnDisk(disk.root / name).filename(), name);
+}
+#endif
 
 TEST_F(LibraryScannerTest, PeriodicScanRunsWithoutANotification) {
     audio();

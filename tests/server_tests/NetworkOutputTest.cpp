@@ -33,6 +33,9 @@
 #include <windows.h>
 #include <psapi.h>
 #pragma comment(lib, "psapi.lib")
+#else
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 using namespace camel;
@@ -465,6 +468,33 @@ TEST(NetworkOutputTest, AConnectionResetBeforeItIsServedLeavesTheStreamServed) {
     for (int i = 0; i < 20; ++i) FakeRenderer::resetConnectionTo(renderer.currentUri());
     EXPECT_TRUE(waitFor([&] { return renderer.played().size() == 2; }));
 }
+
+#if !defined(_WIN32)
+// A connection that cannot be taken, here for want of a descriptor, is not the end of the listener.
+TEST(NetworkOutputTest, AConnectionThatCannotBeTakenLeavesTheStreamServed) {
+    FakeRenderer renderer(RendererKind::UpnpAv);
+    CountingSource source(k16.bytesPerFrame(), 30000);
+    OutputRun output(renderer, source, k16);
+    output->start();
+    ASSERT_TRUE(waitFor([&] { return !renderer.currentUri().empty(); }));
+    const auto uri = renderer.currentUri();
+    const size_t colon = uri.find(':', 7);
+    const auto port = uint16_t(std::strtol(uri.c_str() + colon + 1, nullptr, 10));
+    const auto client = platform::openTcp();
+    rlimit usual{};
+    getrlimit(RLIMIT_NOFILE, &usual);
+    const int next = dup(0);
+    ::close(next);
+    const rlimit full{rlim_t(next), usual.rlim_max};
+    ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &full), 0);
+    const auto reached = platform::connectWithin(client, {platform::kLoopbackAddress, port}, 1s);
+    std::this_thread::sleep_for(100ms);
+    setrlimit(RLIMIT_NOFILE, &usual);
+    platform::closeSocket(client);
+    EXPECT_EQ(reached, platform::Reach::Connected);
+    EXPECT_EQ(http::send("GET", uri, "Range: bytes=0-9", "", 2000, 1 << 20).status, 206);
+}
+#endif
 
 TEST(NetworkOutputTest, ATrackToldTooShortLeavesTheNextTrackItsOwnBody) {
     FakeRenderer renderer(RendererKind::UpnpAv);
@@ -1251,6 +1281,7 @@ protected:
         settings.autoplay = false;
         auto server = std::make_unique<LocalServer>(settings, settingsFile);
         FinderOptions options;
+        options.addresses = [] { return std::vector{platform::kLoopbackAddress}; };
         options.searchHost = "127.0.0.1";
         options.searchPort = renderer_.ssdpPort();
         options.notifyPort = 0;

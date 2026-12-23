@@ -1442,21 +1442,18 @@ TEST_P(LibraryPlaybackTest, ASeekForwardCreditsOnlyTheAudioActuallyHeard) {
     EXPECT_FALSE(statistics.history[0].counted); // well below half of three seconds
 }
 
-TEST_P(LibraryPlaybackTest, ADecodeFailureKeepsOnlyTheAudioHeardBeforeIt) {
-    // The engine stops as soon as decoding fails, discarding predecoded audio, so little of the file is ever heard.
+TEST_P(LibraryPlaybackTest, AFileCutShortIsCreditedWithWhatItHadToPlay) {
     const auto truncated = testutil::tempDir() / "play-truncated.flac";
-    testaudio::writeTruncated(testutil::generatedFile({"play-truncated-source", 48000, 16, 2, 6.0}), truncated, 0.9);
+    testaudio::writeTruncated(testutil::generatedFile({"play-truncated-source", 48000, 16, 2, 6.0}), truncated, 0.8);
     setUp({truncated});
     send(queueReplace({track(truncated)}));
     ASSERT_TRUE(waitFor([&] { return stopped(); }));
     EXPECT_EQ(api().snapshot().playback.error, ErrorCode::DecodeFailed);
-    waitFor([&] { return api().playStatistics({}).historyTotal > 0; }, 2s); // nothing heard records nothing
-    const auto statistics = api().playStatistics({});
-    ASSERT_LE(statistics.history.size(), 1u);
-    for (const auto& play : statistics.history) {
-        EXPECT_LT(play.heardMs, 1000); // the rest of the six seconds is not credited
-        EXPECT_FALSE(play.counted);
-    }
+    ASSERT_TRUE(waitFor([&] { return api().playStatistics({}).historyTotal > 0; }, 2s));
+    const auto history = api().playStatistics({}).history;
+    ASSERT_EQ(history.size(), 1u);
+    EXPECT_GT(history[0].heardMs, 4000);
+    EXPECT_LT(history[0].heardMs, 5200); // the rest of the six seconds is not credited
 }
 
 TEST_P(LibraryPlaybackTest, TheCountIsSavedWhilePlayingSoACrashCannotLoseIt) {

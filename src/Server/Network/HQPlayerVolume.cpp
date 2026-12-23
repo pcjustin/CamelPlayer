@@ -117,12 +117,18 @@ struct HQPlayerVolume::Impl {
         auto nextTry = Clock::now();
         auto nextRange = Clock::now();
         for (;;) {
+            bool ending = false;
             {
                 std::unique_lock lock(mutex);
                 wake.wait_for(lock, kTick, [&] { return stopping || toWrite; });
-                if (stopping) return;
+                ending = stopping;
             }
             try {
+                // A level set just before the end, such as the one a sleep timer's fade gives back, is still sent.
+                if (ending) {
+                    if (connected) write();
+                    return;
+                }
                 if (!connected) {
                     if (Clock::now() < nextTry) continue;
                     nextTry = Clock::now() + options.retryAfter;
@@ -137,6 +143,7 @@ struct HQPlayerVolume::Impl {
                 }
             } catch (const std::exception& e) {
                 log::info("HQPlayer volume: %s", e.what());
+                if (ending) return;
                 connected = false;
             }
         }

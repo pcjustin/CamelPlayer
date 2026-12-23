@@ -88,6 +88,77 @@ final class AppTests: XCTestCase {
         XCTAssertNil(rows[2])
     }
 
+    func testAHeartGivesWayToWhatIsReadLater() {
+        let rows = RowStore([Row(file: 1)])
+        rows.mark([1], favorite: true)
+        XCTAssertEqual(rows.all, [Row(file: 1, favorite: true)])
+        rows.all = [Row(file: 1)]
+        XCTAssertEqual(rows[0]?.favorite, false)
+    }
+
+    /// A list ordered by plays changes its order without the library's revision, and a scan changes both.
+    func testAnActionIsForTheRowsShownWhenItWasOffered() async throws {
+        actor Library {
+            var revision: UInt64 = 1, first: Int64 = 0
+            func change(_ revision: UInt64) { (self.revision, first) = (revision, first - 1) }
+            func page(_ offset: Int, _ limit: Int) -> RowPage<Row> {
+                RowPage(revision: revision, total: 300,
+                        rows: (offset..<min(300, offset + limit)).map { Row(id: Int64($0) + first, file: Int64($0) + first + 10) })
+            }
+        }
+        let library = Library(), rows = RowStore { offset, limit, _ in await library.page(offset, limit) }
+        rows.refresh()
+        try await eventually("the first page") { rows.loaded }
+        await library.change(1)
+        let shown = try await Selection(store: rows, indexes: [3]).rows()
+        XCTAssertEqual(shown.map(\.id), [3])
+
+        let offered = Selection(store: rows, indexes: [3, 4])
+        await library.change(2)
+        rows.refresh()
+        try await eventually("the new revision") { rows[3]?.id == 1 }
+        let acted = try await offered.rows()
+        XCTAssertEqual(acted.map(\.id), [3, 4])
+    }
+
+    func testAFilesNameInAWindowsPath() {
+        XCTAssertEqual(fileTitle("/Music/A/01 x.flac"), "01 x")
+        XCTAssertEqual(fileTitle("C:\\Music\\A\\01 x.flac"), "01 x")
+        XCTAssertEqual(fileTitle("\\\\NAS\\Music\\01 x.flac"), "01 x")
+        XCTAssertEqual(fileTitle("/Music/AC\\DC.flac"), "AC\\DC")
+        XCTAssertEqual(fileTitle("AC\\DC.flac"), "AC\\DC")
+    }
+
+    func testAPlaylistShortenedElsewhereKeepsAnEntrysMenuToIt() async throws {
+        let model = AppModel()
+        await model.open()
+        let link = try XCTUnwrap(model.link)
+        for name in ["one", "two", "three"] { FileManager.default.createFile(atPath: folder.appending(path: name + ".flac").path, contents: Data()) }
+        let list = folder.appending(path: "list.m3u8")
+        try Data("one.flac\ntwo.flac\nthree.flac\n".utf8).write(to: list)
+        let id = try await link.read { bridge, _ in bridge.importPlaylist(std.string(list.path)) }.playlist
+        let store = PlaylistStore(id, link, model.words), other = PlaylistStore(id, link, model.words)
+        await store.read()
+        await other.read()
+        XCTAssertEqual(store.rows.total, 3)
+        let last = store.ids([2]), gone = store.ids([0])
+        other.remove([0])
+        try await eventually("the playlist without its first entry") { other.rows.total == 2 }
+        for _ in 0..<100 where store.rows.total == 3 {
+            await store.read()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(store.rows.total, 2)
+        XCTAssertEqual(store.places(last), [1])
+        XCTAssertEqual(store.places(gone), [])
+        store.remove(store.places(gone))
+        XCTAssertEqual(store.rows.total, 2)
+        store.remove(store.places(last))
+        XCTAssertEqual(store.rows.all.map(\.title), ["two"])
+        await store.read()
+        await model.close()
+    }
+
     func testEveryPageHasItsNameInBothLanguages() {
         for words in [Words(language: "en"), Words(language: "zh-Hant")] {
             for tag in PageTag.allCases { XCTAssertNotEqual(words(tag.title), tag.title) }

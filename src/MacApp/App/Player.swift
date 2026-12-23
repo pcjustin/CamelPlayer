@@ -30,7 +30,14 @@ struct BarTrack: Equatable {
 }
 
 /// What stands for the title of a track without one.
-func fileTitle(_ path: String) -> String { URL(filePath: path).deletingPathExtension().lastPathComponent }
+func fileTitle(_ path: String) -> String { URL(filePath: fileName(path)).deletingPathExtension().lastPathComponent }
+
+func fileName(_ path: String) -> String { pathParts(path).last ?? "" }
+
+/// The folders and the file, of a Windows Server's path too.
+func pathParts(_ path: String) -> [String] {
+    path.split(separator: path.hasPrefix("\\\\") || path.dropFirst().hasPrefix(":\\") ? "\\" : "/").map(String.init)
+}
 
 extension Server.PlaybackSnapshot {
     func seconds(_ frames: UInt64) -> Double {
@@ -194,7 +201,8 @@ extension AppModel {
         var command = Server.Command()
         command.kind = .Seek
         command.frame = UInt64(max(0, seconds) * Double(rate))
-        if let stamp = submit(command) { time.seek(to: seconds, stamp, run: link.snapshot.run) }
+        let run = link.snapshot.run
+        submit(command) { [time] in if let stamp = $0 { time.seek(to: seconds, stamp, run: run) } }
     }
 
     func shuffle() {

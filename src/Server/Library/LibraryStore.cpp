@@ -87,7 +87,14 @@ std::vector<std::pair<int, std::filesystem::path>> backups(const std::filesystem
     return out;
 }
 
-// library.db.daily-YYYYMMDD.bak files, newest first.
+std::filesystem::path dailyBackupName(const std::filesystem::path& db) {
+    const auto now = platform::localTime();
+    wchar_t suffix[32];
+    swprintf(suffix, std::size(suffix), L".daily-%04u%02u%02u.bak", now.year, now.month, now.day);
+    return withSuffix(db, suffix);
+}
+
+// library.db.daily-YYYYMMDD.bak files, newest first; those dated after today, made while the clock was ahead, last.
 std::vector<std::filesystem::path> dailyBackups(const std::filesystem::path& db) {
     std::vector<std::filesystem::path> out;
     std::error_code ec;
@@ -98,7 +105,11 @@ std::vector<std::filesystem::path> dailyBackups(const std::filesystem::path& db)
         if (name.substr(prefix.size(), 8).find_first_not_of("0123456789") != std::string::npos) continue;
         out.push_back(entry.path());
     }
-    std::sort(out.begin(), out.end(), std::greater<>());
+    const auto today = dailyBackupName(db).filename();
+    std::sort(out.begin(), out.end(), [&](const auto& a, const auto& b) {
+        const bool aheadA = a.filename() > today, aheadB = b.filename() > today;
+        return aheadA != aheadB ? aheadB : a > b;
+    });
     return out;
 }
 
@@ -317,12 +328,10 @@ bool LibraryStore::backupIfDue() {
     std::error_code ec;
     if (const auto daily = dailyBackups(path_); !daily.empty()) {
         const auto made = std::filesystem::last_write_time(daily.front(), ec);
-        if (!ec && std::filesystem::file_time_type::clock::now() - made < std::chrono::hours(24)) return false;
+        const auto age = std::filesystem::file_time_type::clock::now() - made;
+        if (!ec && age >= age.zero() && age < std::chrono::hours(24)) return false;
     }
-    const auto now = platform::localTime();
-    wchar_t suffix[32];
-    swprintf(suffix, std::size(suffix), L".daily-%04u%02u%02u.bak", now.year, now.month, now.day);
-    const auto target = withSuffix(path_, suffix);
+    const auto target = dailyBackupName(path_);
     const auto temp = withSuffix(target, L".tmp");
     removeDatabase(temp);
     try {

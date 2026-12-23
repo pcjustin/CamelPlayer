@@ -104,6 +104,14 @@ TEST(DiagnosticBundle, RedactsPathsUpToWhatFollowsThem) {
     EXPECT_EQ(redactPaths("44.1 kHz, ratio 1:2, AB:\\ not a drive"), "44.1 kHz, ratio 1:2, AB:\\ not a drive");
 }
 
+TEST(DiagnosticBundle, RedactsAMacsPaths) {
+    EXPECT_EQ(redactPaths("library: scanning /Users/me/Music"), "library: scanning <path>");
+    EXPECT_EQ(redactPaths("engine: /Volumes/Music/A via B/01.flac via CamelPlayer, 44.1 kHz / 16, start 0\n/Users/me/x\n"),
+              "engine: <path> via CamelPlayer, 44.1 kHz / 16, start 0\n<path>\n");
+    EXPECT_EQ(redactPaths("cannot read [\"/Users/me/x\"]"), "cannot read [\"<path>");
+    EXPECT_EQ(redactPaths("reads at 2.1 MB/s, http://nas.local/x, 1 / 2"), "reads at 2.1 MB/s, http://nas.local/x, 1 / 2");
+}
+
 // The words that end a path can be in a folder's or a file's name: the path goes on past them while a separator follows.
 TEST(DiagnosticBundle, RedactsAPathWhoseNamesHoldTheWordsThatEndIt) {
     EXPECT_EQ(redactPaths("engine: D:\\Music\\Live via Satellite\\01 Intro.flac via libsndfile, 44.1 kHz / 16"),

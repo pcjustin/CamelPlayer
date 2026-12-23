@@ -82,6 +82,9 @@ final class ServerLink {
     private nonisolated let bridge: Handed<Bridge.ServerBridge>
     private nonisolated let relay = Relay()
     private var cursor = Server.SnapshotCursor()
+    /// The commands to another computer, whose answers the main thread does not wait for.
+    private nonisolated let sends = DispatchQueue(label: "camel.commands", qos: .userInitiated)
+    private var sending = 0
     private nonisolated static let reads = DispatchQueue(label: "camel.library", qos: .userInitiated, attributes: .concurrent)
 
     init(_ bridge: Bridge.ServerBridge) {
@@ -131,11 +134,39 @@ final class ServerLink {
             bitPerfect: text("BitPerfect"), lossless: text("Lossless"), processed: text("Processed"), lossy: text("Lossy")))
     }
 
-    @discardableResult
-    func submit(_ command: Server.Command) throws -> Server.CommandStamp {
-        let stamp = try bridge.value.submit(command).result.get()
-        cursor.expect(stamp)
-        return stamp
+    /// `taken` is told the command's stamp, or nothing for one that was not taken.
+    func submit(_ command: Server.Command, taken: @escaping @MainActor (Server.CommandStamp?) -> Void = { _ in }) {
+        if filesHere { return taken(expect(bridge.value.submit(command).result)) }
+        sending += 1
+        let bridge = bridge, command = Handed(value: command), taken = Handed(value: taken)
+        sends.async {
+            let result = Handed(value: bridge.value.submit(command.value).result)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    taken.value(self.expect(result.value))
+                    self.sending -= 1
+                    // Of what was told meanwhile, the latest.
+                    self.accept(bridge.value.snapshot())
+                }
+            }
+        }
+    }
+
+    private func expect(_ result: Result<Server.CommandStamp, ServerFault>) -> Server.CommandStamp? {
+        switch result {
+        case .success(let stamp):
+            cursor.expect(stamp)
+            return stamp
+        case .failure(let fault):
+            NSLog("CamelPlayer: a command was not taken: \(fault)")
+            return nil
+        }
+    }
+
+    /// Until the commands sent are carried out.
+    func waitIdle() async {
+        await withCheckedContinuation { done in sends.async { done.resume() } }
+        _ = try? await read { bridge, _ in bridge.waitIdle() }
     }
 
     /// A library call away from the main thread, which ends early when its task is cancelled.
@@ -166,7 +197,7 @@ final class ServerLink {
         bridge.value.listen(nil, nil)
         let bridge = bridge
         await withCheckedContinuation { done in
-            Self.reads.async {
+            sends.async {
                 bridge.value.shutdown()
                 done.resume()
             }
@@ -179,7 +210,12 @@ final class ServerLink {
 
     fileprivate func take(_ told: Server.Snapshot) {
         heard?(told)
-        guard cursor.accept(told) else { return }
+        accept(told)
+    }
+
+    /// Not while a command is on its way: this may be from before it, and would undo in the window what it asks for.
+    private func accept(_ told: Server.Snapshot) {
+        guard sending == 0, cursor.accept(told) else { return }
         snapshot = told
         changed?()
     }

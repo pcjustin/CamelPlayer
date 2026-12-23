@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -84,6 +85,23 @@ FakeReceiverRecord record(const FakeRtsp& rtsp, std::string deviceId = "800A805D
     return r;
 }
 
+// A search through a group of the test's own, on a port no other test or responder uses, found free.
+AirPlayFinderOptions groupOptions() {
+    AirPlayFinderOptions options;
+    options.queryHost = "127.0.0.1";
+    options.queryPort = 9; // discard: nothing answers there
+    options.groupHost = "239.255.53.53";
+    const camel::platform::SocketsInUse sockets;
+    const camel::platform::Socket probe = camel::platform::openUdp();
+    EXPECT_FALSE(camel::platform::bindTo(probe, {}));
+    options.groupPort = camel::platform::boundTo(probe).value_or(camel::platform::Endpoint{}).port;
+    camel::platform::closeSocket(probe);
+    options.searchInterval = 100ms;
+    options.retryInterval = 50ms;
+    options.sessionTimeoutMs = 1000;
+    return options;
+}
+
 } // namespace
 
 TEST(AirPlayTest, QuestionsAskForAnAnswerToTheAskersPort) {
@@ -102,30 +120,63 @@ TEST(AirPlayTest, AGroupQuestionAsksForAnAnswerToTheGroup) {
 // A receiver that answers only a query from the mDNS port, and only to the group, as the Chord Poly does, is found
 // through the group: no answer comes to the finder's own port.
 TEST(AirPlayFinderGroup, AReceiverThatAnswersOnlyTheGroupIsFound) {
-    // A port no other test or responder uses, found free.
-    uint16_t port = 0;
-    {
-        const camel::platform::SocketsInUse sockets;
-        const camel::platform::Socket probe = camel::platform::openUdp();
-        ASSERT_FALSE(camel::platform::bindTo(probe, {}));
-        port = camel::platform::boundTo(probe).value_or(camel::platform::Endpoint{}).port;
-        camel::platform::closeSocket(probe);
-    }
-    const std::string group = "239.255.53.53";
+    const auto options = groupOptions();
     FakeRtsp rtsp;
-    FakeMdns mdns(group, port);
+    FakeMdns mdns(options.groupHost, options.groupPort);
     mdns.add(record(rtsp, "C0FFEE000001", "Chord Poly"));
-    AirPlayFinderOptions options;
-    options.queryHost = "127.0.0.1";
-    options.queryPort = 9; // discard: nothing answers there
-    options.groupHost = group;
-    options.groupPort = port;
-    options.searchInterval = 100ms;
-    options.retryInterval = 50ms;
-    options.sessionTimeoutMs = 1000;
     AirPlayFinder finder(options, nullptr);
     ASSERT_TRUE(waitFor([&] { return finder.receivers().size() == 1; }));
     EXPECT_EQ(finder.receivers().front().name, "Chord Poly");
+}
+
+TEST(AirPlayFinderGroup, AReceiverOnANetworkThatCameLaterIsFound) {
+    const auto lan = camel::platform::localAddresses();
+    if (lan.empty()) GTEST_SKIP() << "no network";
+    std::atomic<bool> up = false;
+    auto options = groupOptions();
+    options.addresses = [&] { return up ? std::vector{lan.front()} : std::vector<camel::platform::Ipv4>(); };
+    FakeRtsp rtsp;
+    FakeMdns mdns(options.groupHost, options.groupPort, lan.front());
+    mdns.add(record(rtsp, "C0FFEE000001", "Chord Poly"));
+    AirPlayFinder finder(options, nullptr);
+    std::this_thread::sleep_for(300ms);
+    EXPECT_TRUE(finder.receivers().empty());
+    up = true;
+    EXPECT_TRUE(waitFor([&] { return finder.receivers().size() == 1; }));
+}
+
+// Names made up faster than they expire must not grow the question past what one datagram holds.
+TEST(AirPlayFinderGroup, AFloodOfNamesDoesNotEndTheSearch) {
+    const camel::platform::SocketsInUse sockets;
+    const auto udp = camel::platform::openUdp();
+    ASSERT_FALSE(camel::platform::bindTo(udp, {camel::platform::kLoopbackAddress, 0}));
+    AirPlayFinderOptions options;
+    options.queryHost = "127.0.0.1";
+    options.queryPort = camel::platform::boundTo(udp)->port;
+    options.groupPort = 0;
+    options.searchInterval = 100ms;
+    options.retryInterval = 50ms;
+    AirPlayFinder finder(options, nullptr);
+    char buffer[65536];
+    camel::platform::Endpoint asker;
+    ASSERT_GT(camel::platform::receiveFrom(udp, buffer, sizeof(buffer), asker), 0);
+    int made = 0, asked = 0;
+    const auto start = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - start < 2s) {
+        std::string flood("\0\0\x84\0\0\0\0\x64\0\0\0\0", 12); // a hundred answers
+        for (int i = 0; i < 100; ++i, ++made) {
+            const auto name = std::to_string(100000000000 + made % 1000) + "@made-up-receiver";
+            const std::string owner("\x05_raop\x04_tcp\x05local\0", 18), pointer("\xC0\x0C", 2);
+            const std::string head("\0\x0C\0\x01\0\0\0\x78\0", 9);
+            flood += (i ? pointer : owner) + head + char(name.size() + 3) + char(name.size()) + name + pointer;
+        }
+        camel::platform::sendTo(udp, flood, asker);
+        const bool settled = std::chrono::steady_clock::now() - start > 1s;
+        while (!camel::platform::pollReadable({udp}, std::chrono::milliseconds(5)).empty())
+            if (camel::platform::receiveFrom(udp, buffer, sizeof(buffer), asker) > 0) asked += settled;
+    }
+    camel::platform::closeSocket(udp);
+    EXPECT_GE(asked, 3);
 }
 
 TEST(AirPlayTest, CompressedNamesAndDottedLabelsAreRead) {
@@ -610,6 +661,31 @@ TEST(RtspClientTest, AReceiverThatDoesNotAnswerThrows) {
     camel::platform::closeSocket(closed);
     EXPECT_THROW(RtspClient("127.0.0.1", port, 500), std::runtime_error);
     EXPECT_THROW(RtspClient("not an address", port, 500), std::runtime_error);
+}
+
+TEST(RtspClientTest, AReplyAByteAtATimeEndsWithTheUsualWait) {
+    const camel::platform::SocketsInUse sockets;
+    const auto listener = camel::platform::openTcp();
+    ASSERT_FALSE(camel::platform::bindTo(listener, {camel::platform::kLoopbackAddress, 0}));
+    ASSERT_TRUE(camel::platform::listenAt(listener, 1));
+    std::atomic<bool> stop = false;
+    std::thread receiver([&] {
+        const auto client = camel::platform::acceptFrom(listener);
+        for (int i = 0; i < 50 && !stop; ++i) {
+            camel::platform::sendSome(client, "x");
+            std::this_thread::sleep_for(100ms);
+        }
+        camel::platform::closeSocket(client);
+    });
+    {
+        RtspClient client("127.0.0.1", camel::platform::boundTo(listener)->port, 500);
+        const auto before = std::chrono::steady_clock::now();
+        EXPECT_THROW(client.request("OPTIONS", "*"), std::runtime_error);
+        EXPECT_LT(std::chrono::steady_clock::now() - before, 2s);
+    }
+    stop = true;
+    receiver.join();
+    camel::platform::closeSocket(listener);
 }
 
 // The long wait for a receiver's user to show a code holds for that request alone, also when it fails.

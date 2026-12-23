@@ -561,6 +561,24 @@ TEST(ArtworkCachePrepare, ACoverThatCouldNotBeMadeIsNotReadAgainUntilItsFileChan
     cache.clear();
     EXPECT_EQ(cache.prepare(store, {}), 1u);
 }
+TEST(ArtworkCachePrepare, ACoverWhoseStorageWasAwayIsMadeOnceItIsBack) {
+    const Path dir = testutil::tempDir() / "artwork-cache-away";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    const auto folder = dir / "music" / "Album";
+    std::filesystem::create_directories(folder);
+    save(folder / "cover.jpg", bitmap(80, 40));
+    std::filesystem::copy_file(testutil::testFile("16-44.1k"), folder / "song.flac");
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
+    ArtworkCache cache(dir / "thumbs");
+    std::filesystem::rename(dir / "music", dir / "away");
+    EXPECT_EQ(cache.prepare(store, {}), 0u);
+    std::filesystem::rename(dir / "away", dir / "music");
+    store.write([](camel::server::sqlite::Database& db) { db.exec("UPDATE roots SET display='Music'"); }).get();
+    EXPECT_EQ(cache.prepare(store, {}), 1u);
+}
 // With more covers than the cache holds, warming fills it and stops: making more would only delete thumbnails, each to be
 // read from the storage again by the next pass.
 TEST(ArtworkCachePrepare, WarmingStopsWhenTheCacheIsFull) {

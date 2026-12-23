@@ -29,6 +29,7 @@ struct Sound {
     layout: Layout,
     start: u64,
     frames: u64,
+    channel_mask: u32,
 }
 
 impl Sound {
@@ -76,7 +77,7 @@ impl Dsd {
                 bits_per_sample: 1,
                 encoding: Encoding::Dsd,
                 frames: Some(sound.frames),
-                channel_mask: 0,
+                channel_mask: sound.channel_mask,
                 md5: None,
             },
             position: 0,
@@ -235,6 +236,12 @@ fn dsf(input: &mut Input) -> Result<Sound> {
         layout,
         start: start + 12,
         frames: counted.min(groups * BLOCK as u64),
+        // Type 5 is left, right, centre and LFE; four channels are otherwise taken for quadraphonic.
+        channel_mask: if (field(20), channels) == (5, 4) {
+            0xF
+        } else {
+            0
+        },
     })
 }
 
@@ -275,6 +282,7 @@ fn dsdiff(input: &mut Input) -> Result<Sound> {
                     start,
                     // No file is longer, and a seek in one cannot overflow.
                     frames: length.min(i64::MAX as u64) / u64::from(channels.max(1)),
+                    channel_mask: 0,
                 });
             }
             b"DST " => return Err(Error::Unsupported(c"DST compression")),

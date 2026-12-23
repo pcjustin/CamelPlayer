@@ -653,6 +653,19 @@ TEST(LibraryStore, TakesACheckedDailyBackupThatADamagedFileIsReplacedByFirst) {
     EXPECT_EQ(store.openReader().scalar("SELECT COUNT(*) FROM tracks WHERE title IN ('Daily', 'Later')"), 2);
 }
 
+TEST(LibraryStore, ABackupDatedAheadOfTheClockHoldsUpNoOther) {
+    const auto dir = freshDir("daily-ahead");
+    LibraryStore store(dir);
+    ASSERT_TRUE(store.backupIfDue());
+    const auto today = dailyFiles(dir).at(0);
+    const auto ahead = dir / "library.db.daily-20990101.bak";
+    std::filesystem::rename(dir / today, ahead);
+    std::filesystem::last_write_time(ahead, std::filesystem::file_time_type::clock::now() + std::chrono::hours(24 * 365));
+    EXPECT_TRUE(store.backupIfDue());
+    EXPECT_EQ(dailyFiles(dir), std::vector<std::filesystem::path>{today});
+    EXPECT_FALSE(store.backupIfDue());
+}
+
 TEST(LibraryStore, PagesAreCheckedOnlyAfterTheDatabaseWasNotClosed) {
     const auto dir = freshDir("unclosed");
     {

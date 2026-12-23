@@ -93,6 +93,7 @@ TEST(NetworkZonesTest, ThreePlayersPlayTheirOwnTracksAndFollowTheirOwnRemotesAnd
     settings = fromJson(toJson(settings));
     LocalServer server(settings);
     FinderOptions options;
+    options.addresses = [] { return std::vector{platform::kLoopbackAddress}; };
     options.searchHost = "127.0.0.1";
     options.searchPort = one.ssdpPort();
     options.moreSearchPorts = {two.ssdpPort(), three.ssdpPort()};
@@ -549,6 +550,7 @@ TEST(NetworkZonesTest, APlayerBackUnderANewUdnWithItsMacKeepsItsZone) {
     settings = fromJson(toJson(settings));
     LocalServer server(settings);
     FinderOptions options;
+    options.addresses = [] { return std::vector{platform::kLoopbackAddress}; };
     options.searchHost = "127.0.0.1";
     options.searchPort = inUse.ssdpPort();
     options.moreSearchPorts = {first.ssdpPort(), lookalike.ssdpPort(), renewed.ssdpPort()};
@@ -624,6 +626,7 @@ TEST(NetworkZonesTest, AFadeCutShortLeavesThePlayerAtItsLevel) {
     settings = fromJson(toJson(settings));
     LocalServer server(settings);
     FinderOptions options;
+    options.addresses = [] { return std::vector{platform::kLoopbackAddress}; };
     options.searchHost = "127.0.0.1";
     options.searchPort = one.ssdpPort();
     options.notifyPort = 0;

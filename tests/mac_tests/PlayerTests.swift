@@ -245,6 +245,9 @@ final class PlayerTests: XCTestCase {
         await settle { model.shown.queue.entries.first?.id == model.queue.ids[0] }
         XCTAssertEqual(titles(), ["two", "three", "one"])
 
+        model.moveEntries([11], to: 10) // from a menu opened on a longer queue
+        XCTAssertEqual(titles(), ["two", "three", "one"])
+
         model.clearQueue()
         await settle { model.queue.ids.isEmpty }
         XCTAssertEqual(model.queue.rows.total, 0)

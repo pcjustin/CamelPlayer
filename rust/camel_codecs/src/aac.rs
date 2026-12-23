@@ -188,6 +188,7 @@ struct Adts {
 impl Adts {
     const MEASURED: usize = 64;
     const SEARCHED: usize = 64 * 1024;
+    const MOST_LOST: u64 = 1 << 16;
 
     fn open(input: &mut Input) -> Result<Self> {
         let start = input.position();
@@ -232,7 +233,11 @@ impl Adts {
             let found = self.frame(input.peek(ADTS_HEADER)?);
             let Some((overhead, length)) = found else {
                 match self.resync(input)? {
-                    Some(at) => self.next = at,
+                    Some(at) => {
+                        let lost = self.lost(input, at)?;
+                        self.packets.extend(std::iter::repeat_n((at, 0), lost));
+                        self.next = at;
+                    }
                     None => self.ended = true,
                 }
                 continue;
@@ -246,6 +251,27 @@ impl Adts {
             self.next += length as u64;
         }
         Ok(())
+    }
+
+    /// How many packets the bytes from `next` to `at` were, by the length of those before them; none if they are tags.
+    fn lost(&self, input: &mut Input, at: u64) -> Result<usize> {
+        input.seek(self.next);
+        let bytes = input.peek(8)?;
+        if [b"ID3".as_slice(), b"TAG", b"APETAGEX"]
+            .iter()
+            .any(|tag| bytes.starts_with(tag))
+        {
+            return Ok(0);
+        }
+        let sizes = self.packets.iter().rev().map(|&(_, size)| u64::from(size));
+        let (count, sum) = sizes
+            .filter(|&size| size > 0)
+            .take(Self::MEASURED)
+            .fold((0, 0), |(count, sum), size| {
+                (count + 1, sum + size + ADTS_HEADER as u64)
+            });
+        let lost = ((at - self.next) * count + sum / 2).checked_div(sum);
+        Ok(lost.unwrap_or(0).min(Self::MOST_LOST) as usize)
     }
 
     fn resync(&self, input: &mut Input) -> Result<Option<u64>> {

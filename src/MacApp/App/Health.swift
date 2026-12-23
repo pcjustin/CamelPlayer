@@ -75,7 +75,7 @@ struct HealthPage: View {
         let words = model.words, path = String(found.track.path), id = found.album, title = String(found.track.album)
         let lacks = [(found.title, "Health_Title"), (found.artist, "Health_Artist"), (found.albumName, "Health_Album")]
             .filter(\.0).map { words($0.1) }.joined(separator: words("Health_Separator"))
-        return Line(title: found.track.title.empty() ? URL(filePath: path).lastPathComponent : String(found.track.title),
+        return Line(title: found.track.title.empty() ? fileName(path) : String(found.track.title),
                     detail: words("Health_Lacks", lacks) + " · " + path, act: id == 0 ? nil : { model.open(.album(id, title: title)) })
     }
 

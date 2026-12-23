@@ -86,6 +86,20 @@ TEST(HQPlayerVolumeTest, ALevelSetIsSentInDecibels) {
     EXPECT_EQ(volume.current()->level, 25U);
 }
 
+// As a sleep timer's fade gives the user's level back when CamelPlayer quits in it.
+TEST(HQPlayerVolumeTest, ALevelSetJustBeforeTheEndIsStillSent) {
+    testutil::FakeHQPlayer fake;
+    enable(fake);
+    for (const uint32_t level : {25U, 50U, 75U}) {
+        {
+            HQPlayerVolume volume(fake.address(), quick());
+            ASSERT_TRUE(eventually([&] { return volume.current().has_value(); }));
+            volume.setLevel(level);
+        }
+        EXPECT_NEAR(fake.state().volume, -60.0 + level * 0.6, 0.05);
+    }
+}
+
 TEST(HQPlayerVolumeTest, MutingKeepsTheLevelThatUnmutingSetsAgain) {
     testutil::FakeHQPlayer fake;
     enable(fake);
