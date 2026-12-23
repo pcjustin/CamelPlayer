@@ -2447,8 +2447,12 @@ private:
         if (playback.error) {
             if (!trackLocal(*playback.error)) return;
             z.q.policy.markFailed(z.q.entryId);
-            z.skipped = TrackSkipped{z.skipped ? z.skipped->serial + 1 : 1, skippedTitle(z, z.q.entryId), *playback.error,
-                                     playback.errorDetail};
+            z.skipped = TrackSkipped{z.skipped ? z.skipped->serial + 1 : 1,
+                                     skippedTitle(z, z.q.entryId),
+                                     *playback.error,
+                                     playback.errorDetail,
+                                     playback.format,
+                                     playback.source};
             z.queueChanged = true;
             ++z.q.failuresInARow;
         } else {

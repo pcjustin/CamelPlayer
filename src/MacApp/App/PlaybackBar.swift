@@ -31,7 +31,7 @@ struct PlaybackBar: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    PlayButton(model: model, errorClosed: model.alerts.error == nil).disabled(!hasTrack)
+                    PlayButton(model: model, errorClosed: model.alerts.error == nil && model.alerts.skipped == nil).disabled(!hasTrack)
                     HStack(spacing: 8) {
                         button(.next, "Tip_Next") { model.submit(.Next) }.disabled(!hasTrack)
                         let mode = model.shown.queue.repeat

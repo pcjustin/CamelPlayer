@@ -77,7 +77,8 @@ Snapshot fullSnapshot() {
     plan.state = PipelineState::LossySource;
     p.plan = plan;
     p.md5 = Md5State::Verified;
-    p.skipped = TrackSkipped{2, "Surround mix", ErrorCode::FormatNotSupported, "6 channels"};
+    p.skipped = TrackSkipped{2, "Surround mix", ErrorCode::FormatNotSupported, "6 channels",
+                             AudioFormat::Flac, SourceInfo{48000, 6, 24, 960000, {}}};
     p.backend = Backend::Ks;
     p.activeBackend = Backend::Ks;
     p.outputMode = "KS · WaveRT event";
@@ -133,6 +134,18 @@ TEST(ApiJson, ASnapshotWithoutASkippedTrackIsRead) {
     const auto s = snapshotFromJson(j);
     EXPECT_FALSE(s.playback.skipped);
     EXPECT_EQ(s.playback.pathUtf8, "C:/music/a.dsf");
+}
+
+// Nor does one of 0.6.4 say what the track is.
+TEST(ApiJson, ASkippedTrackWithoutItsFormatIsRead) {
+    json j = toJson(fullSnapshot());
+    j["playback"]["skipped"].erase("format");
+    j["playback"]["skipped"].erase("source");
+    const auto s = snapshotFromJson(j);
+    ASSERT_TRUE(s.playback.skipped);
+    EXPECT_EQ(s.playback.skipped->title, "Surround mix");
+    EXPECT_FALSE(s.playback.skipped->format);
+    EXPECT_FALSE(s.playback.skipped->source);
 }
 
 TEST(ApiJson, SnapshotAndEventSurviveTheRoundTrip) {

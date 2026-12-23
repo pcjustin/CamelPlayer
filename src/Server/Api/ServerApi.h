@@ -287,6 +287,8 @@ struct TrackSkipped {
     std::string title;
     audio::ErrorCode code = audio::ErrorCode::Other;
     std::string detail;
+    std::optional<audio::AudioFormat> format; // what the track is, as far as it was read
+    std::optional<audio::SourceInfo> source;
     bool operator==(const TrackSkipped&) const = default;
 };
 
