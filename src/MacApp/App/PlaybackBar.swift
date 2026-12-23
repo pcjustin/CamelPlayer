@@ -148,12 +148,12 @@ private struct Timeline: View {
         var body: some View {
             if peaks.isEmpty {
                 Capsule().fill(look.color(.controlStrongFillColorDefault)).frame(height: 4)
-                    .overlay(alignment: .leading) { Capsule().fill(look.color(.accentFillColorDefault)).frame(width: played) }
+                    .overlay(alignment: .leading) { Capsule().fill(Color(nsColor: look.played)).frame(width: played) }
                     .onAppear { shown = false }
             } else {
                 Waveform(peaks: peaks).fill(look.color(.controlStrongFillColorDefault))
                     .overlay {
-                        Waveform(peaks: peaks).fill(look.color(.accentFillColorDefault))
+                        Waveform(peaks: peaks).fill(Color(nsColor: look.played))
                             .mask(alignment: .leading) { Rectangle().frame(width: played) }
                     }
                     .opacity(shown ? 1 : 0)

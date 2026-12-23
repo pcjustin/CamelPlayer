@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -115,6 +116,17 @@ inline Rgb textOnAccent(Rgb accent, bool dark) {
     const Rgb black{0, 0, 0}, white{255, 255, 255};
     const bool winuiReads = dark ? (fill + 0.05) / 0.05 >= 4.5 : 1.05 / (fill + 0.05) >= 4.5;
     return dark == winuiReads ? black : white;
+}
+
+// The played part of the position bar beside the rest of it: the shade WinUI fills with, or where that is nearly the
+// rest's own grey (a white accent in the light theme), the first shade further from the page that is not.
+inline Rgb playedBeside(Rgb rest, Rgb accent, bool dark) {
+    const auto shades = accentShades(accent);
+    for (int i = dark ? 5 : 2; i >= 0 && i < int(shades.size()); i += dark ? 1 : -1) {
+        const Rgb c = shades[size_t(i)];
+        if (std::max({std::abs(c.r - rest.r), std::abs(c.g - rest.g), std::abs(c.b - rest.b)}) >= 32) return c;
+    }
+    return dark ? Rgb{255, 255, 255} : Rgb{0, 0, 0};
 }
 
 } // namespace ui
