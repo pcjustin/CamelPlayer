@@ -65,6 +65,23 @@ struct TitleBarHeight: NSViewRepresentable {
     }
 }
 
+extension View {
+    /// In place of SwiftUI's own, whose tooltips never come up in the title bar and the playback bar.
+    func help(_ text: String) -> some View { background(Tooltip(text: text)).accessibilityHint(text) }
+}
+
+private struct Tooltip: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> Area { Area() }
+    func updateNSView(_ view: Area, context: Context) { view.toolTip = text.isEmpty ? nil : text }
+
+    /// Leaves the clicks to what it lies behind.
+    final class Area: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
 /// A button without a frame until the pointer is on it, as WinUI's subtle buttons.
 struct SubtleButtonStyle: ButtonStyle {
     var selected = false

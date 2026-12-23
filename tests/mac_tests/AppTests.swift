@@ -4,6 +4,7 @@
 
 import AppKit
 import CamelServer
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -69,6 +70,18 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(tips(.entries) { $0.unavailable = true }, [words("Playlist_UnavailableIcon.ToolTipService.ToolTip")])
         XCTAssertEqual(tips(.played) { $0.unavailable = true }, [words("Home_UnavailableIcon.ToolTipService.ToolTip")])
         XCTAssertEqual(tips(.entries) { _ in }, [])
+    }
+
+    func testAButtonsTooltipIsAppKits() {
+        func tips(_ view: NSView) -> [String] { [view.toolTip].compactMap { $0 } + view.subviews.flatMap(tips) }
+        func shown(_ text: String) -> [String] {
+            let host = NSHostingView(rootView: Button("Play") {}.help(text))
+            host.frame = NSRect(x: 0, y: 0, width: 100, height: 40)
+            host.layoutSubtreeIfNeeded()
+            return tips(host)
+        }
+        XCTAssertEqual(shown("Plays the album"), ["Plays the album"])
+        XCTAssertEqual(shown(""), [])
     }
 
     func testARowsTimeAndAvatar() {
