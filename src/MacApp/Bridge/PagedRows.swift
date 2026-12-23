@@ -62,6 +62,12 @@ final class PagedRows<Row: Sendable> {
         return nil
     }
 
+    /// The row where its page is here.
+    func held(_ index: Int) -> Row? {
+        guard let rows = pages[index / pageSize], rows.indices.contains(index % pageSize) else { return nil }
+        return rows[index % pageSize]
+    }
+
     /// Reads the first page at whatever revision the library has now: the start, and after the library changed.
     func refresh() {
         guard refreshing == nil else { return }
@@ -70,7 +76,12 @@ final class PagedRows<Row: Sendable> {
             guard let self, !Task.isCancelled else { return }
             self.refreshing = nil
             if let answer {
-                if answer.revision != self.revision { self.take(0, answer) }
+                if answer.revision != self.revision {
+                    self.take(0, answer)
+                } else if !self.attempts.isEmpty { // it answers again: the pages given up on are asked for once more
+                    self.attempts.removeAll()
+                    self.arrived?(0..<self.total)
+                }
             } else {
                 try? await Task.sleep(for: self.retryDelay)
                 self.refresh()

@@ -70,6 +70,7 @@ struct EqImport {
 EqImport importEq(const server::SettingsDto& settings, const std::string& file);
 std::string eqText(const EqSettings& eq, uint32_t rate);
 
+using SampleChoice = std::optional<audio::SampleType>;
 // The choices of the output settings, which Swift cannot read from their arrays.
 using Choices = std::vector<uint32_t>;
 inline Choices fixedRates() {

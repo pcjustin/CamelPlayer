@@ -76,6 +76,7 @@ extension AppModel {
 
     func moveEntries(_ indexes: IndexSet, to target: Int) {
         let before = queue.ids
+        guard indexes.allSatisfy(before.indices.contains), target <= before.count else { return }
         queue.move(indexes, to: target)
         guard queue.ids != before else { return }
         var command = Server.Command()
@@ -97,7 +98,7 @@ extension AppModel {
         for command in ui.undoCommands(cleared.value) { submit(command) }
         // Once the Server shows them, they take their places around the entry clearing kept.
         Task {
-            _ = try? await link?.read { bridge, _ in bridge.waitIdle() }
+            await link?.waitIdle()
             if let link, let reorder = ui.undoReorder(cleared.value, link.now).value { submit(reorder) }
         }
     }
@@ -136,7 +137,11 @@ extension AppModel {
 
     func entryMenu(_ row: Row, _ indexes: IndexSet) -> [MenuEntry] {
         let selection = Selection(store: queue.rows, indexes: indexes), total = queue.ids.count
-        func step(_ by: Int) { if let target = steppedTarget(indexes, by, of: total) { moveEntries(indexes, to: target) } }
+        let ids = queue.ids
+        // Another device may change the queue while the menu is open.
+        func step(_ by: Int) {
+            if queue.ids == ids, let target = steppedTarget(indexes, by, of: total) { moveEntries(indexes, to: target) }
+        }
         return [
             MenuEntry(title: words("Dsp_MoveUp"), icon: .chevronUp, enabled: steppedTarget(indexes, -1, of: total) != nil) { step(-1) },
             MenuEntry(title: words("Dsp_MoveDown"), icon: .chevronDown, enabled: steppedTarget(indexes, 1, of: total) != nil) { step(1) },

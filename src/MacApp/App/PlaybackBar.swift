@@ -98,7 +98,7 @@ private struct Timeline: View {
                 let travel = max(1, geometry.size.width - 20), x = total > 0 ? travel * position / total : 0
                 let second = { (place: CGFloat) in Double(min(max((place - 10) / travel, 0), 1)) * total }
                 ZStack(alignment: .leading) {
-                    Track(peaks: model.peaks, played: x).frame(width: travel, height: 26).padding(.horizontal, 10)
+                    Track(peaks: model.settings.waveform.enabled ? model.peaks : [], played: x).frame(width: travel, height: 26).padding(.horizontal, 10)
                     if enabled {
                         Circle().fill(look.color(.controlSolidFillColorDefault))
                             .overlay { Circle().strokeBorder(look.color(.controlStrokeColorDefault)) }
@@ -125,6 +125,7 @@ private struct Timeline: View {
                         model.seek(to: second($0.location.x))
                         dragged = nil
                     }, isEnabled: enabled)
+                .onChange(of: enabled) { if !enabled { dragged = nil } }
             }
             .frame(height: 32)
             .accessibilityElement()

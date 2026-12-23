@@ -41,7 +41,7 @@ final class Updates {
     /// Once the Server has opened the data, which is what the updater waits for after an update.
     func start() {
         guard daily == nil else { return }
-        showResult()
+        showResult(installedOnly: false)
         daily = Task {
             await inspect(asked: false)
             // Until the start's own work has settled.
@@ -52,6 +52,9 @@ final class Updates {
             }
         }
     }
+
+    /// This version runs, though the computer it controls does not answer; any other result waits for one that does.
+    func startedAlone() { showResult(installedOnly: true) }
 
     func close() { line = nil }
 
@@ -172,8 +175,8 @@ final class Updates {
     }
 
     /// What the updater left to be told after it ran.
-    private func showResult() {
-        guard let result = Bridge.updateResult().value else { return }
+    private func showResult(installedOnly: Bool) {
+        guard let result = Bridge.updateResult(installedOnly).value else { return }
         let version = String(result.version), repair = version == appVersion
         switch result.kind {
         case .Installed where result.previous == result.version:

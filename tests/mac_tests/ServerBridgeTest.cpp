@@ -14,6 +14,7 @@
 
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Secrets.h"
 #include "FakeHttp.h"
 #include "MacApp/Bridge/ServerBridge.h"
 #include "MacApp/Bridge/UpdateBridge.h"
@@ -23,6 +24,7 @@
 #include "Server/Playback/LocalServer.h"
 #include "Server/Remote/RemoteAccess.h"
 #include "TestUtil.h"
+#include "UpdatePackage.h"
 
 using namespace camel;
 using namespace camel::mac;
@@ -298,7 +300,12 @@ TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
         controls.shutdown();
     }
     EXPECT_EQ(openServer().fault.kind, FaultKind::NotPaired);
+    ASSERT_TRUE(saveRole(Role::Control, pairWith(target, "Attic", *plays.pairingCode().value).value->server).value);
+    const auto left = openServer();
+    ASSERT_TRUE(left.value) << left.fault.detail;
     plays.shutdown();
+    EXPECT_EQ(left.value->dataRecovery().settings, SettingsRecovery::None); // nothing thrown at Swift
+    left.value->shutdown();
     EXPECT_EQ(openServer().fault.kind, FaultKind::Unreached);
     unsetenv("CAMELPLAYER_DATA");
     unsetenv("CAMELPLAYER_KEY");
@@ -405,6 +412,27 @@ TEST(SettingsBridge, TheDataMovesAndIsEmptied) {
     std::filesystem::remove_all(dir);
 }
 
+TEST(SettingsBridge, SecretsAreReadAfterTheDataMoves) {
+    const std::string home = std::getenv("HOME");
+    const auto dir = testutil::tempDir() / "mac-secrets";
+    std::filesystem::remove_all(dir);
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacMove", 1), 0);
+    ASSERT_EQ(setenv("HOME", dir.c_str(), 1), 0);
+    const auto usual = defaultDataFolder();
+    std::filesystem::create_directories(usual);
+    std::ofstream(usual / "settings.json") << "{}";
+    const auto sealed = platform::sealedForThisUser("token", {});
+    EXPECT_EQ(moveData(usual.string(), (dir / "to").string()).failure, "");
+    EXPECT_EQ(platform::openedForThisUser(sealed), "token");
+    platform::sealedForThisUser("another", {});
+    EXPECT_EQ(moveData((dir / "to").string(), usual.string()).failure, "");
+    EXPECT_EQ(platform::openedForThisUser(sealed), "token");
+    chooseDataFolder({});
+    setenv("HOME", home.c_str(), 1);
+    unsetenv("CAMELPLAYER_KEY");
+    std::filesystem::remove_all(dir);
+}
+
 TEST(SettingsBridge, AFolderChosenOnADriveNotConnectedIsNoDataFolder) {
     ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacMissing", 1), 0);
     const char* measured = std::getenv("CAMELPLAYER_DATA");
@@ -421,6 +449,34 @@ TEST(SettingsBridge, AFolderChosenOnADriveNotConnectedIsNoDataFolder) {
     EXPECT_EQ(dataFolderChosen(), "");
     if (!kept.empty()) setenv("CAMELPLAYER_DATA", kept.c_str(), 1);
     unsetenv("CAMELPLAYER_KEY");
+    std::filesystem::remove_all(dir);
+}
+
+TEST(UpdateBridge, CancellingWhileThePackageIsUnpackedInstallsNothing) {
+    testutil::FakeHttp github;
+    const auto dir = testutil::tempDir() / "update-cancel";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::string temp = std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "";
+    setenv("CAMELPLAYER_UPDATE_URL", github.base().c_str(), 1);
+    setenv("TMPDIR", dir.c_str(), 1);
+    github.route("/zip", testutil::makePackage(dir / "source.dmg", {{testutil::packageEntry(updatefiles::kPlayer), "new"},
+                                                                   {testutil::packageEntry(updatefiles::kManifest), "the list"}}));
+    github.route("/sums", server::update::sha256File(dir / "source.dmg") + "  package\n");
+    const server::update::Release release{"0.1.1", {}, "package", github.base() + "/zip", github.base() + "/sums"};
+    const Download whole;
+    EXPECT_TRUE(whole.run(release).value) << "not cancelled";
+    const Download download;
+    std::thread cancels([&] {
+        while (download.percent() < 100) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        download.cancel();
+    });
+    const auto prepared = download.run(release);
+    cancels.join();
+    EXPECT_FALSE(prepared.value);
+    EXPECT_EQ(prepared.fault.kind, FaultKind::Cancelled);
+    unsetenv("CAMELPLAYER_UPDATE_URL");
+    temp.empty() ? unsetenv("TMPDIR") : setenv("TMPDIR", temp.c_str(), 1);
     std::filesystem::remove_all(dir);
 }
 

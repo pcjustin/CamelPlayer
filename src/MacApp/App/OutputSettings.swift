@@ -31,14 +31,14 @@ struct OutputsSettings: View {
     @State private var opened: [camel.Backend: Bool] = [:]
     @State private var pairing: Pairing?
     @State private var adding = false
-    @State private var refresh: Server.CommandStamp?
+    @State private var refresh: (id: UInt64, run: UInt64)?
     @Environment(\.look) private var look
 
     var body: some View {
         let words = model.words, zones = Zones(model.outputsShown, words)
         Note(words("Settings_OutputsNote.Text"))
         VStack(spacing: 4) {
-            ForEach([camel.Backend.CoreAudio, .Network, .HQPlayer], id: \.self) { kind in
+            ForEach([camel.Backend.CoreAudio, .Wasapi, .Asio, .Ks, .Network, .HQPlayer], id: \.self) { kind in
                 let rows = zones.outputs.filter { $0.backend == kind || kind == .Network && $0.backend == .AirPlay }
                 if !rows.isEmpty || kind == .HQPlayer {
                     Folding(title: kind == .Network ? words("Output_NetworkGroup") : String(Bridge.backendText(kind)),
@@ -51,12 +51,13 @@ struct OutputsSettings: View {
                 }
             }
         }
-        let refreshing = refresh.map { model.shown.command.id < $0.id } ?? false
+        let refreshing = refresh.map { model.shown.run == $0.run && model.shown.command.id < $0.id } ?? false
         HStack(spacing: 8) {
             Button(words("Settings_Refresh.Content")) {
                 var command = Server.Command()
                 command.kind = .RefreshDevices
-                refresh = model.submit(command)
+                let run = model.shown.run
+                model.submit(command) { refresh = $0.map { ($0.id, run) } }
             }
             .buttonStyle(FilledButtonStyle()).disabled(refreshing)
             if refreshing { ProgressView().controlSize(.small) }
@@ -206,10 +207,12 @@ extension AppModel {
     func pair(_ receiver: String, _ label: String, with code: String) async -> String? {
         var command = Server.Command()
         (command.kind, command.receiver, command.code) = (.PairAirPlay, std.string(receiver), std.string(code))
-        guard let stamp = submit(command) else { return words("AirPlay_PairFailed", label, "") }
-        while shown.finished.command < stamp.id {
+        let run = shown.run
+        guard let stamp = await submitted(command) else { return words("AirPlay_PairFailed", label, "") }
+        while shown.run == run, shown.finished.command < stamp.id {
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return "" }
         }
+        if shown.run != run { return words("AirPlay_PairFailed", label, "") }
         guard shown.finished.command == stamp.id, let failure = shown.finished.failure.value else { return nil }
         return failure.code == .AccessDenied ? words("AirPlay_PairWrong") : words("AirPlay_PairFailed", label, String(failure.detail))
     }
@@ -346,6 +349,9 @@ protocol RateSettings {
     var dsdPcmRate: UInt32 { get set }
 }
 extension camel.CoreAudioSettings: RateSettings {}
+extension camel.WasapiSettings: RateSettings {}
+extension camel.AsioSettings: RateSettings {}
+extension camel.KsSettings: RateSettings {}
 extension camel.NetworkSettings: RateSettings {}
 
 /// What can be changed, as each choice leaves the others a meaning or none.
@@ -389,6 +395,9 @@ struct OutputSheet: View {
                     case .Network: network
                     case .HQPlayer: hqplayer
                     case .AirPlay: airplay
+                    case .Wasapi: wasapi
+                    case .Asio: asio(inUse: row?.selected == true)
+                    case .Ks: ks
                     default: coreaudio
                     }
                     zone
@@ -432,6 +441,91 @@ struct OutputSheet: View {
         maxPcm(\.coreaudio.maxSampleRate, follow: "Limit_FollowDevice").disabled(!enabled)
         maxDsd(\.coreaudio.maxDsdRate, follow: "Limit_FollowDevice").disabled(!enabled)
         timing(\.coreaudio.timing)
+    }
+
+    // Those of a Windows Server.
+    @ViewBuilder private var wasapi: some View {
+        let words = model.words, settings = edited.wasapi, enabled = !settings.shared
+        Choice(name: words("Settings_WasapiShare.Header"), value: bind(\.wasapi.shared),
+               choices: [(false, words("Share_Exclusive")), (true, words("Mac_ShareWindows"))])
+        Choice(name: words("Settings_WasapiSharedQuality.Header"), value: bind(\.wasapi.sharedResampleQuality), choices: words.qualities)
+        Choice(name: words("Settings_WasapiMode.Header"), value: bind(\.wasapi.eventDriven),
+               choices: [(true, words("Mode_Event")), (false, words("Mode_Polling"))])
+        sampleFormat(\.wasapi.sampleType)
+        rates(\.wasapi, enabled: enabled)
+        dsdOutput(\.wasapi.dsdOutput, [(.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))])
+        dsdPcmRate(\.wasapi, enabled: enabled)
+        maxPcm(\.wasapi.maxSampleRate, follow: "Limit_FollowDevice").disabled(!enabled)
+        maxDsd(\.wasapi.maxDsdRate, follow: "Limit_FollowDevice").disabled(!enabled)
+        timing(\.wasapi.timing) {
+            Choice(name: words("Settings_Period.Header"), value: bind(\.wasapi.period),
+                   choices: [(camel.WasapiPeriod.Default, words("Period_Default")), (.Minimum, words("Period_Minimum")), (.Custom, words("Period_Custom"))])
+            NumberField(name: words("Settings_PeriodMs.Header"), value: bind(\.wasapi.customPeriodMs), range: 1...500)
+                .disabled(settings.period != .Custom)
+            NumberField(name: words("Settings_PollBuffer.Header"), value: bind(\.wasapi.pollBufferMs), range: 20...2000)
+                .disabled(settings.eventDriven)
+            priority(\.wasapi.mmcssTask, \.wasapi.mmcssPriority)
+        }
+    }
+
+    @ViewBuilder private func asio(inUse: Bool) -> some View {
+        let words = model.words
+        // The driver's panel opens for the driver in use.
+        Button(words("Settings_AsioPanel.Content")) { model.submit(.ShowControlPanel) }.buttonStyle(FilledButtonStyle()).disabled(!inUse)
+        NumberField(name: words("Settings_AsioLeft.Header"), value: channel(\.asio.outLeft), range: 1...64)
+        NumberField(name: words("Settings_AsioRight.Header"), value: channel(\.asio.outRight), range: 1...64)
+        rates(\.asio, enabled: true)
+        dsdOutput(\.asio.dsdOutput, [(.Native, words("Dsd_Native")), (.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))])
+        dsdPcmRate(\.asio, enabled: true)
+        maxPcm(\.asio.maxSampleRate, follow: "Limit_FollowDevice")
+        maxDsd(\.asio.maxDsdRate, follow: "Limit_FollowDevice")
+        timing(\.asio.timing) {
+            NumberField(name: words("Settings_AsioBuffer.Header"), value: Binding { Double(edited.asio.bufferSize) } set: { size in
+                edit { $0.asio.bufferSize = Int(size) }
+            }, range: 0...65536)
+        }
+    }
+
+    @ViewBuilder private var ks: some View {
+        let words = model.words
+        Choice(name: words("Settings_KsMode.Header"), value: bind(\.ks.mode),
+               choices: [(camel.KsMode.Auto, words("KsMode_Auto")), (.WaveRtEvent, words("KsMode_RtEvent")), (.WaveRtPoll, words("KsMode_RtPoll")),
+                         (.Standard, words("KsMode_Standard"))])
+        sampleFormat(\.ks.sampleType)
+        rates(\.ks, enabled: true)
+        dsdOutput(\.ks.dsdOutput, [(.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))])
+        dsdPcmRate(\.ks, enabled: true)
+        maxPcm(\.ks.maxSampleRate, follow: "Limit_FollowDevice")
+        maxDsd(\.ks.maxDsdRate, follow: "Limit_FollowDevice")
+        Note(words("Settings_KsNote.Text"))
+        timing(\.ks.timing) {
+            NumberField(name: words("Settings_KsBuffer.Header"), value: bind(\.ks.bufferMs), range: 2...1000)
+            NumberField(name: words("Settings_KsPacketCount.Header"), value: Binding { Double(edited.ks.packetCount) } set: { count in
+                edit { $0.ks.packetCount = Int32(count) }
+            }, range: 2...16)
+            NumberField(name: words("Settings_KsPacketMs.Header"), value: bind(\.ks.packetMs), range: 1...200)
+            priority(\.ks.mmcssTask, \.ks.mmcssPriority)
+        }
+    }
+
+    private func channel(_ path: WritableKeyPath<Server.SettingsDto, Int32>) -> Binding<Double> {
+        Binding { Double(edited[keyPath: path]) + 1 } set: { value in edit { $0[keyPath: path] = Int32(value) - 1 } }
+    }
+
+    private func sampleFormat(_ path: WritableKeyPath<Server.SettingsDto, Bridge.SampleChoice>) -> some View {
+        let words = model.words, kept = bind(path)
+        return Choice(name: words("Settings_SampleFormat.Header"), value: Binding { kept.wrappedValue.value } set: { type in
+            kept.wrappedValue = type.map { Bridge.SampleChoice($0) } ?? Bridge.SampleChoice()
+        }, choices: [(camel.audio.SampleType?.none, words("Format_Auto")), (.Int16, "16"), (.Int24, "24"), (.Int24In32, "24-in-32"), (.Int32, "32")])
+    }
+
+    @ViewBuilder private func priority(_ task: WritableKeyPath<Server.SettingsDto, camel.MmcssTask>,
+                                       _ priority: WritableKeyPath<Server.SettingsDto, camel.MmcssPriority>) -> some View {
+        let words = model.words
+        Choice(name: words("Settings_MmcssTask.Header"), value: bind(task),
+               choices: [(camel.MmcssTask.ProAudio, "Pro Audio"), (.Playback, "Playback"), (.Disabled, words("Mmcss_Disabled"))])
+        Choice(name: words("Settings_MmcssPriority.Header"), value: bind(priority),
+               choices: [(camel.MmcssPriority.Normal, words("Priority_Normal")), (.High, words("Priority_High")), (.Critical, words("Priority_Critical"))])
     }
 
     @ViewBuilder private var network: some View {
@@ -552,14 +646,17 @@ struct OutputSheet: View {
                choices: [(UInt32(0), model.words(follow))] + Bridge.maxDsdRates().map { ($0, "DSD\($0)") })
     }
 
-    private func timing(_ path: WritableKeyPath<Server.SettingsDto, camel.PlaybackTiming>) -> some View {
+    private func timing(_ path: WritableKeyPath<Server.SettingsDto, camel.PlaybackTiming>,
+                        @ViewBuilder _ own: () -> some View = { EmptyView() }) -> some View {
         let words = model.words
         func number(_ part: WritableKeyPath<camel.PlaybackTiming, UInt32>) -> Binding<Double> {
             let kept = bind(path.appending(path: part))
             return Binding { Double(kept.wrappedValue) } set: { kept.wrappedValue = UInt32($0) }
         }
+        let own = own()
         return Folding(title: words("Settings_Advanced.Header"), open: $advanced) {
             VStack(alignment: .leading, spacing: 12) {
+                own
                 NumberField(name: words("Settings_Predecode.Header"), note: words("Settings_Predecode.Description"),
                             value: number(\.predecodeSeconds), range: 1...60)
                 NumberField(name: words("Settings_FormatSilence.Header"), value: number(\.formatChangeSilenceMs), range: 0...2000)

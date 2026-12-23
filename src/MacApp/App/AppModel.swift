@@ -144,6 +144,7 @@ final class AppModel {
                 settings = Bridge.ownSettings()
                 computers.sought = String(settings.controlled.name)
                 updateWords()
+                updates.startedAlone()
                 // Another CamelPlayer may be controlled instead.
                 await computers.find()
             default: break
@@ -243,6 +244,7 @@ final class AppModel {
         guard let snapshot = link?.snapshot else { return }
         if sending == nil { settings = snapshot.settings }
         shown = snapshot
+        if let grouping, zone(grouping.id) == nil { self.grouping = nil }
         if devices.revision != snapshot.devices.revision { devices = snapshot.devices }
         let track = Bridge.playingTrack(snapshot)
         let next = Playing(file: track.file, album: track.album, paused: track.paused, albumTitle: String(track.albumTitle),
@@ -358,7 +360,7 @@ final class AppModel {
 
     /// Waits for the commands sent, then has the page shown read itself again.
     func reload() async {
-        _ = try? await link?.read { bridge, _ in bridge.waitIdle() }
+        await link?.waitIdle()
         reloads += 1
     }
 
@@ -466,11 +468,12 @@ final class AppModel {
         submit(command)
     }
 
-    @discardableResult
-    func submit(_ command: Server.Command) -> Server.CommandStamp? {
-        do { return try link?.submit(command) } catch {
-            NSLog("CamelPlayer: a command was not taken: \(error)")
-            return nil
-        }
+    func submit(_ command: Server.Command, taken: @escaping @MainActor (Server.CommandStamp?) -> Void = { _ in }) {
+        guard let link else { return taken(nil) }
+        link.submit(command, taken: taken)
+    }
+
+    func submitted(_ command: Server.Command) async -> Server.CommandStamp? {
+        await withCheckedContinuation { done in submit(command) { done.resume(returning: $0) } }
     }
 }

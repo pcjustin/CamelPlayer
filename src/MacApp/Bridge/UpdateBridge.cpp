@@ -61,7 +61,7 @@ PreparedOutcome Download::run(const update::Release& release) const noexcept {
             },
             state->token));
     });
-    if (state->token.cancelled()) prepared.fault.kind = FaultKind::Cancelled;
+    if (state->token.cancelled()) prepared = {std::nullopt, {FaultKind::Cancelled, {}}};
     return prepared;
 }
 
@@ -98,11 +98,12 @@ std::string fileLines(const update::InstallCheck& check, const std::string& miss
     return text;
 }
 
-std::optional<update::Result> updateResult() {
+std::optional<update::Result> updateResult(bool installedOnly) {
     const auto data = dataDirectory();
     auto result = update::readResult(data);
     if (!result) return std::nullopt;
     const bool installed = result->kind == update::Result::Kind::Installed;
+    if (installedOnly && !installed) return std::nullopt;
     if (installed && result->version == CAMEL_VERSION_STRING && update::signalStarted(data)) return result;
     update::removeResult(data);
     return installed ? std::nullopt : result;

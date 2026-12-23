@@ -52,6 +52,15 @@ final class SettingsTests: XCTestCase {
         }
     }
 
+    func testAWindowsServersOutputsAreListed() {
+        var told = Server.Snapshot(), dac = Server.DeviceInfo()
+        told.settings.backend = .CoreAudio
+        XCTAssertFalse(Zones(told, words).outputs.contains { $0.backend == .Wasapi }, "of a Mac")
+        (dac.id, dac.name) = ("{0.0.0}", "DAC")
+        told.devices.wasapi.push_back(dac)
+        XCTAssertEqual(Zones(told, words).outputs.filter { $0.backend == .Wasapi }.map { String($0.id) }.sorted(), ["", "{0.0.0}"])
+    }
+
     func testWhatAnOutputsChoicesLeaveToOthers() {
         var settings = camel.CoreAudioSettings()
         settings.dsdOutput = .Dop

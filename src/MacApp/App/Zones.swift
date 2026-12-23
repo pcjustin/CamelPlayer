@@ -14,8 +14,11 @@ struct Zones {
 
     init(_ snapshot: Server.Snapshot, _ words: Words) {
         (self.snapshot, self.words) = (snapshot, words)
-        // The Server lists Windows' default device on the Mac too.
-        outputs = Bridge.outputRows(snapshot.settings, snapshot.devices).filter { $0.backend != .Wasapi }
+        // A Mac's own Server lists Windows' default device too.
+        let mac = snapshot.devices.wasapi.empty()
+        outputs = Bridge.outputRows(snapshot.settings, snapshot.devices).filter {
+            !(mac && $0.backend == .Wasapi && $0.id.empty() && !$0.enabled && !$0.selected)
+        }
     }
 
     /// The zone the window follows first, then the others in the Server's order.

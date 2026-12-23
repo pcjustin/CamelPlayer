@@ -333,7 +333,7 @@ struct ListeningPage: View {
         (chart.bucket, chart.topLimit, chart.historyLimit) = (span.months ? .Month : .Day, 1, 0)
         let sent = (Handed(value: ranking), Handed(value: chart))
         guard let ranked = try? await link.read({ $0.playStatistics(sent.0.value, $1) }),
-              let charted = try? await link.read({ $0.playStatistics(sent.1.value, $1) }), !Task.isCancelled
+              let charted = try? await link.read({ $0.playStatistics(sent.1.value, $1) }), !Task.isCancelled, choice == model.listening
         else { return }
         let buckets = charted.buckets.map { Bar(day: String($0.start), ms: $0.listenedMs, plays: $0.plays) }
         func rows(_ list: PlayedList) -> [Row] { words.rows(list, ranked, byTime: choice.byTime) }

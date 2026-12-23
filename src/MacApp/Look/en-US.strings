@@ -33,6 +33,7 @@
 "Reset_PlaybackText.Text" = "Backend, devices, every backend setting, conversion and the library scan’s speed return to their defaults (CoreAudio following the Mac’s default output).";
 "Settings_MonoNote.Text" = "Mixes left and right into one and sends it to both channels after the rest of the DSP, at half of each so nothing clips. Unlike the Mac’s own Play stereo audio as mono, it works in exclusive mode and on network players, AirPlay and HQPlayer. It applies to every output, and takes DSD sources through the DSP as well, so they are mixed too.";
 "Settings_WindowKeysText.Text" = "Space play / pause · ⌘→ next track · ⌘← previous track · ⇧⌘→ forward 10 s · ⇧⌘← back 10 s · ⌘[ or the mouse back button: back in the library pages · ⌘F search · ⌘L go to playing. The playback keys do nothing while you type in a text box or a dialog or menu is open.";
+"Mac_ShareWindows" = "Shared (Windows mixer, converted)";
 "Share_Shared" = "Shared (the Mac’s mixer, converted)";
 "Volume_NoteLocal" = "Fixed leaves the level to your DAC or amplifier. Software adds a volume slider and mute to the player bar, from −80 to 0 dB; at 0 dB playback stays bit-perfect. The device’s volume, offered where it has one, moves the device’s own level, and the stream stays bit-perfect. The Mac’s volume keys keep controlling the system volume.";
 "Tray_Exit" = "Quit CamelPlayer";

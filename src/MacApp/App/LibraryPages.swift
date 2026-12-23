@@ -243,7 +243,10 @@ private struct ListPage: View {
                 }
             }
         }
-        .onChange(of: order, initial: true) { rows = model.listing(page, order: model.settings.libraryOrder, favoritesOnly: favoritesOnly) }
+        .onChange(of: order, initial: true) {
+            rows = model.listing(page, order: model.settings.libraryOrder, favoritesOnly: favoritesOnly)
+            rows?.refresh()
+        }
         .rereading(model) {
             rows?.refresh()
             await readInitials()
@@ -728,7 +731,6 @@ private struct AlbumPage: View {
             FavoriteButton(on: favorite, name: words("Marks_AlbumFavoriteButton.ToolTipService.ToolTip")) {
                 favorite.toggle()
                 model.setFavorite(favorite, albums: [album])
-                rows.mark(rows.all.map(\.file), favorite: favorite)
             }
         }
     }

@@ -78,7 +78,7 @@ extension Words {
     /// A track without a title shows its file's name.
     private func title(_ title: std.string, file: std.string) -> String {
         let name = String(title).trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty && !file.empty() ? URL(filePath: String(file)).deletingPathExtension().lastPathComponent : orUnknown(title)
+        return name.isEmpty && !file.empty() ? fileTitle(String(file)) : orUnknown(title)
     }
 
     func row(_ t: Server.LibraryTrackRow) -> Row {
@@ -190,7 +190,21 @@ final class RowStore {
     }
 
     subscript(index: Int) -> Row? {
-        guard var row = paged?[index] ?? (index < total ? make?(index) : nil) ?? (fixed.indices.contains(index) ? fixed[index] : nil) else { return nil }
+        marked(paged?[index] ?? (index < total ? make?(index) : nil) ?? (fixed.indices.contains(index) ? fixed[index] : nil))
+    }
+
+    /// The rows at those places as they are shown, or nothing when a page of them is not here.
+    func held(_ indexes: IndexSet) -> [Row]? {
+        var rows: [Row] = []
+        for index in indexes {
+            guard let row = paged == nil ? self[index] : marked(paged?.held(index)) else { return nil }
+            rows.append(row)
+        }
+        return rows
+    }
+
+    private func marked(_ row: Row?) -> Row? {
+        guard var row else { return nil }
         if let heart = hearts[row.file], row.file != 0 { row.favorite = heart }
         return row
     }
@@ -220,13 +234,20 @@ final class RowStore {
     func refresh() { paged?.refresh() }
 
     func mark(_ files: some Sequence<Int64>, favorite: Bool) {
-        for file in files { hearts[file] = favorite }
+        let files = Set(files)
+        if paged == nil, make == nil {
+            for index in fixed.indices where files.contains(fixed[index].file) { fixed[index].favorite = favorite }
+        } else {
+            for file in files { hearts[file] = favorite }
+        }
         arrived?(0..<total)
     }
 
-    /// The rows at those places in the library state the list shows; a library changed since refuses them.
-    func rows(at indexes: IndexSet) async throws -> [Row] {
-        guard let fetch, let revision = paged?.revision else { return indexes.compactMap { self[$0] } }
+    var revision: UInt64? { paged?.revision }
+
+    /// The rows at those places in that state of the library; one changed since refuses them.
+    func rows(at indexes: IndexSet, _ revision: UInt64?) async throws -> [Row] {
+        guard let fetch, let revision else { return indexes.compactMap { self[$0] } }
         var rows: [Row] = []
         for range in indexes.rangeView {
             for offset in stride(from: range.lowerBound, to: range.upperBound, by: 500) {

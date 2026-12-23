@@ -113,7 +113,13 @@ final class PlaylistStore {
         return done
     }
 
+    func ids(_ indexes: IndexSet) -> Set<Int64> { Set(indexes.map { rows.all[$0].id }) }
+
+    /// Where those entries are now; another device may change the playlist while a menu is open.
+    func places(_ ids: Set<Int64>) -> IndexSet { IndexSet(rows.all.indices.filter { ids.contains(rows.all[$0].id) }) }
+
     func remove(_ indexes: IndexSet) {
+        guard !indexes.isEmpty else { return }
         let gone = indexes.map { rows.all[$0].id }
         rows.all = rows.all.enumerated().filter { !indexes.contains($0.offset) }.map(\.element)
         Task { _ = await edit(.Remove) { $0.items = Bridge.Ids(gone) } }
@@ -216,13 +222,13 @@ struct PlaylistPage: View {
     }
 
     private func menu(_ row: Row, _ store: PlaylistStore, _ indexes: IndexSet) -> [MenuEntry] {
-        let words = model.words, selection = Selection(store: store.rows, indexes: indexes)
+        let words = model.words, selection = Selection(store: store.rows, indexes: indexes), picked = store.ids(indexes)
         // Statistics are reset in the library's lists.
         var entries = model.trackMenu(row, selection, resets: false)
         entries.insert(contentsOf: [
-            MenuEntry(title: words("Playlist_Remove"), icon: .subtract) { store.remove(indexes) },
-            MenuEntry(title: words("Dsp_MoveUp"), icon: .chevronUp, enabled: indexes.first != 0) { step(store, indexes, -1) },
-            MenuEntry(title: words("Dsp_MoveDown"), icon: .chevronDown, enabled: indexes.last != store.rows.total - 1) { step(store, indexes, 1) },
+            MenuEntry(title: words("Playlist_Remove"), icon: .subtract) { store.remove(store.places(picked)) },
+            MenuEntry(title: words("Dsp_MoveUp"), icon: .chevronUp, enabled: indexes.first != 0) { step(store, store.places(picked), -1) },
+            MenuEntry(title: words("Dsp_MoveDown"), icon: .chevronDown, enabled: indexes.last != store.rows.total - 1) { step(store, store.places(picked), 1) },
         ], at: 2)
         return entries
     }
@@ -377,8 +383,7 @@ struct MergeSheet: View {
         choices?.append(album)
         Task {
             guard let detail = try? await model.link?.read({ $0.album(album.id, $1) }) else { return }
-            let path = detail.tracks.first.map { URL(filePath: String($0.path)).deletingLastPathComponent() }
-            let folder = path.map { $0.deletingLastPathComponent().lastPathComponent + " › " + $0.lastPathComponent } ?? ""
+            let folder = detail.tracks.first.map { pathParts(String($0.path)).dropLast().suffix(2).joined(separator: " › ") } ?? ""
             let told = Choice(id: album.id, text: text(detail.album.title, detail.album.artist, detail.album.tracks), folder: folder)
             if let index = choices?.firstIndex(of: album) { choices?[index] = told }
         }

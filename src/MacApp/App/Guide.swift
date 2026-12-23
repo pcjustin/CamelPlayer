@@ -22,12 +22,16 @@ struct GuideView: View {
         }
     }
 
+    /// Another computer's outputs are not this Mac's.
+    private var steps: [Step] { Step.allCases.filter { $0 != .output || !model.elsewhere } }
+    private var place: Int { steps.firstIndex(of: step) ?? 0 }
+
     var body: some View {
         let words = model.words
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(words(step.title)).font(TextStyle.subtitle.font).accessibilityAddTraits(.isHeader)
-                Text(words("Guide_Step", "\(step.rawValue + 1)", "\(Step.allCases.count)"))
+                Text(words("Guide_Step", "\(place + 1)", "\(steps.count)"))
                     .font(TextStyle.caption.font).foregroundStyle(look.color(.textFillColorSecondary))
                 content
                 Spacer(minLength: 0)
@@ -38,7 +42,7 @@ struct GuideView: View {
                 Button { forward() } label: { wide(step == .done ? "Guide_Finish" : "Guide_Next") }
                     .buttonStyle(FilledButtonStyle(accent: true)).keyboardShortcut(.defaultAction)
                 if step != .welcome {
-                    Button { step = Step(rawValue: step.rawValue - 1)! } label: { wide("Guide_Back") }
+                    Button { step = steps[place - 1] } label: { wide("Guide_Back") }
                         .buttonStyle(FilledButtonStyle())
                 }
                 if step != .done {
@@ -156,11 +160,13 @@ struct GuideView: View {
             return finish()
         }
         guard step == .done else {
-            step = Step(rawValue: step.rawValue + 1)!
+            step = steps[place + 1]
             return
         }
         // A network output with nothing chosen keeps the output in use.
-        if listed.contains(where: { $0.id == device }) || backend == .CoreAudio && device.isEmpty { model.chooseOutput(backend, device) }
+        if !model.elsewhere, listed.contains(where: { $0.id == device }) || backend == .CoreAudio && device.isEmpty {
+            model.chooseOutput(backend, device)
+        }
         if allows, !model.settings.allowControl { model.afterGuide = { [model] in Task { await model.allowControl() } } }
         finish()
     }

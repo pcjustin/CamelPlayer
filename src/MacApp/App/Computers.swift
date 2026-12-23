@@ -144,7 +144,7 @@ extension AppModel {
 
     private func control(_ role: camel.Role, _ target: camel.ControlledServer) async {
         change { ($0.role, $0.controlled) = (role, target) }
-        _ = try? await link?.read { bridge, _ in bridge.waitIdle() }
+        await link?.waitIdle()
         restart()
     }
 
@@ -438,6 +438,7 @@ private struct PairSheet: View {
     @State private var code = ""
     @State private var asksCode = false
     @State private var working = false
+    @State private var connecting: Task<Void, Never>?
     @State private var problem = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.look) private var look
@@ -470,7 +471,7 @@ private struct PairSheet: View {
                 Text(problem).foregroundStyle(look.color(.systemFillColorCritical)).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                Button(words("Pair_Connect")) { Task { await pair() } }
+                Button(words("Pair_Connect")) { connecting = Task { await pair() } }
                     .buttonStyle(FilledButtonStyle(accent: true)).keyboardShortcut(.defaultAction).disabled(working)
                 Button(words("Reset_Cancel")) { dismiss() }.buttonStyle(FilledButtonStyle()).keyboardShortcut(.cancelAction)
             }
@@ -489,6 +490,7 @@ private struct PairSheet: View {
             if !preferred.isEmpty, selected == preferred { await pair() }
             await look()
         }
+        .onDisappear { connecting?.cancel() }
     }
 
     private func field(_ key: String, _ text: Binding<String>, placeholder: String = "") -> some View {
@@ -527,6 +529,7 @@ private struct PairSheet: View {
         guard let paired = try? await ServerLink.answer({ _ in Bridge.pairWith(asked.value.0, asked.value.1, asked.value.2) }) else {
             return say(words("Pair_Unreached", "\(target.host):\(target.port)"))
         }
+        guard !Task.isCancelled else { return }
         switch String(paired.refused) {
         case "":
             chosen = paired.server
