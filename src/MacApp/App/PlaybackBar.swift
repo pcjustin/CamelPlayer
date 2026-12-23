@@ -358,7 +358,7 @@ private struct Status: View {
                 if path.lossy { Text(words("Badge_Lossy.Text")).font(TextStyle.caption.font).badge(look, 10) }
                 if !path.bypass.isEmpty { Text(path.bypass).font(TextStyle.caption.font).badge(look, 10).help(path.bypassTip) }
             }
-            let name = words("Dsp_Button.AutomationProperties.Name"), active = path?.dsp == true
+            let name = words("Dsp_ButtonForOutput", Zones(model.shown, words).selectedLabel), active = path?.dsp == true
             MenuButton(style: BadgeButtonStyle(), above: true, entries: { model.dspMenu {
                 model.settingsAsked = .dsp
                 openSettings()

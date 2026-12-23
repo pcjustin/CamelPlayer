@@ -56,6 +56,21 @@ final class AppTests: XCTestCase {
         XCTAssertFalse(yes)
     }
 
+    func testARowsMarksSayWhatTheyMean() {
+        let model = AppModel(), look = Look(theme: .light, accent: Look.systemAccent), words = model.words
+        func tips(_ style: RowStyle, _ change: (inout Row) -> Void) -> [String] {
+            var row = Row(title: "One")
+            change(&row)
+            let view = RowView(frame: NSRect(x: 0, y: 0, width: 900, height: 40))
+            view.show(row, RowContext(model: model, look: look, style: style))
+            return view.tips
+        }
+        XCTAssertEqual(tips(.queue) { $0.automatic = true }, [words("Queue_AutomaticIcon.ToolTipService.ToolTip")])
+        XCTAssertEqual(tips(.entries) { $0.unavailable = true }, [words("Playlist_UnavailableIcon.ToolTipService.ToolTip")])
+        XCTAssertEqual(tips(.played) { $0.unavailable = true }, [words("Home_UnavailableIcon.ToolTipService.ToolTip")])
+        XCTAssertEqual(tips(.entries) { _ in }, [])
+    }
+
     func testARowsTimeAndAvatar() {
         XCTAssertEqual(clock(0), "0:00")
         XCTAssertEqual(clock(754_900), "12:34")
