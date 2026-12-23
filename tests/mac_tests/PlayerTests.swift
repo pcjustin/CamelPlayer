@@ -115,6 +115,44 @@ final class PlayerTests: XCTestCase {
         XCTAssertNil(alerts.skipped)
     }
 
+    func testASkippedTrackIsToldOnceInTheWindowsLanguage() {
+        for language in ["zh-Hant", "en"] {
+            let words = Words(language: language), alerts = Alerts()
+            var snapshot = playing(rate: 48000, bits: 24), skipped = Server.TrackSkipped()
+            snapshot.playback.revision = 1
+            alerts.take(snapshot, words)
+            var source = camel.audio.SourceInfo()
+            (source.sampleRate, source.channels, source.bitsPerSample) = (48000, 6, 24)
+            (skipped.serial, skipped.title, skipped.code) = (1, "One", .FormatNotSupported)
+            (skipped.format, skipped.source, skipped.detail) = (.init(camel.audio.AudioFormat.Flac), .init(source), "no bit-perfect format")
+            // The last of the queue: its error may come first, and stands while nothing follows it.
+            snapshot.playback.error = .init(camel.audio.ErrorCode.FormatNotSupported)
+            snapshot.playback.errorDetail = skipped.detail
+            snapshot.playback.revision = 2
+            alerts.take(snapshot, words)
+            snapshot.playback.skipped = .init(skipped)
+            for revision: UInt64 in [2, 3] {
+                snapshot.playback.revision = revision
+                alerts.take(snapshot, words)
+                XCTAssertNil(alerts.error)
+                XCTAssertEqual(alerts.skipped, .init(title: words("Playback_Skipped", "One"),
+                                                     message: words("Error_FormatRefused", "FLAC · 24-bit / 48 kHz · 6 ch")))
+            }
+            XCTAssertFalse(words("Error_FormatNotSupported").contains(language == "en" ? "skipped" : "跳過"))
+
+            // A window that opens on it is told too, and one track's skip does not hide another's error.
+            let later = Alerts()
+            later.take(snapshot, words)
+            XCTAssertNil(later.error)
+            XCTAssertNotNil(later.skipped)
+            snapshot.playback.revision = 4
+            snapshot.playback.error = .init(camel.audio.ErrorCode.DeviceLost)
+            snapshot.playback.errorDetail = "gone"
+            later.take(snapshot, words)
+            XCTAssertEqual(later.error?.title, words("Error_DeviceLost"))
+        }
+    }
+
     func testTheClockPassesOverWhatWasSaidBeforeASeek() {
         let time = PlayClock()
         var snapshot = playing(), stamp = Server.CommandStamp()

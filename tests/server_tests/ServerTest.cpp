@@ -1268,6 +1268,9 @@ TEST_P(LibraryPlaybackTest, ASkippedTrackSaysWhichAndWhyWhileTheNextOnePlays) {
         EXPECT_NE(s.playback.skipped->title.find("skipped-surround"), std::string::npos) << s.playback.skipped->title;
         EXPECT_FALSE(s.playback.skipped->detail.empty());
         EXPECT_GT(s.playback.skipped->serial, 0u);
+        EXPECT_EQ(s.playback.skipped->format, AudioFormat::Flac);
+        ASSERT_TRUE(s.playback.skipped->source);
+        EXPECT_EQ(s.playback.skipped->source->channels, 6u);
         send(command(CommandKind::Stop));
         TearDown();
     }

@@ -326,7 +326,9 @@ json toJson(const PlaybackSnapshot& p) {
     const json skipped = p.skipped ? json{{"serial", p.skipped->serial},
                                           {"title", p.skipped->title},
                                           {"code", nameOf(p.skipped->code, kErrorCodes)},
-                                          {"detail", p.skipped->detail}}
+                                          {"detail", p.skipped->detail},
+                                          {"format", p.skipped->format ? json(formatId(*p.skipped->format)) : json(nullptr)},
+                                          {"source", optionalJson(p.skipped->source)}}
                                    : json(nullptr);
     return {{"state", nameOf(p.state, kPlaybackStates)},
             {"path", p.pathUtf8},
@@ -412,8 +414,16 @@ PlaybackSnapshot playbackFrom(const json& j) {
     // Absent from a Server of 0.6.1.
     if (j.contains("skipped"))
         p.skipped = optional<TrackSkipped>(j, "skipped", [](const json& v) {
-            return TrackSkipped{value<uint64_t>(v, "serial"), value<std::string>(v, "title"),
-                                enumFrom(field(v, "code"), kErrorCodes, "error code"), value<std::string>(v, "detail")};
+            TrackSkipped skipped{value<uint64_t>(v, "serial"),
+                                 value<std::string>(v, "title"),
+                                 enumFrom(field(v, "code"), kErrorCodes, "error code"),
+                                 value<std::string>(v, "detail"),
+                                 {},
+                                 {}};
+            // Absent from a Server of 0.6.4.
+            if (v.contains("format")) skipped.format = optional<AudioFormat>(v, "format", formatFrom);
+            if (v.contains("source")) skipped.source = optional<SourceInfo>(v, "source", sourceFrom);
+            return skipped;
         });
     if (j.contains("receiverAsking")) p.receiverAsking = value<std::string>(j, "receiverAsking");
     p.error = optional<ErrorCode>(j, "error", [](const json& v) { return enumFrom(v, kErrorCodes, "error code"); });

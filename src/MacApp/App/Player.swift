@@ -111,9 +111,12 @@ final class Alerts {
 
         let selected = String(snapshot.selectedZone), another = selected != zone
         if another { (zone, skips) = (selected, nil) }
+        // The error of the track just skipped, which the skip tells of.
+        let skip = playback.skipped.value
+        let standing = skip.map { playback.error.value == $0.code && playback.errorDetail == $0.detail } ?? false
         if another || playback.revision != revision {
             revision = playback.revision
-            if let code = playback.error.value {
+            if let code = playback.error.value, !standing {
                 error = Bar(words, code, String(playback.errorDetail), backend)
             } else if !asking.isEmpty {
                 error = ask(words)
@@ -136,10 +139,11 @@ final class Alerts {
             receiver = Bar(title: words("Output_ReceiverLeft", String(gone.name)),
                            message: words.reason(gone.code, String(gone.detail), .AirPlay) ?? words.error(gone.code))
         }
-        // What was skipped before the window followed the zone is not told.
-        let serial = playback.skipped.value?.serial ?? 0
-        if let skip = playback.skipped.value, let skips, skips != serial {
-            skipped = Bar(title: words("Playback_Skipped", String(skip.title)), message: words.error(skip.code))
+        // What was skipped before the window followed the zone is told only while its error stands.
+        let serial = skip?.serial ?? 0
+        if let skip, serial != skips ?? (standing ? 0 : serial) {
+            skipped = Bar(title: words("Playback_Skipped", String(skip.title)), message: words.reason(skip))
+            if standing { error = nil }
         }
         skips = serial
         let path = String(playback.pathUtf8), at = playback.damage.map { clock(Int64(playback.seconds($0) * 1000)) }
@@ -165,6 +169,11 @@ extension Alerts.Bar {
 
 extension Words {
     func error(_ code: camel.audio.ErrorCode) -> String { self(String(Bridge.errorKey(code))) }
+
+    func reason(_ skip: Server.TrackSkipped) -> String {
+        guard skip.code == .FormatNotSupported, let format = skip.format.value, let source = skip.source.value else { return error(skip.code) }
+        return self("Error_FormatRefused", String(Bridge.playingFormat(format, source, .init())) + " · \(source.channels) ch")
+    }
 
     func reason(_ code: camel.audio.ErrorCode, _ detail: String, _ backend: camel.Backend) -> String? {
         let key = String(Bridge.reasonKey(code, std.string(detail), backend))
