@@ -145,7 +145,7 @@ std::optional<FolderChanges> FolderWatch::take() {
     auto& g = state_->gathered;
     std::scoped_lock lock(g.mutex);
     if (!g.pending || (g.named.empty() && !g.overflowed && !g.lost)) return std::nullopt;
-    FolderChanges changes{.canBeWatchedOn = !g.lost};
+    FolderChanges changes{.canBeWatchedOn = true}; // a lost folder too, by another watch once it is back
     if (!g.overflowed && !g.lost) changes.named = std::move(g.named);
     g.named.clear();
     g.overflowed = g.pending = false;

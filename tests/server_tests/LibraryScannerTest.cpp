@@ -1480,6 +1480,25 @@ TEST_F(LibraryScannerTest, AStorageBackBeforeTheNextCheckIsWatchedAgain) {
     EXPECT_TRUE(waitFor([&] { return count(store) == 2; }, std::chrono::seconds(10)));
 }
 
+// Away for less than the wait before a scan, so no scan and no check sees it gone.
+TEST_F(LibraryScannerTest, AStorageAwayForAMomentIsStillWatched) {
+    audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    scanner.addRoot(dir / "music");
+    LibraryMonitor::Options options;
+    options.pollInterval = std::chrono::milliseconds(0);
+    options.offlineInterval = std::chrono::seconds(1);
+    options.coalesce = std::chrono::milliseconds(500);
+    LibraryMonitor monitor(store, options);
+    ASSERT_TRUE(waitFor([&] { return count(store) == 1; }));
+    fs::rename(dir / "music", dir / "away");
+    fs::rename(dir / "away", dir / "music");
+    std::this_thread::sleep_for(std::chrono::seconds(3));
+    audio("two.flac");
+    EXPECT_TRUE(waitFor([&] { return count(store) == 2; }, std::chrono::seconds(10)));
+}
+
 // A Mac numbers a volume anew each time it is mounted.
 TEST_F(LibraryScannerTest, AnotherMountOfItsStorageKeepsEveryRecord) {
     audio();
