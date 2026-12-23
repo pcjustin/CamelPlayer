@@ -311,6 +311,21 @@ TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
     unsetenv("CAMELPLAYER_KEY");
 }
 
+TEST(SettingsBridge, SettingsReadBeforeTheServerOpensThrowNothingAtSwift) {
+    const auto dir = testutil::tempDir() / "own-settings";
+    std::filesystem::create_directories(dir);
+    ASSERT_EQ(setenv("CAMELPLAYER_DATA", dir.c_str(), 1), 0);
+    const auto theme = [&](const std::string& file) {
+        std::ofstream(dir / "settings.json") << file;
+        return ownSettings().theme;
+    };
+    EXPECT_EQ(theme(R"({"schema": 5, "theme": "black"})"), Theme::Black);
+    EXPECT_EQ(theme(R"({"schema": 9999, "theme": "black"})"), Theme::System); // a later version's
+    EXPECT_EQ(theme("{ not json"), Theme::System);
+    unsetenv("CAMELPLAYER_DATA");
+    std::filesystem::remove_all(dir);
+}
+
 TEST(SettingsBridge, AnOutputNotInUseKeepsItsOwnSettings) {
     server::DeviceCatalog devices;
     devices.revision = 1;
