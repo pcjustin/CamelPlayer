@@ -688,6 +688,10 @@ fn huffman(
             i += 2;
         }
     }
+    if cache.position() > end {
+        return Err(DAMAGED);
+    }
+    // A quad that runs past the end is stuffing.
     let quads = &QUADS[g.count1_table];
     'quads: while cache.position() < end && i + 4 <= 576 {
         // Five quads of up to 10 bits: within one refill.
@@ -706,9 +710,6 @@ fn huffman(
                 break;
             }
         }
-    }
-    if cache.position() > end && i <= big {
-        return Err(DAMAGED);
     }
     b.at = end;
     Ok(i)

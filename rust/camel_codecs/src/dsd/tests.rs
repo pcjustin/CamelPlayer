@@ -158,6 +158,15 @@ fn dsf_plays_in_either_bit_order_without_its_padding() {
 }
 
 #[test]
+fn a_dsf_of_left_right_centre_and_lfe_tells_so() {
+    for (kind, mask) in [(4u8, 0), (5, 0xF)] {
+        let mut file = dsf_file(&raw(4096, 4), 4, [2 * u64::from(DSD64), 1, 4096 * 8]);
+        file[28 + 20] = kind;
+        assert_eq!(open(&file).unwrap().info().channel_mask, mask);
+    }
+}
+
+#[test]
 fn dsdiff_plays() {
     for channels in [1, 2, 5] {
         let raw = raw(40_001, channels);

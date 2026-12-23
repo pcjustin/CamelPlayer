@@ -17,6 +17,8 @@ const LONGEST_HEADER: usize = 16;
 const LONGEST_FRAME: usize = 1 << 24;
 /// How far a frame that is not where the one before it ended is looked for.
 const RESYNC: u64 = 16 << 20;
+/// The most samples missing in a stream of unknown length, six minutes at 44.1 kHz.
+const LONGEST_SILENCE: u64 = 1 << 24;
 /// A seek table longer than this is not read: 64 KiB hold 3,640 points.
 const LONGEST_TABLE: usize = 64 * 1024;
 /// What one request to the source brings, so a round of a seek reads no more.
@@ -462,14 +464,19 @@ impl Flac {
             input,
             info,
         };
+        let sound = flac.first_frame;
         match flac.next_header(None)? {
             Some(first) => {
                 flac.shape.variable = Some(first.variable);
                 if blocks[0] != blocks[1] {
                     flac.fixed_block = first.block as u64;
                 }
-                flac.base = flac.start(&first);
                 flac.first_frame = flac.input.position();
+                // Frames may be missing before it, but not in a stream cut from another.
+                let start = flac.start(&first);
+                if flac.first_frame == sound || flac.info.frames.is_none_or(|all| start >= all) {
+                    flac.base = start;
+                }
                 flac.table = table(&points, flac.first_frame, flac.input.size());
             }
             None if flac.info.frames.is_some() => return Err(ENDS_EARLY),
@@ -490,7 +497,14 @@ impl Flac {
     /// The header at the input's position. When there is none, as where other data lies between the frames, moves to the
     /// next that begins at sample `wanted`. `None` where no frame follows.
     fn next_header(&mut self, wanted: Option<u64>) -> Result<Option<Header>> {
-        if let Some(header) = Header::parse(self.input.peek(LONGEST_HEADER)?) {
+        // Where the length is not told, a number far ahead would stand for years of silence.
+        let furthest = match (wanted, self.info.frames) {
+            (Some(wanted), None) => wanted.saturating_add(LONGEST_SILENCE),
+            _ => u64::MAX,
+        };
+        if let Some(header) = Header::parse(self.input.peek(LONGEST_HEADER)?)
+            .filter(|header| self.start(header) <= furthest)
+        {
             return match self.shape.plays(&header) {
                 true => Ok(Some(header)),
                 false => Err(Error::Unsupported(c"the channels or the depth change")),
@@ -499,13 +513,23 @@ impl Flac {
         let from = self.input.position();
         let end = self.input.size().min(from + RESYNC);
         let mut later = None;
+        let mut last: Option<(u64, u64, Header)> = None;
         while let Some(header) = self.search(end)? {
             let start = self.start(&header);
             if wanted.is_none_or(|wanted| start == wanted) {
                 return Ok(Some(header));
             }
-            if wanted.is_some_and(|wanted| start > wanted) {
-                later = later.or(Some((self.input.position(), header)));
+            if wanted.is_some_and(|wanted| start > wanted) && start <= furthest {
+                // Two frames in a row past it: it is missing.
+                if let Some((at, before, frame)) = last {
+                    if before + frame.block as u64 == start {
+                        self.input.seek(at);
+                        return Ok(Some(frame));
+                    }
+                }
+                let at = self.input.position();
+                last = Some((at, start, header));
+                later = later.or(Some((at, header)));
             }
             self.input.consume(1);
         }
@@ -588,9 +612,32 @@ impl Flac {
                     self.silence(header.block);
                     return Ok(true);
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    if error == ENDS_EARLY && self.frame_follows(&header)? {
+                        self.silence(header.block);
+                        return Ok(true);
+                    }
+                    return Err(error);
+                }
             }
         }
+    }
+
+    /// Whether the frame after the one `header` begins, damaged so that it runs past the end of the file, is there;
+    /// moves past that one's sync if so.
+    fn frame_follows(&mut self, header: &Header) -> Result<bool> {
+        let at = self.input.position();
+        let next = self.next + header.block as u64;
+        self.input.consume(1);
+        while let Some(found) = self.search(self.input.size())? {
+            if self.start(&found) == next {
+                self.input.seek(at + 1);
+                return Ok(true);
+            }
+            self.input.consume(1);
+        }
+        self.input.seek(at);
+        Ok(false)
     }
 
     /// Gives `frames` of silence in place of damaged or missing ones.
