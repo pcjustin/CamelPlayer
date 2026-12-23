@@ -54,6 +54,7 @@
 #include "Common/platform/FolderListing.h"
 #include "Common/platform/FolderWatch.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Storage.h"
 #include "Common/platform/Sha256.h"
 #include "Common/platform/TextEncoding.h"
 #include "Common/platform/TextFolding.h"
@@ -139,6 +140,18 @@ bool contains(const Path& parent, const Path& child) {
     for (; p != parent.end(); ++p, ++c)
         if (c == child.end() || *p != *c) return false;
     return true;
+}
+
+// Whether `folder` opens a folder of `root` now spelled another way, in case or composition. The new spelling is scanned
+// as itself, and the old one's files are gone.
+bool renamedInSpelling(const Path& root, const Path& folder) {
+    try {
+        const auto resolved = canonicalRoot(folder);
+        return resolved != platform::pathKey(folder) && contains(root, resolved) &&
+               foldedFileName(utf8Of(resolved)) == foldedFileName(key(folder));
+    } catch (const std::exception&) {
+        return false; // listing it tells why
+    }
 }
 
 using Version = library::FileVersion;
@@ -941,21 +954,24 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
     for (const auto& [folder, files] : found) {
         const auto& [cues, audio] = files;
         std::map<int64_t, Sheet> sheets; // by audio file: a .cue that names it, else its own
-        const auto stem = [](const std::string& name) { return platform::lowercased(utf8Of(pathFromUtf8(name).stem())); };
+        const auto stem = [](const std::string& name) { return foldedFileName(utf8Of(pathFromUtf8(name).stem())); };
         for (const auto& cue : cues) {
             const auto sheet = std::make_shared<CueSheet>(parseCue(cue.sheet));
             for (size_t i = 0; i < sheet->files.size(); ++i) {
                 if (std::ranges::none_of(sheet->tracks, [i](const CueTrack& t) { return t.file == i; })) continue;
                 // As the sheet names it, another format of that name, as after a conversion, or a sheet's only file by
                 // the sheet's own name or beside no other.
-                auto name = sheet->files[i];
-                name = platform::lowercased(name.substr(name.find_last_of("/\\") + 1));
+                const auto name = sheet->files[i].substr(sheet->files[i].find_last_of("/\\") + 1);
                 const auto matching = [&](auto&& same) {
                     const auto at = std::ranges::find_if(audio, [&](const File& f) { return same(f.path); });
                     return at == audio.end() ? nullptr : &*at;
                 };
-                const auto* file = matching(
-                    [&](const auto& path) { return platform::lowercased(utf8Of(pathFromUtf8(path).filename())) == name; });
+                const auto* file =
+                    matching([&](const auto& path) { return utf8Of(pathFromUtf8(path).filename()) == name; });
+                if (!file)
+                    file = matching([&](const auto& path) {
+                        return foldedFileName(utf8Of(pathFromUtf8(path).filename())) == foldedFileName(name);
+                    });
                 if (!file) file = matching([&](const auto& path) { return stem(path) == stem(name); });
                 if (!file && sheet->files.size() == 1)
                     file = matching([&](const auto& path) { return stem(path) == stem(cue.path) || audio.size() == 1; });
@@ -1600,7 +1616,8 @@ std::future<void> LibraryScanner::deleteRemovedRoots() {
         auto state = db.prepare("DELETE FROM app_state WHERE key=?");
         for (const auto root : roots)
             for (const auto* prefix : {"library_derived_dirty:", "library_refused_read:", "library_refused_from:",
-                                       "library_reread:", "library_album_grouping:", "root_one_at_a_time:"}) {
+                                       "library_reread:", "library_album_grouping:", "library_storage:",
+                                       "root_one_at_a_time:"}) {
                 state.reset();
                 state.bind(1, prefix + std::to_string(root)).run();
             }
@@ -1770,7 +1787,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     for (const auto& folder : subtrees) {
         const auto state = platform::stateOf(folder);
         if (state.folder) {
-            pending.push_back(Listing{folder});
+            if (!renamedInSpelling(path, folder)) pending.push_back(Listing{folder});
             continue;
         }
         // Only a folder that is not there loses its files. One that cannot be checked, as when a share blinks or the
@@ -2026,6 +2043,16 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                               " folders left unread"};
     }
     report.complete = complete && !token.cancelled() && report.online;
+    // An empty folder where the storage was mounted is not the library: its files are away, not gone.
+    const auto storageKey = "library_storage:" + std::to_string(root);
+    const auto storage = partial ? std::string{} : platform::storageIdentity(path);
+    if (!partial && report.complete && !report.seen && !known.empty()) {
+        auto scanned = reader.prepare("SELECT value FROM app_state WHERE key=?");
+        if (scanned.bind(1, storageKey).step() && scanned.text(0) != storage) {
+            report.complete = false;
+            report.diagnostics.push_back("no file found and another storage than before: " + key(path));
+        }
+    }
     auto links = report.linksPassedOver ? ", " + std::to_string(report.linksPassedOver) + " links passed over" : std::string{};
     if (report.onlineOnlyPassedOver)
         links += ", " + std::to_string(report.onlineOnlyPassedOver) + " cloud files online only passed over";
@@ -2065,6 +2092,10 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                     const bool filesWritten = store_.rowsWritten_.files;
                     db.prepare("UPDATE roots SET last_scan=? WHERE id=?").bind(1, now()).bind(2, root).run();
                     store_.rowsWritten_.files = filesWritten;
+                    db.prepare("INSERT OR REPLACE INTO app_state(key,value) VALUES(?,?)")
+                        .bind(1, storageKey)
+                        .bind(2, storage)
+                        .run();
                     db.prepare("DELETE FROM app_state WHERE key=?").bind(1, rereadKey).run();
                     db.prepare("INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
                         .bind(1, refusedKey)
@@ -2508,7 +2539,7 @@ private:
                                 w.prepare("UPDATE roots SET online=1 WHERE id=?").bind(1, id).run();
                             })
                             .get();
-                    if (!watches.contains(id) ||
+                    if (!wasOnline || !watches.contains(id) ||
                         (options_.watchChanges && !watches.at(id)->notifications.started() && !watches.at(id)->unwatchable)) {
                         watches.erase(id);
                         auto watch = std::make_unique<Watch>(path);

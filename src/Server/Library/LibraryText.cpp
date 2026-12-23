@@ -82,6 +82,10 @@ std::string normalizeLibrarySearch(std::string_view text) {
     return converter.Convert(utf8);
 }
 
+std::string foldedFileName(std::string_view name) {
+    return platform::utf8FromUtf16(normalizeKc(platform::utf16FromUtf8(platform::lowercased(std::string(name)))));
+}
+
 namespace {
 
 bool cjk(char32_t code) {

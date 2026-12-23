@@ -22,6 +22,9 @@
 #include "Server/Library/PlayStatistics.h"
 #include "Server/Library/Playlists.h"
 #include "TestUtil.h"
+#if !defined(_WIN32)
+#include "MacDiskImage.h"
+#endif
 
 using namespace camel::server;
 using Kind = PlaylistSource::Kind;
@@ -362,6 +365,49 @@ TEST_F(PlaylistsTest, AnM3u8ImportResolvesPathsAndKeepsOrderDuplicatesAndOutside
 }
 
 #if defined(_WIN32)
+#if !defined(_WIN32)
+TEST_F(PlaylistsTest, AListWrittenOnWindowsFindsItsTracks) {
+    const auto music = dir / "M" / "Album";
+    std::filesystem::create_directories(music);
+    std::filesystem::create_directories(dir / "lists");
+    store
+        ->write([&](sqlite::Database& db) {
+            int64_t id = 7;
+            for (const auto* name : {"01.flac", "a\\b.flac"}) {
+                db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(?,2,1,?,'audio',1,1,1)")
+                    .bind(1, id)
+                    .bind(2, camel::utf8Of(spelledLibraryPath(music / name)))
+                    .run();
+                db.prepare("INSERT INTO tracks(file_id,album_id,title,sample_rate,total_frames,start_frame) "
+                           "VALUES(?,1,'T',1000,1000,0)")
+                    .bind(1, id++)
+                    .run();
+            }
+        })
+        .get();
+    const auto file = dir / "lists" / "a.m3u8";
+    std::ofstream(file, std::ios::binary) << "..\\M\\Album\\01.flac\r\n../M/Album/a\\b.flac\r\n..\\none.flac\r\n";
+    const auto page = playlistItems(*store, importPlaylistFile(*store, file).playlist, 0, 500);
+    ASSERT_EQ(page.items.size(), 3u);
+    EXPECT_EQ(page.items[0].track, (LibraryTrackKey{7}));
+    EXPECT_EQ(page.items[1].track, (LibraryTrackKey{8}));
+    EXPECT_FALSE(page.items[2].track);
+}
+
+TEST_F(PlaylistsTest, AnExportWritesTheFullPathOfATrackOnAnotherVolume) {
+    const testutil::MacDiskImage disk(dir / "disk", "APFS");
+    ASSERT_TRUE(disk.mounted);
+    const auto there = camel::utf8Of(disk.root / "x.flac"), here = camel::utf8Of(dir / "y.flac");
+    const auto saved = savePlaylist(*store, "Out", {{std::nullopt, there}, {std::nullopt, here}});
+    const auto file = dir / "lists" / "out.m3u8";
+    std::filesystem::create_directories(file.parent_path());
+    exportPlaylistFile(*store, saved.playlist, file);
+    std::ifstream in(file, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(text, "#EXTM3U\r\n#EXTINF:-1,x\r\n" + there + "\r\n#EXTINF:-1,y\r\n../y.flac\r\n");
+}
+#endif
+
 TEST_F(PlaylistsTest, AnM3uWithoutUtf8IsReadInTheSystemCodePage) {
     const auto file = dir / "legacy.m3u";
     std::ofstream(file, std::ios::binary) << "c:\\m\\album\\02.flac\nd:\\caf\xE9.flac\n";

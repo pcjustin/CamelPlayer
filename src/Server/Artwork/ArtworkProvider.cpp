@@ -291,10 +291,10 @@ std::string albumTitleWithoutDiscSuffix(std::string_view title) {
     while (!result.empty() && std::iswspace(result.back())) result.pop_back();
     size_t end = result.size();
     if (end && (result[end - 1] == u')' || result[end - 1] == u']')) --end;
+    const auto lowered = lower(result);
     size_t suffix = std::u16string::npos;
     for (size_t i = 0; i < end; ++i) {
-        const auto candidate = std::u16string_view(result).substr(i, end - i);
-        const auto folded = lower(std::u16string(candidate));
+        const auto folded = std::u16string_view(lowered).substr(i, end - i);
         const auto numbered = [&](size_t marker) {
             size_t n = marker;
             while (n < folded.size() && std::iswspace(folded[n])) ++n;

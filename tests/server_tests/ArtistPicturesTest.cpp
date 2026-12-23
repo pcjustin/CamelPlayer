@@ -592,6 +592,19 @@ TEST_F(ArtistPicturesTest, TheBackgroundWaitsWhilePlaybackNeedsTheNamesStorage) 
     EXPECT_TRUE(std::filesystem::equivalent(paced.front(), track)) << paced.front();
 }
 
+TEST_F(ArtistPicturesTest, APictureWhoseStorageIsAwayIsLookedForAgain) {
+    const auto folder = dir / "music" / "Amy";
+    std::filesystem::create_directories(folder);
+    const auto image = bitmap(30, 30, 0x00FF00, 0x00FF00);
+    std::ofstream(folder / "artist.jpg", std::ios::binary)
+        .write(reinterpret_cast<const char*>(image.data()), std::streamsize(image.size()));
+    scanMusic();
+    std::filesystem::rename(dir / "music", dir / "away");
+    EXPECT_FALSE(lookUpArtistPicture(*store, "Amy", false, services, {}).found);
+    std::filesystem::rename(dir / "away", dir / "music");
+    EXPECT_TRUE(lookUpArtistPicture(*store, "Amy", false, services, {}).found);
+}
+
 TEST_F(ArtistPicturesTest, PrefersTheUsersOwnPictureAndAFolderPictureOverTheInternet) {
     const auto folder = dir / "music" / "Amy";
     std::filesystem::create_directories(folder);
