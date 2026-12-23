@@ -657,7 +657,7 @@ public:
         const auto next = prepareNext(file, gainDb);
         if (!next || !rust_->queueNext(file, gainDb, {fadeMs, next->convert})) return false;
         queued_.push_back({file, next->source, next->shown, next->format, next->plan, next->lossy, gainDb});
-        keyTrack(handledTransitions_ + queued_.size(), file);
+        keyTrack(std::max(handledTransitions_, manualTransition_) + queued_.size(), file);
         {
             std::lock_guard lock(streamMutex_);
             nextStream_.push_back(streamTrackOf(file, *next));
@@ -742,7 +742,8 @@ public:
     }
 
     bool clearNext() {
-        if (!rust_ || !rust_->transitions().nextQueued) return true;
+        if (!rust_) return true;
+        if (!rust_->transitions().nextQueued) return queued_.empty();
         if (!rust_->clearNext()) return false;
         queued_.pop_back();
         {
@@ -1025,12 +1026,11 @@ private:
     bool endHeard() const {
         if (!ended_.load()) return false;
         if (isStreamed(settings_.backend) || !fmt_.sampleRate) return true;
-        {
-            std::lock_guard lock(decodeErrMutex_);
-            if (decodeError_) return true;
-        }
         if (state_ != PlayState::Playing) return false;
-        const std::chrono::duration<double> left(double(buffersHeld()) * snap_.outputStatus.bufferFrames / fmt_.sampleRate);
+        const auto& status = snap_.outputStatus;
+        // An IOProc fills the buffer after the one playing.
+        const uint32_t buffers = settings_.backend == Backend::CoreAudio ? 2 : buffersHeld();
+        const std::chrono::duration<double> left((double(buffers) * status.bufferFrames + status.latencyFrames) / fmt_.sampleRate);
         return measure::now() - endedAt_.load() >= std::chrono::duration_cast<std::chrono::steady_clock::duration>(left).count();
     }
 
@@ -1753,6 +1753,7 @@ private:
         if (audible == handledTransitions_) return;
         while (handledTransitions_ < audible) {
             ++handledTransitions_;
+            if (handledTransitions_ < manualTransition_) continue; // a track it took off the queue, already on its way
             // A manual crossfade made its file current when it was asked for; its seam is now past.
             if (handledTransitions_ == manualTransition_) {
                 std::lock_guard lock(streamMutex_);

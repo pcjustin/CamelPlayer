@@ -29,6 +29,7 @@ namespace {
 struct DefaultDevice {
     std::atomic<bool> present{true};
     std::atomic<int> opens{0};
+    uint32_t latencyFrames = 0;
     std::function<bool(const DeviceFormat&)> accepts = [](const DeviceFormat& f) { return f.type == SampleType::Int32; };
 };
 
@@ -47,7 +48,11 @@ public:
     void start() override { inner_->start(); }
     void pause() override { inner_->pause(); }
     void close() override { inner_->close(); }
-    OutputStatus status() const override { return inner_->status(); }
+    OutputStatus status() const override {
+        auto status = inner_->status();
+        status.latencyFrames = device_.latencyFrames;
+        return status;
+    }
     void lose() { raiseError(Error(ErrorCode::DeviceLost, "test device removed")); }
 
 private:
@@ -162,6 +167,18 @@ TEST(SharedMode, PlaysDsdOnlyConvertedToPcm) {
     EXPECT_EQ(c.plan->dsd, DsdPath::Pcm);
     EXPECT_TRUE(c.plan->shared);
     EXPECT_EQ(c.plan->format, (DeviceFormat{48000, 2, SampleType::Float32}));
+}
+
+// An AirPlay or Bluetooth output of the Mac sounds long after its buffer was filled.
+TEST(OutputEnd, TheDeviceStaysOpenUntilItsLatencyHasPassed) {
+    Settings settings;
+    settings.backend = Backend::CoreAudio;
+    Rig rig(settings);
+    rig.device.latencyFrames = 2 * 48000;
+    const auto start = std::chrono::steady_clock::now();
+    rig.engine->openAndPlay(testutil::generatedFile({"latency-16-48k", 48000, 16, 2, 0.5, true}));
+    ASSERT_TRUE(waitFor(*rig.engine, [](const EngineSnapshot& s) { return s.trackEnds == 1; }));
+    EXPECT_GE(std::chrono::steady_clock::now() - start, 2300ms);
 }
 
 TEST(FollowDefault, AnOpenStreamMovesToTheNewDefaultAndKeepsPlaying) {

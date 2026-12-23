@@ -409,7 +409,8 @@ pub(crate) struct Dsp {
     gain: f64,
     target_gain: f64,
     ramp_left: usize,
-    started: bool,
+    /// Audio has passed, through the chain or past it, so a change fades in.
+    pub(crate) started: bool,
     clipped: u64,
     mono: f64,
     mono_target: f64,

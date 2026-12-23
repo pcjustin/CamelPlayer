@@ -498,6 +498,7 @@ impl Converter {
         frames: usize,
         dsp: &mut Dsp,
     ) -> Result<(), i32> {
+        dsp.started = true;
         let input = &samples[..frames * self.in_channels];
         let processes = self.processes(dsp);
         match self.mode {
@@ -572,6 +573,7 @@ impl Converter {
     /// Appends mixed float frames, which carry each track's gain already, through the DSP chain to the pending output,
     /// quantized as processed.
     pub(crate) fn emit_mixed(&mut self, floats: &mut [f64], dsp: &mut Dsp) -> Result<(), i32> {
+        dsp.started = true;
         self.quantize(floats, dsp, true)
     }
 

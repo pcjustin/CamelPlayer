@@ -713,6 +713,8 @@ struct Stage {
     segments: std::collections::VecDeque<Segment>,
     // Decoding reached the end of the last track with nothing queued.
     stream_ended: bool,
+    // It ended at a read error, so no track follows in this stream.
+    read_failed: bool,
     // Global for the device: its nodes keep their state across tracks, so gapless playback stays seamless.
     dsp: dsp::Dsp,
     // Frames of the chain's tail still to play after the last track, once it is reached.
@@ -915,6 +917,7 @@ impl CamelEngine {
         }
         stage.segments.clear();
         stage.stream_ended = false;
+        stage.read_failed = false;
         stage.dsp.reset();
         stage.tail_left = None;
         let Stage {
@@ -974,6 +977,7 @@ impl CamelEngine {
             fade,
             buffers,
             retired,
+            ..
         } = &mut *stage;
         let mut written = 0;
         let status = loop {
@@ -1737,6 +1741,7 @@ pub unsafe extern "C" fn camel_engine_create_v1(
                     stage: Mutex::new(Stage {
                         segments: std::collections::VecDeque::new(),
                         stream_ended: false,
+                        read_failed: false,
                         dsp: dsp::Dsp::new(
                             if modulated {
                                 dsd2pcm::PCM_RATE
@@ -2178,11 +2183,23 @@ pub unsafe extern "C" fn camel_engine_prefill_v1(
             let frames_read = match source.read(&mut samples, source_frames) {
                 Ok(frames_read) => frames_read,
                 Err(status) => {
+                    let _current_command = engine.command.lock().unwrap();
                     if !operation_is_current(engine, epoch) {
                         let _ = source.seek(start_position);
                         return ENGINE_E_NOT_READY;
                     }
-                    engine.fail_render(status);
+                    // What was decoded before it still plays, and then the stream ends.
+                    let mut stage = engine.stage.lock().unwrap();
+                    if let Some(segment) = stage.segments.back_mut() {
+                        segment.ended = true;
+                        if segment.frames == 0 {
+                            segment.fade_in = 0; // the track before it does not fade into nothing
+                        }
+                    }
+                    stage.stream_ended = true;
+                    stage.read_failed = true;
+                    *engine.next_source.lock().unwrap() = None;
+                    engine.next_occupied.store(false, Ordering::Release);
                     return status;
                 }
             };
@@ -2606,6 +2623,10 @@ pub unsafe extern "C" fn camel_engine_queue_next_flac_v1(
             Ok(converter) => next.converter = Some(converter),
             Err(status) => return status,
         }
+        let stage = engine.stage.lock().unwrap();
+        if stage.read_failed {
+            return ENGINE_E_INVALID_STATE;
+        }
         let mut slot = engine.next_source.lock().unwrap();
         *slot = Some(next);
         engine.next_occupied.store(true, Ordering::Release);
@@ -2700,6 +2721,9 @@ pub unsafe extern "C" fn camel_engine_crossfade_to_v1(
             return ENGINE_E_NOT_READY;
         }
         let mut stage = engine.stage.lock().unwrap();
+        if stage.read_failed {
+            return ENGINE_E_INVALID_STATE;
+        }
         let mut fade_in = engine.fade_frames(next.crossfade_ms);
         let margin = engine.fade_frames(CUT_MARGIN_MS);
         let next_length = engine.mixed_frames(next.remaining_frames(), next.info.sample_rate);
@@ -4099,10 +4123,11 @@ mod tests {
         level: i32,
         frames: u64,
         position: u64,
+        fails: bool,
     }
 
     // A track named "level:frames:rate": `frames` stereo 16-bit frames of the constant `level` at `rate` Hz; with
-    // ":dsd" after it, DSD byte frames of the byte `level` at the byte rate `rate`.
+    // ":dsd" after it, DSD byte frames of the byte `level` at the byte rate `rate`; with ":fails", a read error follows.
     unsafe extern "C" fn tone_open(
         _: *mut c_void,
         path: *const u8,
@@ -4112,8 +4137,10 @@ mod tests {
     ) -> i32 {
         let name = std::str::from_utf8(std::slice::from_raw_parts(path, length as usize)).unwrap();
         let dsd = name.ends_with(":dsd");
+        let fails = name.ends_with(":fails");
         let fields: Vec<i64> = name
             .trim_end_matches(":dsd")
+            .trim_end_matches(":fails")
             .split(':')
             .map(|f| f.parse().unwrap())
             .collect();
@@ -4121,6 +4148,7 @@ mod tests {
             level: fields[0] as i32,
             frames: fields[1] as u64,
             position: 0,
+            fails,
         });
         *info = CamelSourceInfoV1 {
             struct_size: std::mem::size_of::<CamelSourceInfoV1>() as u32,
@@ -4129,7 +4157,7 @@ mod tests {
             channel_count: 2,
             valid_bits: if dsd { 1 } else { 16 },
             sample_encoding: if dsd { SAMPLE_ENCODING_DSD } else { 0 },
-            total_frames: decoder.frames,
+            total_frames: decoder.frames + if fails { 480_000 } else { 0 },
             has_md5: 0,
             channel_mask: 0,
             md5: [0; 16],
@@ -4147,6 +4175,9 @@ mod tests {
     ) -> i32 {
         let decoder = &mut *opaque.cast::<ToneDecoder>();
         let read = (decoder.frames - decoder.position).min(frames);
+        if read == 0 && decoder.fails {
+            return ENGINE_E_DECODE;
+        }
         std::slice::from_raw_parts_mut(output, read as usize * 2).fill(decoder.level);
         decoder.position += read;
         *frames_read = read;
@@ -4466,6 +4497,47 @@ mod tests {
                 output.rate_hz
             );
             assert_eq!(unsafe { camel_engine_destroy_v1(engine) }, ENGINE_OK);
+        }
+    }
+
+    #[test]
+    fn a_read_error_ends_the_stream_once_what_was_decoded_has_played() {
+        assert!(play_tones("8000:48000:48000:fails", |_, _| {}) == [8000; 48_000]);
+        for crossfade_ms in [0, 250] {
+            let left = play_tones("8000:48000:48000", |engine, rendered| {
+                if rendered == 0 {
+                    let status = queue_tone(engine, 3, "4000:0:48000:fails", crossfade_ms, 0);
+                    assert_eq!(status, ENGINE_OK);
+                } else if rendered == 46_560 {
+                    let status = queue_tone(engine, 4, "4000:480:48000", crossfade_ms, 0);
+                    assert_eq!(status, ENGINE_E_INVALID_STATE);
+                } else if rendered == 48_000 {
+                    assert_eq!(transitions(engine).0, 1);
+                }
+            });
+            assert!(left == [8000; 48_000], "{crossfade_ms}");
+        }
+    }
+
+    #[test]
+    fn the_first_change_of_the_chain_during_bit_perfect_playback_fades_in() {
+        let mut quiet = dsp_setting(&[], None, ptr::null());
+        quiet.volume_db = -60.0;
+        for name in ["30000:48000:48000", "30000:44100:44100"] {
+            let left = play_tones_buffered(0, name, TRACK_CONVERT, |engine, rendered| {
+                if rendered == 24_000 {
+                    assert_eq!(
+                        unsafe { camel_engine_set_dsp_v1(engine, &quiet) },
+                        ENGINE_OK
+                    );
+                }
+            });
+            let step = left[4800..40_000]
+                .windows(2)
+                .map(|pair| (i32::from(pair[0]) - i32::from(pair[1])).abs())
+                .max();
+            assert!(step.is_some_and(|step| step < 300), "{name}: {step:?}");
+            assert!(left[40_000].abs() < 100);
         }
     }
 

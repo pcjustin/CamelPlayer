@@ -762,6 +762,26 @@ TEST_F(ZonesTest, EveryZonesQueueComesBackPausedAtTheNextStart) {
     }
 }
 
+TEST_F(ZonesTest, AnEmptiedQueueStaysEmptyThoughItsFirstWriteFailed) {
+    start(1, {}, true);
+    const auto change = [&](const char* sql) {
+        sqlite::Database db(dir / "data" / "library.db");
+        db.exec(sql);
+    };
+    const auto rows = [&] { return LibraryStore(dir / "data").openReader().scalar("SELECT count(*) FROM queue"); };
+    send(play(1, {track(1, 1.0), track(1, 5.0)}));
+    send(command(CommandKind::Stop, 1));
+    std::this_thread::sleep_for(500ms);
+    change("CREATE TRIGGER refuse BEFORE DELETE ON queue BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+    Command remove = command(CommandKind::QueueRemove, 1);
+    for (const auto& entry : of(server->snapshot(), 1).queue.entries) remove.entryIds.push_back(entry.id);
+    EXPECT_TRUE(of(send(remove), 1).queue.entries.empty());
+    std::this_thread::sleep_for(500ms);
+    change("DROP TRIGGER refuse");
+    server.reset();
+    EXPECT_EQ(rows(), 0);
+}
+
 TEST_F(ZonesTest, TheQueueSavedBeforeZonesComesBackInTheZoneOfTheOutputInUse) {
     start(3, [](Settings& s) { s.wasapi.deviceId = device(2); }, true);
     send(play(2, {track(2, 6.0), track(2, 1.0)}));
@@ -1470,6 +1490,110 @@ TEST_F(ZonesTest, AMemberLostLeavesTheOthersPlayingAndTheClockPassesOn) {
     EXPECT_TRUE(waitFor([&](const Snapshot& now) {
         return of(now, 1).playback.state == PlaybackState::Playing && of(now, 1).playback.position > at + 22050;
     })) << "the next member plays on as the clock";
+}
+
+// The zone's counts are its clock's, and one that takes over has counts of its own.
+TEST_F(ZonesTest, AnotherClockPlaysOnInTheSameTrack) {
+    start(2);
+    send(play(1, {track(1, 0.3)}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return ended(of(now, 1)); }));
+    send(groupOf(1, {2}));
+    const auto first = track(1, 20.0);
+    const auto entry = of(send(play(1, {first, track(2, 20.0)})), 1).queueEntryId;
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
+    const auto playsOn = [&](size_t clock) {
+        ASSERT_TRUE(waitFor([&](const Snapshot& now) {
+            const auto& members = of(now, 1).playback.members;
+            return members.size() == 2 && members[clock].clock;
+        }));
+        const uint64_t at = of(server->snapshot(), 1).playback.position;
+        EXPECT_TRUE(waitFor([&](const Snapshot& now) { return of(now, 1).playback.position > at + 22050; }, 3s));
+        EXPECT_EQ(of(server->snapshot(), 1).queueEntryId, entry);
+        EXPECT_EQ(of(server->snapshot(), 1).playback.pathUtf8, utf8Of(first));
+    };
+    auto settings = nativeSettings(server->snapshot().settings);
+    setLocalGroupClock(settings, zone(1), zone(2));
+    Command apply;
+    apply.kind = CommandKind::ApplySettings;
+    apply.settings = settingsDto(settings);
+    send(apply);
+    playsOn(1);
+    fail(2);
+    playsOn(0);
+}
+
+TEST_F(ZonesTest, AMemberLostPlaysAgainWithTheNextTrackOnceItsDeviceIsBack) {
+    start(2);
+    send(groupOf(1, {2}));
+    send(play(1, {track(1, 20.0)}));
+    const auto lost = [&](bool is) {
+        return waitFor([&](const Snapshot& now) {
+            const auto& members = of(now, 1).playback.members;
+            return playing(of(now, 1), 0.5) && members.size() == 2 && members[1].lost.has_value() == is;
+        });
+    };
+    ASSERT_TRUE(lost(false));
+    fail(2);
+    ASSERT_TRUE(lost(true));
+    const int before = opened(2);
+    send(play(1, {track(1, 20.0)}));
+    EXPECT_TRUE(lost(false));
+    EXPECT_EQ(opened(2), before + 1);
+}
+
+TEST_F(ZonesTest, AMemberThatJoinsATrackPlaysTheNextOneGaplessly) {
+    start(2);
+    send(play(1, {track(1, 4.0), track(1, 5.0)}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
+    const auto first = of(server->snapshot(), 1).queueEntryId;
+    send(groupOf(1, {2}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) {
+        return of(now, 1).queueEntryId != first && playing(of(now, 1), 1.0);
+    }));
+    EXPECT_EQ(opened(2), 1);
+    EXPECT_EQ(closed(2), 0);
+}
+
+TEST_F(ZonesTest, AMemberThatHasToBufferJoinsTheClockWhereItIsByThen) {
+    const auto file = testutil::generatedFile({"zone-share-second", 352800, 24, 2, 10.0});
+    setSlowShareForTest(file.parent_path(), double(std::filesystem::file_size(file)) / 10.0 * 1.6);
+    struct Restore {
+        ~Restore() { setSlowShareForTest({}, 0); }
+    } restore;
+    start(2);
+    send(groupOf(1, {2}));
+    send(play(1, {file}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return ended(of(now, 1)); }));
+    const auto heard = captured(2);
+    EXPECT_GT(double(std::ranges::count_if(heard, [](int32_t sample) { return sample != 0; })) / (352800 * 2), 4.0) << "seconds";
+}
+
+TEST_F(ZonesTest, ASleepTimerFadesEveryMemberOfAGroup) {
+    start(2, [](Settings& s) {
+        s.volume = {VolumeMode::Software, -6.0, false};
+        for (auto& output : s.outputs) std::tie(output.volumeMode, output.volumeDb) = std::tuple(VolumeMode::Software, -6.0);
+    });
+    send(groupOf(1, {2}));
+    send(play(1, {track(1, 11.0), track(1, 5.0)}));
+    Command sleep;
+    sleep.kind = CommandKind::SetSleepTimer;
+    sleep.zone = zone(1);
+    sleep.sleep = SleepRequest{SleepKind::AfterTrack};
+    send(sleep);
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return of(s, 1).playback.state == PlaybackState::Paused; }));
+    for (const size_t member : {1, 2}) {
+        const auto samples = captured(member);
+        const size_t from = size_t(std::ranges::find_if(samples, [](int32_t sample) { return sample != 0; }) - samples.begin());
+        const auto level = [&](double second) {
+            const size_t at = from + size_t(second * 44100) * 2;
+            if (at + 8820 > samples.size()) return 0.0;
+            double sum = 0;
+            for (size_t i = at; i < at + 8820; ++i) sum += std::abs(double(samples[i]));
+            return sum / 8820;
+        };
+        ASSERT_GT(level(1.0), 1000.0) << member;
+        EXPECT_LT(level(9.8), level(1.0) / 2) << member;
+    }
 }
 
 // The clock chosen in the group's menu, which the settings keep.

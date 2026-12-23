@@ -1074,6 +1074,140 @@ TEST_F(EngineStateTest, LostSourcePausesWithoutEndingTheTrackAndRetriesAtTheSave
     engine->waitIdle();
 }
 
+// Silence for `frames` frames, then a read error, wherever `failing` is opened.
+ScopeExit<std::function<void()>> failsAfter(const std::filesystem::path& failing, uint64_t frames) {
+    const auto original = decoderOpener();
+    class Source final : public IDecoder {
+    public:
+        Source(std::unique_ptr<IDecoder> inner, uint64_t frames) : inner_(std::move(inner)), info_(inner_->info()), left_(frames) {
+            info_.totalFrames = uint64_t(info_.sampleRate) * 60;
+        }
+        const SourceInfo& info() const override { return info_; }
+        size_t read(int32_t* dst, size_t frames) override {
+            if (!left_) throw Error(ErrorCode::DecodeFailed, "injected read error");
+            const auto count = size_t(std::min<uint64_t>(frames, left_));
+            std::fill_n(dst, count * info_.channels, 0);
+            left_ -= count;
+            return count;
+        }
+        void seek(uint64_t) override {}
+
+    private:
+        std::unique_ptr<IDecoder> inner_;
+        SourceInfo info_;
+        uint64_t left_;
+    };
+    setDecoderOpenerForTest([=](const std::filesystem::path& path, AudioFormat format) -> std::unique_ptr<IDecoder> {
+        auto opened = original(path, format);
+        if (path != failing) return opened;
+        return std::make_unique<Source>(std::move(opened), frames);
+    });
+    return ScopeExit<std::function<void()>>([=] { setDecoderOpenerForTest(original); });
+}
+
+TEST_F(EngineStateTest, WhatWasDecodedBeforeAReadErrorPlaysAndTheErrorIsTheFilesOwn) {
+    const auto good = testutil::generatedFile({"read-error-good", 48000, 16, 2, 2.0});
+    const auto bad = testutil::generatedFile({"read-error-bad", 48000, 16, 2, 0.5});
+    for (const bool alone : {true, false}) {
+        const auto restore = failsAfter(bad, alone ? 3 * 48000 : 0);
+        engine->openAndPlay(alone ? bad : good);
+        engine->waitIdle();
+        const auto before = engine->snapshot();
+        if (!alone) ASSERT_TRUE(engine->queueNext(bad));
+        size_t frames = 0;
+        const auto deadline = std::chrono::steady_clock::now() + 5s;
+        while (engine->snapshot().state == PlayState::Playing && std::chrono::steady_clock::now() < deadline) {
+            frames += pull(4096);
+            engine->waitIdle();
+        }
+        const auto after = engine->snapshot();
+        EXPECT_EQ(frames, alone ? 3u * 48000 : 2u * 48000);
+        EXPECT_EQ(after.state, PlayState::Stopped);
+        EXPECT_EQ(after.error, ErrorCode::DecodeFailed);
+        EXPECT_EQ(after.file, bad);
+        EXPECT_EQ(after.transitions, before.transitions + !alone);
+        EXPECT_EQ(after.trackEnds, before.trackEnds + 1);
+    }
+}
+
+TEST_F(EngineStateTest, APausedFileThatCannotBeReadOnStaysPausedUntilItPlays) {
+    const auto bad = testutil::generatedFile({"read-error-bad", 48000, 16, 2, 0.5});
+    const auto restore = failsAfter(bad, 24000);
+    engine->openAndPlay(bad);
+    engine->waitIdle();
+    engine->pause();
+    engine->waitIdle();
+    const auto ends = engine->snapshot().trackEnds;
+    {
+        std::lock_guard lock(probe.renderMutex);
+        std::vector<uint8_t> silence(4096 * probe.format.bytesPerFrame());
+        for (int i = 0; i < 5; ++i) probe.source->render(silence.data(), 4096);
+    }
+    std::this_thread::sleep_for(200ms);
+    engine->waitIdle();
+    EXPECT_EQ(engine->snapshot().state, PlayState::Paused);
+    EXPECT_EQ(engine->snapshot().trackEnds, ends);
+    engine->play();
+    engine->waitIdle();
+    pull(48000);
+    ASSERT_TRUE(engine->waitForState(PlayState::Stopped, 2s));
+    EXPECT_EQ(engine->snapshot().error, ErrorCode::DecodeFailed);
+}
+
+TEST_F(EngineStateTest, AFileAlreadyDecodingIsNotWithdrawnFromTheQueue) {
+    const auto file = testutil::generatedFile({"withdraw-16-48k", 48000, 16, 2, 0.5});
+    engine->openAndPlay(file);
+    engine->waitIdle();
+    ASSERT_TRUE(engine->queueNext(file));
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (!engine->snapshot().nextSlotFree && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(5ms);
+        engine->waitIdle();
+    }
+    ASSERT_TRUE(engine->snapshot().nextSlotFree);
+    ASSERT_EQ(engine->snapshot().queuedFiles, 1u);
+    EXPECT_FALSE(engine->clearNext());
+}
+
+// A manual crossfade while a queued track is on its way to the device, and the next one queued at once.
+TEST_F(EngineStateTest, WhatIsQueuedBehindAManualCrossfadeKeepsItsPlaceAndItsKey) {
+    settings.crossfade = {true, 0.2};
+    engine->applySettings(settings);
+    const auto make = [](const char* name) { return testutil::generatedFile({name, 48000, 16, 2, 1.0}); };
+    const auto first = make("seams-first"), taken = make("seams-taken"), chosen = make("seams-chosen"), last = make("seams-last");
+    const auto key = [&](const std::filesystem::path& file) {
+        engine->openAndPlay(file);
+        engine->waitIdle();
+        pull(4800);
+        RenderedPoint point;
+        EXPECT_TRUE(probe.source->renderedPoint(point));
+        return point.track;
+    };
+    const auto chosenKey = key(chosen), lastKey = key(last);
+    engine->openAndPlay(first);
+    engine->waitIdle();
+    ASSERT_TRUE(engine->queueNext(taken));
+    ASSERT_EQ(pull(48000 - 9600 - 2400), 48000u - 9600 - 2400);
+    std::this_thread::sleep_for(300ms);
+    engine->crossfadeTo(chosen);
+    ASSERT_TRUE(engine->queueNext(last));
+    std::vector<uint64_t> keys;
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (engine->snapshot().state == PlayState::Playing && std::chrono::steady_clock::now() < deadline) {
+        pull(480);
+        engine->waitIdle();
+        RenderedPoint point;
+        if (probe.source && probe.source->renderedPoint(point) && (keys.empty() || keys.back() != point.track))
+            keys.push_back(point.track);
+        const auto s = engine->snapshot();
+        if (keys.size() < 4 && std::ranges::find(keys, lastKey) == keys.end()) EXPECT_EQ(s.file, chosen);
+    }
+    ASSERT_GE(keys.size(), 2u);
+    EXPECT_EQ(keys[keys.size() - 2], chosenKey);
+    EXPECT_EQ(keys.back(), lastKey);
+    EXPECT_EQ(engine->snapshot().file, last);
+}
+
 // A file played again is measured again, as the link it is read over may have changed since; only a seek in the play
 // that measured it keeps that rate.
 #if defined(_WIN32)
