@@ -1077,6 +1077,26 @@ TEST_F(ZonesTest, TheWindowsDefaultMovingOntoAHeldDevicePausesTheZoneFollowingIt
     EXPECT_EQ(in(server->snapshot(), wDave).playback.state, PlaybackState::Playing);
 }
 
+// The old device's level would be heard on the new one until the next scan.
+TEST_F(ZonesTest, AnotherDefaultPlaysAtItsOwnLevelAtOnce) {
+    localDevices = daveAndCirrus();
+    start(0, [](Settings& s) {
+        SavedOutput cirrus = enabled(Backend::Wasapi, "w-cirrus", "Cirrus"), dave = enabled(Backend::Wasapi, "w-dave", "DAVE");
+        cirrus.volumeMode = dave.volumeMode = VolumeMode::Software;
+        cirrus.volumeDb = -10;
+        dave.volumeDb = -40;
+        outputsOf(s, {enabled(Backend::Wasapi, "", "Default"), cirrus, dave}, Backend::Wasapi, "");
+    });
+    ASSERT_EQ(send(refresh()).settings.volume.db, -10);
+    {
+        std::scoped_lock lock(mutex);
+        localDevices->defaultWasapi = "w-dave";
+    }
+    server->defaultOutputChanged();
+    EXPECT_TRUE(waitFor([](const Snapshot& s) { return s.settings.volume.db == -40; }, 900ms));
+    EXPECT_EQ(server->snapshot().settings.followedDefault, "w-dave");
+}
+
 TEST_F(ZonesTest, OtherZonesPlayOnWhileTheOutputInUseChanges) {
     start(3);
     send(play(1, {track(1, 6.0)}));

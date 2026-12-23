@@ -645,6 +645,7 @@ public:
     void setAirPlayFinderOptions(const AirPlayFinderOptions& options) { airplayFinderOptions_ = options; }
     void setHQPlayerFinderOptions(const hqplayer::FinderOptions& options) { hqplayerFinderOptions_ = options; }
     void setLocalDevices(std::function<LocalDevices()> list) { localDevices_ = std::move(list); }
+    void defaultOutputChanged() { defaultOutputChanged_ = true; }
     BackgroundPace backgroundPace(const std::filesystem::path& storage) const {
         return server::backgroundPace(playbackReads(), storage);
     }
@@ -3401,6 +3402,8 @@ private:
     // lists are read again once the events stop, so a device switched on after the start can be chosen.
     void refreshDevicesAfterChange() {
         using Clock = std::chrono::steady_clock;
+        // Without the wait: the new default already opens, with the old one's level and DSP.
+        if (defaultOutputChanged_.exchange(false)) return refreshDevices();
         const int64_t changed = devicesChangedAt_.load(std::memory_order_acquire);
         if (!changed || Clock::now() - Clock::time_point(Clock::duration(changed)) < kDevicesSettle) return;
         devicesChangedAt_.store(0, std::memory_order_release);
@@ -3455,11 +3458,12 @@ private:
 
     void run() {
         const platform::SystemComponents components;
-        std::unique_ptr<audio::DeviceWatcher> deviceWatcher;
+        std::unique_ptr<audio::DeviceWatcher> deviceWatcher, defaultWatcher;
         try {
             deviceWatcher = audio::watchAudioDevices([this] {
                 devicesChangedAt_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
             });
+            defaultWatcher = audio::watchDefaultRenderDevice([this] { defaultOutputChanged(); });
         } catch (const audio::Error& e) {
             log::warn("device lists will not follow device changes: %s", e.what());
         }
@@ -3753,6 +3757,7 @@ private:
     static constexpr std::chrono::seconds kDevicesSettle{1};
     static constexpr std::chrono::seconds kAskAgainAtPlay{3};
     static constexpr std::chrono::seconds kResumeAsPairWithin{60};
+    std::atomic<bool> defaultOutputChanged_{false};
     std::atomic<int64_t> devicesChangedAt_{0}; // steady_clock ticks of the last device event; 0 when none is pending
     FinderOptions finderOptions_;
     std::function<LocalDevices()> localDevices_;
@@ -3791,6 +3796,9 @@ void LocalServer::setHQPlayerFinderOptions(const hqplayer::FinderOptions& option
 }
 void LocalServer::setLocalDevices(std::function<LocalDevices()> list) {
     impl_->setLocalDevices(std::move(list));
+}
+void LocalServer::defaultOutputChanged() {
+    impl_->defaultOutputChanged();
 }
 BackgroundPace LocalServer::backgroundPace(const std::filesystem::path& storage) const {
     return impl_->backgroundPace(storage);
