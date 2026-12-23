@@ -585,6 +585,9 @@ Details: {0}</value></data>
   <data name="Home_History" xml:space="preserve"><value>History ({0} plays)</value></data>
   <data name="Home_History_One" xml:space="preserve"><value>History ({0} play)</value></data>
   <data name="Home_HistoryTitle" xml:space="preserve"><value>History</value></data>
+  <data name="Home_DatePlayedColumn" xml:space="preserve"><value>Date played</value></data>
+  <data name="Home_ListenedColumn" xml:space="preserve"><value>Listened</value></data>
+  <data name="Home_PlaysColumn" xml:space="preserve"><value>Plays</value></data>
   <data name="Library_MenuResetStatistics" xml:space="preserve"><value>Reset statistics…</value></data>
   <data name="Library_ResetStatisticsTitle" xml:space="preserve"><value>Reset statistics?</value></data>
   <data name="Library_ResetStatisticsText" xml:space="preserve"><value>The plays of {0} tracks are deleted and their counts start from zero. This cannot be undone.</value></data>

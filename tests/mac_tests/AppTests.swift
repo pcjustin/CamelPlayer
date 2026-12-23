@@ -84,6 +84,16 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(shown(""), [])
     }
 
+    func testThePlayedListsColumnsAreNamedAfterWhatTheyShow() {
+        for (language, date, heard, plays) in [("en", "Date played", "Listened", "Plays"), ("zh-Hant", "播放日期", "聆聽時間", "播放次數")] {
+            let words = Words(language: language)
+            func names(_ list: PlayedList, _ byTime: Bool) -> [String] { list.columns(byTime: byTime).suffix(2).map { words($0) } }
+            XCTAssertEqual(names(.history, false), [date, heard])
+            XCTAssertEqual(names(.topTracks, false), [words("Library_SortAlbum"), plays])
+            XCTAssertEqual(names(.topTracks, true), [words("Library_SortAlbum"), heard])
+        }
+    }
+
     func testARowsTimeAndAvatar() {
         XCTAssertEqual(clock(0), "0:00")
         XCTAssertEqual(clock(754_900), "12:34")
