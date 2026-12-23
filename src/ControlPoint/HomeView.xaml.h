@@ -53,6 +53,8 @@ struct HomeView : HomeViewT<HomeView> {
     void OnCoverContextChanged(Microsoft::UI::Xaml::FrameworkElement const& sender,
                                Microsoft::UI::Xaml::DataContextChangedEventArgs const&);
     void loadCover(Microsoft::UI::Xaml::Controls::Image const& image);
+    void OnItemContextRequested(Microsoft::UI::Xaml::UIElement const&,
+                                Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
     void OnArtistContextRequested(Microsoft::UI::Xaml::UIElement const&,
                                   Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
 

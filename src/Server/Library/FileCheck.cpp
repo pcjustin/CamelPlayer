@@ -204,17 +204,31 @@ void FileChecker::run(const std::stop_token& stop) {
 bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool monthly) {
     struct File {
         int64_t id = 0;
-        std::filesystem::path path;
+        std::filesystem::path path, root;
     };
     std::vector<File> files;
+    bool awaited = false;
     {
         auto db = store_.openReader();
-        auto rows = db.prepare(std::string("SELECT f.id,f.path") + kAudioFiles +
+        auto rows = db.prepare(std::string("SELECT f.id,f.path,(SELECT path FROM roots WHERE id=f.root_id)") + kAudioFiles +
                                " AND NOT EXISTS(SELECT 1 FROM file_checks c WHERE c.file_id=f.id AND c.run=?) "
                                "ORDER BY f.root_id,f.folder_id,f.path LIMIT 50");
         rows.bind(1, started);
-        while (rows.step()) files.push_back({rows.integer(0), pathFromUtf8(rows.text(1))});
+        while (rows.step()) files.push_back({rows.integer(0), pathFromUtf8(rows.text(1)), pathFromUtf8(rows.text(2))});
+        if (std::exchange(reachedIn_, started) != started) reached_.clear();
+        auto roots = db.prepare(
+            "SELECT id,online,EXISTS(SELECT 1 FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.root_id=roots.id AND "
+            "f.available=1 AND NOT EXISTS(SELECT 1 FROM file_checks c WHERE c.file_id=f.id AND c.run=?)) FROM roots "
+            "WHERE removed IS NULL");
+        roots.bind(1, started);
+        while (roots.step()) {
+            if (roots.integer(1))
+                reached_.insert(roots.integer(0));
+            else
+                awaited = awaited || (roots.integer(2) && reached_.contains(roots.integer(0)));
+        }
     }
+    if (files.empty() && awaited) return false;
     if (files.empty()) {
         store_
             .write([&](sqlite::Database& db) {
@@ -249,6 +263,9 @@ bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool m
         }
         if (verdict.cancelled) return false;
         std::error_code error;
+        if (verdict.kind && std::filesystem::directory_iterator(file.root, error) == std::filesystem::directory_iterator() &&
+            error)
+            return false;
         if (verdict.kind == FileProblemKind::Unreadable && !std::filesystem::exists(audioFileOf(file.path), error))
             verdict.kind.reset();
         if (verdict.kind) log::warn("file check: %s: %s", utf8Of(file.path).c_str(), verdict.detail.c_str());

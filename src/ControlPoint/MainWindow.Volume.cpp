@@ -122,8 +122,8 @@ void MainWindow::enableDependentFields() {
 }
 
 void MainWindow::showLoudnessProgress() {
-    if (!server_ || SettingsPanel().Visibility() != Visibility::Visible) return;
-    const auto progress = server_->loudnessProgress();
+    if (!loudness_ || SettingsPanel().Visibility() != Visibility::Visible) return;
+    const auto progress = *loudness_;
     std::wstring text;
     if (progress.total > 0) {
         text = ui::format(L"Loudness_Progress", {ui::count(progress.analyzed), ui::count(progress.total)});

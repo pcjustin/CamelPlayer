@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <utility>
+#include <vector>
 
 #include "Engine/EngineAbi.h"
 #include "Engine/decode/IDecoder.h"
@@ -19,8 +21,7 @@ struct OpenedDecoder {
     std::unique_ptr<IDecoder> decoder;
     std::filesystem::path path;
     std::mutex mutex;
-    IDecoder* last = nullptr;
-    std::filesystem::path lastPath;
+    std::vector<std::pair<IDecoder*, std::filesystem::path>> open;
     bool crossfading = false;
 };
 

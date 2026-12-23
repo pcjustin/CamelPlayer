@@ -598,3 +598,24 @@ TEST_F(CueLibraryTest, TracksOfOneFilePlayGaplessAndSeekWithinTheirOwn) {
 }
 
 } // namespace
+
+#if defined(_WIN32)
+TEST_F(CueLibraryTest, AFileOpenedThroughAJunctionPlaysAsItsTracks) {
+    audio();
+    sheet(kSheet);
+    scan();
+    serve();
+    const auto link = dir / "link";
+    ASSERT_EQ(_wsystem((L"cmd /c mklink /J \"" + link.wstring() + L"\" \"" + album.wstring() + L"\" >nul").c_str()), 0);
+    Command open = command(CommandKind::OpenAndPlay);
+    open.source.emplace(utf8Of(link / "one.flac"));
+    const auto s = send(open);
+    EXPECT_FALSE(s.commandError);
+    ASSERT_EQ(s.queue.entries.size(), 3u);
+    EXPECT_EQ(s.queueEntryId, s.queue.entries.front().id);
+    EXPECT_EQ(s.playback.state, PlaybackState::Playing);
+    server.reset();
+    std::error_code error;
+    fs::remove(link, error);
+}
+#endif

@@ -1077,6 +1077,7 @@ void LibraryView::loadArtist() {
 }
 
 void LibraryView::loadHealth() {
+    healthChecking_ = false;
     if (!server_->serves("libraryHealth")) {
         HealthSections().Children().Clear();
         TextBlock older;
@@ -1172,9 +1173,11 @@ void LibraryView::showHealth(const LibraryHealth& health) {
         list.IsItemClickEnabled(true);
         Automation::AutomationProperties::SetName(list, tr(key));
         for (const auto& row : rows) list.Items().Append(row);
-        list.ItemClick([actions = std::move(actions), list](auto&&, ItemClickEventArgs const& e) {
+        list.ItemClick([actions = std::move(actions)](auto&& sender, ItemClickEventArgs const& e) {
             uint32_t index = 0;
-            if (list.Items().IndexOf(e.ClickedItem(), index) && index < actions.size() && actions[index]) actions[index]();
+            if (sender.template as<ListView>().Items().IndexOf(e.ClickedItem(), index) && index < actions.size() &&
+                actions[index])
+                actions[index]();
         });
         sections.Append(list);
     };
@@ -1637,6 +1640,7 @@ void LibraryView::loadFolder() {
 
 void LibraryView::playTracks(const std::vector<LibraryTrackRow>& tracks, size_t index) {
     if (!submit_ || index >= tracks.size()) return;
+    ++plays_;
     Command command;
     command.kind = CommandKind::QueueReplace;
     for (const auto& t : tracks) command.sources.emplace_back(t.path);
@@ -1655,7 +1659,7 @@ void LibraryView::queueTracks(const std::vector<LibraryTrackRow>& tracks, bool p
 
 void LibraryView::queueAlbum(int64_t album, bool playNext) {
     if (!server_ || album <= 0) return;
-    background([this, server = server_, album, playNext] {
+    command([this, server = server_, album, playNext] {
         auto tracks = server->albumDetail(album).tracks;
         return std::function<void()>([this, tracks = std::move(tracks), playNext] { queueTracks(tracks, playNext); });
     });
@@ -1663,9 +1667,11 @@ void LibraryView::queueAlbum(int64_t album, bool playNext) {
 
 void LibraryView::playAlbum(int64_t album) {
     if (!server_ || album <= 0) return;
-    background([this, server = server_, album] {
+    command([this, server = server_, album, play = ++plays_] {
         auto tracks = server->albumDetail(album).tracks;
-        return std::function<void()>([this, tracks = std::move(tracks)] { playTracks(tracks, 0); });
+        return std::function<void()>([this, tracks = std::move(tracks), play] {
+            if (play == plays_) playTracks(tracks, 0);
+        });
     });
 }
 
@@ -1687,10 +1693,11 @@ void LibraryView::queueItem(const ui::BrowseRow& row, bool playNext) {
 
 void LibraryView::queueFolder(int64_t folder, bool playNext, bool playNow) {
     if (!server_ || folder <= 0) return;
-    background([this, server = server_, folder, playNext, playNow] {
+    command([this, server = server_, folder, playNext, playNow, play = playNow ? ++plays_ : plays_] {
         auto tracks = server->folderTracks(folder);
-        return std::function<void()>([this, tracks = std::move(tracks), playNext, playNow]() mutable {
+        return std::function<void()>([this, tracks = std::move(tracks), playNext, playNow, play]() mutable {
             if (!playNow) return queueTracks(tracks, playNext);
+            if (play != plays_) return;
             if (!folderPlaysOn_ || tracks.empty()) return playTracks(tracks, 0);
             // The folder plays at once and the folders after it follow, as for a track chosen in it.
             auto own = std::make_shared<const std::vector<LibraryTrackRow>>(std::move(tracks));
@@ -1765,8 +1772,8 @@ ui::SourceFetch LibraryView::menuSources() const {
 
 void LibraryView::queueSelection(bool playNext) {
     if (!menuItem_ || !menuList_ || !server_) return;
-    background([this, server = server_, rows = selectionRows(menuList_, menuItem_, menuPaged_),
-                folders = current_.mode == Mode::Folders, playNext] {
+    command([this, server = server_, rows = selectionRows(menuList_, menuItem_, menuPaged_),
+             folders = current_.mode == Mode::Folders, playNext] {
         std::vector<LibraryTrackRow> tracks;
         for (const auto& row : rows()) {
             if (folders && row.folder) {
@@ -1784,23 +1791,25 @@ void LibraryView::queueSelection(bool playNext) {
 
 void LibraryView::markSelection(bool favorite) {
     if (!menuItem_ || !menuList_ || !submit_) return;
-    background([this, rows = selectionRows(menuList_, menuItem_, menuPaged_), favorite, paged = menuPaged_] {
-        std::vector<LibraryTrackKey> tracks;
-        for (const auto& row : rows())
-            if (row.file && !row.folder) tracks.push_back({row.file});
-        return std::function<void()>([this, tracks = std::move(tracks), favorite, paged] {
-            if (tracks.empty()) return;
-            submit_(ui::favoriteCommand(tracks, favorite));
-            if (paged) {
-                reloadWhenIdle();
-                return;
-            }
-            for (const auto& value : menuList_.Items()) {
-                auto* item = get_self<BrowseItem>(value.as<CamelPlayer::BrowseItem>());
-                if (std::ranges::find(tracks, LibraryTrackKey{item->row().file}) != tracks.end()) item->setFavorite(favorite);
-            }
+    command(
+        [this, rows = selectionRows(menuList_, menuItem_, menuPaged_), favorite, paged = menuPaged_, generation = generation_] {
+            std::vector<LibraryTrackKey> tracks;
+            for (const auto& row : rows())
+                if (row.file && !row.folder) tracks.push_back({row.file});
+            return std::function<void()>([this, tracks = std::move(tracks), favorite, paged, generation] {
+                if (tracks.empty()) return;
+                submit_(ui::favoriteCommand(tracks, favorite));
+                if (generation != generation_) return;
+                if (paged) {
+                    reloadWhenIdle();
+                    return;
+                }
+                for (const auto& value : menuList_.Items()) {
+                    auto* item = get_self<BrowseItem>(value.as<CamelPlayer::BrowseItem>());
+                    if (std::ranges::find(tracks, LibraryTrackKey{item->row().file}) != tracks.end()) item->setFavorite(favorite);
+                }
+            });
         });
-    });
 }
 
 void LibraryView::resetSelection() {
@@ -1881,14 +1890,15 @@ void LibraryView::markAlbums(bool favorite) {
 void LibraryView::markArtists(bool favorite) {
     if (!menuItem_ || !menuList_ || !submit_) return;
     const auto field = menuTarget_ == Target::Artists ? LibraryGroupField::Artist : current_.field;
-    background([this, rows = selectionRows(menuList_, menuItem_, menuPaged_), field, favorite, paged = menuPaged_] {
+    command([this, rows = selectionRows(menuList_, menuItem_, menuPaged_), field, favorite, paged = menuPaged_,
+             generation = generation_] {
         std::vector<LibraryGroupFilter> artists;
         for (const auto& row : rows())
             if (!row.value.empty()) artists.push_back({row.composer ? LibraryGroupField::Composer : field, row.value});
-        return std::function<void()>([this, artists = std::move(artists), favorite, paged] {
+        return std::function<void()>([this, artists = std::move(artists), favorite, paged, generation] {
             if (artists.empty()) return;
             submit_(ui::artistFavoriteCommand(artists, favorite));
-            if (paged) reloadWhenIdle();
+            if (paged && generation == generation_) reloadWhenIdle();
         });
     });
 }
@@ -1918,7 +1928,7 @@ std::function<std::vector<ui::BrowseRow>()> LibraryView::listRows() const {
 // Replaces the queue with the whole list: its tracks, or the tracks of its albums in album order.
 void LibraryView::playList(bool shuffle) {
     if (!submit_ || !server_) return;
-    background([server = server_, rows = listRows(), albums = current_.favoriteAlbums, shuffle, this] {
+    command([server = server_, rows = listRows(), albums = current_.favoriteAlbums, shuffle, play = ++plays_, this] {
         std::vector<std::string> paths;
         if (albums) {
             std::vector<int64_t> ids;
@@ -1929,8 +1939,8 @@ void LibraryView::playList(bool shuffle) {
                 if (!row.value.empty()) paths.push_back(row.value);
         }
         if (shuffle) std::ranges::shuffle(paths, std::mt19937{std::random_device{}()});
-        return std::function<void()>([this, paths = std::move(paths)] {
-            if (paths.empty()) return;
+        return std::function<void()>([this, paths = std::move(paths), play] {
+            if (paths.empty() || play != plays_) return;
             Command command;
             command.kind = CommandKind::QueueReplace;
             for (const auto& path : paths) command.sources.emplace_back(path);
@@ -2203,12 +2213,11 @@ void LibraryView::OnRowContextRequested(UIElement const& sender, Input::ContextR
     rowScanSeparator_.Visibility(folderRow ? Visibility::Visible : Visibility::Collapsed);
     rowScan_.Visibility(folderRow ? Visibility::Visible : Visibility::Collapsed);
     if (folderRow) {
-        bool scanning = false;
-        try {
-            scanning = server_ && server_->libraryScanProgress().scans > 0;
-        } catch (const std::exception&) {
-        }
-        rowScan_.IsEnabled(!scanning);
+        rowScan_.IsEnabled(true);
+        background([server = server_, scan = rowScan_] {
+            const bool scanning = server->libraryScanProgress().scans > 0;
+            return std::function<void()>([scan, scanning] { scan.IsEnabled(!scanning); });
+        });
     }
     for (const auto& entry : rowMarks_) entry.Visibility(item.IsTrack() ? Visibility::Visible : Visibility::Collapsed);
     const bool named = group && (row.composer || current_.field == LibraryGroupField::Artist);
@@ -2292,7 +2301,8 @@ void LibraryView::OnItemContextRequested(UIElement const& sender, Input::Context
     if (!container || !e.OriginalSource().try_as<Primitives::SelectorItem>()) return;
     const auto root = container.ContentTemplateRoot().try_as<UIElement>();
     if (!root) return;
-    if (sender.as<ItemsControl>().ItemTemplate() == Resources().Lookup(box_value(L"AlbumTemplate")).as<DataTemplate>())
+    if (sender == SearchArtists() ||
+        sender.as<ItemsControl>().ItemTemplate() == Resources().Lookup(box_value(L"AlbumTemplate")).as<DataTemplate>())
         OnCardContextRequested(root, e);
     else
         OnRowContextRequested(root, e);
@@ -2341,7 +2351,9 @@ winrt::fire_and_forget LibraryView::splitSelection() {
         return !typed.empty() && typed != own;
     };
     dialog.IsPrimaryButtonEnabled(usable(name.Text()));
-    name.TextChanged([dialog, name, usable](auto&&, auto&&) { dialog.IsPrimaryButtonEnabled(usable(name.Text())); });
+    name.TextChanged([shown = winrt::make_weak(dialog), usable](auto&& sender, auto&&) {
+        if (const auto open = shown.get()) open.IsPrimaryButtonEnabled(usable(sender.template as<TextBox>().Text()));
+    });
     if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) co_return;
     const auto title = trimmed(camel::toUtf8(std::wstring(name.Text())));
     if (title.empty()) co_return;
@@ -2401,6 +2413,12 @@ winrt::fire_and_forget LibraryView::setSelectionDisc(bool restore) {
     open(current_, false);
 }
 
+void LibraryView::forgetAlbums(const std::vector<int64_t>& gone) {
+    std::erase_if(back_, [&](const View& view) {
+        return view.mode == Mode::AlbumDetail && std::ranges::find(gone, view.album) != gone.end();
+    });
+}
+
 winrt::fire_and_forget LibraryView::undoSplit(int64_t album) {
     auto strong = get_strong();
     if (!server_ || !album) co_return;
@@ -2413,9 +2431,21 @@ winrt::fire_and_forget LibraryView::undoSplit(int64_t album) {
         camel::log::warn("undo split: %s", e.what());
         co_return;
     }
+    bool gone = false;
+    try {
+        gone = server->albumDetail(album).tracks.empty();
+    } catch (const std::exception&) {
+        gone = true;
+    }
     co_await foreground;
     announce(tr(L"Library_UndoSplitDone"));
-    open(current_, false);
+    if (gone) forgetAlbums({album});
+    if (!gone || current_.mode != Mode::AlbumDetail || current_.album != album)
+        open(current_, false);
+    else if (canGoBack())
+        goBack();
+    else
+        show(L"albums", tr(L"Nav_Albums/Content"));
 }
 
 namespace {
@@ -2557,8 +2587,10 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
     Automation::AutomationProperties::SetName(choices, tr(L"Library_MergeChoices"));
     auto ids = std::make_shared<std::vector<int64_t>>();
     auto names = std::make_shared<std::vector<hstring>>();
-    const auto addChoice = [choices, ids, names, server](int64_t id, hstring const& text, hstring const& folder) {
-        if (std::ranges::find(*ids, id) != ids->end()) return Grid{nullptr};
+    const auto addChoice = [shown = winrt::make_weak(choices), ids, names, server](int64_t id, hstring const& text,
+                                                                                   hstring const& folder) {
+        const auto choices = shown.get();
+        if (!choices || std::ranges::find(*ids, id) != ids->end()) return Grid{nullptr};
         ids->push_back(id);
         names->push_back(text);
         auto row = mergeRow(server, id, text, folder);
@@ -2580,8 +2612,10 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
             if (query.size() < 2) return box.ItemsSource(nullptr);
             searchMergeAlbums(box, server, query, album, latest, mine, found, texts.tracks);
         });
-    search.SuggestionChosen([found, addChoice, choices, texts, server](AutoSuggestBox const& box,
-                                                                       AutoSuggestBoxSuggestionChosenEventArgs const& args) {
+    search.SuggestionChosen([found, addChoice, shown = winrt::make_weak(choices), texts,
+                             server](AutoSuggestBox const& box, AutoSuggestBoxSuggestionChosenEventArgs const& args) {
+        const auto choices = shown.get();
+        if (!choices) return;
         const auto chosen = unbox_value_or<hstring>(args.SelectedItem(), L"");
         for (const auto& a : *found)
             if (mergeRowText(a.title, a.artist, 0, texts.tracks) == chosen) {
@@ -2602,7 +2636,12 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
     auto kept = std::make_shared<std::vector<int64_t>>(std::vector<int64_t>{album});
     // Merge waits for an album ticked to merge with (OP-R158).
     dialog.IsPrimaryButtonEnabled(false);
-    choices.SelectionChanged([choices, keep, ids, names, kept, album, title, dialog](auto&&, auto&&) {
+    choices.SelectionChanged([ids, names, kept, album, title, shownKeep = winrt::make_weak(keep),
+                              shown = winrt::make_weak(dialog)](auto&& sender, auto&&) {
+        const auto choices = sender.template as<ListView>();
+        const auto keep = shownKeep.get();
+        const auto dialog = shown.get();
+        if (!keep || !dialog) return;
         const auto was = kept->at(size_t(std::max(0, keep.SelectedIndex())));
         kept->assign({album});
         keep.Items().Clear();
@@ -2635,10 +2674,9 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
     }
     co_await foreground;
     announce(tr(L"Library_MergedDone"));
-    if (current_.mode == Mode::AlbumDetail)
-        showAlbum(main, HeaderTitle().Text(), nullptr, true);
-    else
-        open(current_, false);
+    forgetAlbums(others);
+    if (current_.mode == Mode::AlbumDetail && std::ranges::find(others, current_.album) != others.end()) current_.album = main;
+    open(current_, false);
 }
 
 winrt::fire_and_forget LibraryView::unmergeAlbum(int64_t album) {
@@ -2683,27 +2721,32 @@ void LibraryView::OnQueueFolderClick(Windows::Foundation::IInspectable const&, R
 }
 
 void LibraryView::background(std::function<std::function<void()>()> work) {
+    run(std::move(work), [weak = get_weak(), generation = generation_] {
+        const auto self = weak.get();
+        return self && self->generation_ == generation;
+    });
+}
+
+void LibraryView::command(std::function<std::function<void()>()> work) {
+    run(std::move(work), [weak = get_weak()] { return bool(weak.get()); });
+}
+
+void LibraryView::run(std::function<std::function<void()>()> work, std::function<bool()> current) {
     auto queue = DispatcherQueue();
-    ui::background(
-        queue, std::move(work),
-        [weak = get_weak(), generation = generation_] {
-            const auto self = weak.get();
-            return self && self->generation_ == generation;
-        },
-        [weak = get_weak(), queue](const std::exception_ptr& error) {
-            try {
-                std::rethrow_exception(error);
-            } catch (const camel::server::LibraryRevisionChanged&) {
-                queue.TryEnqueue([weak] {
-                    auto self = weak.get();
-                    if (!self) return;
-                    if (self->collection_) self->collection_->refresh();
-                    if (self->listChanged_) self->listChanged_();
-                });
-            } catch (const std::exception& e) {
-                camel::log::warn("library view: %s", e.what());
-            }
-        });
+    ui::background(queue, std::move(work), std::move(current), [weak = get_weak(), queue](const std::exception_ptr& error) {
+        try {
+            std::rethrow_exception(error);
+        } catch (const camel::server::LibraryRevisionChanged&) {
+            queue.TryEnqueue([weak] {
+                auto self = weak.get();
+                if (!self) return;
+                if (self->collection_) self->collection_->refresh();
+                if (self->listChanged_) self->listChanged_();
+            });
+        } catch (const std::exception& e) {
+            camel::log::warn("library view: %s", e.what());
+        }
+    });
 }
 
 void LibraryView::cancelArtwork() {

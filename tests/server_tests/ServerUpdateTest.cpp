@@ -309,3 +309,70 @@ TEST_F(ServerUpdateTest, AServerThatNeedsAnAdministratorIsNotUpdatedFromAfar) {
     std::lock_guard lock(mutex);
     EXPECT_FALSE(installed);
 }
+
+class ServerUpdateStoppedTest : public ServerUpdateTest {
+protected:
+    std::jthread updating;
+
+    void TearDown() override {
+        github.release();
+        if (updating.joinable()) updating.join();
+        ServerUpdateTest::TearDown();
+    }
+    void startUpdate() {
+        start(dir / "program");
+        fs::create_directories(dir / "program");
+        auto& asking = connect();
+        publish("0.6.1");
+        github.hold("/zip");
+        updating = std::jthread([&asking] {
+            try {
+                asking.updateServer();
+            } catch (const std::exception&) {
+            }
+        });
+        const auto deadline = std::chrono::steady_clock::now() + 10s;
+        const auto asked = [&] {
+            for (const auto& request : github.requests())
+                if (request.starts_with("GET /zip")) return true;
+            return false;
+        };
+        while (!asked() && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(10ms);
+        ASSERT_TRUE(asked());
+    }
+    bool installs() {
+        github.release();
+        std::this_thread::sleep_for(3s);
+        std::lock_guard lock(mutex);
+        return installed.has_value();
+    }
+};
+
+TEST_F(ServerUpdateStoppedTest, StoppingTheServerDoesNotWaitForTheDownload) {
+    startUpdate();
+    std::jthread late([&] {
+        std::this_thread::sleep_for(6s);
+        github.release();
+    });
+    const auto start = std::chrono::steady_clock::now();
+    access->stop();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 3s);
+}
+
+TEST_F(ServerUpdateStoppedTest, TurningControlOffCancelsTheUpdate) {
+    startUpdate();
+    Command off;
+    off.kind = CommandKind::ApplySettings;
+    off.settings = local->snapshot().settings;
+    off.settings->allowControl = false;
+    local->submit(off);
+    local->waitIdle();
+    std::this_thread::sleep_for(500ms);
+    EXPECT_FALSE(installs());
+}
+
+TEST_F(ServerUpdateStoppedTest, AnUpdateADeviceAskedForIsNotInstalledOnceItIsRevoked) {
+    startUpdate();
+    ASSERT_TRUE(access->revokeDevice(access->pairedDevices()[0]["id"].get<std::string>()));
+    EXPECT_FALSE(installs());
+}

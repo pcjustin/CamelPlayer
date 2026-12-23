@@ -1920,3 +1920,33 @@ TEST(ServerCaptureTest, MatchesReferencePcmFor16And24BitFiles) {
 }
 
 } // namespace
+
+TEST_P(ServerTest, ARemovedTrackThatFailsToDecodeIsNamedByItsFile) {
+    const auto whole = testutil::generatedFile({"removed-whole", 44100, 16, 2, 60.0});
+    const auto cut = testutil::tempDir() / "removed-cut.flac";
+    testaudio::writeTruncated(whole, cut, 0.9);
+    Command open = command(CommandKind::QueueReplace);
+    open.sources.emplace_back(utf8Of(cut));
+    auto s = send(open);
+    ASSERT_EQ(s.queue.entries.size(), 1u);
+    Command remove = command(CommandKind::QueueRemove);
+    remove.entryIds = {s.queue.entries.front().id};
+    s = send(remove);
+    ASSERT_TRUE(s.queue.entries.empty());
+    const auto until = std::chrono::steady_clock::now() + 60s;
+    while (api().snapshot().playback.state == PlaybackState::Playing && std::chrono::steady_clock::now() < until) {
+        {
+            std::lock_guard lock(probe.renderMutex);
+            if (probe.source) {
+                std::vector<uint8_t> bytes(size_t(4096) * probe.format.bytesPerFrame());
+                probe.source->render(bytes.data(), 4096);
+            }
+        }
+        std::this_thread::sleep_for(1ms);
+    }
+    api().waitIdle();
+    s = api().snapshot();
+    EXPECT_EQ(s.playback.error, ErrorCode::DecodeFailed);
+    ASSERT_TRUE(s.playback.skipped);
+    EXPECT_EQ(s.playback.skipped->title, "removed-cut.flac");
+}

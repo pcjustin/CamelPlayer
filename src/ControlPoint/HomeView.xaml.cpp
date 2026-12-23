@@ -21,6 +21,7 @@
 #include "PeriodPage.h"
 #include "TrackMarks.h"
 #include "ThemeBrush.h"
+#include "KeyboardMenu.h"
 #include "UiText.h"
 #include "TrimmedText.h"
 #include "Common/util/Log.h"
@@ -635,6 +636,10 @@ void HomeView::OnArtistClick(Windows::Foundation::IInspectable const&, ItemClick
     if (!clicked) return;
     const auto& row = get_self<BrowseItem>(clicked)->row();
     if (!row.value.empty() && handlers_.openArtist) handlers_.openArtist(ui::utf8(row.value));
+}
+
+void HomeView::OnItemContextRequested(UIElement const&, Input::ContextRequestedEventArgs const& e) {
+    if (const auto row = ui::focusedRow(e)) OnArtistContextRequested(row, e);
 }
 
 void HomeView::OnArtistContextRequested(UIElement const& sender, Input::ContextRequestedEventArgs const& e) {

@@ -384,6 +384,7 @@ public:
     const QueueEntry& front() const { return get().front(); }
     const QueueEntry& back() const { return get().back(); }
     bool operator==(const QueueEntries& other) const { return entries_ == other.entries_ || get() == other.get(); }
+    bool sharedWith(const QueueEntries& other) const { return entries_ == other.entries_; }
 
 private:
     std::shared_ptr<const std::vector<QueueEntry>> entries_;

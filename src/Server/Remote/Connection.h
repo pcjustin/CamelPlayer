@@ -43,11 +43,14 @@ public:
 
 private:
     void sendFrame(websocket::Opcode opcode, std::string_view payload);
+    bool stillThere();
     platform::Socket socket_;
     bool client_;
     std::string buffer_;
     std::mutex sending_;
     bool closed_ = false;
+    std::chrono::steady_clock::time_point heard_ = std::chrono::steady_clock::now();
+    std::optional<std::chrono::steady_clock::time_point> asked_;
     std::atomic<bool> shut_{false}; // a read under way sees it within a quarter of a second, whatever the peer does
 };
 

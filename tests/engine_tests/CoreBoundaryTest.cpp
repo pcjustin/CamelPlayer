@@ -622,6 +622,16 @@ TEST(EqText, ReadsAutoEqAndEqualizerApoFilters) {
     EXPECT_TRUE(parseEqualizerApo("nothing to see\n").empty());
 }
 
+TEST(EqText, ACommandNamingBothChannelsAppliesToBoth) {
+    const auto channelsOf = [](const std::string& named) {
+        const auto bands = parseEqualizerApo("Channel: " + named + "\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\n");
+        return bands.empty() ? std::optional<EqChannels>() : bands.front().channels;
+    };
+    for (const auto* both : {"L R", "R L", "1 2", "ALL", "L ALL", "C"}) EXPECT_EQ(channelsOf(both), EqChannels::All) << both;
+    for (const auto* left : {"L", "1", "L C", "C L"}) EXPECT_EQ(channelsOf(left), EqChannels::Left) << left;
+    for (const auto* right : {"R", "2", "R C"}) EXPECT_EQ(channelsOf(right), EqChannels::Right) << right;
+}
+
 // A value written with a plus sign, as many presets write a boost, is read as the number it is, not passed over.
 TEST(EqText, AValueWithAPlusSignIsRead) {
     const auto bands = parseEqualizerApo("Preamp: +1.5 dB\n"

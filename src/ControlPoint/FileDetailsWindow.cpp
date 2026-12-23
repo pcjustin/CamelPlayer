@@ -18,6 +18,7 @@
 #include "AppIcon.h"
 #include "ThemeBrush.h"
 #include "CaptionButtons.h"
+#include "FormatText.h"
 #include "UiText.h"
 
 using namespace winrt;
@@ -90,7 +91,7 @@ hstring localTime(int64_t unixSeconds) {
 }
 
 void addGain(std::vector<std::pair<hstring, hstring>>& rows, hstring const& name, const std::optional<double>& value, bool peak) {
-    if (value) rows.emplace_back(name, peak ? printed(L"%.6f", *value) : printed(L"%+.2f dB", *value));
+    if (value) rows.emplace_back(name, hstring(peak ? ui::peak(*value) : ui::decibels(*value, 2)));
 }
 
 FileDetailsOpener& opener() {

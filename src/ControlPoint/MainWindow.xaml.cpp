@@ -36,6 +36,7 @@
 #include "ThemeBrush.h"
 #include "CaptionButtons.h"
 #include "FilePicker.h"
+#include "FormatText.h"
 #include "UiText.h"
 #include "WindowClose.h"
 #include "WindowPlace.h"
@@ -824,15 +825,8 @@ void MainWindow::refreshFromServer() {
     applySnapshot(snapshot);
     showSleep(snapshot);
     // Another computer's Server answers only while it is connected (docs/Plan.md §17.8).
-    try {
-        showScanProgress();
-        showLoudnessProgress();
-        showDiscordStatus();
-    } catch (const std::exception& e) {
-        if (!std::exchange(refreshFailed_, true)) camel::log::warn("the Server does not answer: %s", e.what());
-        return;
-    }
-    refreshFailed_ = false;
+    if (server_->link() != IServer::Link::Connected) return;
+    refreshProgress();
     // Who is paired and connected, while Settings shows it.
     if (SettingsPanel().Visibility() == Visibility::Visible && ++fileCheckTicks_ >= 8) {
         fileCheckTicks_ = 0;
@@ -844,13 +838,44 @@ void MainWindow::refreshFromServer() {
     }
 }
 
-void MainWindow::showScanProgress() {
-    LibraryScanProgress progress;
+winrt::fire_and_forget MainWindow::refreshProgress() {
+    if (progressReading_) co_return;
+    progressReading_ = true;
+    const auto weak = get_weak();
+    const auto server = server_;
+    const bool settingsShown = SettingsPanel().Visibility() == Visibility::Visible;
+    winrt::apartment_context foreground;
+    co_await winrt::resume_background();
+    std::optional<LibraryScanProgress> scan;
+    std::optional<LoudnessProgress> loudness;
+    std::optional<DiscordStatus> discord;
+    std::string failure;
     try {
-        progress = server_->libraryScanProgress();
+        scan = server->libraryScanProgress();
     } catch (const std::exception&) {
-        return; // no library configured
+        scan.reset();
     }
+    try {
+        if (settingsShown) loudness = server->loudnessProgress();
+        discord = server->discordStatus();
+    } catch (const std::exception& e) {
+        failure = e.what();
+    }
+    co_await foreground;
+    const auto self = weak.get();
+    if (!self) co_return;
+    self->progressReading_ = false;
+    if (scan) self->showScanProgress(*scan);
+    if (loudness) {
+        self->loudness_ = loudness;
+        self->showLoudnessProgress();
+    }
+    if (discord) self->showDiscordStatus(*discord);
+    if (!std::exchange(self->refreshFailed_, !failure.empty()) && !failure.empty())
+        camel::log::warn("the Server does not answer: %s", failure.c_str());
+}
+
+void MainWindow::showScanProgress(const LibraryScanProgress& progress) {
     // A scan already running leaves Scan now unavailable until it ends.
     ScanNowButton().IsEnabled(progress.scans == 0);
     std::wstring text;
@@ -951,11 +976,11 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     showChanges(snapshot);
     // A setting changed on another computer shows on every page open (docs/Plan.md §17.8), once the Server has taken
     // what this window sent; one being edited here is left to its page.
-    if (snapshot.settings != serverSettings_) {
+    if (snapshot.settings != serverSettings_ && snapshot.command.id >= settingsStamp_ && !eqTimer_.IsRunning()) {
         serverSettings_ = snapshot.settings;
-        if (snapshot.settings != settings_ && snapshot.command.id >= settingsStamp_ && !editingOutput_ && !eqTimer_.IsRunning()) {
+        if (snapshot.settings != settings_) {
             settings_ = snapshot.settings;
-            populateSettings();
+            if (!editingOutput_) populateSettings();
         }
     }
     if (snapshot.playback.receivers != receivers_) {
@@ -1205,8 +1230,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         // The track's ReplayGain, the chain's nodes in order, then the volume; raw DSD bypasses them all.
         if (!raw) {
             if (plan.gainDb != 0.0) {
-                swprintf_s(text, L"%+.1f dB", plan.gainDb);
-                add(tr(L"SignalPath_ReplayGain"), text, PathState::Processed);
+                add(tr(L"SignalPath_ReplayGain"), hstring(ui::decibels(plan.gainDb, 1)), PathState::Processed);
             }
             for (const auto node : plan.dsp)
                 add(tr(node == DspNode::Eq          ? L"SignalPath_Eq"
@@ -1888,7 +1912,7 @@ void MainWindow::OnWindowKeyDown(Windows::Foundation::IInspectable const&, Input
     if (const auto control = focused.try_as<Control>();
         key == VirtualKey::Space && control && control.FocusState() != FocusState::Pointer &&
         (focused.try_as<Primitives::ButtonBase>() || focused.try_as<ToggleSwitch>() || focused.try_as<ComboBox>() ||
-         focused.try_as<Primitives::SelectorItem>()))
+         focused.try_as<Primitives::SelectorItem>() || focused.try_as<NavigationViewItem>()))
         return;
     const bool control = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
     if (GetKeyState(VK_MENU) < 0 || GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) return;
@@ -2686,11 +2710,19 @@ void MainWindow::changeLanguage() {
 winrt::fire_and_forget MainWindow::replaceOnceIdle(std::shared_ptr<camel::server::IServer> server) {
     const auto weak = get_weak();
     winrt::apartment_context foreground;
-    co_await winrt::resume_background();
-    server->waitIdle();
-    co_await foreground;
+    for (bool idle = false, told = false; !idle;) {
+        co_await winrt::resume_background();
+        try {
+            server->waitIdle();
+            idle = true;
+        } catch (const std::exception& e) {
+            if (!std::exchange(told, true)) camel::log::warn("the window waits for the Server: %s", e.what());
+        }
+        if (!idle) co_await winrt::resume_after(std::chrono::seconds(1));
+        co_await foreground;
+        if (const auto self = weak.get(); !self || self->exiting_) co_return;
+    }
     const auto self = weak.get();
-    if (!self) co_return;
     self->replaced_ = true;
     self->exiting_ = true;
     self->tray_.reset();
@@ -2773,8 +2805,7 @@ void MainWindow::OnDiscordToggled(Windows::Foundation::IInspectable const&, Rout
 }
 
 // Whether Discord is reached and how far the cover tunnel is, so a missing activity can be explained.
-void MainWindow::showDiscordStatus() {
-    const auto status = server_->discordStatus();
+void MainWindow::showDiscordStatus(const DiscordStatus& status) {
     std::wstring text;
     if (status.connection == DiscordConnection::Connected)
         text = std::wstring(tr(L"Discord_Connected"));

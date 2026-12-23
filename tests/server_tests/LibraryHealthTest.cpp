@@ -12,7 +12,9 @@
 #include <taglib/flacfile.h>
 #include <taglib/tpropertymap.h>
 
+#include "Common/util/AsciiCase.h"
 #include "Server/Api/ApiTypesJson.h"
+#include "Common/platform/Paths.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
 #include "TestUtil.h"
@@ -163,4 +165,31 @@ TEST_F(LibraryHealthTest, NumbersCarriedOnAcrossDiscsAreNoGap) {
     EXPECT_EQ(of("Box"), health.numbering.end()) << "disc 2 goes on from disc 1's 2";
     ASSERT_NE(of("Set"), health.numbering.end());
     EXPECT_EQ(of("Set")->missing, (std::vector<LibraryNumberGap>{{2, 3}})) << "disc 2 goes on from 2 but skips 3";
+}
+
+TEST_F(LibraryHealthTest, ACoverInADiscFolderIsTheAlbumsCover) {
+    const auto image = [&](const char* path) {
+        std::ofstream(dir / "music" / path, std::ios::binary) << std::string("\xFF\xD8\xFF\xE0", 4);
+    };
+    for (const char* album : {"box", "set"})
+        for (const char* disc : {"CD1", "CD2"}) {
+            add((std::string("music/") + album + "/" + disc + "/1.flac").c_str(), album, "Ann", "1", disc);
+            image((std::string(album) + "/" + disc + "/cover.jpg").c_str());
+        }
+    image("set/cover.jpg");
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
+    const auto health = libraryHealth(store);
+    ASSERT_EQ(health.noCoverCount, 1);
+    EXPECT_EQ(health.noCover[0].album.title, "Gaps");
+    auto covers = store.openReader().prepare(
+        "SELECT f.path FROM albums a JOIN covers c ON c.id=a.cover_id JOIN files f ON f.id=c.file_id WHERE c.source='folder' AND "
+        "a.title IN('box','set')");
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_TRUE(covers.step());
+        const auto file = fs::path(camel::pathFromUtf8(covers.text(0)));
+        EXPECT_TRUE(camel::sameTextIgnoringAsciiCase(file.parent_path().filename().string(), "cd1")) << file;
+    }
+    EXPECT_FALSE(covers.step());
 }

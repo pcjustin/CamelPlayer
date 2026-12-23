@@ -203,12 +203,15 @@ struct Body {
     bool lengthKnown = false;
     std::vector<uint8_t> retained;
     uint64_t retainedFrom = 0; // offset of retained[0]
+    uint64_t silence = 0;
+    std::string tail;
     uint64_t framesWritten = 0;
     bool complete = false;
     bool rendered = false; // the source has rendered all of its track, which a told length can end before
     std::vector<uint8_t> dsfLeft, dsfRight;
 
-    uint64_t produced() const { return retainedFrom + retained.size(); }
+    uint64_t soundEnd() const { return retainedFrom + retained.size(); }
+    uint64_t produced() const { return soundEnd() + silence + tail.size(); }
 };
 
 class NetworkOutput final : public audio::IOutput {
@@ -878,13 +881,20 @@ private:
             if (!body) return;
             if (offset < body->produced()) {
                 if (offset < body->retainedFrom) return;
-                const auto begin = size_t(offset - body->retainedFrom);
-                const auto size = std::min<size_t>({body->retained.size() - begin, size_t{256} * 1024, size_t(to - offset)});
-                chunk.assign(body->retained.begin() + std::ptrdiff_t(begin),
-                             body->retained.begin() + std::ptrdiff_t(begin + size));
+                const uint64_t most = std::min<uint64_t>(uint64_t{256} * 1024, to - offset);
+                if (const uint64_t silent = body->soundEnd(), after = silent + body->silence; offset >= after) {
+                    const auto begin = body->tail.begin() + std::ptrdiff_t(offset - after);
+                    chunk.assign(begin, begin + std::ptrdiff_t(std::min<uint64_t>(body->produced() - offset, most)));
+                } else if (offset >= silent) {
+                    chunk.assign(size_t(std::min(after - offset, most)),
+                                 format_.type == SampleType::Dsd8 ? kDsfSilence : uint8_t(0));
+                } else {
+                    const auto begin = body->retained.begin() + std::ptrdiff_t(offset - body->retainedFrom);
+                    chunk.assign(begin, begin + std::ptrdiff_t(std::min(silent - offset, most)));
+                }
                 lock.unlock();
                 if (!sendAll(client, reinterpret_cast<const char*>(chunk.data()), chunk.size())) return;
-                offset += size;
+                offset += chunk.size();
                 continue;
             }
             if (body->complete) return; // an unknown length ended here
@@ -1016,21 +1026,20 @@ private:
         if (body.lengthKnown && format_.type == SampleType::Dsd8 && body.framesWritten < body.totalFrames) {
             log::info("network player: %s ended %llu frames short of its length", utf8Of(body.track.file).c_str(),
                       static_cast<unsigned long long>(body.totalFrames - body.framesWritten));
-            for (uint64_t frame = body.framesWritten; frame < body.totalFrames; ++frame) {
-                body.dsfLeft.push_back(kDsfSilence);
-                body.dsfRight.push_back(kDsfSilence);
-                if (body.dsfLeft.size() == kDsfBlock) flushDsf(body);
+            if (!body.dsfLeft.empty()) {
+                body.dsfLeft.resize(kDsfBlock, kDsfSilence);
+                body.dsfRight.resize(kDsfBlock, kDsfSilence);
             }
         }
         flushDsf(body);
-        if (body.metadataAt && body.produced() == body.metadataAt) {
-            const std::string metadata = dsfMetadata();
-            body.retained.insert(body.retained.end(), metadata.begin(), metadata.end());
+        if (body.metadataAt) {
+            body.silence = body.metadataAt - std::min(body.metadataAt, body.produced());
+            body.tail = dsfMetadata();
         }
         if (body.lengthKnown && body.produced() < body.totalBytes) {
             log::info("network player: %s ended %llu bytes short of its length", utf8Of(body.track.file).c_str(),
                       static_cast<unsigned long long>(body.totalBytes - body.produced()));
-            body.retained.resize(body.retained.size() + size_t(body.totalBytes - body.produced()));
+            body.silence = body.totalBytes - body.produced();
         }
         if (!body.lengthKnown) body.totalBytes = body.produced();
         body.complete = true;

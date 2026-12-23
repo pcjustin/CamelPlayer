@@ -71,6 +71,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnQueueRemoveEntryClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnQueueKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
     void OnQueuePreviewKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
+    void OnItemContextRequested(Microsoft::UI::Xaml::UIElement const&,
+                                Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
     void OnQueueContextRequested(Microsoft::UI::Xaml::UIElement const&,
                                  Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
     void OnQueueDragItemsCompleted(Microsoft::UI::Xaml::Controls::ListViewBase const&,
@@ -257,7 +259,7 @@ private:
     void showSignalPath(std::vector<PathStep> steps, size_t group = 0);
     void repaintTheme();
     void showLoudnessProgress();
-    void showDiscordStatus();
+    void showDiscordStatus(const camel::server::DiscordStatus& status);
     void showDspOrder();
     void showDspSummary();
     winrt::fire_and_forget loadConvolution();
@@ -363,11 +365,16 @@ private:
     camel::server::SettingsDto serverSettings_;  // the Server's, as the last snapshot had them
     std::shared_ptr<camel::server::RemoteAccess> access_;
     uint64_t computersRefresh_ = 0;
+    hstring serverName_;
     int computersTicks_ = 0;     // refresh ticks since the paired devices were last read
     bool refreshFailed_ = false; // the Server did not answer the last refresh, which the log said once
+    bool guideOpen_ = false;
     Microsoft::UI::Xaml::Controls::ListView guideFolders_{nullptr};
     // Shows the running library scan in Settings; reads counters, not the database.
-    void showScanProgress();
+    void showScanProgress(const camel::server::LibraryScanProgress& progress);
+    winrt::fire_and_forget refreshProgress();
+    bool progressReading_ = false;
+    std::optional<camel::server::LoudnessProgress> loudness_;
 
     camel::server::CancellationToken artworkToken_;
     std::string artworkPath_;
@@ -655,6 +662,7 @@ private:
     winrt::fire_and_forget showUpdateResult();
     std::optional<camel::server::update::Release> release_;
     camel::server::update::Prepared updateFiles_;
+    bool tempCleaned_ = false;
     camel::server::CancellationToken updateToken_;
     Microsoft::UI::Dispatching::DispatcherQueueTimer updateTimer_{nullptr};
     // The installation check: at each start (a full one for a version not verified yet) and from Settings › About.

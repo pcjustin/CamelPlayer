@@ -1070,6 +1070,7 @@ void hideDuplicates(LibraryStore& store, int64_t keep, const std::vector<int64_t
             auto path = db.prepare("SELECT f.path FROM tracks t JOIN files f ON f.id=t.file_id WHERE t.id=?");
             if (!path.bind(1, keep).step()) throw std::invalid_argument("unknown track to keep");
             const auto kept = path.text(0);
+            db.prepare("DELETE FROM hidden_duplicates WHERE path=?").bind(1, kept).run();
             auto add = db.prepare("INSERT OR REPLACE INTO hidden_duplicates(path,kept) VALUES(?,?)");
             for (const auto track : hide) {
                 if (track == keep) continue;

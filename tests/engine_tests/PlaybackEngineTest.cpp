@@ -33,7 +33,8 @@ struct OutputProbe {
     std::optional<ErrorCode> openError, startError, pauseError;
     bool unexpectedStartError = false;
     std::atomic<bool> statusFails = false;
-    std::optional<uint32_t> onlyRate;    // the one rate the device takes, when set
+    std::optional<uint32_t> onlyRate;
+    std::atomic<uint32_t> bufferFrames{256};
     std::atomic<uint64_t> heldFrames{0}; // rendered frames not played yet, as a network player holds them
 };
 
@@ -65,7 +66,7 @@ public:
     }
     OutputStatus status() const override {
         if (probe_.statusFails) throw std::runtime_error("injected status failure");
-        OutputStatus status{"Manual test output", 256, "No hardware"};
+        OutputStatus status{"Manual test output", probe_.bufferFrames, "No hardware"};
         status.heldFrames = probe_.heldFrames;
         return status;
     }
@@ -743,6 +744,66 @@ TEST_F(EngineStateTest, DriverRestartPreservesPositionAndState) {
     EXPECT_EQ(engine->snapshot().state, PlayState::Paused);
     EXPECT_EQ(engine->snapshot().position, 29u);
     EXPECT_EQ(probe.creations, 2);
+}
+
+TEST_F(EngineStateTest, ADeviceLostDuringASeekPausesWithItsError) {
+    open();
+    ASSERT_EQ(pull(100), 100u);
+    const auto original = decoderOpener();
+    const ScopeExit restore([&] { setDecoderOpenerForTest(original); });
+    std::atomic<bool> failed = false;
+    setDecoderOpenerForTest([&](const std::filesystem::path& file, AudioFormat format) {
+        if (!failed.exchange(true)) output->fail(ErrorCode::DeviceLost);
+        return original(file, format);
+    });
+    engine->seek(48000);
+    engine->waitIdle();
+    engine->waitIdle();
+    EXPECT_TRUE(failed);
+    EXPECT_EQ(engine->snapshot().state, PlayState::Paused);
+    EXPECT_EQ(engine->snapshot().error, ErrorCode::DeviceLost);
+}
+
+TEST_F(EngineStateTest, ADriverResetDuringASeekOpensTheDeviceAgain) {
+    open();
+    ASSERT_EQ(pull(100), 100u);
+    const auto original = decoderOpener();
+    const ScopeExit restore([&] { setDecoderOpenerForTest(original); });
+    std::atomic<bool> restarted = false;
+    setDecoderOpenerForTest([&](const std::filesystem::path& file, AudioFormat format) {
+        if (!restarted.exchange(true)) output->restart();
+        return original(file, format);
+    });
+    engine->seek(48000);
+    engine->waitIdle();
+    engine->waitIdle();
+    EXPECT_TRUE(restarted);
+    EXPECT_EQ(probe.creations, 2);
+    EXPECT_EQ(engine->snapshot().state, PlayState::Playing);
+}
+
+TEST_F(EngineStateTest, TheEndOfATrackWaitsForTheDevicesBuffer) {
+    keepDeviceWhenPaused();
+    probe.bufferFrames = 96000;
+    open();
+    ASSERT_EQ(pull(192000), 192000u);
+    const auto ends = engine->snapshot().trackEnds;
+    {
+        std::lock_guard lock(probe.renderMutex);
+        std::vector<uint8_t> buffer(size_t(256) * probe.format.bytesPerFrame());
+        EXPECT_EQ(probe.source->render(buffer.data(), 256), 0u);
+    }
+    std::this_thread::sleep_for(200ms);
+    EXPECT_EQ(probe.closes, 0);
+    EXPECT_EQ(engine->snapshot().state, PlayState::Playing);
+    EXPECT_FALSE(engine->queueNext(testutil::testFile("24-96k")));
+    engine->pause();
+    std::this_thread::sleep_for(1200ms);
+    EXPECT_EQ(engine->snapshot().trackEnds, ends);
+    EXPECT_EQ(engine->snapshot().state, PlayState::Paused);
+    engine->play();
+    EXPECT_TRUE(engine->waitForState(PlayState::Stopped, 3s));
+    EXPECT_EQ(engine->snapshot().trackEnds, ends + 1);
 }
 
 TEST_F(EngineStateTest, QueuedOldSessionErrorDoesNotAffectNewSession) {

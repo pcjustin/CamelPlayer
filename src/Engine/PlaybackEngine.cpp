@@ -337,7 +337,11 @@ public:
         if (n && !firstAudio_.load(std::memory_order_relaxed)) firstAudio_.store(measure::now(), std::memory_order_release);
         if (n < frames) {
             if (drained) {
-                if (!ended_.exchange(true)) qCv_.notify_all();
+                if (!ended_.load()) {
+                    endedAt_.store(measure::now(), std::memory_order_relaxed);
+                    ended_ = true;
+                    qCv_.notify_all();
+                }
             } else if (playing_.load(std::memory_order_relaxed) && !leadDone_.load(std::memory_order_acquire) &&
                        !pulled_.load(std::memory_order_relaxed)) {
                 underruns_.fetch_add(1, std::memory_order_relaxed);
@@ -466,6 +470,7 @@ public:
                 if (!openDeferredOutput()) return;
                 startRust();
                 if (!std::exchange(runsPaused_, false)) output_->start();
+                if (ended_) endedAt_ += measure::now() - std::max(pausedAt_.time_since_epoch().count(), endedAt_.load());
                 {
                     std::lock_guard lock(snapMutex_);
                     if (snap_.error == ErrorCode::CannotKeepUp) {
@@ -647,6 +652,7 @@ public:
     }
 
     bool queueNext(const std::filesystem::path& file, double gainDb, uint32_t fadeMs) {
+        if (ended_) return false;
         if (!active_ || rust_->transitions().nextQueued || !output_->gapless() || streamsSlowSource()) return false;
         const auto next = prepareNext(file, gainDb);
         if (!next || !rust_->queueNext(file, gainDb, {fadeMs, next->convert})) return false;
@@ -861,7 +867,7 @@ private:
             transitionPending_ = false;
             onTransition();
         }
-        if (active_ && ended_.load() && !transitionPending_.load() && heldFrames() == 0) onEnded();
+        if (active_ && endHeard() && !transitionPending_.load() && heldFrames() == 0) onEnded();
         if (active_) {
             logFirstAudio();
             logUnderruns();
@@ -1010,10 +1016,28 @@ private:
 
     uint64_t heldFrames() const { return output_ ? output_->status().heldFrames : 0; }
 
+    uint32_t buffersHeld() const {
+        const bool alternates = settings_.backend == Backend::Asio || (settings_.backend == Backend::Wasapi &&
+                                                                       !settings_.wasapi.shared && settings_.wasapi.eventDriven);
+        return alternates ? 2 : 1;
+    }
+
+    bool endHeard() const {
+        if (!ended_.load()) return false;
+        if (isStreamed(settings_.backend) || !fmt_.sampleRate) return true;
+        {
+            std::lock_guard lock(decodeErrMutex_);
+            if (decodeError_) return true;
+        }
+        if (state_ != PlayState::Playing) return false;
+        const std::chrono::duration<double> left(double(buffersHeld()) * snap_.outputStatus.bufferFrames / fmt_.sampleRate);
+        return measure::now() - endedAt_.load() >= std::chrono::duration_cast<std::chrono::steady_clock::duration>(left).count();
+    }
+
     // The end of a track and a change of track wait for what a network player still holds.
     bool eventDue() const {
         const uint64_t held = held_.load(std::memory_order_relaxed);
-        return (ended_.load() && !held) || (transitionPending_.load() && held <= consumed_.load(std::memory_order_relaxed));
+        return (endHeard() && !held) || (transitionPending_.load() && held <= consumed_.load(std::memory_order_relaxed));
     }
 
     // A queued track reaches the device long before it is heard on a network player.
@@ -1333,7 +1357,6 @@ private:
                 if (engine->switching_) engine->closeOutput();
             }
         } releaseKept{this};
-        const uint64_t session = ++session_;
         openedAt_ = measure::now();
         firstAudio_ = 0;
         firstAudioLogged_ = false;
@@ -1502,18 +1525,18 @@ private:
 
         // A kept device would play silence until the buffer is ready; it opens again when playback starts.
         if (buffering_ && switching_) closeOutput();
-        // The handlers report to the session the device plays for, which a kept device changes while it runs.
+        // The handlers report for the stream they were set for, which outlives a session on a kept device.
         const bool kept = switching_;
-        outputSession_ = session;
         if (!kept) {
-            output_->setErrorHandler([this](const Error& e) {
-                post([this, owner = outputSession_.load(), e] {
-                    if (owner == session_ && active_) onOutputError(e);
+            const uint64_t stream = ++outputStream_;
+            output_->setErrorHandler([this, stream](const Error& e) {
+                post([this, stream, e] {
+                    if (hearsFrom(stream)) onOutputError(e);
                 });
             });
-            output_->setRestartHandler([this] {
-                post([this, owner = outputSession_.load()] {
-                    if (owner == session_ && active_) onRestart();
+            output_->setRestartHandler([this, stream] {
+                post([this, stream] {
+                    if (hearsFrom(stream)) onRestart();
                 });
             });
         }
@@ -1654,7 +1677,10 @@ private:
         if (dspThread_.joinable()) dspThread_.join();
     }
 
+    bool hearsFrom(uint64_t stream) const { return stream == outputStream_ && active_ && outputOpen_; }
+
     void closeOutput() {
+        ++outputStream_;
         if (output_) {
             try {
                 output_->close();
@@ -1909,16 +1935,15 @@ private:
     bool resumeOnDefault_ = false;           // the followed default was lost while playing
     bool waitingForSource_ = false;
     std::unique_ptr<OutputBridge> output_;
-    bool outputOpen_ = false;                // output_ holds an open stream
-    std::atomic<uint64_t> outputSession_{0}; // the session the open stream plays for
-    std::atomic<bool> switching_{false};     // the open stream plays silence while another session is prepared
-    std::atomic<int> rendering_{0};          // device requests inside render()
+    bool outputOpen_ = false; // output_ holds an open stream
+    uint64_t outputStream_ = 0;
+    std::atomic<bool> switching_{false}; // the open stream plays silence while another session is prepared
+    std::atomic<int> rendering_{0};      // device requests inside render()
     std::unique_ptr<RustSession> rust_;
     std::filesystem::path file_;
     std::optional<AudioFormat> format_;
     PlayState state_ = PlayState::Stopped;
     uint64_t position_ = 0;
-    uint64_t session_ = 0;
     int64_t openedAt_ = 0;
     std::atomic<int64_t> firstAudio_{0};
     std::array<int64_t, 7> stages_{};
@@ -1965,6 +1990,7 @@ private:
     _Guarded_by_(streamMutex_) std::deque<StreamTrack> nextStream_; // queued, in order
     _Guarded_by_(streamMutex_) uint64_t streamSequence_ = 0;
     std::atomic<int64_t> fullAt_{0}; // steady_clock ticks when the decoder last found its ring full
+    std::atomic<int64_t> endedAt_{0};
     std::atomic<bool> decodeDone_{false}, ended_{false}, stopDecode_{false}, playing_{false}, transitionPending_{false};
     std::atomic<bool> rawDsd_{false};                   // the open stream is DoP or native DSD
     std::atomic<uint64_t> leadSilence_{0};              // frames of format-change silence still to play
@@ -2004,7 +2030,7 @@ private:
     std::atomic<bool> buffering_{false}; // paused until enough is buffered ahead
     std::atomic<uint32_t> bufferingShown_{0};
     std::thread decodeThread_, dspThread_;
-    std::mutex decodeErrMutex_;
+    mutable std::mutex decodeErrMutex_;
     _Guarded_by_(decodeErrMutex_) std::optional<Error> decodeError_;
 
     std::thread thread_;

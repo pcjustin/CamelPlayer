@@ -49,7 +49,7 @@ private:
 };
 
 // Changes whenever LibraryNameSplitter splits differently, so that libraries derive their names again.
-constexpr std::string_view kLibraryNameRules = "3";
+constexpr std::string_view kLibraryNameRules = "4";
 
 // A splitter that knows every artist and composer tag and album artist in the library.
 LibraryNameSplitter loadLibraryNames(sqlite::Database& db);

@@ -412,8 +412,7 @@ struct RemoteServer::Impl {
             return;
         }
         if (j.contains("event")) {
-            decoder.decode(j.at("snapshot"));
-            auto snapshot = snapshotFromJson(j["snapshot"]);
+            auto snapshot = decoder.decodeSnapshot(std::move(j.at("snapshot")));
             const auto kind = j["event"] == "commandCompleted" ? EventKind::CommandCompleted : EventKind::StateChanged;
             {
                 std::lock_guard lock(mutex);

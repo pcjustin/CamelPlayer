@@ -63,7 +63,7 @@ void download(const std::string& url, const std::filesystem::path& file, const P
               const CancellationToken& token);
 
 // The newer release, or nothing when the repository has none (404) or only older ones. Throws on failures.
-std::optional<Release> check(std::string_view current);
+std::optional<Release> check(std::string_view current, const CancellationToken& token = {});
 
 // The /releases/tags/v<version> response when it is that stable release with both assets; same rules as newerRelease.
 std::optional<Release> exactRelease(const std::string& json, std::string_view version, bool allowHttp = false);

@@ -111,7 +111,7 @@ int64_t deleteGoneFiles(sqlite::Database& db) {
 }
 
 // The album grouping rules' version; a root grouped by an earlier one is grouped again by its next complete scan.
-constexpr int64_t kAlbumGrouping = 3;
+constexpr int64_t kAlbumGrouping = 4;
 
 Path withoutTrailingSeparators(Path path) {
     while (path != path.root_path() && path.filename().empty()) path = path.parent_path();
@@ -501,6 +501,30 @@ struct Listing {
 
 // Without `fileFolders` every album of the root is rebuilt; with them, only the albums of those folders, so a long
 // first scan fills the album wall batch by batch.
+void addMergedFolders(sqlite::Database& db, int64_t root, std::set<int64_t>& folders) {
+    const auto placeOf = [](const std::string& identity) { return identity.substr(0, identity.find('\n')); };
+    std::vector<std::pair<std::string, std::string>> merged;
+    auto merges = db.prepare("SELECT member,main FROM album_merges");
+    while (merges.step()) merged.emplace_back(placeOf(merges.text(0)), placeOf(merges.text(1)));
+    if (merged.empty()) return;
+    std::map<std::string, int64_t> folderAt;
+    std::set<std::string> touched;
+    auto rows = db.prepare("SELECT id,path FROM folders WHERE root_id=?");
+    rows.bind(1, root);
+    while (rows.step()) {
+        const auto place = key(pathFromUtf8(rows.text(1)));
+        folderAt.emplace(place, rows.integer(0));
+        if (folders.contains(rows.integer(0))) touched.insert(place);
+    }
+    for (size_t before = 0; before != touched.size();) {
+        before = touched.size();
+        for (const auto& [member, main] : merged)
+            if (touched.contains(member) || touched.contains(main)) touched.insert({member, main});
+    }
+    for (const auto& place : touched)
+        if (const auto found = folderAt.find(place); found != folderAt.end()) folders.insert(found->second);
+}
+
 void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::set<int64_t>>& fileFolders = std::nullopt) {
     std::set<int64_t> albumFolders;
     std::string scope;
@@ -513,12 +537,14 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             albumFolders.insert(disc ? folder.integer(0) : id);
         }
         if (albumFolders.empty()) return;
+        addMergedFolders(db, root, albumFolders);
         std::string list;
         for (const auto id : albumFolders) list += (list.empty() ? "" : ",") + std::to_string(id);
         scope = " AND (f.folder_id IN (" + list + ") OR d.parent_id IN (" + list + "))";
     }
     struct Album {
         int64_t folder = 0;
+        int64_t firstFolder = 0, firstDisc = 0;
         int64_t coverTrackFile = 0; // the file of its first track that holds a picture
         std::string title, artist;
         int64_t discs = 0;
@@ -540,7 +566,8 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
     };
     std::map<std::string, Album> albums;
     struct GroupedTrack {
-        int64_t track = 0, folder = 0, year = 0, discs = 0, coverFile = 0, discSet = 0; // discSet: by hand, or 0
+        int64_t track = 0, folder = 0, year = 0, discs = 0, coverFile = 0, discSet = 0, ownFolder = 0,
+                disc = 0; // discSet: by hand, or 0
         std::u16string title;
         std::string albumArtist, artist, place; // place: the album's folder, lowercased
     };
@@ -568,6 +595,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             if (parent.bind(1, parentFolder).step()) folderPath = pathFromUtf8(parent.text(0));
         }
         auto title = platform::utf16FromUtf8(albumTitleWithoutDiscSuffix(rows.text(1)));
+        int64_t disc = std::max<int64_t>(rows.integer(10), 1);
         if (!rows.integer(10)) {
             const auto discNumber = [](std::u16string_view value) {
                 const auto folded = platform::lowercased(std::u16string(value));
@@ -595,6 +623,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
                 title != originalTitle ? discNumber(std::u16string_view(originalTitle).substr(title.size())) : 0;
             const int inferred = suffixNumber ? suffixNumber : discNumber(pathFromUtf8(rows.text(7)).filename().u16string());
             if (inferred) {
+                disc = inferred;
                 setDisc.reset();
                 setDisc.bind(1, int64_t(inferred)).bind(2, track).run();
             }
@@ -605,6 +634,8 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         read.discSet = rows.isNull(13) ? 0 : rows.integer(13);
         read.track = track;
         read.folder = folder;
+        read.ownFolder = discFolder;
+        read.disc = disc;
         read.title = std::move(title);
         read.albumArtist = rows.text(2);
         read.artist = rows.text(3);
@@ -638,6 +669,10 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         album.title = platform::utf8FromUtf16(t.title);
         if (t.year) ++album.years[t.year];
         album.discs = std::max({album.discs, t.discs, t.discSet});
+        if (!album.firstFolder || t.disc < album.firstDisc) {
+            album.firstFolder = t.ownFolder;
+            album.firstDisc = t.disc;
+        }
         if (!album.coverTrackFile) album.coverTrackFile = t.coverFile;
         if (!explicitArtist.empty())
             album.artist = explicitArtist;
@@ -647,14 +682,18 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
     }
     // Albums merged by hand join the album they were merged into (OP-R137), one this rebuild makes or one an earlier
     // rebuild of another folder made; their discs follow that album's own, in the order they were merged.
+    std::vector<std::pair<std::string, std::string>> into;
     {
         auto merges = db.prepare("SELECT member,main FROM album_merges ORDER BY main,position");
-        std::vector<std::pair<std::string, std::string>> into;
         while (merges.step()) into.emplace_back(merges.text(0), merges.text(1));
         merges.reset();
         std::map<std::string, std::string> byIdentity; // an album's identity: its key here
         for (const auto& [key, album] : albums) byIdentity.emplace(album.identity, key);
         auto elsewhere = db.prepare("SELECT id,max(coalesce(disc_count,1),1) FROM albums WHERE identity=?");
+        auto ownDiscs = db.prepare("SELECT max(max(coalesce(t.disc_number,0),coalesce(t.disc_total,0),coalesce(t.disc_set,0))) "
+                                   "FROM tracks t JOIN files f ON f.id=t.file_id "
+                                   "WHERE t.album_id=? AND coalesce(t.disc_shift,0)=0 AND f.available=1");
+        auto joinedShift = db.prepare("SELECT disc_shift FROM tracks WHERE id=? AND album_id=? AND disc_shift>0");
         auto join = db.prepare("UPDATE tracks SET album_id=?1,disc_shift=?2 WHERE id=?3");
         auto grow = db.prepare("UPDATE albums SET disc_count=?1 WHERE id=?2");
         for (const auto& [member, main] : into) {
@@ -675,14 +714,31 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             } else {
                 elsewhere.reset();
                 if (!elsewhere.bind(1, main).step()) continue; // the album it was merged into is gone: it stays itself
-                const int64_t id = elsewhere.integer(0), shift = elsewhere.integer(1);
+                const int64_t id = elsewhere.integer(0), counted = elsewhere.integer(1);
                 elsewhere.reset();
+                const auto ownShift = [&](int64_t track) {
+                    const auto own = from.shifts.find(track);
+                    return own == from.shifts.end() ? int64_t(0) : own->second;
+                };
+                int64_t joined = 0;
+                for (const auto track : from.tracks) {
+                    joinedShift.reset();
+                    if (!joinedShift.bind(1, track).bind(2, id).step()) continue;
+                    const int64_t kept = joinedShift.integer(0) - ownShift(track);
+                    joined = joined ? std::min(joined, kept) : kept;
+                }
+                joinedShift.reset();
+                ownDiscs.reset();
+                ownDiscs.bind(1, id).step();
+                const bool keeps = joined >= std::max<int64_t>(ownDiscs.integer(0), 1);
+                ownDiscs.reset();
+                const int64_t shift = keeps ? joined : counted;
                 for (const auto track : from.tracks) {
                     join.reset();
-                    join.bind(1, id).bind(2, shift).bind(3, track).run();
+                    join.bind(1, id).bind(2, shift + ownShift(track)).bind(3, track).run();
                 }
                 grow.reset();
-                grow.bind(1, shift + discs).bind(2, id).run();
+                grow.bind(1, std::max(counted, shift + discs)).bind(2, id).run();
             }
             byIdentity.erase(found);
             albums.erase(key);
@@ -694,6 +750,10 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         "title=excluded.title,album_artist=excluded.album_artist,year=excluded.year,disc_count=excluded.disc_count,"
         "title_norm=excluded.title_norm,artist_norm=excluded.artist_norm,identity=excluded.identity");
     auto setShift = db.prepare("UPDATE tracks SET disc_shift=?1 WHERE id=?2 AND disc_shift IS NOT ?1");
+    auto countJoined = db.prepare(
+        "UPDATE albums SET disc_count=max(coalesce(disc_count,1),coalesce((SELECT "
+        "max(max(coalesce(t.disc_number,0),1)+t.disc_shift) "
+        "FROM tracks t JOIN files f ON f.id=t.file_id WHERE t.album_id=?1 AND t.disc_shift>0 AND f.available=1),0)) WHERE id=?1");
     auto discSet = db.prepare("UPDATE tracks SET disc_set=nullif(?1,0) WHERE id=?2 AND disc_set IS NOT nullif(?1,0)");
     for (const auto& t : grouped) {
         discSet.reset();
@@ -731,32 +791,39 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             setShift.reset();
             setShift.bind(1, shift == album.shifts.end() ? 0 : shift->second).bind(2, track).run();
         }
+        if (!into.empty()) {
+            countJoined.reset();
+            countJoined.bind(1, albumId).run();
+        }
         updateLibraryAlbumText(db, albumId);
 
         // The scan indexed the folder's images, so the cover is chosen without listing the folder again (slow on a NAS).
         int64_t coverFile = 0;
         std::string source;
         std::string mime;
-        std::optional<std::pair<size_t, const char*>> best;
-        int64_t bestSize = 0;
-        images.reset();
-        images.bind(1, album.folder);
-        while (images.step())
-            if (const auto rank = folderArtworkRank(pathFromUtf8(images.text(1))); rank && (!best || rank->first < best->first)) {
-                best = rank;
-                bestSize = images.integer(2);
-                coverFile = images.integer(0);
-            }
-        if (best && bestSize > 0 && std::cmp_less_equal(bestSize, kMaxArtworkBytes)) {
+        const auto takeImageOf = [&](int64_t folder) {
+            std::optional<std::pair<size_t, const char*>> best;
+            int64_t bestFile = 0, bestSize = 0;
+            images.reset();
+            images.bind(1, folder);
+            while (images.step())
+                if (const auto rank = folderArtworkRank(pathFromUtf8(images.text(1)));
+                    rank && (!best || rank->first < best->first)) {
+                    best = rank;
+                    bestSize = images.integer(2);
+                    bestFile = images.integer(0);
+                }
+            if (!best || bestSize <= 0 || std::cmp_greater(bestSize, kMaxArtworkBytes)) return;
             source = "folder";
             mime = best->second;
-        } else {
-            coverFile = 0;
-        }
+            coverFile = bestFile;
+        };
+        takeImageOf(album.firstFolder);
         if (!coverFile && album.coverTrackFile) {
             coverFile = album.coverTrackFile;
             source = "embedded";
         }
+        if (!coverFile && album.firstFolder != album.folder) takeImageOf(album.folder);
         clearCover.reset();
         clearCover.bind(1, albumId).run();
         if (coverFile) {

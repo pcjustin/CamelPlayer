@@ -507,15 +507,21 @@ winrt::fire_and_forget MainWindow::loadConvolution() {
     co_await winrt::resume_background();
     camel::audio::LoadedImpulse loaded;
     std::optional<camel::audio::ImpulseProblem> problem;
+    bool unanswered = false;
     try {
         loaded = camel::audio::loadImpulse(server->readableFile(file), rate);
     } catch (const camel::audio::ImpulseError& e) {
         problem = e.problem();
         camel::log::warn("impulse response: %s", e.what());
+    } catch (const std::exception& e) {
+        problem = camel::audio::ImpulseProblem::Unreadable;
+        unanswered = true;
+        camel::log::warn("impulse response: %s", e.what());
     }
-    queue.TryEnqueue([weak, load, rate, loaded, problem] {
+    queue.TryEnqueue([weak, load, rate, loaded, problem, unanswered] {
         auto self = weak.get();
         if (!self || load != self->impulseLoads_) return;
+        if (unanswered) self->impulseFile_.clear();
         self->impulse_ = loaded.impulse;
         self->ConvolutionInfoText().Text(problem ? impulseProblemText(*problem) : impulseInfoText(loaded.info, rate));
         self->showDspSummary();

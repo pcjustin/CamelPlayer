@@ -233,7 +233,8 @@ void EngineGroup::pause() {
 
 // Every member does what the clock does, so none toggles into the opposite state.
 void EngineGroup::togglePause() {
-    const bool playing = snapshot().state == PlayState::Playing;
+    const auto now = snapshot();
+    const bool playing = now.state == PlayState::Playing || now.bufferingSeconds;
     if (playing)
         pause();
     else

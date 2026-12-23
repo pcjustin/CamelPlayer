@@ -19,9 +19,12 @@ public:
     explicit EditSequence(std::function<void(Change)> send) : send_(std::move(send)) {}
 
     // The list as read from the Server; a read made while edits are under way is older than their answers.
-    void loaded(int64_t revision) {
-        if (!sending_ && waiting_.empty()) revision_ = revision;
+    bool loaded(int64_t revision) {
+        if (busy() || revision < revision_) return false;
+        revision_ = revision;
+        return true;
     }
+    bool busy() const { return sending_ || !waiting_.empty(); }
     void edit(Change change) {
         waiting_.push_back(std::move(change));
         next();
@@ -41,6 +44,7 @@ public:
     void clear() {
         sending_ = false;
         waiting_.clear();
+        revision_ = 0;
     }
 
 private:

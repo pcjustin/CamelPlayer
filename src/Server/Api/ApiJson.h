@@ -8,6 +8,9 @@
 #pragma once
 #include <nlohmann/json.hpp>
 
+#include <functional>
+#include <string>
+
 #include "Server/Api/ServerApi.h"
 
 namespace camel::server {
@@ -18,7 +21,14 @@ Command commandFromJson(const nlohmann::json& j);
 nlohmann::json toJson(const CommandStamp& stamp);
 CommandStamp commandStampFromJson(const nlohmann::json& j);
 
-nlohmann::json toJson(const Snapshot& snapshot);
+inline constexpr const char* kSelectedQueueKey = "selected";
+inline std::string zoneQueueKey(const std::string& zone) {
+    return "zone:" + zone;
+}
+const ZoneSnapshot* selectedZone(const Snapshot& snapshot);
+
+using SentEntries = std::function<bool(const std::string& queue, const QueueEntries& entries)>;
+nlohmann::json toJson(const Snapshot& snapshot, const SentEntries& sent = {});
 Snapshot snapshotFromJson(const nlohmann::json& j);
 
 nlohmann::json toJson(const Event& event);

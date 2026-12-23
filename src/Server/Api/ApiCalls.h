@@ -28,16 +28,21 @@ nlohmann::json errorOf(const std::exception_ptr& error);
 class QueueEncoder {
 public:
     void encode(nlohmann::json& snapshot);
+    nlohmann::json encode(const Snapshot& snapshot);
 
 private:
+    std::map<std::string, QueueEntries> shared_;
     std::map<std::string, nlohmann::json> sent_; // each zone's entries as last sent; "" for the snapshot's own queue
 };
 class QueueDecoder {
 public:
     // Throws std::invalid_argument for changes that do not fit what it holds.
     void decode(nlohmann::json& snapshot);
+    Snapshot decodeSnapshot(nlohmann::json message);
 
 private:
+    void decodeQueue(const std::string& key, nlohmann::json& queue);
+    std::map<std::string, QueueEntries> entries_;
     std::map<std::string, nlohmann::json> held_;
 };
 

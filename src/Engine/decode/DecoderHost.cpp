@@ -68,12 +68,11 @@ int32_t openDecoderHost(void* context, const uint8_t* path, uint64_t pathLength,
         if (source.md5) std::copy(source.md5->begin(), source.md5->end(), result.md5);
         if (opened) {
             std::lock_guard lock(opened->mutex);
-            if (opened->last && !opened->crossfading) {
-                opened->last->playsOnInto(file);
-                handle->decoder->followsOn(opened->lastPath);
+            if (!opened->open.empty() && !opened->crossfading) {
+                opened->open.back().first->playsOnInto(file);
+                handle->decoder->followsOn(opened->open.back().second);
             }
-            opened->last = handle->decoder.get();
-            opened->lastPath = file;
+            opened->open.emplace_back(handle->decoder.get(), file);
         }
         *info = result;
         *outDecoder = handle.release();
@@ -124,7 +123,7 @@ void closeDecoderHost(void* context, void* opaque) noexcept {
     auto* handle = static_cast<DecoderHandle*>(opaque);
     if (auto* opened = static_cast<OpenedDecoder*>(context); opened && handle) {
         std::lock_guard lock(opened->mutex);
-        if (opened->last == handle->decoder.get()) opened->last = nullptr;
+        std::erase_if(opened->open, [&](const auto& one) { return one.first == handle->decoder.get(); });
     }
     delete handle;
 }

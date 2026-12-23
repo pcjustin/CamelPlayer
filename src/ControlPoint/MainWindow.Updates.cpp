@@ -51,11 +51,12 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
         CheckUpdatesButton().IsEnabled(false);
         UpdateStatusText().Text(tr(L"Update_Checking"));
     }
+    const bool clean = !std::exchange(tempCleaned_, true);
     co_await resume_background();
     std::optional<update::Release> release;
     std::string failure;
     try {
-        update::cleanTemp(camel::dataDirectory());
+        if (clean) update::cleanTemp(camel::dataDirectory());
         release = update::check(CAMEL_VERSION_STRING);
     } catch (const std::exception& e) {
         failure = e.what();
@@ -209,7 +210,12 @@ winrt::fire_and_forget MainWindow::restartToUpdate(update::Release release, upda
         update::startUpdater(programDirectory(), prepared, camel::dataDirectory(), release.version, CAMEL_VERSION_STRING);
     } catch (const std::exception& e) {
         camel::log::warn("update: %s", e.what());
-        if (repair) showRepairOffer();
+        if (repair) {
+            showRepairOffer();
+        } else {
+            updateFiles_ = {};
+            showUpdateOffer();
+        }
         bar.Severity(InfoBarSeverity::Error);
         bar.Title(ui::format(L"Update_StartFailed", {std::wstring(ui::utf8(e.what()))}));
         co_return;

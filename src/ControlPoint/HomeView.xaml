@@ -290,7 +290,7 @@
                         <TextBlock x:Name="TopArtistsHeader" x:Uid="Home_TopArtists" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
                         <HyperlinkButton x:Uid="Home_ViewAll" Tag="topArtists" Click="OnViewAllClick" HorizontalAlignment="Right" />
                     </Grid>
-                    <ListView x:Name="TopArtistsRow" AutomationProperties.LabeledBy="{x:Bind TopArtistsHeader}" ItemTemplate="{StaticResource ArtistTemplate}" ItemsPanel="{StaticResource RowPanel}"
+                    <ListView x:Name="TopArtistsRow" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind TopArtistsHeader}" ItemTemplate="{StaticResource ArtistTemplate}" ItemsPanel="{StaticResource RowPanel}"
                               SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnArtistClick"
                               ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                               ScrollViewer.VerticalScrollMode="Disabled" />
