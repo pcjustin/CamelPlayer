@@ -165,6 +165,26 @@ final class AppTests: XCTestCase {
         }
     }
 
+    func testTheNotesOfAReleaseShowNoMarkdown() throws {
+        let words = Words(language: "zh-Hant")
+        let notes = releaseNotes("0.6.4\n\nAdded:\n\n- **Mono:** see `library.db`\r\n- Two", "0.6.4", words)
+        XCTAssertEqual(notes.string, words("Update_NotesLink") + "\n\n0.6.4\n\nAdded:\n\n•\tMono: see library.db\n•\tTwo")
+        func traits(_ part: String) throws -> NSFontDescriptor.SymbolicTraits {
+            let at = (notes.string as NSString).range(of: part).location
+            return try XCTUnwrap(notes.attribute(.font, at: at, effectiveRange: nil) as? NSFont).fontDescriptor.symbolicTraits
+        }
+        XCTAssertTrue(try traits("Mono:").contains(.bold))
+        XCTAssertTrue(try traits("0.6.4").contains(.bold))
+        XCTAssertFalse(try traits("see").contains(.bold))
+        XCTAssertTrue(try traits("library.db").contains(.monoSpace))
+        XCTAssertEqual(notes.attribute(.link, at: 0, effectiveRange: nil) as? URL,
+                       URL(string: "https://github.com/pcjustin/CamelPlayer/releases/tag/v0.6.4"))
+
+        let changelog = try String(contentsOf: URL(filePath: #filePath).appending(path: "../../../CHANGELOG.md").standardized, encoding: .utf8)
+        let whole = releaseNotes(changelog, "0.6.4", words).string
+        for mark in ["**", "`", "\n- ", "\n#"] { XCTAssertFalse(whole.contains(mark), mark) }
+    }
+
     func testSpaceAndTheArrowsGoToATextBeingEdited() throws {
         func key(_ code: UInt16, _ text: String, _ modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
             try XCTUnwrap(NSEvent.keyEvent(

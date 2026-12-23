@@ -705,6 +705,7 @@
   <data name="Update_Restart" xml:space="preserve"><value>重新啟動並更新</value></data>
   <data name="Update_StartFailed" xml:space="preserve"><value>無法啟動更新程式：{0}</value></data>
   <data name="Update_NotesTitle" xml:space="preserve"><value>CamelPlayer {0} 的新功能</value></data>
+  <data name="Update_NotesLink" xml:space="preserve"><value>以下說明只有英文。在 GitHub 看這個版本</value></data>
   <data name="Update_Close" xml:space="preserve"><value>關閉</value></data>
   <data name="Update_ConfirmTitle" xml:space="preserve"><value>要重新啟動以更新嗎？</value></data>
   <data name="Update_ConfirmText" xml:space="preserve"><value>播放會停止，CamelPlayer 會以 {0} 版重新啟動。佇列和播放位置都會保留。</value></data>

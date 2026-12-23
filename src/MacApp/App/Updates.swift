@@ -92,7 +92,11 @@ final class Updates {
         var actions = [(title: words(prepared == nil ? "Update_Install" : "Update_Restart"), act: { [self] in install() })]
         if !release.notes.empty() {
             actions.append((words("Update_Notes.Content"), { [self] in
-                Task { await Dialog.read(words("Update_NotesTitle", String(release.version)), String(release.notes), close: words("Update_Close")) }
+                Task {
+                    let version = String(release.version)
+                    await Dialog.read(words("Update_NotesTitle", version), releaseNotes(String(release.notes), version, words),
+                                      close: words("Update_Close"))
+                }
             }))
         }
         actions.append((words("Update_Skip.Content"), { [self] in
@@ -183,7 +187,8 @@ final class Updates {
             line = Line(kind: .done, title: words("Repair_DoneTitle"), message: words("Repair_DoneText"))
         case .Installed:
             Task {
-                await Dialog.read(words("Update_InstalledTitle", version), String(Bridge.changesSince(result.previous)), close: words("Update_Close"))
+                await Dialog.read(words("Update_InstalledTitle", version),
+                                  releaseNotes(String(Bridge.changesSince(result.previous)), version, words), close: words("Update_Close"))
             }
         case .Cancelled:
             line = Line(kind: .warning, title: repair ? words("Repair_CancelledTitle") : words("Update_CancelledTitle", version),
@@ -235,7 +240,10 @@ final class Updates {
                 (words("Repair_Install"), { [self] in repairApp() }),
                 (words("Repair_Details.Content"), { [self] in
                     let lines = Bridge.fileLines(damage, std.string(words("Repair_Missing")), std.string(words("Repair_Damaged")))
-                    Task { await Dialog.read(words("Repair_DetailsTitle"), String(lines), close: words("Update_Close")) }
+                    let text = NSAttributedString(string: String(lines), attributes: [
+                        .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.labelColor,
+                    ])
+                    Task { await Dialog.read(words("Repair_DetailsTitle"), text, close: words("Update_Close")) }
                 }),
                 (words("Repair_Skip.Content"), { [self] in
                     (line, self.damage) = (nil, nil)
@@ -272,4 +280,35 @@ final class Updates {
     private func failRepair(_ title: String, _ message: String) {
         line = Line(kind: .failed, title: title, message: message, actions: [(words("Update_Retry"), { [self] in repairApp() })])
     }
+}
+
+/// A release's notes, which are in English alone, with their Markdown applied, after a link to the release.
+func releaseNotes(_ markdown: String, _ version: String, _ words: Words) -> NSAttributedString {
+    let size = NSFont.systemFontSize, plain = NSFont.systemFont(ofSize: size), bold = NSFont.boldSystemFont(ofSize: size)
+    let release = URL(string: "https://github.com/pcjustin/CamelPlayer/releases/tag/v\(version)")
+    let text = NSMutableAttributedString(string: words("Update_NotesLink"), attributes: release.map { [.link: $0, .font: plain] } ?? [.font: plain])
+    let hanging = NSMutableParagraphStyle()
+    (hanging.headIndent, hanging.tabStops) = (14, [NSTextTab(textAlignment: .left, location: 14)])
+    func add(_ part: String, _ font: NSFont, _ item: Bool = false) {
+        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
+        if item { attributes[.paragraphStyle] = hanging }
+        text.append(NSAttributedString(string: part, attributes: attributes))
+    }
+    add("\n", plain)
+    for line in markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+        let item = line.hasPrefix("- ")
+        // changelogSince leaves the version alone on its line.
+        let heading = line.hasPrefix("#") || line.wholeMatch(of: /\d+\.\d+\.\d+/) != nil
+        let source = String(item ? line.dropFirst(2) : heading ? line.drop { $0 == "#" || $0 == " " } : line)
+        add(item ? "\n•\t" : "\n", plain, item)
+        let parsed = (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(source)
+        for run in parsed.runs {
+            let intent = run.inlinePresentationIntent ?? []
+            let font = intent.contains(.code) ? NSFont.monospacedSystemFont(ofSize: size - 1, weight: .regular)
+                : heading || intent.contains(.stronglyEmphasized) ? bold : plain
+            add(String(parsed[run.range].characters), font, item)
+        }
+    }
+    return text
 }

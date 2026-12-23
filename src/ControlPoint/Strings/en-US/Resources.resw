@@ -705,6 +705,7 @@ Details: {0}</value></data>
   <data name="Update_Restart" xml:space="preserve"><value>Restart and update</value></data>
   <data name="Update_StartFailed" xml:space="preserve"><value>The updater could not be started: {0}</value></data>
   <data name="Update_NotesTitle" xml:space="preserve"><value>What’s new in CamelPlayer {0}</value></data>
+  <data name="Update_NotesLink" xml:space="preserve"><value>This release on GitHub</value></data>
   <data name="Update_Close" xml:space="preserve"><value>Close</value></data>
   <data name="Update_ConfirmTitle" xml:space="preserve"><value>Restart to update?</value></data>
   <data name="Update_ConfirmText" xml:space="preserve"><value>Playback stops and CamelPlayer restarts with version {0}. The queue and position are kept.</value></data>

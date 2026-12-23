@@ -132,7 +132,7 @@ TEST(CoreAudioOutput, AFakeDeviceIsListedWatchedAndPlayedSharedOnly) {
 
     shared->open(format, &source);
     EXPECT_EQ(shared->status().mode, "CoreAudio shared");
-    EXPECT_NE(shared->status().detail.find("float"), std::string::npos) << shared->status().detail;
+    EXPECT_TRUE(shared->status().detail.starts_with("physical ")) << shared->status().detail;
     shared->close();
 }
 

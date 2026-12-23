@@ -146,11 +146,12 @@ enum Dialog {
     }
 
     /// A text of any length, such as a release's notes.
-    static func read(_ title: String, _ text: String, close: String) async {
+    static func read(_ title: String, _ text: NSAttributedString, close: String) async {
         let scroll = NSTextView.scrollableTextView(), alert = NSAlert()
         scroll.frame = NSRect(x: 0, y: 0, width: 460, height: 300)
         if let view = scroll.documentView as? NSTextView {
-            (view.string, view.isEditable, view.font) = (text, false, .systemFont(ofSize: NSFont.systemFontSize))
+            view.textStorage?.setAttributedString(text)
+            view.isEditable = false
             view.textContainerInset = NSSize(width: 4, height: 8)
         }
         (alert.messageText, alert.accessoryView) = (title, scroll)
