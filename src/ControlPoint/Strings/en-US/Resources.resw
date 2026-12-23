@@ -397,7 +397,7 @@
   <data name="Guide_WelcomeTitle" xml:space="preserve"><value>Welcome to CamelPlayer</value></data>
   <data name="Guide_Welcome" xml:space="preserve"><value>A few quick steps: how this computer uses CamelPlayer, how it looks, where your music is and how it plays. You can skip and change all of it later in Settings.</value></data>
   <data name="Guide_ThemeTitle" xml:space="preserve"><value>Choose the look</value></data>
-  <data name="Guide_Theme" xml:space="preserve"><value>Light, dark, or the same as Windows. The window changes as you choose.</value></data>
+  <data name="Guide_Theme" xml:space="preserve"><value>Light, dark, black, or the same as Windows. The window changes as you choose.</value></data>
   <data name="Guide_FoldersTitle" xml:space="preserve"><value>Add your music folders</value></data>
   <data name="Guide_Folders" xml:space="preserve"><value>Add as many folders as you like, on this computer or a NAS. CamelPlayer builds the library in the background.</value></data>
   <data name="Guide_OutputTitle" xml:space="preserve"><value>Choose the output</value></data>

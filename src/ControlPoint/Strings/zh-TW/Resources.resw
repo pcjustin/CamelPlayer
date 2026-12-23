@@ -397,7 +397,7 @@
   <data name="Guide_WelcomeTitle" xml:space="preserve"><value>歡迎使用 CamelPlayer</value></data>
   <data name="Guide_Welcome" xml:space="preserve"><value>幾個簡單步驟：這台電腦怎麼使用 CamelPlayer、外觀、音樂所在的資料夾，以及播放的輸出方式。也可以略過，之後在「設定」修改。</value></data>
   <data name="Guide_ThemeTitle" xml:space="preserve"><value>選擇外觀</value></data>
-  <data name="Guide_Theme" xml:space="preserve"><value>淺色、深色，或跟 Windows 設定一樣。選擇後視窗會立即改變。</value></data>
+  <data name="Guide_Theme" xml:space="preserve"><value>淺色、深色、黑色，或跟 Windows 設定一樣。選擇後視窗會立即改變。</value></data>
   <data name="Guide_FoldersTitle" xml:space="preserve"><value>加入音樂資料夾</value></data>
   <data name="Guide_Folders" xml:space="preserve"><value>可以加入多個資料夾，本機或 NAS 都可以。CamelPlayer 會在背景建立媒體庫。</value></data>
   <data name="Guide_OutputTitle" xml:space="preserve"><value>選擇輸出</value></data>

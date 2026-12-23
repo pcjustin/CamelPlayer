@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 "Theme_System" = "依 Mac 設定";
-"Guide_Theme" = "淺色、深色，或跟 Mac 設定一樣。選擇後視窗會立即改變。";
+"Guide_Theme" = "淺色、深色、黑色，或跟 Mac 設定一樣。選擇後視窗會立即改變。";
 "Guide_Output" = "CoreAudio 跟隨 Mac 預設輸出適用所有電腦；若要用 DAC，可改選指定裝置，也可以選網路上的網路播放器或 AirPlay 接收器。";
 "Device_Default" = "Mac 預設輸出 (CoreAudio)";
 "Library_GoToPlaying.AutomationProperties.Name" = "跳到正在播放 (⌘L)";

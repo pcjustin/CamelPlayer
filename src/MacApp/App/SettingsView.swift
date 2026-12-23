@@ -69,7 +69,7 @@ struct SettingsView: View {
                 Flow {
                     ForEach(SettingsSection.linked, id: \.self) { section in
                         let here = current.group == section
-                        Button { shown = section } label: {
+                        Button { show(section) } label: {
                             Text(words(section.link)).fontWeight(here ? .semibold : .regular)
                                 .foregroundStyle(model.look.color(.accentTextFillColorPrimary)).padding(.horizontal, 11).frame(height: 32)
                         }
@@ -111,10 +111,15 @@ struct SettingsView: View {
         .onChange(of: model.settingsAsked, initial: true) {
             guard let asked = model.settingsAsked else { return }
             model.settingsAsked = nil
-            // Once the cards are laid out.
-            Task { shown = asked }
+            show(asked)
         }
         .task(id: model.opening) { await progress.follow(model) }
+    }
+
+    /// Cleared first, as scrolling within a card leaves it the one shown; and once the cards are laid out.
+    private func show(_ section: SettingsSection) {
+        shown = nil
+        Task { shown = section }
     }
 }
 
