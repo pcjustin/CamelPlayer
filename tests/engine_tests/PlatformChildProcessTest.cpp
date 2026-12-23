@@ -4,6 +4,12 @@
 
 #include <gtest/gtest.h>
 
+#if !defined(_WIN32)
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -121,3 +127,29 @@ TEST(PlatformChildProcess, EndingAHelperEndsItsChildrenAndItsOutput) {
     EXPECT_LT(Clock::now() - before, std::chrono::seconds(20));
     started.process->end();
 }
+
+#if !defined(_WIN32)
+// As Windows' job object ends it: a cloudflared left behind would keep its tunnel open.
+TEST(PlatformChildProcess, AHelperEndsWithAProgramThatIsKilled) {
+    int ends[2];
+    ASSERT_EQ(pipe(ends), 0);
+    const pid_t program = fork();
+    if (program == 0) {
+        const auto started = platform::HelperProcess::start(shellCommand("\"echo $$;exec sleep 60\""));
+        char line[32];
+        const size_t size = started.process ? started.process->waitForOutput(line, sizeof(line)) : 0;
+        const bool written = write(ends[1], line, size) == ssize_t(size);
+        kill(getpid(), written ? SIGKILL : SIGTERM);
+    }
+    close(ends[1]);
+    char line[32]{};
+    ASSERT_GT(read(ends[0], line, sizeof(line) - 1), 0);
+    close(ends[0]);
+    waitpid(program, nullptr, 0);
+    const pid_t helper = std::atoi(line);
+    ASSERT_GT(helper, 1);
+    const bool ended = within(std::chrono::seconds(5), [&] { return kill(helper, 0) != 0; });
+    if (!ended) kill(helper, SIGKILL);
+    EXPECT_TRUE(ended);
+}
+#endif
