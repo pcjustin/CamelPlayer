@@ -620,6 +620,74 @@ TEST(Update, RollsBackWhenTheNewVersionExitsEarly) {
     f.expectOldVersionRestored();
 }
 
+TEST(Update, ACopyThatCannotBePutBackIsKept) {
+    InstallFixture f(L"update-not-put-back");
+    f.goodPlayer = "none";
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& exe) {
+        start(exe);
+        if (f.started.back() != "new") return;
+        fs::remove(f.data / L"library.db");
+        writeText(f.data / L"library.db" / L"x", "a folder takes no file's place");
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(readText(f.data / L"settings.json"), "settings-old");
+    EXPECT_EQ(readText(f.data / L"library.db-wal"), "wal-new") << "it belongs to the library that stayed";
+    EXPECT_EQ(readText(f.options.dataBackup / L"library.db"), "db-old");
+}
+
+TEST(Update, ARollBackNeverWritesOverTheDataInPlace) {
+    InstallFixture f(L"update-restore-beside");
+    f.goodPlayer = "none";
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& exe) {
+        start(exe);
+        if (f.started.back() == "new") fs::create_hard_link(f.data / L"settings.json", f.dir / L"witness");
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(readText(f.dir / L"witness"), "settings-new");
+    f.expectOldVersionRestored();
+}
+
+TEST(Update, DataThatCannotBeCopiedBackIsLinkedBack) {
+    InstallFixture f(L"update-restore-linked");
+    f.goodPlayer = "none";
+    HANDLE unreadable = INVALID_HANDLE_VALUE;
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& exe) {
+        start(exe);
+        if (f.started.back() != "new") return;
+        unreadable = CreateFileW((f.options.dataBackup / L"settings.json").c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr,
+                                 OPEN_EXISTING, 0, nullptr);
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    ASSERT_NE(unreadable, INVALID_HANDLE_VALUE);
+    CloseHandle(unreadable);
+    EXPECT_EQ(readText(f.data / L"settings.json"), "settings-old");
+}
+
+TEST(Update, DataNotPutBackByTheNextUpdateKeepsItsCopy) {
+    struct Ended {};
+    InstallFixture f(L"update-ended-not-put-back");
+    f.seal();
+    f.goodPlayer = "none";
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& exe) {
+        start(exe);
+        throw Ended{};
+    };
+    EXPECT_THROW(camel::updater::install(f.options, f.host), Ended);
+    f.host.startPlayer = start;
+    fs::remove(f.data / L"library.db");
+    writeText(f.data / L"library.db" / L"x", "a folder takes no file's place");
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(f.started, (std::vector<std::string>{"new", "old"})) << "the next update is not begun";
+    EXPECT_EQ(readText(f.options.dataBackup / L"library.db"), "db-old");
+    fs::remove_all(f.data / L"library.db");
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    f.expectOldVersionRestored();
+}
+
 TEST(Update, RollsBackWhenCopyingFails) {
     InstallFixture f(L"update-copy-fails");
     writeText(f.files / L"zz-locked.dll", "new");

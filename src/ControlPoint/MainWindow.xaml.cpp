@@ -597,8 +597,8 @@ void MainWindow::InitializeComponent() {
             openNowPlaying(ui::NowPlayingState::Open);
     });
     // Closing the bar brings no new snapshot, so the dot that keeps a playback error is shown here.
-    ErrorBar().Closed(
-        [this](auto&&, auto&&) { ErrorDot().Visibility(shown_.playback.error ? Visibility::Visible : Visibility::Collapsed); });
+    ErrorBar().Closed([this](auto&&, auto&&) { showErrorDot(); });
+    SkipBar().Closed([this](auto&&, auto&&) { showErrorDot(); });
     AppWindow().Closing([this](auto&&, Microsoft::UI::Windowing::AppWindowClosingEventArgs const& e) {
         if (nowPlaying_ == ui::NowPlayingState::FullScreen) openNowPlaying(ui::NowPlayingState::Open);
         if (!inTray_) keepPlace();
@@ -929,6 +929,11 @@ void MainWindow::showOutputsOf(const SettingsDto& server) {
     }
 }
 
+void MainWindow::showErrorDot() {
+    const bool told = ErrorBar().IsOpen() || (SkipBar().IsOpen() && ui::errorIsTheSkips(shown_.playback));
+    ErrorDot().Visibility(shown_.playback.error && !told ? Visibility::Visible : Visibility::Collapsed);
+}
+
 void MainWindow::applySnapshot(const Snapshot& snapshot) {
     if (snapshot.playback.playerVolume != playerVolume_ || snapshot.playback.playerMuted != playerMuted_ ||
         snapshot.playback.playerVolumeDb != playerVolumeDb_) {
@@ -995,19 +1000,13 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         ReceiverBar().Message(why.empty() ? ui::errorTitle(left->code) : why);
         ReceiverBar().IsOpen(true);
     }
-    if (snapshot.selectedZone != skipZone_) {
-        skipZone_ = snapshot.selectedZone;
-        shownSkipped_.reset();
-    }
-    if (const auto& skipped = snapshot.playback.skipped; skipped && shownSkipped_ != skipped->serial) {
-        if (shownSkipped_) {
-            SkipBar().Title(ui::format(L"Playback_Skipped", {std::wstring(ui::utf8(skipped->title))}));
-            SkipBar().Message(ui::errorTitle(skipped->code));
-            SkipBar().IsOpen(true);
-        }
-        shownSkipped_ = skipped->serial;
-    } else if (!shownSkipped_) {
-        shownSkipped_ = 0;
+    if (skipsTold_.take(snapshot.selectedZone, snapshot.playback)) {
+        const auto& skipped = *snapshot.playback.skipped;
+        const auto refused = ui::refusedFormat(skipped);
+        SkipBar().Title(ui::format(L"Playback_Skipped", {std::wstring(ui::utf8(skipped.title))}));
+        SkipBar().Message(refused ? ui::format(L"Error_FormatRefused", {*refused}) : ui::errorTitle(skipped.code));
+        SkipBar().IsOpen(true);
+        if (ui::errorIsTheSkips(snapshot.playback)) ErrorBar().IsOpen(false);
     }
     if (const auto& p = snapshot.playback; shownDamage_ != std::pair(p.pathUtf8, p.damage)) {
         shownDamage_ = {p.pathUtf8, p.damage};
@@ -1373,7 +1372,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     // Errors: open the bar once per new problem so a dismissed bar stays closed
     if (s.revision != shownRevision_) {
         shownRevision_ = s.revision;
-        if (s.error) {
+        if (s.error && !ui::errorIsTheSkips(s)) {
             showError(*s.error, s.errorDetail, snapshot.settings.backend);
         } else if (!s.receiverAsking.empty()) {
             showReceiverAsking();
@@ -1388,7 +1387,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
             ErrorBar().IsOpen(false);
         }
     }
-    ErrorDot().Visibility(s.error && !ErrorBar().IsOpen() ? Visibility::Visible : Visibility::Collapsed);
+    showErrorDot();
 
     if (snapshot.command.id != shownCommandId_) {
         shownCommandId_ = snapshot.command.id;

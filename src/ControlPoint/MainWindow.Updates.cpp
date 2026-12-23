@@ -11,6 +11,7 @@
 #include <fstream>
 
 #include "DialogPlacement.h"
+#include "ReleaseNotes.h"
 #include "UiText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
@@ -35,6 +36,48 @@ std::filesystem::path programDirectory() {
     std::wstring executable(32768, L'\0');
     executable.resize(GetModuleFileNameW(nullptr, executable.data(), DWORD(executable.size())));
     return std::filesystem::path(executable).parent_path();
+}
+
+RichTextBlock notesText(const std::string& markdown) {
+    constexpr double kHangingIndent = 14;
+    constexpr double kAfterBlank = 8;
+    RichTextBlock text;
+    text.TextWrapping(TextWrapping::Wrap);
+    for (const auto& note : ui::noteParagraphs(markdown)) {
+        const bool item = note.kind == ui::NoteKind::Item;
+        Documents::Paragraph paragraph;
+        paragraph.Margin(ThicknessHelper::FromLengths(item ? kHangingIndent : 0, note.afterBlank ? kAfterBlank : 0, 0, 0));
+        if (item) {
+            Documents::Run bullet;
+            bullet.Text(L"•  ");
+            paragraph.TextIndent(-kHangingIndent);
+            paragraph.Inlines().Append(bullet);
+        }
+        for (const auto& part : note.runs) {
+            Documents::Run run;
+            run.Text(ui::utf8(part.text));
+            if (note.kind == ui::NoteKind::Heading || part.style == ui::NoteStyle::Bold)
+                run.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            if (part.style == ui::NoteStyle::Code) run.FontFamily(Media::FontFamily(L"Consolas"));
+            paragraph.Inlines().Append(run);
+        }
+        text.Blocks().Append(paragraph);
+    }
+    return text;
+}
+
+ContentDialog notesDialog(XamlRoot const& root, hstring const& title, const std::wstring& version, const std::string& markdown) {
+    auto dialog = textDialog(root, title, {});
+    HyperlinkButton release;
+    release.Content(box_value(tr(L"Update_NotesLink")));
+    release.NavigateUri(Windows::Foundation::Uri(L"https://github.com/pcjustin/CamelPlayer/releases/tag/v" + version));
+    release.Padding(ThicknessHelper::FromUniformLength(0));
+    StackPanel content;
+    content.Spacing(8);
+    content.Children().Append(release);
+    content.Children().Append(notesText(markdown));
+    dialog.Content().as<ScrollViewer>().Content(content);
+    return dialog;
 }
 
 } // namespace
@@ -174,8 +217,9 @@ winrt::fire_and_forget MainWindow::OnUpdateNotesClick(Windows::Foundation::IInsp
     auto strong = get_strong();
     if (!release_) co_return;
     const auto release = *release_;
-    co_await ui::showDialog(textDialog(ContentLayout().XamlRoot(), ui::format(L"Update_NotesTitle", {toWide(release.version)}),
-                                       ui::utf8(release.notes)));
+    const std::wstring version = toWide(release.version);
+    co_await ui::showDialog(
+        notesDialog(ContentLayout().XamlRoot(), ui::format(L"Update_NotesTitle", {version}), version, release.notes));
 }
 
 void MainWindow::OnUpdateSkipClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -444,8 +488,8 @@ winrt::fire_and_forget MainWindow::showUpdateResult() {
             std::ifstream in(programDirectory() / L"CHANGELOG.md", std::ios::binary);
             return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         }();
-        co_await ui::showDialog(textDialog(ContentLayout().XamlRoot(), ui::format(L"Update_InstalledTitle", {version}),
-                                           ui::utf8(update::changelogSince(changelog, result->previous, result->version))));
+        co_await ui::showDialog(notesDialog(ContentLayout().XamlRoot(), ui::format(L"Update_InstalledTitle", {version}), version,
+                                            update::changelogSince(changelog, result->previous, result->version)));
         co_return;
     }
     update::removeResult(data);

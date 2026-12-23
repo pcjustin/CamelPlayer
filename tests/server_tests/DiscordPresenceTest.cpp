@@ -412,6 +412,7 @@ TEST(DiscordPresence, TheCoverComesBackWhenCoversAreTurnedOffAndOn) {
         return "\"" + utf8Of(executable) +
                R"(" /c "echo Your quick Tunnel: https://test-tunnel.trycloudflare.com && ping -n 60 127.0.0.1 > nul")";
     };
+    tunnel.settle = {};
     std::atomic<int> loads = 0;
     DiscordPresence presence(
         cmd,
@@ -677,7 +678,8 @@ TEST(CoverTunnel, ACoverNobodyFetchedIsOfferedAgainOnce) {
         const auto first = tunnel.url();
         if (fetched) {
             const auto path = first.substr(std::string("https://test-tunnel.trycloudflare.com").size());
-            EXPECT_EQ(http::get("http://127.0.0.1:" + std::to_string(port.load()) + path, "image/jpeg", {}, 1 << 20).status, 200u);
+            EXPECT_EQ(http::get("http://127.0.0.1:" + std::to_string(port.load()) + path, "image/jpeg", {}, 1 << 20).status,
+                      200u);
         }
         EXPECT_EQ(waitFor([&] { return tunnel.url() != first; }, std::chrono::milliseconds(2500)), !fetched);
         const auto second = tunnel.url();
@@ -694,7 +696,9 @@ TEST(CoverTunnel, OneWhoseAddressNeverAnswersIsReplaced) {
     options.settle = {};
     options.restart = std::chrono::milliseconds(50);
     options.offerAgain = std::chrono::milliseconds(300);
-    options.answers = [](const std::string& address, const std::stop_token&) { return address.find("tunnel-1") == std::string::npos; };
+    options.answers = [](const std::string& address, const std::stop_token&) {
+        return address.find("tunnel-1") == std::string::npos;
+    };
     options.command = [&](const std::filesystem::path&, uint16_t) {
         return R"(/bin/sh -c "echo https://tunnel-)" + std::to_string(++starts) + R"(.trycloudflare.com; exec sleep 60")";
     };
@@ -735,8 +739,8 @@ TEST(CoverTunnel, TheMacsArchiveIsCheckedUnpackedAndRun) {
     const auto program = folder / "cloudflared", archive = folder / "cloudflared.tgz";
     std::ofstream(program) << "#!/bin/sh\necho 'Your quick Tunnel: https://test-tunnel.trycloudflare.com'\nexec sleep 60\n";
     std::filesystem::permissions(program, std::filesystem::perms::owner_all);
-    const auto packed = platform::runForItsOutput("/usr/bin/tar -czf \"" + archive.string() + "\" -C \"" + folder.string() +
-                                                  "\" cloudflared");
+    const auto packed =
+        platform::runForItsOutput("/usr/bin/tar -czf \"" + archive.string() + "\" -C \"" + folder.string() + "\" cloudflared");
     ASSERT_TRUE(packed && packed->exitCode == 0);
     std::ifstream file(archive, std::ios::binary);
     testutil::FakeHttp web;
