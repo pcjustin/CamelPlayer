@@ -2468,7 +2468,7 @@ private:
 
     // The entry's title, else its file's name.
     std::string skippedTitle(const Zone& z, uint64_t id) const {
-        const auto fileName = [](const TrackSource& source) { return utf8Of(pathFromUtf8(source.pathUtf8()).filename()); };
+        const auto fileName = [](const TrackSource& source) { return utf8Of(pathFromUtf8(source.pathUtf8()).stem()); };
         const auto skipped = std::ranges::find(z.q.entries, id, &QueueEntry::id);
         if (skipped == z.q.entries.end()) return z.q.track ? fileName(*z.q.track) : std::string();
         return skipped->title.empty() ? fileName(skipped->source) : skipped->title;

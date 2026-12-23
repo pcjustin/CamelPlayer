@@ -355,7 +355,8 @@ private:
     void showChanges(const camel::server::Snapshot& snapshot);
     std::string ownDevice() const;
     std::optional<camel::server::IServer::Link> shownLink_;
-    std::string changesZone_;                    // the zone whose changes are shown, the one followed
+    std::string changesZone_; // the zone whose changes are shown, the one followed
+    bool pauseTold_ = false;
     uint64_t shownChange_ = 0;                   // its last change shown or passed over
     uint64_t shownNotice_ = 0;                   // the last change of no one zone shown or passed over
     uint64_t shownTransfer_ = 0;                 // the last Transfer to… seen

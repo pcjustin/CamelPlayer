@@ -145,6 +145,7 @@ Button pickerRow(FrameworkElement const& lead, TextBlock const& text, FrameworkE
     }
     Button row;
     row.Content(face);
+    Automation::AutomationProperties::SetName(row, text.Text());
     row.HorizontalAlignment(HorizontalAlignment::Stretch);
     row.HorizontalContentAlignment(HorizontalAlignment::Stretch);
     row.BorderThickness(ThicknessHelper::FromUniformLength(0));
@@ -647,6 +648,7 @@ winrt::fire_and_forget MainWindow::askRenameOutput(Backend backend, std::string 
         camel::server::renameOutput(s, backend, id, toUtf8(text), devices);
     });
     populateOutputs();
+    askSameNamedOutputs({});
 }
 
 // The address typed, "host:port", and the host for the HQPlayer's name until it is found.
@@ -782,6 +784,12 @@ winrt::fire_and_forget MainWindow::askAirPlayPairing(camel::server::OutputRow ro
     const winrt::weak_ref<PasswordBox> weakSecret = secret;
     const winrt::weak_ref<TextBlock> weakProblem = problem;
     const winrt::weak_ref<ProgressBar> weakProgress = progress;
+    dialog.IsPrimaryButtonEnabled(false);
+    secret.PasswordChanged([this, weakDialog, weakSecret](auto&&, auto&&) {
+        const auto open = weakDialog.get();
+        const auto typed = weakSecret.get();
+        if (open && typed) open.IsPrimaryButtonEnabled(!typed.Password().empty() && !pairing_);
+    });
     dialog.PrimaryButtonClick([this, row, label, paired, weakDialog, weakSecret, weakProblem,
                                weakProgress](ContentDialog const&, ContentDialogButtonClickEventArgs const& args) {
         args.Cancel(true);
@@ -810,7 +818,7 @@ winrt::fire_and_forget MainWindow::askAirPlayPairing(camel::server::OutputRow ro
         }
         cursor_.expect(*stamp);
         pairing_ =
-            PendingPairing{stamp->id, [label, paired, weakDialog, weakProblem,
+            PendingPairing{stamp->id, [label, paired, weakDialog, weakSecret, weakProblem,
                                        weakProgress](const std::optional<camel::server::Failure>& failure) {
                                const auto open = weakDialog.get();
                                if (!open) return;
@@ -828,6 +836,7 @@ winrt::fire_and_forget MainWindow::askAirPlayPairing(camel::server::OutputRow ro
                                                           : ui::format(L"AirPlay_PairFailed",
                                                                        {std::wstring(label), ui::utf8(failure->detail).c_str()}));
                                }
+                               if (const auto typed = weakSecret.get()) typed.Focus(FocusState::Programmatic);
                            }};
     });
     co_await ui::showDialog(dialog);
@@ -931,7 +940,7 @@ bool MainWindow::askSameNamedOutputs(std::function<void()> then) {
     for (size_t i = 0; i < rows.size(); ++i) {
         if (!rows[i].enabled) continue;
         const bool earlier = std::ranges::any_of(rows.begin(), rows.begin() + std::ptrdiff_t(i), [&](const auto& other) {
-            return other.enabled && other.backend == rows[i].backend && other.name == rows[i].name;
+            return other.enabled && camel::server::showOneName(other, rows[i]);
         });
         if (!earlier) continue;
         askOutputName(rows[i], false, std::move(then));

@@ -189,16 +189,19 @@ void updateLibraryTrackText(sqlite::Database& db, int64_t track, std::string_vie
         auto state = db.prepare("SELECT value FROM app_state WHERE key='sort_locale'");
         selected = state.step() ? state.text(0) : "zh-TW";
     }
-    auto row = db.prepare("SELECT coalesce(title,''),coalesce(album,''),coalesce(artist,''),"
-                          "coalesce(title_sort_tag,''),coalesce(album_sort_tag,''),coalesce(artist_sort_tag,'') FROM tracks "
-                          "WHERE id=?");
+    auto row =
+        db.prepare("SELECT coalesce(title,''),coalesce(album,''),coalesce(artist,''),"
+                   "coalesce(title_sort_tag,''),coalesce(album_sort_tag,''),coalesce(artist_sort_tag,''),coalesce(f.name,'') "
+                   "FROM tracks LEFT JOIN files f ON f.id=file_id WHERE tracks.id=?");
     row.bind(1, track);
     if (!row.step()) return;
     auto update = db.prepare(
         "UPDATE tracks SET title_norm=?,album_norm=?,artist_norm=?,title_sort=?,album_sort=?,artist_sort=? WHERE id=?");
     for (int i = 0; i < 3; ++i) {
-        update.bind(i + 1, normalizeLibrarySearch(row.text(i)));
-        const auto key = librarySortKey(librarySortSource(row.text(i + 3), row.text(i)), selected);
+        const bool untitled = i == 0 && row.text(0).empty();
+        const auto name = untitled ? utf8Of(pathFromUtf8(row.text(6)).stem()) : row.text(i);
+        update.bind(i + 1, normalizeLibrarySearch(name));
+        const auto key = librarySortKey(librarySortSource(row.text(i + 3), name), selected);
         update.bind(i + 4, key);
     }
     update.bind(7, track).run();
@@ -294,8 +297,8 @@ void LibraryTextIndex::run(std::stop_token stop) {
         try {
             const auto version = version_(locale);
             // The "tags" part rebuilds the keys once when they gain a source: sort tags garbled into question marks (3),
-            // the album artists' keys (4).
-            std::string signature = locale + ":tags4:";
+            // the album artists' keys (4), the file names of tracks without a title (5).
+            std::string signature = locale + ":tags5:";
             constexpr char hex[] = "0123456789abcdef";
             for (auto byte : version) {
                 signature += hex[byte >> 4];

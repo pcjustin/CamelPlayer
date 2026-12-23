@@ -1948,5 +1948,5 @@ TEST_P(ServerTest, ARemovedTrackThatFailsToDecodeIsNamedByItsFile) {
     s = api().snapshot();
     EXPECT_EQ(s.playback.error, ErrorCode::DecodeFailed);
     ASSERT_TRUE(s.playback.skipped);
-    EXPECT_EQ(s.playback.skipped->title, "removed-cut.flac");
+    EXPECT_EQ(s.playback.skipped->title, "removed-cut");
 }

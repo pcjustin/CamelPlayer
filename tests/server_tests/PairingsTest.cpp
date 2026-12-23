@@ -70,6 +70,15 @@ TEST(Pairings, FiveWrongCodesStopPairingForFiveMinutes) {
 }
 
 // No two paired devices share a name: the device is asked for another, "<name> (2)" offered.
+TEST(Pairings, ResetOwnerEndsTheStopAfterWrongCodes) {
+    Pairings pairings({});
+    ASSERT_FALSE(pairings.pair("Study PC", "", kNow).token.empty());
+    for (int i = 0; i < Pairings::kWrongCodes; ++i) pairings.pair("Laptop", "000000", kNow);
+    ASSERT_EQ(pairings.pair("Laptop", "", kNow).error, "stopped");
+    pairings.resetOwner();
+    EXPECT_FALSE(pairings.pair("Laptop", "", kNow).token.empty());
+}
+
 TEST(Pairings, ANameAPairedDeviceHasIsAskedToChange) {
     Pairings pairings({});
     ASSERT_FALSE(pairings.pair("Study PC", "", kNow).token.empty());

@@ -6,6 +6,7 @@
 
 #include "UiText.h"
 
+#include "Common/util/Log.h"
 #include "OutputBridge/PaceCheck.h"
 #include "Server/Network/AirPlay.h"
 #include "Substitute.h"
@@ -23,6 +24,14 @@ winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader& loader()
 
 void reloadText() {
     loader() = {};
+}
+
+void useSystemTextIn(const std::string& language) {
+    std::wstring languages(winrt::to_hstring(language));
+    languages.push_back(L'\0');
+    ULONG count = 0;
+    if (!SetProcessPreferredUILanguages(MUI_LANGUAGE_NAME, language.empty() ? nullptr : languages.c_str(), &count))
+        camel::log::warn("system text in \"%s\" refused: error %lu", language.c_str(), GetLastError());
 }
 
 winrt::hstring tr(const wchar_t* key) {
@@ -71,6 +80,11 @@ winrt::hstring errorTitle(camel::audio::ErrorCode code) {
         break;
     }
     return tr(L"Error_Other");
+}
+
+bool errorSaysEnough(camel::audio::ErrorCode code) {
+    using camel::audio::ErrorCode;
+    return code != ErrorCode::Other && code != ErrorCode::DriverError;
 }
 
 winrt::hstring playerErrorTitle(camel::audio::ErrorCode code, std::string_view detail) {

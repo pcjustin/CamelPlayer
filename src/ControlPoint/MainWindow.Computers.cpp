@@ -253,13 +253,16 @@ winrt::fire_and_forget tryPairing(PairForm form, ContentDialog shown) {
         form.code.Visibility(Visibility::Visible);
         if (refused->code == "codeNeeded") {
             say(form, tr(L"Pair_CodeNeeded"));
+            form.code.Focus(FocusState::Programmatic);
         } else if (refused->code == "wrongCode") {
             say(form, tr(L"Pair_WrongCode"));
+            form.code.Focus(FocusState::Programmatic);
         } else if (refused->code == "stopped") {
-            say(form, ui::format(L"Pair_Stopped", {clockTime(refused->until)}));
+            say(form, ui::format(L"Pair_Stopped", {clockTime(refused->until + 59'999)}));
         } else if (refused->code == "nameTaken") {
             say(form, ui::format(L"Pair_NameTaken", {toWide(deviceName)}));
             form.name.Text(toWide(refused->suggestion));
+            form.name.Focus(FocusState::Programmatic);
             if (codeText.empty()) form.code.Visibility(Visibility::Collapsed);
         } else {
             say(form, ui::format(L"Pair_Unreached", {toWide(server.host)}));
@@ -406,7 +409,12 @@ void MainWindow::showChanges(const Snapshot& snapshot) {
     shownChange_ = latest;
     shownTransfer_ = snapshot.transfer.serial;
     shownNotice_ = snapshot.notice.serial;
+    if (pauseTold_ && followed && followed->playback.state == PlaybackState::Playing) {
+        ChangeBar().IsOpen(false);
+        pauseTold_ = false;
+    }
     if (!said) return;
+    pauseTold_ = followed && (followed->change.kind == "paused" || followed->change.kind == "stopped");
     ChangeBar().Message(*said);
     ChangeBar().IsOpen(true);
 }

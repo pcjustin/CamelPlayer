@@ -157,7 +157,11 @@
                 <GridView x:Name="PlayedRow" AutomationProperties.LabeledBy="{x:Bind PlayedHeader}" ItemTemplate="{StaticResource CoverTemplate}" ItemsPanel="{StaticResource RowPanel}"
                           SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnAlbumClick"
                           ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                          ScrollViewer.VerticalScrollMode="Disabled" Height="250" SizeChanged="OnRowSizeChanged" />
+                          ScrollViewer.VerticalScrollMode="Disabled" Height="250" SizeChanged="OnRowSizeChanged">
+                    <GridView.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </GridView.ItemContainerTransitions>
+                </GridView>
 
                 <Grid Margin="0,12,0,0">
                     <TextBlock x:Name="AddedHeader" x:Uid="Home_RecentlyAdded" Style="{StaticResource SectionHeaderStyle}" />
@@ -166,7 +170,11 @@
                 <GridView x:Name="AddedRow" AutomationProperties.LabeledBy="{x:Bind AddedHeader}" ItemTemplate="{StaticResource CoverTemplate}" ItemsPanel="{StaticResource RowPanel}"
                           SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnAlbumClick"
                           ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                          ScrollViewer.VerticalScrollMode="Disabled" Height="250" SizeChanged="OnRowSizeChanged" />
+                          ScrollViewer.VerticalScrollMode="Disabled" Height="250" SizeChanged="OnRowSizeChanged">
+                    <GridView.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </GridView.ItemContainerTransitions>
+                </GridView>
 
                 <!-- This month's listening; the whole card opens the Listening page. -->
                 <TextBlock x:Uid="Home_Listening" Style="{StaticResource SectionHeaderStyle}" Margin="0,12,0,0" />

@@ -122,6 +122,12 @@ Connected connectTo(const std::string& host, uint16_t port, std::chrono::millise
     return refused ? Connected::Refused : Connected::TimedOut;
 }
 
+bool hostCharacter(char c) {
+    const auto byte = static_cast<unsigned char>(c);
+    return byte >= 0x80 || (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
+           std::string_view(".-_:%").find(c) != std::string_view::npos;
+}
+
 } // namespace
 
 std::string addressOf(std::string_view host, uint16_t port) {
@@ -144,7 +150,8 @@ bool splitAddress(std::string_view address, std::string& host, uint16_t& port) {
     unsigned value = 0;
     const auto digits = address.substr(colon + 1);
     const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
-    if (host.empty() || error != std::errc() || end != digits.data() + digits.size() || value == 0 || value > 65535) return false;
+    if (host.empty() || !std::ranges::all_of(host, hostCharacter)) return false;
+    if (error != std::errc() || end != digits.data() + digits.size() || value == 0 || value > 65535) return false;
     port = uint16_t(value);
     return true;
 }

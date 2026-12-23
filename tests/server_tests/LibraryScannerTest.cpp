@@ -24,6 +24,7 @@
 #include <taglib/tpropertymap.h>
 
 #include "Common/util/FolderWalk.h"
+#include "Server/Library/LibraryBrowse.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
 #include "Server/Library/LibraryText.h"
@@ -78,6 +79,28 @@ protected:
         return false;
     }
 };
+
+TEST_F(LibraryScannerTest, AnUntitledTrackIsFoundAndSortedByItsFilesName) {
+    const auto file = audio("Quiet Harbour.flac");
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    ASSERT_EQ(count(store, "SELECT COUNT(*) FROM tracks WHERE coalesce(title,'')=''"), 1);
+    const auto found = searchLibrary(store, "Quiet Harbour", 0, 10).tracks;
+    ASSERT_EQ(found.tracks.size(), 1U);
+    EXPECT_EQ(found.tracks.front().title, "Quiet Harbour");
+    EXPECT_EQ(searchLibrary(store, "qu", 0, 10).tracks.total, 1);
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT title_sort FROM tracks");
+    ASSERT_TRUE(row.step());
+    EXPECT_EQ(row.blob(0), librarySortKey("Quiet Harbour", "zh-TW"));
+
+    fs::rename(file, file.parent_path() / "Loud Station.flac");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    EXPECT_EQ(searchLibrary(store, "Quiet Harbour", 0, 10).tracks.total, 0);
+    EXPECT_EQ(searchLibrary(store, "Loud Station", 0, 10).tracks.total, 1);
+}
 
 TEST_F(LibraryScannerTest, NormalizesAliasesAndOverlappingRootsInBothOrders) {
     audio();

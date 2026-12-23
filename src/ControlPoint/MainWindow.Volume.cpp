@@ -40,10 +40,15 @@ void MainWindow::showVolume() {
     const bool software = settings_.volume.mode == camel::VolumeMode::Software;
     const bool wantsPlayer = settings_.volume.mode == camel::VolumeMode::Player;
     const bool player = wantsPlayer && playerVolume_.has_value();
-    VolumeModeOwnItem().Content(box_value(tr(network ? L"Volume_ModePlayer" : L"Volume_ModeSoftware")));
+    const auto rename = [this](ComboBoxItem const& item, const hstring& text) {
+        if (unbox_value_or<hstring>(item.Content(), L"") == text) return;
+        VolumeModeCombo().SelectedIndex(-1);
+        item.Content(box_value(text));
+    };
+    rename(VolumeModeOwnItem(), tr(network ? L"Volume_ModePlayer" : L"Volume_ModeSoftware"));
     // A Mac controlled from here may move its device's own level.
     const bool device = settings_.backend == Backend::CoreAudio;
-    VolumeModeHQPlayerItem().Content(box_value(tr(device ? L"Volume_ModeDevice" : L"Volume_ModeHQPlayerItem/Content")));
+    rename(VolumeModeHQPlayerItem(), tr(device ? L"Volume_ModeDevice" : L"Volume_ModeHQPlayerItem/Content"));
     VolumeModeHQPlayerItem().Visibility(hqplayer || device ? Visibility::Visible : Visibility::Collapsed);
     VolumeModeCombo().SelectedIndex(software ? 1 : wantsPlayer ? (network ? 1 : 2) : 0);
     VolumeNote().Text(tr(settings_.backend == Backend::AirPlay ? L"Volume_NoteAirPlay"

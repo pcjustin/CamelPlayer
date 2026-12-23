@@ -1485,7 +1485,7 @@ void MainWindow::showError(ErrorCode code, const std::string& detail, Backend ba
     ErrorBar().Severity(InfoBarSeverity::Warning);
     ErrorBar().IsClosable(true);
     ErrorBar().Title(reason.empty() ? ui::errorTitle(code) : reason);
-    ErrorBar().Message(reason.empty() ? ui::utf8(detail) : hstring{});
+    ErrorBar().Message(reason.empty() && !ui::errorSaysEnough(code) ? ui::utf8(detail) : hstring{});
     ErrorBar().IsOpen(true);
 }
 
@@ -1496,8 +1496,7 @@ void MainWindow::showStatusNotices(const PlaybackSnapshot& s) {
         hstring title, message;
     };
     std::vector<Notice> notices;
-    if (s.error == ErrorCode::DeviceNotFound)
-        notices.push_back({InfoBarSeverity::Error, tr(L"Status_NotConnected"), ui::utf8(s.errorDetail)});
+    if (s.error == ErrorCode::DeviceNotFound) notices.push_back({InfoBarSeverity::Error, tr(L"Status_NotConnected"), hstring{}});
     for (const auto& adjustment : s.outputAdjustments)
         notices.push_back({InfoBarSeverity::Warning, tr(L"Status_Adjusted"), ui::utf8(adjustment)});
     std::wstring key;
@@ -1640,6 +1639,7 @@ void MainWindow::showRoots(ListView const& list) {
 // The switch shows what the folder chosen is read as; a Server of 0.6.1 reads every folder its own way, without one.
 void MainWindow::OnRootSelected(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&) {
     const int index = RootList().SelectedIndex();
+    RemoveFolderButton().IsEnabled(index >= 0);
     const bool shown = index >= 0 && size_t(index) < roots_.size() && server_ && server_->serves("oneAtATime");
     OneAtATimePanel().Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
     if (!shown) return;
@@ -2699,6 +2699,7 @@ void MainWindow::changeLanguage() {
             camel::log::warn("language override failed: 0x%08X", static_cast<unsigned>(e.code()));
             return;
         }
+        ui::useSystemTextIn(self->settings_.language);
         ui::reloadText();
         self->replaceOnceIdle(self->server_);
     });

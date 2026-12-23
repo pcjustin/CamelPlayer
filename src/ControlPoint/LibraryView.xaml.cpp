@@ -472,6 +472,8 @@ void LibraryView::showEmpty(int64_t total) {
     // An album always has tracks; the search groups, the artist page or Home explain an empty list.
     if (current_.mode == Mode::AlbumDetail || current_.mode == Mode::Artist || current_.mode == Mode::Search || current_.fetch)
         return;
+    constexpr double kBelowColumnHeaders = 40;
+    EmptyText().Margin(ThicknessHelper::FromLengths(0, current_.mode == Mode::Tracks ? kBelowColumnHeaders : 0, 0, 0));
     if (current_.smartList() || current_.favoriteArtists || current_.favoritesOnly) {
         EmptyText().Text(tr(L"Smart_Empty"));
         EmptyText().Visibility(total == 0 ? Visibility::Visible : Visibility::Collapsed);
@@ -2612,11 +2614,19 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
             if (query.size() < 2) return box.ItemsSource(nullptr);
             searchMergeAlbums(box, server, query, album, latest, mine, found, texts.tracks);
         });
-    search.SuggestionChosen([found, addChoice, shown = winrt::make_weak(choices), texts,
-                             server](AutoSuggestBox const& box, AutoSuggestBoxSuggestionChosenEventArgs const& args) {
+    search.UpdateTextOnSelect(false);
+    search.PreviewKeyDown([shown = winrt::make_weak(dialog)](auto&& sender, Input::KeyRoutedEventArgs const& args) {
+        const auto box = sender.template as<AutoSuggestBox>();
+        const auto dialog = shown.get();
+        if (args.Key() != Windows::System::VirtualKey::Escape || box.IsSuggestionListOpen() || !dialog) return;
+        args.Handled(true);
+        dialog.Hide();
+    });
+    search.QuerySubmitted([found, addChoice, shown = winrt::make_weak(choices), texts,
+                           server](AutoSuggestBox const& box, AutoSuggestBoxQuerySubmittedEventArgs const& args) {
         const auto choices = shown.get();
-        if (!choices) return;
-        const auto chosen = unbox_value_or<hstring>(args.SelectedItem(), L"");
+        if (!choices || !args.ChosenSuggestion()) return;
+        const auto chosen = unbox_value_or<hstring>(args.ChosenSuggestion(), L"");
         for (const auto& a : *found)
             if (mergeRowText(a.title, a.artist, 0, texts.tracks) == chosen) {
                 if (const auto row = addChoice(a.id, chosen, {})) {
