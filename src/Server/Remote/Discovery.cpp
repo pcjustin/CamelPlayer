@@ -188,7 +188,7 @@ bool asksFor(std::string_view message, std::string_view host, std::string* quest
     return false;
 }
 
-std::vector<FoundServer> serversIn(const std::vector<std::string>& messages) {
+std::vector<FoundServer> serversIn(const std::vector<std::string>& messages, const std::set<std::string>& senders) {
     std::vector<airplay::DnsRecord> records;
     for (const auto& message : messages) {
         auto parsed = airplay::parseRecords(message);
@@ -218,11 +218,13 @@ std::vector<FoundServer> serversIn(const std::vector<std::string>& messages) {
                 }
             }
         }
+        const auto rank = [&](const std::string& address) {
+            return senders.contains(address) ? 2 : address.starts_with("169.254.") ? 0 : 1;
+        };
         for (const auto& r : records)
-            if (r.type == airplay::DnsType::A && !host.empty() && same(r.name, host)) {
+            if (r.type == airplay::DnsType::A && !host.empty() && same(r.name, host) &&
+                (server.address.empty() || rank(r.address) > rank(server.address)))
                 server.address = r.address;
-                break;
-            }
         if (server.announced.id.empty() || server.address.empty() || server.announced.port == 0) continue;
         if (std::ranges::none_of(found, [&](const FoundServer& f) { return f.announced.id == server.announced.id; }))
             found.push_back(std::move(server));
@@ -328,15 +330,19 @@ std::vector<FoundServer> findServers(std::chrono::milliseconds wait) {
     }
     sendToGroup(s, airplay::queryMessage({{airplay::serviceName(discovery::kService), airplay::DnsType::Ptr}}));
     std::vector<std::string> messages;
+    std::set<std::string> senders;
     const auto deadline = std::chrono::steady_clock::now() + wait;
     for (auto now = std::chrono::steady_clock::now(); now < deadline; now = std::chrono::steady_clock::now()) {
         if (platform::pollReadable({s}, std::chrono::duration_cast<std::chrono::microseconds>(deadline - now)).empty()) continue;
         char buffer[9000];
-        const int got = platform::receiveSome(s, buffer, sizeof(buffer));
-        if (got > 0) messages.emplace_back(buffer, size_t(got));
+        platform::Endpoint from;
+        const int got = platform::receiveFrom(s, buffer, sizeof(buffer), from);
+        if (got <= 0) continue;
+        messages.emplace_back(buffer, size_t(got));
+        senders.insert(platform::textOf(from.address));
     }
     platform::closeSocket(s);
-    return discovery::serversIn(messages);
+    return discovery::serversIn(messages, senders);
 }
 
 } // namespace camel::server

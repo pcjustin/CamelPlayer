@@ -6,6 +6,7 @@
 #include "Common/util/AsciiCase.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <mutex>
 #include <optional>
@@ -26,6 +27,7 @@ constexpr int kNotifyTimeoutMs = 2000;
 constexpr auto kNotifyLimit = std::chrono::seconds(5);
 // Nothing waits for the answer, which a Linkplay module takes 5 s to give; a subscription left behind just expires.
 constexpr int kUnsubscribeTimeoutMs = 300;
+constexpr auto kAcceptAgain = std::chrono::milliseconds(10);
 constexpr auto kRenewRetry = std::chrono::seconds(10); // after a renewal the player refused or did not answer
 
 uint64_t number(std::string_view text) {
@@ -66,6 +68,7 @@ struct PlayerEvents::Impl {
     platform::SocketsInUse sockets;
     LinkOptions options;
     platform::Socket listener = platform::kNoSocket;
+    std::atomic<bool> stoppingListener = false;
     std::string callback;
     // The addresses of the player's event URLs, the only hosts whose NOTIFY is taken; set before the listener runs.
     std::vector<std::string> playerHosts;
@@ -114,6 +117,7 @@ struct PlayerEvents::Impl {
     }
 
     void stopListening() {
+        stoppingListener = true;
         platform::closeSocket(listener);
         listening.join();
     }
@@ -128,6 +132,7 @@ struct PlayerEvents::Impl {
             throw std::runtime_error("cannot listen for the player's events");
         }
         listener = bound.socket;
+        stoppingListener = false;
         callback = bound.base + "/event";
     }
 
@@ -178,7 +183,11 @@ struct PlayerEvents::Impl {
         for (;;) {
             platform::Endpoint peer;
             const platform::Socket client = platform::acceptFrom(listener, &peer);
-            if (client == platform::kNoSocket) return;
+            if (client == platform::kNoSocket) {
+                if (stoppingListener) return;
+                std::this_thread::sleep_for(kAcceptAgain); // that connection failed, not the listener
+                continue;
+            }
             // Another host on the network may have seen the SID; only the player's own address is believed.
             if (!fromPlayer(peer.address)) {
                 platform::closeSocket(client);

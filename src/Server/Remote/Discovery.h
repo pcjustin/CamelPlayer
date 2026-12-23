@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,8 +39,9 @@ std::string responseMessage(const ServerAnnouncement& announcement, std::string_
 // Whether an mDNS message asks for the service, an instance of it or `host`; the question's bytes come back for a
 // legacy unicast answer. Throws nothing: anything it cannot read asks for nothing.
 bool asksFor(std::string_view message, std::string_view host, std::string* question = nullptr);
-// The Servers the records of `messages` announce, each once by its ID.
-std::vector<FoundServer> serversIn(const std::vector<std::string>& messages);
+// The Servers the records of `messages` announce, each once by its ID. Of a computer's addresses the
+// one it answered from, one of `senders`, is taken before any other.
+std::vector<FoundServer> serversIn(const std::vector<std::string>& messages, const std::set<std::string>& senders = {});
 } // namespace discovery
 
 // Announces the Server while it lives: at start and again a second later, then in answer to each question, and a

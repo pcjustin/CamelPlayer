@@ -46,7 +46,19 @@ void respond(platform::Socket s, int status, const char* reason, const std::stri
 }
 
 void respondError(platform::Socket s, int status, const char* reason, const std::exception_ptr& error) {
-    respond(s, status, reason, "application/json", json{{"error", api::errorOf(error)}}.dump());
+    // The parser's message quotes what it read, which need not be UTF-8.
+    respond(s, status, reason, "application/json",
+            json{{"error", api::errorOf(error)}}.dump(-1, ' ', false, json::error_handler_t::replace));
+}
+
+void writeUpload(const std::filesystem::path& file, const std::string& body) {
+    std::ofstream out(file, std::ios::binary);
+    out.write(body.data(), std::streamsize(body.size()));
+    out.close();
+    if (out) return;
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+    throw std::runtime_error("the Server cannot keep the file");
 }
 
 std::string readFile(const std::filesystem::path& file) {
@@ -374,9 +386,14 @@ struct ApiServer::Impl {
         sendAll(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
                        websocket::acceptKey(key) + "\r\n\r\n");
         auto connection = std::make_shared<Connection>(s, false, std::move(rest));
+        json versions{{"min", options.apiMin}, {"max", options.apiMax}};
+#if !defined(_WIN32)
+        // 0.6 cannot read a snapshot that names CoreAudio: it is told that it needs an update.
+        if (request.header(kKnowsBackends).empty()) versions = {{"min", options.apiMax + 1}, {"max", options.apiMax + 1}};
+#endif
         auto session = std::make_shared<ApiSession>(
             server, [connection](const std::string& message) { connection->send(message); },
-            json{{"api", {{"min", options.apiMin}, {"max", options.apiMax}}},
+            json{{"api", std::move(versions)},
                  {"server", {{"id", options.serverId}, {"name", options.serverName}, {"version", options.appVersion}}},
                  {"features", options.features},
                  {"device", device}},
@@ -388,6 +405,8 @@ struct ApiServer::Impl {
             clients[id].connection = connection;
             clients[id].device = device;
         }
+        // Revoked since its token was read, when `close` could not find the connection yet.
+        if (!pairings.deviceOf(bearer(request))) connection->shut(1008);
         ++sessions;
         try {
             while (const auto message = connection->read(kMaxMessage)) session->receive(*message);
@@ -443,7 +462,7 @@ struct ApiServer::Impl {
             } else if (request.first == "POST" && path == "/playlist") {
                 const auto imported = [&] {
                     const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
-                    std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
+                    writeUpload(file, *body);
                     const auto removeUpload = ScopeExit([&] {
                         std::error_code ignored;
                         std::filesystem::remove(file, ignored);
@@ -459,7 +478,7 @@ struct ApiServer::Impl {
                 respond(s, 200, "OK", "audio/x-mpegurl", text);
             } else if (request.first == "POST" && path == "/upload") {
                 const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
-                std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
+                writeUpload(file, *body);
                 respond(s, 200, "OK", "application/json", json{{"path", utf8Of(file)}}.dump());
             } else if (request.first == "GET" && path == "/upload") {
                 const auto wanted = textOf(query, "path");

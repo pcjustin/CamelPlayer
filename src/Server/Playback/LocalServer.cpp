@@ -400,7 +400,7 @@ public:
         // Discord's cover comes from the file or its folder, as the playback bar's does, at 512 px; cloudflared lives in
         // the data folder, so without one there are no covers.
         discord_ = std::make_unique<DiscordPresence>(
-            settingsFile_.empty() ? std::filesystem::path() : settingsFile_.parent_path() / L"tools" / L"cloudflared.exe",
+            settingsFile_.empty() ? std::filesystem::path() : cloudflaredIn(settingsFile_.parent_path()),
             [](const std::string& path, const CancellationToken& token) -> std::vector<uint8_t> {
                 const std::filesystem::path file = audioFileOf(pathFromUtf8(path));
                 ArtworkQuery query;

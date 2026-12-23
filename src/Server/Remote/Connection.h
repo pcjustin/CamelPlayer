@@ -17,6 +17,9 @@
 
 namespace camel::server::remote {
 
+// The header of a Control point's GET /api that names the outputs' kinds it knows beyond those of 0.6.
+constexpr const char* kKnowsBackends = "x-camelplayer-backends";
+
 // Writes all of `data`; false once the connection is gone.
 bool sendAll(platform::Socket s, std::string_view data);
 // An HTTP head read from `s` up to its blank line, the bytes read past it left in `rest`; nothing when the connection

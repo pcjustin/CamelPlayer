@@ -217,7 +217,6 @@ public:
         ended_ = closing_ = false;
         history_.clear();
         notices_.push_back({source->streamTrack(), rtpNext_});
-        opened_ = true;
         sender_ = std::thread([this] { sendLoop(); });
     }
 
@@ -279,12 +278,16 @@ private:
     // ---- the RTSP session ----
 
     // Every receiver of the group that is found; the stream opens when one of them takes it, and the others are told
-    // as leaving. With none, the first one's reason is the output's.
+    // as leaving. With none, the first one's reason is the output's. The output counts as open before the session's
+    // thread can lose a receiver, so that losing the last one is told.
     void startSession() {
         std::scoped_lock lock(rtspMutex_);
         closeAt_ = Clock::time_point::max();
         playing_.reset();
-        if (!members_.empty()) return;
+        if (!members_.empty()) {
+            opened_ = true;
+            return;
+        }
         std::vector<std::pair<std::string, Error>> refused;
         for (const auto& wanted : options_.members()) {
             if (!wanted.receiver) continue;
@@ -298,6 +301,7 @@ private:
         for (const auto& [id, why] : refused) tellLeft(id, why);
         publishTargets();
         nextHeartbeat_ = Clock::now() + options_.heartbeat;
+        opened_ = true;
     }
 
     Member connectMember(const AirPlayMember& wanted) {

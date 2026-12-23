@@ -632,6 +632,12 @@ TEST(CoverTunnel, CloudflaredHoldsNoneOfTheProgramsSockets) {
 }
 #endif
 
+#if !defined(_WIN32)
+TEST(CoverTunnel, TheMacHasNone) {
+    EXPECT_TRUE(cloudflaredIn("/data").empty());
+}
+#endif
+
 TEST(CoverTunnel, DownloadsCloudflaredOnlyWhenItsChecksumMatches) {
     testutil::FakeHttp web;
     const std::string binary = "not really cloudflared";

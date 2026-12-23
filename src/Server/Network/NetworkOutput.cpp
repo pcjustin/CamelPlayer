@@ -42,6 +42,7 @@ constexpr size_t kDsfMetadata = 128;
 constexpr uint8_t kDsfSilence = 0x96; // the DSD idle pattern 0x69, least significant bit first
 constexpr size_t kWavHeader = 44;
 constexpr auto kPatience = milliseconds(1500);
+constexpr auto kAcceptAgain = milliseconds(10);
 constexpr uint64_t kNearStartMs = 2000, kNearEndMs = 3000, kClockSlackMs = 2000, kReportAgeMs = 1500;
 constexpr int64_t kSlowStartMs = 3000;
 constexpr auto kChangeSettles = milliseconds(3000);
@@ -328,8 +329,8 @@ public:
             std::scoped_lock lock(mutex_);
             if (!acceptor_.joinable()) return;
             closing_ = true;
-            for (const platform::Socket client : clients_) platform::closeSocket(client);
-            clients_.clear();
+            // Each is closed by its own thread, which may be about to use it.
+            for (const platform::Socket client : clients_) platform::endBothWays(client);
             moved_.notify_all();
         }
         platform::closeSocket(listener_);
@@ -626,7 +627,14 @@ private:
         for (;;) {
             platform::Endpoint peer;
             const platform::Socket client = platform::acceptFrom(listener_, &peer);
-            if (client == platform::kNoSocket) return;
+            if (client == platform::kNoSocket) {
+                {
+                    std::scoped_lock lock(mutex_);
+                    if (closing_) return;
+                }
+                std::this_thread::sleep_for(kAcceptAgain); // that connection failed, not the listener
+                continue;
+            }
             if (!fromPlayer(peer.address)) {
                 platform::closeSocket(client);
                 continue;

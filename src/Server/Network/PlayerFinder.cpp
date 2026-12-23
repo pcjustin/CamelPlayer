@@ -25,6 +25,7 @@ constexpr int kDescriptionTimeoutMs = 3000;
 constexpr auto kPollSockets = std::chrono::milliseconds(100);
 constexpr int kRetryAfterSearches = 10; // an address that did not answer waits this long, as asking it takes seconds
 constexpr size_t kMaxRefusedAddresses = 256;
+constexpr auto kLookForAddresses = std::chrono::seconds(1);
 constexpr size_t kKeptLocations = 3; // a silent player is asked at each, which takes seconds when it is gone
 
 std::optional<upnp::PlayerDescription> fetchDescription(const std::string& location, bool loopback) {
@@ -76,8 +77,6 @@ struct PlayerFinder::Impl {
         if (const auto bindError = platform::bindTo(listener, {.port = options.notifyPort}))
             log::warn("network players: cannot listen for announcements (%u)", *bindError);
         boundNotifyPort = platform::boundTo(listener).value_or(platform::Endpoint{.port = options.notifyPort}).port;
-        if (options.notifyPort != 0)
-            for (const auto local : platform::localAddresses()) platform::joinGroup(listener, searchAddress(), local);
         thread = std::thread([this] { run(); });
     }
 
@@ -94,6 +93,9 @@ struct PlayerFinder::Impl {
 
     void sendSearch() {
         const auto address = searchAddress();
+        // An interface may have come since the last search; one joined already refuses, which does no harm.
+        if (options.notifyPort != 0)
+            for (const auto local : options.addresses()) platform::joinGroup(listener, address, local);
         const auto searchOn = [&](uint16_t port) {
             for (const auto& request : upnp::searchRequests(options.searchHost, options.searchPort))
                 platform::sendTo(searcher, request, {address, port});
@@ -101,7 +103,7 @@ struct PlayerFinder::Impl {
         searchOn(options.searchPort);
         for (const uint16_t port : options.moreSearchPorts) searchOn(port);
         if (!address.isMulticast()) return; // a test's unicast address
-        for (const auto local : platform::localAddresses()) {
+        for (const auto local : options.addresses()) {
             platform::multicastThrough(searcher, local);
             searchOn(options.searchPort);
         }
@@ -207,11 +209,21 @@ struct PlayerFinder::Impl {
     }
 
     void run() {
-        auto nextSearch = Clock::now();
+        auto nextSearch = Clock::now(), nextLook = nextSearch;
+        std::vector<platform::Ipv4> addresses;
         while (!stopping) {
+            // Woken from sleep, the computer may have no network yet: the players are searched for once it is back, and
+            // none is forgotten before.
+            if (Clock::now() >= nextLook) {
+                nextLook = Clock::now() + kLookForAddresses;
+                if (auto now = options.addresses(); now != addresses) {
+                    addresses = std::move(now);
+                    nextSearch = Clock::now();
+                }
+            }
             if (searchWanted.exchange(false) || Clock::now() >= nextSearch) {
                 sendSearch();
-                checkSilentPlayers();
+                if (!addresses.empty()) checkSilentPlayers();
                 nextSearch = Clock::now() + options.searchInterval;
             }
             for (const platform::Socket from : platform::pollReadable({searcher, listener}, kPollSockets)) receive(from);
