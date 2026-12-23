@@ -351,6 +351,12 @@ struct Place {
     offset: u64,
 }
 
+enum Found {
+    Holding(Place),
+    Before(Place),
+    Nothing,
+}
+
 /// What every frame of a stream has in common, to tell its headers from bytes that look like one.
 #[derive(Clone, Copy)]
 struct Shape {
@@ -564,7 +570,7 @@ impl Flac {
                     self.input.consume(length);
                     self.next += header.block as u64;
                     self.block.played = self.skip.min(header.block);
-                    self.skip = 0;
+                    self.skip -= self.block.played;
                     return Ok(true);
                 }
                 Err(error)
@@ -601,7 +607,7 @@ impl Flac {
         block.stereo = Stereo::Independent;
         block.length = frames;
         block.played = self.skip.min(frames);
-        self.skip = 0;
+        self.skip -= block.played;
         self.next += frames as u64;
         self.damaged_to = Some(self.next);
     }
@@ -624,16 +630,20 @@ impl Flac {
         if !self.table.is_empty() {
             let low = after.checked_sub(1).map_or(start, |at| self.table[at]);
             let high = self.table.get(after).copied().unwrap_or(end);
-            if let Some(place) = self.between(low, high, target)? {
+            if let Found::Holding(place) = self.between(low, high, target)? {
                 return Ok(place);
             }
         }
-        self.between(start, end, target)?.ok_or(Error::PastEnd)
+        match self.between(start, end, target)? {
+            Found::Holding(place) | Found::Before(place) => Ok(place),
+            Found::Nothing => Err(Error::PastEnd),
+        }
     }
 
     /// The same, if it begins from `low` on and before `high.offset`. Each round reads once from where the frame should
     /// be by the bytes a sample takes between the two, then goes on from the frames found there.
-    fn between(&mut self, mut low: Place, mut high: Place, target: u64) -> Result<Option<Place>> {
+    fn between(&mut self, mut low: Place, mut high: Place, target: u64) -> Result<Found> {
+        let mut passed = false;
         for round in 0.. {
             // Guesses that keep missing, as where the rate changes much, halve the rest every other time.
             let halve = high.sample == u64::MAX || round > 4 && round % 2 == 1;
@@ -676,6 +686,7 @@ impl Flac {
                     continue; // no header, but bytes that look like one
                 }
                 if sample > target {
+                    passed = true;
                     high = Place {
                         sample,
                         offset: before,
@@ -683,7 +694,7 @@ impl Flac {
                     break;
                 }
                 if target - sample < header.block as u64 {
-                    return Ok(Some(Place { sample, offset }));
+                    return Ok(Found::Holding(Place { sample, offset }));
                 }
                 moved |= offset > low.offset;
                 low = Place { sample, offset };
@@ -693,7 +704,11 @@ impl Flac {
                 break;
             }
         }
-        Ok(None)
+        Ok(if passed {
+            Found::Before(low)
+        } else {
+            Found::Nothing
+        })
     }
 }
 
@@ -794,6 +809,7 @@ impl Stream for Flac {
         let begins = self.next - self.block.length as u64;
         if (begins..self.next).contains(&frame) {
             self.block.played = (frame - begins) as usize;
+            self.skip = 0;
             return Ok(());
         }
         let place = self.locate(frame)?;

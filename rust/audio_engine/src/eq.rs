@@ -276,6 +276,9 @@ impl EqNode {
                 *sample = x;
             }
         }
+        for section in &mut self.sections {
+            section.state.as_flattened_mut().iter_mut().for_each(settle);
+        }
     }
 
     /// Takes over the state of `old`'s sections where the band layout matches, so a small change starts warm.
@@ -286,6 +289,13 @@ impl EqNode {
         for (new, old) in self.sections.iter_mut().zip(&old.sections) {
             new.state.clone_from(&old.state);
         }
+    }
+}
+
+pub(crate) fn settle(state: &mut f64) {
+    const INAUDIBLE: f64 = 1e-30;
+    if state.abs() < INAUDIBLE {
+        *state = 0.0;
     }
 }
 
@@ -432,5 +442,25 @@ mod tests {
         node.process(&mut samples, 2);
         let after: Vec<f64> = samples.iter().skip(1).step_by(2).copied().collect();
         assert_eq!(after, right);
+    }
+
+    #[test]
+    fn the_filters_come_to_rest_in_silence() {
+        let bands = [
+            band(KIND_PEAKING, 1000.0, 6.0, 1.4),
+            band(KIND_PEAKING, 4000.0, -3.0, 1.4),
+        ];
+        let mut node = EqNode::new(&bands, 48_000.0, 2);
+        let mut sound: Vec<f64> = (0..9_600).map(|n| (n as f64 * 0.1).sin()).collect();
+        node.process(&mut sound, 2);
+        for _ in 0..94 {
+            node.process(&mut [0.0; 2048], 2);
+        }
+        for section in &node.sections {
+            assert_eq!(
+                section.state.as_flattened(),
+                [0.0; 2].repeat(section.state.len())
+            );
+        }
     }
 }

@@ -970,7 +970,7 @@ fn spectrum(
         let coded = huffman(b, g, end, h.rate_index, is)?;
         requantize(g, &s, preflag, h.rate_index, is, coded, &mut xr[ch]);
     }
-    if h.channels() == 2 && h.mode == 1 {
+    if h.channels() == 2 && h.mode == 1 && h.mode_extension != 0 {
         let (left, right) = (&side.granules[gr][0], &side.granules[gr][1]);
         if left.block_type != right.block_type || left.mixed != right.mixed {
             return Err(DAMAGED);
@@ -1415,6 +1415,10 @@ impl Decoder {
             let at = h.static_bytes().min(frame.len());
             self.keep(&frame[at..]);
         }
+    }
+
+    fn forget_main_data(&mut self) {
+        self.reservoir.clear();
     }
 
     fn keep(&mut self, data: &[u8]) {

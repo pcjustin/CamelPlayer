@@ -225,18 +225,19 @@ impl Packets {
                 data = header.base;
                 while let Some(run) = find_box(input, runs, b"trun")? {
                     runs.start = run.end;
-                    let run = Run::read(input, run, header.base, data, header.usual)?;
+                    let left = input.size() - sound;
+                    let run = Run::read(input, run, header.base, data, header.usual, left)?;
                     let bytes: u64 = run
                         .packets
                         .iter()
                         .map(|packet| u64::from(packet.size))
                         .sum();
                     data = run.start.saturating_add(bytes);
+                    sound += bytes;
+                    if sound > input.size() {
+                        return Err(NO_SOUND);
+                    }
                     if wanted {
-                        sound += bytes;
-                        if sound > input.size() {
-                            return Err(NO_SOUND);
-                        }
                         packets.append(&run);
                     }
                 }
@@ -450,6 +451,7 @@ impl Run {
         base: u64,
         behind: u64,
         usual: UsualPacket,
+        most_bytes: u64,
     ) -> Result<Self> {
         const OFFSET: u32 = 0x1;
         const FIRST_FLAGS: u32 = 0x4;
@@ -457,7 +459,6 @@ impl Run {
         const SIZE: u32 = 0x200;
         const FLAGS: u32 = 0x400;
         const SHOWN: u32 = 0x800;
-        let whole = input.size();
         let mut fields = Fields::of(input, within);
         let flags = fields.next()?.ok_or(NO_SOUND)?;
         let count = fields.next()?.ok_or(NO_SOUND)?;
@@ -471,7 +472,7 @@ impl Run {
             fields.next()?;
         }
         if flags & SIZE == 0
-            && (usual.size == 0 || u64::from(count) > whole / u64::from(usual.size))
+            && (usual.size == 0 || u64::from(count) > most_bytes / u64::from(usual.size))
         {
             return Err(NO_SOUND);
         }
