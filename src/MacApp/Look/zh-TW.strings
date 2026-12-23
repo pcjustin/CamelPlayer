@@ -31,7 +31,7 @@
 "Reset_PlaybackConfirm" = "輸出會回到 CoreAudio 跟隨 Mac 預設輸出，各後端參數與轉換也回到預設值。媒體庫、統計與介面設定不受影響。";
 "Reset_PlaybackText.Text" = "後端、裝置、各後端參數、轉換與媒體庫掃描速度回到預設值（CoreAudio 跟隨 Mac 預設輸出）。";
 "Settings_MonoNote.Text" = "在其他 DSP 之後把左右聲道混成一個，送到兩個聲道；左右各取一半，不會破音。和 Mac 內建的「將立體聲音訊播放為單聲道」不同，獨佔模式、網路播放器、AirPlay 和 HQPlayer 也有效。它套用到所有輸出，DSD 來源也會經過 DSP 一起混音。";
-"Settings_WindowKeysText.Text" = "空白鍵 播放／暫停 · ⌘→ 下一首 · ⌘← 上一首 · ⇧⌘→ 快轉 10 秒 · ⇧⌘← 倒轉 10 秒 · ⌘[ 或滑鼠的上一頁鍵：資料庫頁面返回 · ⌘F 搜尋 · ⌘L 跳到正在播放。播放的按鍵在文字欄位打字、或開著對話框和選單時不會作用。";
+"Settings_WindowKeysText.Text" = "空白鍵 播放／暫停 · ⌘→ 下一首 · ⌘← 上一首 · ⇧⌘→ 快轉 10 秒 · ⇧⌘← 倒轉 10 秒 · ⌘[ 或滑鼠的上一頁鍵：媒體庫頁面返回 · ⌘F 搜尋 · ⌘L 跳到正在播放。播放的按鍵在文字欄位打字、或開著對話框和選單時不會作用。";
 "Mac_ShareWindows" = "共用（Windows 混音器，會轉換）";
 "Share_Shared" = "共用（Mac 的混音器，會轉換）";
 "Volume_NoteLocal" = "固定音量由 DAC 或擴大機控制音量。軟體音量會在播放列加上音量滑桿和靜音鍵，範圍 −80 到 0 dB；在 0 dB 時播放維持 bit-perfect。裝置本身有音量時可選裝置的音量，調整的是裝置自己的音量，串流維持 bit-perfect。Mac 的音量鍵仍然控制系統音量。";
