@@ -399,12 +399,16 @@ struct ApiServer::Impl {
         {
             std::lock_guard lock(mutex);
             clients[id].session.reset();
+        }
+        // Waits for its calls, which send through the connection and may need the lock `accept` joins a done client under.
+        session.reset();
+        {
+            std::lock_guard lock(mutex);
             clients[id].connection.reset();
             clients[id].done = true;
             clients[id].socket = platform::kNoSocket;
             followed.erase(id);
         }
-        session.reset(); // waits for its calls, which send through the connection
         connection.reset();
     }
 
