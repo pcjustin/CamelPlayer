@@ -390,7 +390,9 @@ TEST(Dts, AnotherTrackIsNotJoined) {
 }
 
 // The Engine tells a track queued to play on of the track before it.
-TEST(Dts, TwoTracksOfOneRipPlayOnAsTheWholeFile) {
+class DtsRip : public ::testing::TestWithParam<bool> {};
+
+TEST_P(DtsRip, TwoTracksPlayOnAsTheWholeFile) {
     const uint64_t words = dtsCd().frames, repeats = 8, cut = 6 * words + uint64_t{512} * 7 + 300;
     const auto whole = dtsRun("dts-rip.wav", repeats, 0, repeats * words);
     const auto first = dtsRun("dts-rip-1.wav", repeats, 0, cut), second = dtsRun("dts-rip-2.wav", repeats, cut, repeats * words);
@@ -413,6 +415,10 @@ TEST(Dts, TwoTracksOfOneRipPlayOnAsTheWholeFile) {
             if (!queued) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         ASSERT_TRUE(queued);
+        if (GetParam()) {
+            ASSERT_TRUE(engine.clearNext());
+            ASSERT_TRUE(engine.queueNext(second));
+        }
         ASSERT_TRUE(engine.waitForState(PlayState::Stopped, std::chrono::seconds(30)));
         EXPECT_EQ(engine.snapshot().transitions, 1u);
         EXPECT_FALSE(engine.snapshot().error) << engine.snapshot().errorDetail;
@@ -426,3 +432,5 @@ TEST(Dts, TwoTracksOfOneRipPlayOnAsTheWholeFile) {
     EXPECT_LE(worstDownmixDifference(samples, readAll(*openDecoder(whole))), 2);
     std::filesystem::remove(out);
 }
+
+INSTANTIATE_TEST_SUITE_P(QueuedOnceAndAgain, DtsRip, ::testing::Bool());

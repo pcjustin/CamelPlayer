@@ -279,6 +279,13 @@ size_t reconcileMoves(sqlite::Database& db, const std::vector<int64_t>& added) {
             continue;
         }
         merge(db, prior, current);
+        db.prepare("DELETE FROM file_checks WHERE file_id=?").bind(1, prior).run();
+        const auto nextVersion = storedVersion(next, 2);
+        if (nextVersion.size != priorVersion.size || nextVersion.mtime != priorVersion.mtime)
+            db.prepare("UPDATE tracks SET rg_analysis_gain=NULL,rg_analysis_peak=NULL,rg_analysis_album_gain=NULL,"
+                       "rg_analysis_album_peak=NULL WHERE file_id=?")
+                .bind(1, prior)
+                .run();
         // Written anew, the file is added again; a move above keeps its added time.
         db.prepare("UPDATE files SET added=(SELECT added FROM files WHERE id=?) WHERE id=?")
             .bind(1, current)

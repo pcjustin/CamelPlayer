@@ -27,6 +27,7 @@
 #include <thread>
 #include <vector>
 
+#include "OutputBridge/CaptureOutput.h"
 #include "Server/Api/ApiCalls.h"
 #include "Server/Api/ApiJson.h"
 #include "Server/Api/ApiTypesJson.h"
@@ -820,6 +821,26 @@ TEST_F(RemoteServerTest, ConnectionsThatSayNothingAreLimited) {
     EXPECT_TRUE(remote->connected());
 }
 
+TEST_F(RemoteServerTest, PairingRequestsWithoutTheirBodyAreLimited) {
+    std::vector<camel::platform::Socket> idle;
+    idle.reserve(100);
+    for (int i = 0; i < 100; ++i) {
+        idle.push_back(connectTo(api->port()));
+        camel::platform::sendSome(idle.back(), "POST /pair HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n");
+    }
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    size_t closed = 0;
+    for (const camel::platform::Socket s : idle) {
+        char byte = 0;
+        if (camel::platform::readableWithin(s, std::chrono::microseconds::zero()) &&
+            camel::platform::receiveSome(s, &byte, 1) <= 0)
+            ++closed;
+    }
+    EXPECT_GE(closed, 60U);
+    for (const camel::platform::Socket s : idle) camel::platform::closeSocket(s);
+    EXPECT_TRUE(connect()->connected());
+}
+
 // A pairing notice to a Control point that stopped reading holds up neither the Server's commands nor its other
 // connections: the notice is not sent under the lock the Server's events take (CR3-R02-01).
 TEST_F(RemoteServerTest, APairingNoticeToAControlPointThatStoppedReadingHoldsUpNoCommand) {
@@ -862,4 +883,71 @@ TEST_F(RemoteServerTest, APairingNoticeToAControlPointThatStoppedReadingHoldsUpN
     command.get();
     pairing.get();
     EXPECT_TRUE(done) << "a command waited on the notice";
+}
+
+TEST_F(RemoteServerTest, AServerFallenSilentIsGivenUpAndAnIdleOneKept) {
+    using namespace std::chrono_literals;
+    const camel::platform::Socket listener = camel::platform::openTcp();
+    ASSERT_FALSE(camel::platform::bindTo(listener, {camel::platform::kLoopbackAddress, 0}));
+    ASSERT_TRUE(camel::platform::listenAt(listener, 1));
+    const auto port = camel::platform::boundTo(listener)->port;
+    const camel::platform::Socket s = camel::platform::openTcp();
+    ASSERT_EQ(camel::platform::connectWithin(s, camel::platform::Endpoint{camel::platform::kLoopbackAddress, port}, 2s),
+              camel::platform::Reach::Connected);
+    camel::platform::setBlocking(s, true);
+    const auto silent = camel::platform::acceptFrom(listener);
+    remote::Connection connection(s, true);
+    auto ended = std::async(std::launch::async, [&] { return connection.read(1024).has_value(); });
+    EXPECT_EQ(ended.wait_for(20s), std::future_status::ready);
+    connection.shut();
+    EXPECT_FALSE(ended.get());
+    camel::platform::closeSocket(silent);
+    camel::platform::closeSocket(listener);
+    EXPECT_TRUE(remote->connected());
+}
+
+TEST_F(RemoteServerTest, APauseOverALongQueueIsSeenAtOnce) {
+    remote.reset();
+    api.reset();
+    local->shutdown();
+    camel::audio::CaptureOptions capture;
+    capture.file = dir / "capture.raw";
+    capture.realtime = true;
+    camel::Settings settings;
+    settings.autoplay = false;
+    local = std::make_unique<LocalServer>(settings, std::filesystem::path{},
+                                          [capture](const camel::Settings&) { return createCaptureOutput(capture); });
+    ApiServer::Options options;
+    options.port = 0;
+    options.loopbackOnly = true;
+    options.uploads = dir / "uploads";
+    api = std::make_unique<ApiServer>(*local, options);
+    token.clear();
+    remote = connect();
+    Command load;
+    load.kind = CommandKind::QueueReplace;
+    const auto file = camel::utf8Of(testutil::generatedFile({"long-queue", 44100, 16, 2, 120.0}));
+    for (int i = 0; i < 50'000; ++i) load.sources.emplace_back(file);
+    local->submit(load);
+    local->waitIdle();
+    const auto seen = [&](PlaybackState state) {
+        const auto start = std::chrono::steady_clock::now();
+        while (remote->snapshot().playback.state != state && std::chrono::steady_clock::now() - start < std::chrono::seconds(20))
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    };
+    seen(PlaybackState::Playing);
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    std::vector<double> times;
+    for (int i = 0; i < 20; ++i) {
+        Command command;
+        command.kind = i % 2 ? CommandKind::Play : CommandKind::Pause;
+        remote->submit(command);
+        times.push_back(seen(i % 2 ? PlaybackState::Playing : PlaybackState::Paused));
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+    std::ranges::sort(times);
+    RecordProperty("median_ms", std::to_string(times[times.size() / 2]));
+    RecordProperty("most_ms", std::to_string(times.back()));
+    EXPECT_LT(times[times.size() / 2], 200.0 * testutil::kSlowdown) << "most " << times.back();
 }

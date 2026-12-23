@@ -325,3 +325,17 @@ TEST(ApiJson, MalformedInputIsRefused) {
     EXPECT_THROW(snapshotFromJson(snapshot), std::invalid_argument);
     EXPECT_THROW(snapshotFromJson(json::array()), std::invalid_argument);
 }
+
+TEST(ApiJson, ACommandAndAZoneWithoutASleepTimerAreRead) {
+    json command = toJson(fullCommand());
+    command.erase("sleep");
+    EXPECT_FALSE(commandFromJson(command).sleep);
+    Snapshot s = fullSnapshot();
+    s.zones.emplace_back().id = "wasapi:";
+    json snapshot = toJson(s);
+    ASSERT_EQ(snapshot["zones"].size(), 1u);
+    snapshot["zones"][0].erase("sleep");
+    const auto read = snapshotFromJson(snapshot);
+    ASSERT_EQ(read.zones.size(), 1u);
+    EXPECT_FALSE(read.zones[0].sleep);
+}

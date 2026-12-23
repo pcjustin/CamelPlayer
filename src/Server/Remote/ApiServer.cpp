@@ -92,7 +92,7 @@ struct ApiServer::Impl {
         std::thread thread;
         bool done = false;
         platform::Ipv4 address; // the peer's
-        bool waiting = true;    // its request's head has not come yet
+        bool waiting = true;    // its request has not come yet, or not said which paired device it is from
     };
 
     Impl(LocalServer& s, Options o) : server(s), options(std::move(o)), pairings(options.pairings) {}
@@ -170,7 +170,13 @@ struct ApiServer::Impl {
             auto& client = clients[id];
             client.socket = s;
             client.address = address;
-            client.thread = std::thread([this, id, s] { serve(id, s); });
+            try {
+                client.thread = std::thread([this, id, s] { serve(id, s); });
+            } catch (const std::system_error& e) {
+                log::warn("Server API: a connection refused: %s", e.what());
+                clients.erase(id);
+                platform::closeSocket(s);
+            }
         }
     }
 
@@ -182,24 +188,25 @@ struct ApiServer::Impl {
         clients[id].session.reset();
     }
 
+    void heard(uint64_t id) {
+        std::lock_guard lock(mutex);
+        clients[id].waiting = false;
+    }
+
     void serve(uint64_t id, platform::Socket s) {
         std::string rest;
         try {
             const auto head = readHead(s, rest, kMaxHead, kHeadTimeout);
-            {
-                std::lock_guard lock(mutex);
-                clients[id].waiting = false;
-            }
             if (head) {
                 const auto request = websocket::parseHead(*head);
                 const std::string path = request.second.substr(0, request.second.find('?'));
                 // Only pairing goes without a paired device's token.
                 if (path == "/pair" && request.first == "POST") {
-                    servePair(s, request, rest);
+                    servePair(id, s, request, rest);
                 } else if (const auto device = pairings.deviceOf(bearer(request)); !device) {
                     respond(s, 401, "Unauthorized", "application/json",
                             errorBody("notPaired", "this device is not paired with the Server").dump());
-                } else if (path == "/api" && request.first == "GET") {
+                } else if (heard(id); path == "/api" && request.first == "GET") {
                     serveApi(id, s, request, std::move(rest), device->id);
                     return;
                 } else {
@@ -219,12 +226,13 @@ struct ApiServer::Impl {
         platform::closeSocket(s);
     }
 
-    void servePair(platform::Socket s, const websocket::HttpHead& request, std::string& rest) {
+    void servePair(uint64_t id, platform::Socket s, const websocket::HttpHead& request, std::string& rest) {
         const auto lengthText = request.header("content-length");
         const size_t length = lengthText.empty() ? 0 : size_t(std::stoull(lengthText));
         if (length > kMaxHead) throw std::invalid_argument("API: a pairing request too long");
         const auto body = readBody(s, rest, length, kHeadTimeout);
         if (!body) return;
+        heard(id);
         const auto asked = json::parse(*body);
         const auto text = [&](const char* key) {
             return asked.contains(key) && asked[key].is_string() ? asked[key].get<std::string>() : std::string();

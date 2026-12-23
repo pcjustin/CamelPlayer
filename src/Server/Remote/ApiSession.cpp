@@ -70,8 +70,7 @@ ApiSession::ApiSession(IServer& server, Send send, json hello, Calls calls, Call
                 s->pending.reset();
                 completed = std::exchange(s->completed, false) || event.kind == EventKind::CommandCompleted;
             }
-            json snapshot = toJson(event.snapshot);
-            s->encoder.encode(snapshot);
+            json snapshot = s->encoder.encode(event.snapshot);
             s->sendQuietly({{"event", completed ? "commandCompleted" : "stateChanged"}, {"snapshot", std::move(snapshot)}});
         }
     });

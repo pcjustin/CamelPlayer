@@ -268,7 +268,8 @@ std::filesystem::path relativeTo(const std::filesystem::path& path, const std::f
     for (; f != folder.end(); ++f)
         if (!f->empty()) relative /= L"..";
     for (; p != path.end(); ++p) relative /= *p;
-    return relative.empty() ? path : relative;
+    if (relative.empty()) return path;
+    return *relative.native().begin() == '#' ? std::filesystem::path(L".") / relative : relative;
 }
 
 } // namespace

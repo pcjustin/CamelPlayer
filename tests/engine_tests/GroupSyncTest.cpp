@@ -227,3 +227,16 @@ TEST(GroupSync, NothingIsCorrectedWhileTheClockPlaysNothing) {
     group.run(2);
     EXPECT_NEAR(behind(group.clockDevice->playing(), group.followerDevice->playing()), 0.0, 0.001);
 }
+
+TEST(GroupSync, AFollowerFillsAnyRequestOfItsDevice) {
+    Group group(0, 0);
+    group.followerDevice->run(0.9);
+    const auto& block = group.followerDevice->block_;
+    size_t silent = 0;
+    for (size_t at = 0; at < block.size(); at += 8) {
+        float sample[2];
+        std::memcpy(sample, block.data() + at, sizeof sample);
+        silent += sample[0] == 0.0F && sample[1] == 0.0F;
+    }
+    EXPECT_EQ(silent, 0U);
+}

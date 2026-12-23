@@ -58,11 +58,14 @@ struct PlaylistView : PlaylistViewT<PlaylistView> {
     void OnEntryPreviewKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
     void OnEntryDragCompleted(Microsoft::UI::Xaml::Controls::ListViewBase const&,
                               Microsoft::UI::Xaml::Controls::DragItemsCompletedEventArgs const&);
+    void OnItemContextRequested(Microsoft::UI::Xaml::UIElement const&,
+                                Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
     void OnEntryContextRequested(Microsoft::UI::Xaml::UIElement const&,
                                  Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
 
 private:
     void load();
+    void readAgainOnceIdle();
     // The header's track count and length, and the empty note, from the entries the page holds.
     void showTotals();
     void play(size_t index);
@@ -89,6 +92,7 @@ private:
     hstring name_;
     uint64_t generation_ = 0;
     uint64_t loads_ = 0; // the latest load()
+    bool readAgain_ = false;
     ui::LoadingRing loading_;
     std::optional<camel::server::PlaylistSortKey> sortKey_;
     bool sortDescending_ = false;

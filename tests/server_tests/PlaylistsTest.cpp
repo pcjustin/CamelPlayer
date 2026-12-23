@@ -540,6 +540,24 @@ struct QueuedChange {
 };
 
 // Delete pressed twice quickly: the second edit waits for the first's answer and carries the revision it left.
+TEST(EditSequence, AReadOlderThanTheLastAnswerIsNotTaken) {
+    std::vector<QueuedChange> sent;
+    ui::EditSequence<QueuedChange> edits([&](QueuedChange change) { sent.push_back(change); });
+    edits.loaded(1);
+    edits.edit({1, {}});
+    edits.answered(2);
+    edits.loaded(1);
+    edits.edit({2, {}});
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(sent[1].revision, 2);
+    edits.answered(3);
+    edits.clear();
+    edits.loaded(1);
+    edits.edit({3, {}});
+    ASSERT_EQ(sent.size(), 3u);
+    EXPECT_EQ(sent[2].revision, 1);
+}
+
 TEST(EditSequence, EditsMadeInARowAreSentInTurnWithTheRevisionTheLastOneLeft) {
     std::vector<QueuedChange> sent;
     ui::EditSequence<QueuedChange> edits([&](QueuedChange change) { sent.push_back(change); });
@@ -565,3 +583,29 @@ TEST(EditSequence, EditsMadeInARowAreSentInTurnWithTheRevisionTheLastOneLeft) {
 }
 
 } // namespace
+
+TEST_F(PlaylistsTest, AnM3u8KeepsTracksWhoseNamesBeginWithAHash) {
+    const std::vector<std::filesystem::path> files{dir / "#1 a.flac", dir / "#Artist" / "b.flac"};
+    store
+        ->write([&](sqlite::Database& db) {
+            for (int64_t i = 0; i < 2; ++i) {
+                db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(?,2,1,?,'audio',1,1,1)")
+                    .bind(1, 70 + i)
+                    .bind(2, camel::utf8Of(spelledLibraryPath(files[size_t(i)])))
+                    .run();
+                db.prepare("INSERT INTO tracks(file_id,album_id,title,artist,sample_rate,total_frames,start_frame) "
+                           "VALUES(?,1,'A','B',1000,2400,0)")
+                    .bind(1, 70 + i)
+                    .run();
+            }
+        })
+        .get();
+    const auto saved = savePlaylist(
+        *store, "Hash", {{LibraryTrackKey{70}, camel::utf8Of(files[0])}, {LibraryTrackKey{71}, camel::utf8Of(files[1])}});
+    const auto file = dir / "out.m3u8";
+    exportPlaylistFile(*store, saved.playlist, file);
+    const auto again = playlistItems(*store, importPlaylistFile(*store, file).playlist, 0, 500);
+    ASSERT_EQ(again.items.size(), 2u);
+    EXPECT_EQ(again.items[0].track, (LibraryTrackKey{70}));
+    EXPECT_EQ(again.items[1].track, (LibraryTrackKey{71}));
+}

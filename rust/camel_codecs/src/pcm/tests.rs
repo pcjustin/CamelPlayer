@@ -439,3 +439,36 @@ fn damaged_headers_do_no_harm() {
         }
     }
 }
+
+struct Largest(Bytes, std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Source for Largest {
+    fn size(&self) -> u64 {
+        self.0.size()
+    }
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize> {
+        self.1
+            .fetch_max(out.len(), std::sync::atomic::Ordering::Relaxed);
+        self.0.read_at(offset, out)
+    }
+}
+
+#[test]
+fn a_damaged_rate_reads_no_more_than_the_file() {
+    let sound = vec![1; 100_000];
+    let file = wave_file(&[
+        riff(b"fmt ", &format(1, 2, 100_000_000, 16)),
+        riff(b"data", &sound),
+    ]);
+    let size = file.len();
+    let largest = std::sync::Arc::default();
+    let mut pcm = Pcm::wave(Box::new(Largest(
+        Bytes(file),
+        std::sync::Arc::clone(&largest),
+    )))
+    .unwrap();
+    assert_eq!(decode(&mut pcm, 1000).0.len(), sound.len() / 2);
+    pcm.seek(20_000).unwrap();
+    assert_eq!(decode(&mut pcm, 1000).0.len(), sound.len() / 2 - 40_000);
+    assert!(largest.load(std::sync::atomic::Ordering::Relaxed) <= size);
+}

@@ -249,3 +249,35 @@ TEST(QueuePolicyTest, RemovingAndAddingManyEntriesInALargeQueueIsNotQuadratic) {
     EXPECT_EQ(queue.state().order.size(), 100'001U); // the current entry stays in the order
     EXPECT_LT(took, std::chrono::seconds(1)) << std::chrono::duration_cast<std::chrono::milliseconds>(took).count() << " ms";
 }
+
+TEST(QueuePolicyTest, AQueueInAnotherOrderGoesOnAfterTheRemovedCurrentEntry) {
+    QueuePolicy dragged(1);
+    dragged.replace({1, 2, 3, 4, 5});
+    dragged.select(3);
+    dragged.remove({3});
+    dragged.reorder({1, 2, 5, 4});
+    EXPECT_EQ(id(dragged.upcoming()), 5u);
+
+    QueuePolicy shuffled(1);
+    shuffled.replace({1, 2, 3, 4, 5});
+    shuffled.setShuffle(true);
+    shuffled.select(3);
+    shuffled.remove({3});
+    shuffled.setShuffle(false);
+    EXPECT_EQ(id(shuffled.upcoming()), 4u);
+
+    QueuePolicy anchored(1);
+    anchored.replace({1, 2, 3, 4, 5});
+    anchored.select(3);
+    anchored.remove({3});
+    anchored.remove({2});
+    anchored.reorder({1, 5, 4});
+    EXPECT_EQ(id(anchored.upcoming()), 5u);
+
+    QueuePolicy first(1);
+    first.replace({1, 2, 3});
+    first.select(1);
+    first.remove({1});
+    first.reorder({3, 2});
+    EXPECT_EQ(id(first.upcoming()), 3u);
+}

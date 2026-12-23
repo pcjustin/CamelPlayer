@@ -172,7 +172,11 @@ unsigned downloadOverHttp(const HttpDownload& download) {
 LanHttpReply requestOnLan(const LanHttpRequest& lan) {
     const Opener opener(lan.url, lan.userAgent, WINHTTP_ACCESS_TYPE_NO_PROXY,
                         {lan.timeoutMs, lan.timeoutMs, lan.timeoutMs, lan.timeoutMs});
-    const Internet request(opener.open(lan.method));
+    const auto deadline = std::chrono::steady_clock::now() + 4 * std::chrono::milliseconds(lan.timeoutMs);
+    const CancellableRequest request(opener.open(lan.method),
+                                     [deadline] { return std::chrono::steady_clock::now() >= deadline; });
+    DWORD redirects = WINHTTP_DISABLE_REDIRECTS;
+    WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE, &redirects, sizeof(redirects));
     if (opener.secure()) {
         DWORD acceptSelfSigned = SECURITY_FLAG_IGNORE_UNKNOWN_CA | SECURITY_FLAG_IGNORE_CERT_CN_INVALID |
                                  SECURITY_FLAG_IGNORE_CERT_DATE_INVALID | SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE;

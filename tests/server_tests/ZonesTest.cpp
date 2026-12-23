@@ -1137,6 +1137,23 @@ TEST_F(ZonesTest, ASecondZoneOnASlowShareLeavesTheFirstItsReadsAndBuffersOnWhatI
     EXPECT_FALSE(of(s, 1).playback.error);
 }
 
+TEST_F(ZonesTest, PlayPauseWhileBufferingStopsTheWait) {
+    const auto file = testutil::generatedFile({"zone-share-first", 384000, 24, 2, 30.0});
+    setSlowShareForTest(file.parent_path(), double(std::filesystem::file_size(file)) / 30.0 * 0.5);
+    struct Restore {
+        ~Restore() { setSlowShareForTest({}, 0); }
+    } restore;
+    start(1);
+    send(play(1, {file}));
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return of(s, 1).playback.bufferingSeconds.has_value(); }));
+    send(command(CommandKind::TogglePause, 1));
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return !of(s, 1).playback.bufferingSeconds; }));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    const auto s = server->snapshot();
+    EXPECT_EQ(of(s, 1).playback.state, PlaybackState::Paused);
+    EXPECT_FALSE(of(s, 1).playback.bufferingSeconds);
+}
+
 // While the DSP stage cannot keep up with two zones upsampling, the one started last pauses with the notice and the other
 // plays on; playing it again clears the notice (docs/Plan.md §5.12).
 TEST_F(ZonesTest, AComputerThatCannotKeepUpPausesTheZoneStartedLastAmongThoseUpsampling) {

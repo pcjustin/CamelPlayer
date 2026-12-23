@@ -625,3 +625,26 @@ fn what_is_not_played_is_refused() {
         )
     );
 }
+
+#[test]
+fn a_seek_into_frames_that_are_gone_plays_silence_and_goes_on() {
+    let (file, bytes) = long_file(false);
+    let all = file.interleaved();
+    let start = bytes.len() - file.bytes.len();
+    for gone in [1, 3, 9] {
+        let mut damaged = bytes.clone();
+        for &(_, at) in &file.frames[50..50 + gone] {
+            damaged[start + at..start + at + 6].fill(0);
+        }
+        for into in [10, gone * 576 - 1] {
+            let mut flac = open(&damaged).unwrap();
+            let target = 50 * 576 + into;
+            assert_eq!(flac.seek(target as u64), Ok(()), "{gone} {into}");
+            let (got, error) = decode(&mut flac, 700);
+            assert_eq!(error, None);
+            let silent = (gone * 576 - into) * 2;
+            assert!(got[..silent].iter().all(|&sample| sample == 0));
+            assert!(got[silent..] == all[target * 2 + silent..], "{gone} {into}");
+        }
+    }
+}

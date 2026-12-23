@@ -535,7 +535,7 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
     RenamePanel().Visibility(ownName.empty() ? Visibility::Collapsed : Visibility::Visible);
     if (const auto root = Content().XamlRoot();
         !ownName.empty() && (!root || Input::FocusManager::GetFocusedElement(root) != DeviceNameBox()))
-        DeviceNameBox().Text(toWide(ownName));
+        if (const hstring name(toWide(ownName)); std::exchange(serverName_, name) != name) DeviceNameBox().Text(name);
     auto rows = PairedDeviceRows().Children();
     rows.Clear();
     if (devices.empty()) {

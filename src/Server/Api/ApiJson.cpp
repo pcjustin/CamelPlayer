@@ -450,8 +450,12 @@ std::vector<DeviceInfo> devicesFrom(const json& j, const char* key) {
     return out;
 }
 
-json toJson(const QueueSnapshot& q) {
+json queueJson(const QueueSnapshot& q, bool same) {
     json entries = json::array();
+    if (same)
+        return {{"revision", q.revision}, {"marks", q.marks},
+                {"same", true},           {"upcomingEntryId", q.upcomingEntryId ? json(*q.upcomingEntryId) : json(nullptr)},
+                {"shuffle", q.shuffle},   {"repeat", nameOf(q.repeat, kRepeatModes)}};
     for (const auto& e : q.entries)
         entries.push_back({{"id", e.id},
                            {"source", toJson(e.source)},
@@ -600,9 +604,10 @@ Command commandFromJson(const json& j) {
             c.zones.push_back(zone.get<std::string>());
         }
     if (j.contains("reset")) c.reset = value<bool>(j, "reset");
-    c.sleep = optional<SleepRequest>(j, "sleep", [](const json& v) {
-        return SleepRequest{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<uint32_t>(v, "minutes")};
-    });
+    if (j.contains("sleep"))
+        c.sleep = optional<SleepRequest>(j, "sleep", [](const json& v) {
+            return SleepRequest{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<uint32_t>(v, "minutes")};
+        });
     return c;
 }
 
@@ -617,14 +622,14 @@ ZoneChange changeFrom(const json& j) {
             value<std::string>(j, "name"), value<std::string>(j, "zone")};
 }
 
-json toJson(const ZoneSnapshot& z) {
+json toJson(const ZoneSnapshot& z, bool sameQueue) {
     return {{"id", z.id},
             {"backend", backendId(z.backend)},
             {"output", z.output},
             {"name", z.name},
             {"queueEntryId", z.queueEntryId},
             {"track", optionalJson(z.track)},
-            {"queue", toJson(z.queue)},
+            {"queue", queueJson(z.queue, sameQueue)},
             {"playback", toJson(z.playback)},
             {"inUseBy", z.inUseBy},
             {"played", z.played},
@@ -647,24 +652,26 @@ ZoneSnapshot zoneFrom(const json& j) {
     z.inUseBy = value<std::string>(j, "inUseBy");
     if (j.contains("played")) z.played = value<uint64_t>(j, "played");
     if (j.contains("change")) z.change = changeFrom(j["change"]);
-    z.sleep = optional<SleepTimerState>(j, "sleep", [](const json& v) {
-        return SleepTimerState{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<int64_t>(v, "endsAt"),
-                               value<uint64_t>(v, "entry")};
-    });
+    if (j.contains("sleep"))
+        z.sleep = optional<SleepTimerState>(j, "sleep", [](const json& v) {
+            return SleepTimerState{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<int64_t>(v, "endsAt"),
+                                   value<uint64_t>(v, "entry")};
+        });
     return z;
 }
+
+} // namespace
 
 const ZoneSnapshot* selectedZone(const Snapshot& s) {
     const auto found = std::ranges::find(s.zones, s.selectedZone, &ZoneSnapshot::id);
     return found == s.zones.end() ? nullptr : &*found;
 }
 
-} // namespace
-
 // The selected zone's state is not repeated outside `zones`, as its queue can be long.
-json toJson(const Snapshot& s) {
+json toJson(const Snapshot& s, const SentEntries& sent) {
+    const auto same = [&sent](const std::string& key, const QueueSnapshot& queue) { return sent && sent(key, queue.entries); };
     json zones = json::array();
-    for (const auto& z : s.zones) zones.push_back(toJson(z));
+    for (const auto& z : s.zones) zones.push_back(toJson(z, same(zoneQueueKey(z.id), z.queue)));
     json j = {{"apiVersion", s.apiVersion},
               {"run", s.run},
               {"revision", s.revision},
@@ -694,7 +701,7 @@ json toJson(const Snapshot& s) {
         return j;
     j["queueEntryId"] = s.queueEntryId;
     j["track"] = optionalJson(s.track);
-    j["queue"] = toJson(s.queue);
+    j["queue"] = queueJson(s.queue, same(kSelectedQueueKey, s.queue));
     j["playback"] = toJson(s.playback);
     return j;
 }

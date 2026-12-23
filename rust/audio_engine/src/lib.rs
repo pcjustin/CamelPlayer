@@ -2716,6 +2716,7 @@ pub unsafe extern "C" fn camel_engine_crossfade_to_v1(
                 return ENGINE_E_INVALID_STATE;
             };
             fade_in = fade_in.min(engine.fade_frames(INTERRUPTED_FADE_MS));
+            let unheard = playing.waiting;
             let rendered = engine.render_fade(
                 outgoing,
                 incoming,
@@ -2735,7 +2736,15 @@ pub unsafe extern "C" fn camel_engine_crossfade_to_v1(
                 }
             };
             // The track that was fading in stays first only to play out what it has already put out.
-            segments.pop_front();
+            if unheard {
+                if incoming.converter.pending_frames() > 0 {
+                    incoming.track = outgoing.track;
+                    incoming.boundary_start = None;
+                    segments.pop_front();
+                }
+            } else {
+                segments.pop_front();
+            }
             segments.truncate(1);
             let held = &mut segments[0];
             held.frames = held.read;
@@ -4642,6 +4651,70 @@ mod tests {
         let start = boundaries[1];
         assert_eq!(left.len(), start + 96_000);
         assert!(left[start + 48_000..].iter().all(|&v| v == 2000));
+    }
+
+    #[test]
+    fn two_manual_changes_during_a_crossfade_count_as_one() {
+        for seeks in [false, true] {
+            let mut changed = false;
+            let mut sought = false;
+            let mut last = (0, 0, 0);
+            let mut start = 0;
+            let left = play_tones("8000:192000:48000", |engine, rendered| {
+                if rendered == 0 {
+                    assert_eq!(
+                        queue_tone(engine, 3, "-4000:192000:48000", 1000, 0),
+                        ENGINE_OK
+                    );
+                }
+                let (count, position, _) = transitions(engine);
+                if count == 1 && !changed {
+                    changed = true;
+                    for (command, name) in [(4, "1000:96000:48000"), (5, "2000:48000:48000")] {
+                        let host = tone_host();
+                        let source = tone_source(name, 1000, 0);
+                        assert_eq!(
+                            unsafe {
+                                camel_engine_crossfade_to_v1(
+                                    engine,
+                                    &command_stamp(command),
+                                    &source,
+                                    &host,
+                                )
+                            },
+                            ENGINE_OK
+                        );
+                    }
+                }
+                let mut decoding = 0;
+                assert_eq!(
+                    unsafe { camel_engine_get_decoding_track_v1(engine, &mut decoding) },
+                    ENGINE_OK
+                );
+                last = (count, decoding, state_total(engine));
+                if count == 2 && !sought {
+                    start = rendered - position as usize;
+                    sought = seeks;
+                    if seeks {
+                        assert_eq!(
+                            unsafe { camel_engine_seek_v1(engine, &command_stamp(6), 0) },
+                            ENGINE_OK
+                        );
+                    }
+                }
+            });
+            assert_eq!(last, (2, 2, 48_000));
+            assert_eq!(left.last(), Some(&2000));
+            if !seeks {
+                let largest = left
+                    .windows(2)
+                    .map(|w| (i32::from(w[1]) - i32::from(w[0])).abs())
+                    .max()
+                    .unwrap();
+                assert!(largest < 16, "{largest}");
+                assert_eq!(left.len(), start + 48_000);
+            }
+        }
     }
 
     // What a crossfade would still play is mixed at the change, while the DSP stage waits, so it fades out over two

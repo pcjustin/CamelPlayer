@@ -414,7 +414,7 @@ impl Decoder {
                     bits.at += count as usize * 8;
                 }
                 7 => break,
-                _ => return Err(Error::Unsupported(c"an ALAC element not in use")),
+                _ => return Err(DAMAGED),
             }
         }
         match frames {

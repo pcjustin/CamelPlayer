@@ -8,6 +8,7 @@
 #include "MainWindowParts.h"
 
 #include <utility>
+#include <vector>
 
 #include "DialogPlacement.h"
 #include "UiText.h"
@@ -49,8 +50,10 @@ winrt::fire_and_forget MainWindow::showFirstRunGuideIfDue() {
 }
 
 winrt::fire_and_forget MainWindow::showFirstRunGuide() {
-    if (guideFolders_ || !server_) co_return; // already open
+    if (guideOpen_ || !server_) co_return; // already open
+    guideOpen_ = true;
     auto strong = get_strong();
+    const bool here = server_->filesHere();
     const auto text = [](const wchar_t* key) {
         TextBlock block;
         block.Text(tr(key));
@@ -104,11 +107,13 @@ winrt::fire_and_forget MainWindow::showFirstRunGuide() {
     add.Style(Application::Current().Resources().Lookup(box_value(L"AccentButtonStyle")).as<Style>());
     add.Click([this](auto&&, auto&&) { OnAddFolderClick(nullptr, nullptr); });
     folders.Children().Append(add);
-    guideFolders_ = ListView();
-    guideFolders_.SelectionMode(ListViewSelectionMode::None);
-    guideFolders_.MaxHeight(200);
-    folders.Children().Append(guideFolders_);
-    refreshRoots();
+    if (here) {
+        guideFolders_ = ListView();
+        guideFolders_.SelectionMode(ListViewSelectionMode::None);
+        guideFolders_.MaxHeight(200);
+        folders.Children().Append(guideFolders_);
+        refreshRoots();
+    }
 
     // Output: a backend and its device; WASAPI follows the Windows default device unless one is chosen.
     StackPanel output;
@@ -154,19 +159,20 @@ winrt::fire_and_forget MainWindow::showFirstRunGuide() {
     };
     backend.SelectionChanged(
         [fillDevices, backend](auto&&, auto&&) { fillDevices(Backend(std::max(0, backend.SelectedIndex()))); });
-    backend.SelectedIndex(int32_t(settings_.backend));
+    if (here) backend.SelectedIndex(int32_t(settings_.backend));
     output.Children().Append(backend);
     output.Children().Append(device);
 
     StackPanel done;
     done.Children().Append(text(L"Guide_Done"));
 
-    const std::array<std::pair<const wchar_t*, UIElement>, 6> steps{{{L"Guide_WelcomeTitle", welcome},
-                                                                     {L"Guide_ControlTitle", others},
-                                                                     {L"Guide_ThemeTitle", appearance},
-                                                                     {L"Guide_FoldersTitle", folders},
-                                                                     {L"Guide_OutputTitle", output},
-                                                                     {L"Guide_DoneTitle", done}}};
+    std::vector<std::pair<const wchar_t*, UIElement>> steps{
+        {L"Guide_WelcomeTitle", welcome}, {L"Guide_ControlTitle", others}, {L"Guide_ThemeTitle", appearance}};
+    if (here) {
+        steps.emplace_back(L"Guide_FoldersTitle", folders);
+        steps.emplace_back(L"Guide_OutputTitle", output);
+    }
+    steps.emplace_back(L"Guide_DoneTitle", done);
     ui::placeDialog(dialog, ContentLayout().XamlRoot());
     dialog.DefaultButton(ContentDialogButton::Primary);
     // Each step under the line saying which step of the guide it is.
@@ -209,9 +215,10 @@ winrt::fire_and_forget MainWindow::showFirstRunGuide() {
     show();
     const auto result = co_await ui::showDialog(dialog);
     guideFolders_ = nullptr;
+    guideOpen_ = false;
 
     // Finishing applies the chosen output; skipping keeps the defaults. Either way the guide is done.
-    if (result == ContentDialogResult::Primary && !control) {
+    if (result == ContentDialogResult::Primary && !control && here) {
         const auto index = device.SelectedIndex();
         if (index >= 0 && size_t(index) < devices->size())
             changeOutputs([&](camel::Settings& s, const DeviceCatalog& catalog) {

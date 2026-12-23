@@ -18,6 +18,7 @@
 #include <future>
 #include <iterator>
 
+#include "InstanceName.h"
 #include "TrayIcon.h"
 #include "UiText.h"
 #include "Server/Api/ServerApi.h"
@@ -154,21 +155,6 @@ std::string applyPendingMove(const std::filesystem::path& data) {
     for (const auto& name : camel::removeEntries(data)) moved += "; could not remove " + camel::toUtf8(name.native());
     std::filesystem::remove(data, error);
     return moved;
-}
-
-// One instance per data folder: the user's own, or each folder CAMELPLAYER_DATA names, so two copies with folders of
-// their own run side by side (docs/Plan.md §17.8).
-std::wstring instanceName() {
-    std::wstring name = L"Local\\CamelPlayer.Instance";
-    if (GetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr, 0) == 0) return name;
-    uint64_t hash = 1469598103934665603ULL;
-    for (const wchar_t c : camel::dataDirectory().wstring()) {
-        hash ^= uint64_t(towlower(c));
-        hash *= 1099511628211ULL;
-    }
-    wchar_t suffix[24];
-    swprintf(suffix, std::size(suffix), L".%016llx", static_cast<unsigned long long>(hash));
-    return name + suffix;
 }
 
 enum class Unreached : uint8_t { Retry, PlayHere, Control, Close };
@@ -353,7 +339,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     const bool background = camel::startup::isBackgroundStart(camel::toUtf8(commandLine));
     // One instance per Windows user (docs/Plan.md §8.4), decided before the Server opens the library: a second launch
     // shows the running instance's window, even from the notification area, and exits; a background start just exits.
-    const auto instanceMutex = instanceName();
+    const auto instanceMutex = ui::instanceName();
     HANDLE instance = CreateMutexW(nullptr, FALSE, instanceMutex.c_str());
     // After a full reset or a change of role the previous instance is still exiting; wait for it rather than activating it.
     if (instance && GetLastError() == ERROR_ALREADY_EXISTS &&
@@ -367,7 +353,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     if (instance && GetLastError() == ERROR_ALREADY_EXISTS) {
         for (int attempt = 0; attempt < 50 && camel::startup::launchFor(background, true) == camel::startup::Launch::ShowRunning;
              ++attempt) { // the first instance may still be starting
-            if (const HWND tray = FindWindowW(ui::TrayIcon::kWindowClass, nullptr)) {
+            if (const HWND tray = FindWindowW(ui::TrayIcon::kWindowClass, instanceMutex.c_str())) {
                 DWORD process = 0;
                 GetWindowThreadProcessId(tray, &process);
                 AllowSetForegroundWindow(process);

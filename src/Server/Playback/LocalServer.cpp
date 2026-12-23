@@ -1622,7 +1622,8 @@ private:
                     resumeRestored(z, z.q.restored->position);
                 else if (z.engine->snapshot().state == audio::PlayState::Stopped)
                     resumePlayback(z);
-                else if (z.engine->snapshot().state == audio::PlayState::Playing || mayPlay(z))
+                else if (const auto now = z.engine->snapshot();
+                         now.state == audio::PlayState::Playing || now.bufferingSeconds || mayPlay(z))
                     z.engine->togglePause();
                 break;
             case CommandKind::Stop:
@@ -1841,14 +1842,26 @@ private:
         size_t chosen = selected;
         try {
             if (!libraryReader_) libraryReader_.emplace(library_->openReader());
+            auto& reader = *libraryReader_;
             std::unordered_map<std::string, int64_t> cut;
-            auto rows = libraryReader_->prepare("SELECT path,id FROM files WHERE available=1 AND id IN (SELECT parent_id FROM "
-                                                "files WHERE parent_id IS NOT NULL AND available=1)");
+            auto rows = reader.prepare("SELECT path,id FROM files WHERE available=1 AND id IN (SELECT parent_id FROM "
+                                       "files WHERE parent_id IS NOT NULL AND available=1)");
             while (rows.step()) cut.emplace(rows.text(0), rows.integer(1));
             if (cut.empty()) return sources;
             for (size_t i = 0; i < sources.size(); ++i) {
                 if (i == selected) chosen = out.size();
-                const auto found = cut.find(utf8Of(spelledLibraryPath(pathFromUtf8(sources[i].pathUtf8()))));
+                const auto given = pathFromUtf8(sources[i].pathUtf8());
+                auto found = cut.find(utf8Of(spelledLibraryPath(given)));
+                if (found == cut.end() && i == selected) {
+                    auto known = reader.prepare("SELECT 1 FROM files WHERE path=? AND available=1");
+                    if (!known.bind(1, utf8Of(spelledLibraryPath(given))).step()) {
+                        try {
+                            found = cut.find(utf8Of(canonicalLibraryPath(given)));
+                        } catch (const std::exception& e) {
+                            log::warn("library queue source: %s", e.what());
+                        }
+                    }
+                }
                 auto tracks = found == cut.end() ? std::vector{sources[i]} : tracksOfCut(found->second);
                 std::ranges::move(tracks, std::back_inserter(out));
             }
@@ -2443,9 +2456,10 @@ private:
 
     // The entry's title, else its file's name.
     std::string skippedTitle(const Zone& z, uint64_t id) const {
-        const auto& skipped = entry(z, id);
-        if (!skipped.title.empty()) return skipped.title;
-        return utf8Of(pathFromUtf8(skipped.source.pathUtf8()).filename());
+        const auto fileName = [](const TrackSource& source) { return utf8Of(pathFromUtf8(source.pathUtf8()).filename()); };
+        const auto skipped = std::ranges::find(z.q.entries, id, &QueueEntry::id);
+        if (skipped == z.q.entries.end()) return z.q.track ? fileName(*z.q.track) : std::string();
+        return skipped->title.empty() ? fileName(skipped->source) : skipped->title;
     }
 
     // Autoplay (docs/Plan.md §8.1): once the last entry plays, a random library track follows it, so it preloads

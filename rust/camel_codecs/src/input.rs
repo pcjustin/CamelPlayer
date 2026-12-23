@@ -15,6 +15,14 @@ pub trait Source: Send {
 
 // Each request to a NAS costs a round trip.
 const REQUEST: usize = 32 * 1024;
+const MOST_AHEAD: u64 = 16 * 1024 * 1024;
+
+pub(crate) fn id3_length(tag: &[u8]) -> u64 {
+    let size = tag[6..10]
+        .iter()
+        .fold(0, |size, byte| size << 7 | u64::from(byte & 0x7F));
+    10 + size + if tag[5] & 0x10 != 0 { 10 } else { 0 }
+}
 
 /// A source read in order through a buffer.
 pub struct Input {
@@ -72,6 +80,11 @@ impl Input {
         self.refill = Some(bytes);
     }
 
+    fn take_ahead(&mut self, buffered: u64) -> usize {
+        let left = self.size.saturating_sub(self.position + buffered);
+        std::mem::take(&mut self.ahead).min(left.min(MOST_AHEAD) as usize)
+    }
+
     /// The bytes from the position on, at least one unless the file ended there. They stay unread until `consume`.
     pub fn fill(&mut self) -> Result<&[u8]> {
         if self.position >= self.size {
@@ -81,7 +94,7 @@ impl Input {
         if self.position < self.start || self.position >= end {
             self.filled = 0;
             self.start = self.position;
-            let length = REQUEST.max(std::mem::take(&mut self.ahead));
+            let length = REQUEST.max(self.take_ahead(0));
             if self.buffer.len() < length {
                 self.buffer.resize(length, 0);
             }
@@ -117,7 +130,7 @@ impl Input {
         if self.buffer.len() < wanted.saturating_mul(2) {
             self.buffer.resize(wanted * 2, 0);
         }
-        let ahead = std::mem::take(&mut self.ahead);
+        let ahead = self.take_ahead(self.filled as u64);
         if self.buffer.len() < self.filled + ahead {
             self.grown_from = Some(self.buffer.len());
             self.buffer.resize(self.filled + ahead, 0);
@@ -147,10 +160,7 @@ impl Input {
             if tag.len() < 10 || !tag.starts_with(b"ID3") {
                 return Ok(());
             }
-            let size = tag[6..10]
-                .iter()
-                .fold(0, |size, byte| size << 7 | u64::from(byte & 0x7F));
-            self.position += 10 + size + if tag[5] & 0x10 != 0 { 10 } else { 0 };
+            self.position += id3_length(tag);
         }
     }
 
@@ -306,5 +316,31 @@ pub(crate) mod tests {
         watch.cancelled.store(false, Ordering::Relaxed);
         input.read_exact(&mut out).unwrap();
         assert_eq!(out, bytes[REQUEST..]);
+    }
+
+    struct Largest(u64, Arc<AtomicUsize>);
+
+    impl Source for Largest {
+        fn size(&self) -> u64 {
+            self.0
+        }
+        fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize> {
+            self.1.fetch_max(out.len(), Ordering::Relaxed);
+            Ok(out.len().min((self.0 - offset) as usize))
+        }
+    }
+
+    #[test]
+    fn a_read_ahead_asks_for_no_more_than_the_file_holds_or_a_reader_needs() {
+        for (size, most) in [(64 * 1024, 64 * 1024), (1 << 40, 16 << 20)] {
+            for peeks in [true, false] {
+                let largest = Arc::new(AtomicUsize::new(0));
+                let mut input = Input::new(Box::new(Largest(size, largest.clone())));
+                input.read_ahead(1 << 30);
+                let got = if peeks { input.peek(10) } else { input.fill() };
+                assert!(!got.unwrap().is_empty());
+                assert!(largest.load(Ordering::Relaxed) <= most, "{size} {peeks}");
+            }
+        }
     }
 }

@@ -232,3 +232,14 @@ fn a_fragmented_movie_gives_every_packet() {
         }
     }
 }
+
+#[test]
+fn another_tracks_runs_past_the_file_are_refused() {
+    let alike: Vec<Vec<u8>> = (0..30).map(|packet| vec![packet; 40]).collect();
+    let file = fragmented(&alike, &Placed::FromFragment, true);
+    let first = file.windows(4).position(|name| name == b"moof").unwrap() - 4;
+    let runs = vec![boxed(b"trun", &words(&[0, file.len() as u32 / 2])); 100].concat();
+    let other = [boxed(b"tfhd", &words(&[0x2_0010, 6, 1])), runs].concat();
+    let fragment = boxed(b"moof", &boxed(b"traf", &other));
+    assert!(open(&[&file[..first], &fragment, &file[first..]].concat()).is_err());
+}

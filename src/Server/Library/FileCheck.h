@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
+#include <set>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -72,6 +73,8 @@ private:
 
     LibraryStore& store_;
     Options options_;
+    std::set<int64_t> reached_;
+    int64_t reachedIn_ = 0;
     std::jthread thread_;
 };
 

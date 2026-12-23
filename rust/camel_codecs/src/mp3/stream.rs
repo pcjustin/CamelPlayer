@@ -6,12 +6,14 @@
 //! and padding of a LAME tag, which mpg123 trims as `Trimmed` does here.
 
 use super::{Decoder, Header, Version, RESERVOIR};
+use crate::input::id3_length;
 use crate::{Encoding, Error, Input, Result, Source, Stream, StreamInfo, Trimmed};
 
 /// The samples every decoder lags behind the encoder, which a LAME tag's delay leaves out.
 const DECODER_DELAY: u64 = 529;
 /// How far past a damaged spot the next frame is looked for.
 const RESYNC: u64 = 64 * 1024;
+const LARGEST_GAP: u64 = 16 * 1024 * 1024;
 
 pub fn open(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
     let (stream, trim) = Mp3::open(source)?;
@@ -62,6 +64,8 @@ pub struct Mp3 {
     damage: Vec<u64>,
     /// Where the last stretch of silence given for damage ends.
     damaged_to: Option<u64>,
+    follows: Option<u64>,
+    frames_lost: bool,
 }
 
 impl Mp3 {
@@ -99,9 +103,11 @@ impl Mp3 {
             constant: None,
             damage: Vec::new(),
             damaged_to: None,
+            follows: None,
+            frames_lost: false,
         };
         let (at, first) = stream
-            .find(start, None)?
+            .find(start, None, RESYNC)?
             .ok_or(Error::Unsupported(c"no MPEG audio frame in the file"))?;
         if first.bitrate == 0 {
             return Err(Error::Unsupported(c"free-format MP3 is not supported"));
@@ -148,9 +154,14 @@ impl Mp3 {
 
     /// The first frame at or after `at` that the next one, or the end of the audio, confirms; `like`, if given, is a
     /// header whose version, layer, rate and channels it must share.
-    fn find(&mut self, at: u64, like: Option<&Header>) -> Result<Option<(u64, Header)>> {
+    fn find(
+        &mut self,
+        at: u64,
+        like: Option<&Header>,
+        within: u64,
+    ) -> Result<Option<(u64, Header)>> {
         let mut at = at;
-        let stop = self.end.min(at.saturating_add(RESYNC));
+        let stop = self.end.min(at.saturating_add(within));
         while at + 4 <= stop {
             if let Some(h) = self.header(at, like)? {
                 let next = at + h.length() as u64;
@@ -177,6 +188,40 @@ impl Mp3 {
         Ok((alike && at < self.end && at + h.length() as u64 <= self.limit).then_some(h))
     }
 
+    fn past_tags(&mut self, mut at: u64) -> Result<u64> {
+        loop {
+            self.input.seek(at);
+            let tag = self.input.peek(20)?;
+            if tag.starts_with(b"TAG") {
+                at += 128;
+            } else if tag.len() >= 20 && tag.starts_with(b"ID3") {
+                at += id3_length(tag);
+            } else if tag.len() >= 20 && tag.starts_with(b"APETAGEX") {
+                at += 32 + u64::from(u32::from_le_bytes([tag[12], tag[13], tag[14], tag[15]]));
+            } else {
+                return Ok(at);
+            }
+        }
+    }
+
+    fn another_stream_at(&mut self, at: u64) -> Result<bool> {
+        let Some(h) = self.header(at, None)? else {
+            return Ok(false);
+        };
+        Ok(self.header(at + h.length() as u64, Some(&h))?.is_some())
+    }
+
+    fn follow(&mut self, at: u64, length: usize) -> Result<()> {
+        self.frames_lost = false;
+        if let Some(end) = self.follows.filter(|&end| end != at) {
+            self.decoder.forget_main_data();
+            let behind_tags = self.past_tags(end)?;
+            self.frames_lost = behind_tags != at && !self.another_stream_at(behind_tags)?;
+        }
+        self.follows = Some(at + length as u64);
+        Ok(())
+    }
+
     fn load(&mut self, at: u64, length: usize) -> Result<()> {
         self.frame.resize(length, 0);
         self.input.seek(at);
@@ -187,13 +232,20 @@ impl Mp3 {
     fn after(&mut self, at: Option<u64>) -> Result<Option<u64>> {
         let first = self.first;
         let found = match at {
-            None => self.find(self.start, Some(&first))?,
+            None => self.find(self.start, Some(&first), RESYNC)?,
             Some(last) => {
                 let h = self.header(last, None)?.ok_or(Error::Io)?;
                 let next = last + h.length() as u64;
                 match self.header(next, Some(&first))? {
                     Some(h) if h.bitrate != 0 => Some((next, h)),
-                    _ => self.find(next, Some(&first))?,
+                    _ => {
+                        let behind_tags = self.past_tags(next)?;
+                        let found = self.find(behind_tags, Some(&first), LARGEST_GAP)?;
+                        if found.is_none() {
+                            self.end = self.end.min(next);
+                        }
+                        found
+                    }
                 }
             }
         };
@@ -311,6 +363,7 @@ impl Mp3 {
         };
         let h = self.header(at, None)?.ok_or(Error::Io)?;
         self.load(at, h.length())?;
+        self.follow(at, h.length())?;
         Ok(true)
     }
 
@@ -342,7 +395,7 @@ impl Mp3 {
 
     /// Notes frame `n` where it was damaged.
     fn noted(&mut self, n: usize) {
-        if !self.decoder.damaged {
+        if !self.decoder.damaged && !self.frames_lost {
             return;
         }
         let per_frame = self.samples_per_frame() as u64;
@@ -425,6 +478,7 @@ impl Stream for Mp3 {
             primed += (to - from) as usize - self.first.static_bytes();
         }
         self.decoder.reset();
+        self.follows = None;
         for n in prime_from..decode_from {
             self.frame(n)?;
             self.decoder.prime(&self.frame);

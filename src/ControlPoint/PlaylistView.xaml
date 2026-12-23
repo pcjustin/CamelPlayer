@@ -161,7 +161,7 @@
             <local:ColumnDivider Grid.Column="3" Boundary="1" HorizontalAlignment="Left" Margin="-16,0,0,0" />
         </Grid>
 
-        <ListView x:Name="EntryList" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="2" ItemTemplate="{StaticResource EntryTemplate}" SelectionMode="Extended"
+        <ListView x:Name="EntryList" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="2" ItemTemplate="{StaticResource EntryTemplate}" SelectionMode="Extended"
                   CanDragItems="True" CanReorderItems="True" AllowDrop="True" DragItemsCompleted="OnEntryDragCompleted"
                   DoubleTapped="OnEntryDoubleTapped" KeyDown="OnEntryKeyDown"
                   PreviewKeyDown="OnEntryPreviewKeyDown" />

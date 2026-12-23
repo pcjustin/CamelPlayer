@@ -2,7 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #include <gtest/gtest.h>
+
+#include <chrono>
+
 #include "Server/Library/LibraryNames.h"
+#include "TestUtil.h"
 
 using namespace camel::server;
 using Names = std::vector<std::string>;
@@ -105,4 +109,21 @@ TEST(LibraryNames, PartsGiveBackTheCredit) {
     }
     EXPECT_TRUE(splitter.parts("").empty());
     EXPECT_EQ(splitter.names("A feat."), (Names{"A"}));
+}
+
+TEST(LibraryNames, ACreditNestedWithoutEndStaysOneText) {
+    std::string credit;
+    for (int i = 0; i < 20'000; ++i) credit += "(feat.";
+    credit += "X";
+    const LibraryNameSplitter splitter({credit});
+    EXPECT_EQ(joined(splitter.parts(credit)), credit);
+}
+
+TEST(LibraryNames, ACreditOfHundredsOfNamesSplitsQuickly) {
+    std::string credit = "Name 1";
+    for (int i = 2; i <= 600; ++i) credit += ", Name " + std::to_string(i);
+    const LibraryNameSplitter splitter({credit, "Name 1"});
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(splitter.names(credit).size(), 600U);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(500) * testutil::kSlowdown);
 }

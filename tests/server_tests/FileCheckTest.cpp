@@ -221,3 +221,58 @@ TEST(FileCheck, ALossyFileWhoseLengthIsAnEstimateIsNotCalledCutShort) {
     fs::remove(file, error);
     EXPECT_FALSE(verdict.kind) << verdict.detail;
 }
+
+TEST_F(FileCheckTest, FilesThatCannotBeReachedAreNotPassedAsSound) {
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
+    fs::rename(dir / "music", dir / "away");
+    FileChecker::Options options;
+    options.playback = [] { return PlaybackReads(); };
+    FileChecker checker(store, options);
+    checker.check(true);
+    std::this_thread::sleep_for(std::chrono::seconds(3));
+    EXPECT_TRUE(checker.progress().running);
+    EXPECT_EQ(checker.progress().checked, 0);
+    store.write([](sqlite::Database& db) { db.exec("UPDATE roots SET online=0"); }).get();
+    std::this_thread::sleep_for(std::chrono::seconds(3));
+    EXPECT_TRUE(checker.progress().running);
+    fs::rename(dir / "away", dir / "music");
+    store.write([](sqlite::Database& db) { db.exec("UPDATE roots SET online=1"); }).get();
+    ASSERT_TRUE(ended(checker));
+    EXPECT_EQ(checker.progress().problems, 2);
+}
+
+TEST_F(FileCheckTest, AFileReplacedByRenamingIsAnotherFile) {
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    FileChecker::Options options;
+    options.playback = [] { return PlaybackReads(); };
+    {
+        FileChecker checker(store, options);
+        checker.check(true);
+        ASSERT_TRUE(ended(checker));
+    }
+    ASSERT_EQ(fileProblems(store).size(), 2U);
+    store
+        .write([](sqlite::Database& db) {
+            db.exec("UPDATE tracks SET rg_analysis_gain=-6.0,rg_analysis_peak=0.9 WHERE file_id=(SELECT id FROM files WHERE "
+                    "path LIKE '%damaged.flac')");
+        })
+        .get();
+    const auto id = [&] {
+        return store.openReader().scalar("SELECT id FROM files WHERE available=1 AND path LIKE '%damaged.flac'");
+    };
+    const auto before = id();
+    fs::copy_file(testutil::testFile("16-44.1k"), dir / "new.flac");
+    fs::rename(dir / "new.flac", dir / "music" / "damaged.flac");
+    fs::last_write_time(dir / "music" / "damaged.flac", fs::file_time_type::clock::now());
+    ASSERT_TRUE(scanner.scan(root).complete);
+    EXPECT_EQ(id(), before);
+    const auto problems = fileProblems(store);
+    ASSERT_EQ(problems.size(), 1U);
+    EXPECT_NE(problems[0].path.find("truncated.flac"), std::string::npos);
+    EXPECT_EQ(store.openReader().scalar("SELECT COUNT(*) FROM tracks WHERE rg_analysis_gain IS NOT NULL"), 0);
+}

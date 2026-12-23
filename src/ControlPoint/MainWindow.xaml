@@ -870,7 +870,7 @@
                             <FontIcon Glyph="&#xE711;" FontSize="14" />
                         </Button>
                     </Grid>
-                    <ListView x:Name="QueueList" AutomationProperties.LabeledBy="{x:Bind QueueTitle}" Grid.Row="1" SelectionMode="Extended" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
+                    <ListView x:Name="QueueList" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind QueueTitle}" Grid.Row="1" SelectionMode="Extended" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
                               DragItemsCompleted="OnQueueDragItemsCompleted" DoubleTapped="OnQueueDoubleTapped"
                               KeyDown="OnQueueKeyDown" PreviewKeyDown="OnQueuePreviewKeyDown">
                         <ListView.Resources>

@@ -252,10 +252,10 @@ void download(const std::string& url, const std::filesystem::path& file, const P
     if (!out) throw std::runtime_error("cannot write " + utf8Of(file.filename()));
 }
 
-std::optional<Release> check(std::string_view current) {
+std::optional<Release> check(std::string_view current, const CancellationToken& token) {
     std::string body;
     try {
-        body = httpGet(latestReleaseUrl());
+        body = httpGet(latestReleaseUrl(), token);
     } catch (const NotFound&) {
         return std::nullopt; // no release published yet
     }

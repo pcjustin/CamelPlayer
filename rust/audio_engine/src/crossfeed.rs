@@ -9,6 +9,7 @@
 
 use std::f64::consts::PI;
 
+use crate::eq::settle;
 use crate::fft::Complex;
 
 pub(crate) const MIN_CUTOFF_HZ: u32 = 300;
@@ -120,6 +121,7 @@ impl Crossfeed {
             frame[0] = (self.hi[0] + self.lo[1]) * c.gain;
             frame[1] = (self.hi[1] + self.lo[0]) * c.gain;
         }
+        self.lo.iter_mut().chain(&mut self.hi).for_each(settle);
     }
 }
 
@@ -239,5 +241,16 @@ mod tests {
         assert!(!params(2_001, 45).valid());
         assert!(!params(700, 9).valid());
         assert!(!params(700, 151).valid());
+    }
+
+    #[test]
+    fn the_filters_come_to_rest_in_silence() {
+        let mut node = Crossfeed::new(params(700, 45), 48_000.0);
+        let mut sound: Vec<f64> = (0..9_600).map(|n| (n as f64 * 0.1).sin()).collect();
+        node.process(&mut sound, 2);
+        for _ in 0..94 {
+            node.process(&mut [0.0; 2048], 2);
+        }
+        assert_eq!((node.lo, node.hi), ([0.0; 2], [0.0; 2]));
     }
 }

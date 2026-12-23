@@ -11,6 +11,7 @@
 #include <utility>
 #include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 
+#include "CommandSubmit.h"
 #include "DialogPlacement.h"
 #include "GroupRows.h"
 #include "UiText.h"
@@ -723,7 +724,7 @@ winrt::fire_and_forget MainWindow::askAddHQPlayer() {
     });
     Command refresh;
     refresh.kind = CommandKind::RefreshDevices;
-    server_->submit(std::move(refresh));
+    submitCommand(std::move(refresh));
     populateOutputs();
     camel::server::OutputRow added;
     added.backend = Backend::HQPlayer;
@@ -797,11 +798,20 @@ winrt::fire_and_forget MainWindow::askAirPlayPairing(camel::server::OutputRow ro
         pair.kind = CommandKind::PairAirPlay;
         pair.receiver = row.id;
         pair.code = toUtf8(std::wstring(typed.Password()));
-        const auto stamp = server_->submit(std::move(pair));
-        cursor_.expect(stamp);
+        const auto stamp = ui::submitChecked(*server_, std::move(pair));
+        if (!stamp) {
+            shown.IsPrimaryButtonEnabled(true);
+            if (const auto bar = weakProgress.get()) bar.Visibility(Visibility::Collapsed);
+            if (const auto text = weakProblem.get()) {
+                text.Visibility(Visibility::Visible);
+                setAnnounced(text, ui::format(L"Link_LostTitle", {toWide(settings_.controlled.name)}));
+            }
+            return;
+        }
+        cursor_.expect(*stamp);
         pairing_ =
-            PendingPairing{stamp.id, [label, paired, weakDialog, weakProblem,
-                                      weakProgress](const std::optional<camel::server::Failure>& failure) {
+            PendingPairing{stamp->id, [label, paired, weakDialog, weakProblem,
+                                       weakProgress](const std::optional<camel::server::Failure>& failure) {
                                const auto open = weakDialog.get();
                                if (!open) return;
                                open.IsPrimaryButtonEnabled(true);
@@ -1423,8 +1433,9 @@ void MainWindow::showZoneRows(const Snapshot& snapshot) {
                          (detail.empty() ? hstring() : L" · " + detail);
         if (const auto entry = std::ranges::find(zone.queue.entries, zone.queueEntryId, &QueueEntry::id);
             !unavailable && p.state != PlaybackState::Stopped && entry != zone.queue.entries.end()) {
-            hstring track = ui::utf8(
-                entry->title.empty() ? std::filesystem::path(toWide(entry->source.pathUtf8())).stem().string() : entry->title);
+            hstring track = entry->title.empty()
+                                ? hstring(std::filesystem::path(toWide(entry->source.pathUtf8())).stem().wstring())
+                                : ui::utf8(entry->title);
             if (!entry->artist.empty()) track = track + L" — " + ui::utf8(entry->artist);
             detail = state.empty() ? track : state + L" · " + track;
         }

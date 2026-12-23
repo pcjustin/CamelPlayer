@@ -223,3 +223,28 @@ INSTANTIATE_TEST_SUITE_P(Kept, FileHeldByAnother,
                                          KeptFile{"AirPlayPairings", addAirPlayPassword}),
                          [](const testing::TestParamInfo<KeptFile>& kept) { return std::string(kept.param.name); });
 #endif
+
+TEST(Pairings, RevokingTheLastDeviceLeavesTheServerOwned) {
+    const auto file = testutil::tempDir() / "revoked-last" / "pairings.json";
+    std::filesystem::remove_all(file.parent_path());
+    std::filesystem::create_directories(file.parent_path());
+    {
+        Pairings pairings(file);
+        const auto first = pairings.pair("Study PC", "", kNow);
+        ASSERT_FALSE(first.token.empty()) << first.error;
+        ASSERT_TRUE(pairings.revoke(first.device));
+        EXPECT_TRUE(pairings.owned());
+        EXPECT_EQ(pairings.pair("Study PC", "", kNow).error, "codeNeeded");
+    }
+    {
+        Pairings pairings(file);
+        EXPECT_TRUE(pairings.owned());
+        EXPECT_EQ(pairings.pair("Study PC", "", kNow).error, "codeNeeded");
+        EXPECT_FALSE(pairings.pair("Study PC", pairings.newCode(kNow), kNow).token.empty());
+        pairings.resetOwner();
+        EXPECT_FALSE(pairings.owned());
+    }
+    Pairings pairings(file);
+    EXPECT_FALSE(pairings.owned());
+    EXPECT_FALSE(pairings.pair("Laptop", "", kNow).token.empty());
+}

@@ -6,6 +6,7 @@
 #pragma once
 #include <gtest/gtest.h>
 
+#include <condition_variable>
 #include <map>
 #include <mutex>
 #include <string>
@@ -27,6 +28,7 @@ public:
         thread_ = std::thread([this] { serve(); });
     }
     ~FakeHttp() {
+        release();
         camel::platform::closeSocket(listener_);
         thread_.join();
     }
@@ -39,6 +41,15 @@ public:
     void route(const std::string& target, std::string body, int status = 200) {
         std::lock_guard lock(mutex_);
         routes_[target] = {status, std::move(body)};
+    }
+    void hold(const std::string& target) {
+        std::lock_guard lock(mutex_);
+        held_ = target;
+    }
+    void release() {
+        std::lock_guard lock(mutex_);
+        held_.clear();
+        released_.notify_all();
     }
     // Every request's head so far, oldest first.
     std::vector<std::string> requests() const {
@@ -62,8 +73,9 @@ private:
             const std::string target = request.substr(start, request.find(' ', start) - start);
             std::pair<int, std::string> response{404, "{}"};
             {
-                std::lock_guard lock(mutex_);
+                std::unique_lock lock(mutex_);
                 requests_.push_back(request.substr(0, request.find("\r\n\r\n")));
+                released_.wait(lock, [&] { return held_.empty() || held_ != target; });
                 if (const auto exact = routes_.find(target); exact != routes_.end()) {
                     response = exact->second;
                 } else {
@@ -96,6 +108,8 @@ private:
     mutable std::mutex mutex_;
     std::map<std::string, std::pair<int, std::string>> routes_;
     std::vector<std::string> requests_;
+    std::string held_;
+    std::condition_variable released_;
 };
 
 } // namespace testutil

@@ -587,7 +587,7 @@
                                     <FontIcon Glyph="&#xE76C;" FontSize="12" />
                                 </Button>
                             </Grid>
-                            <ListView x:Name="SearchArtists" AutomationProperties.LabeledBy="{x:Bind SearchArtistsHeader}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnSearchArtistClick"
+                            <ListView x:Name="SearchArtists" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind SearchArtistsHeader}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnSearchArtistClick"
                                       ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                                       ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
                                 <ListView.ItemsPanel>
@@ -697,9 +697,9 @@
                 </ListView.Footer>
             </ListView>
         </Grid>
-        <ListView x:Name="FolderList" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource FolderRowTemplate}" SelectionMode="Extended"
+        <ListView x:Name="FolderList" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource FolderRowTemplate}" SelectionMode="Extended"
                   IsItemClickEnabled="True" ItemClick="OnFolderItemClick" Visibility="Collapsed" />
-        <ListView x:Name="FolderTree" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource FolderTreeTemplate}" SelectionMode="Extended"
+        <ListView x:Name="FolderTree" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind HeaderTitle}" Grid.Row="1" ItemTemplate="{StaticResource FolderTreeTemplate}" SelectionMode="Extended"
                   Visibility="Collapsed" PreviewKeyDown="OnTreeKeyDown">
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">

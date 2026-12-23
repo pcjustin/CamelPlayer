@@ -293,17 +293,19 @@ fn what_is_not_played_is_refused() {
     }
     assert!(matches!(open(b"\0\0\0\x08ftyp"), Err(Error::Corrupt(_))));
     // A packet of nothing is damaged, and plays as silence.
-    let mut empty = open(&movie_of(
-        &shape,
-        &cookie(256, 16, 2, 96_000),
-        96_000,
-        &[vec![0xFF; 9]],
-        &[(1, 9)],
-    ))
-    .unwrap();
-    let mut out = [1; 64];
-    assert_eq!(empty.read(&mut out), Ok(9));
-    assert_eq!((&out[..18], empty.damage()), (&[0; 18][..], vec![0]));
+    for first in [0xFF, 0x40, 0xA0] {
+        let mut empty = open(&movie_of(
+            &shape,
+            &cookie(256, 16, 2, 96_000),
+            96_000,
+            &[vec![first; 9]],
+            &[(1, 9)],
+        ))
+        .unwrap();
+        let mut out = [1; 64];
+        assert_eq!(empty.read(&mut out), Ok(9), "{first:x}");
+        assert_eq!((&out[..18], empty.damage()), (&[0; 18][..], vec![0]));
+    }
 }
 
 // Encoded by others; Symphonia decodes them to the same samples.
