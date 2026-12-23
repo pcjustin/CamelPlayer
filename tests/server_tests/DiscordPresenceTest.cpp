@@ -29,6 +29,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "Common/platform/ChildProcess.h"
 #include "Common/platform/LocalPipe.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/TextEncoding.h"
@@ -633,8 +634,44 @@ TEST(CoverTunnel, CloudflaredHoldsNoneOfTheProgramsSockets) {
 #endif
 
 #if !defined(_WIN32)
-TEST(CoverTunnel, TheMacHasNone) {
-    EXPECT_TRUE(cloudflaredIn("/data").empty());
+// cloudflared for the Mac comes in a .tgz: checked before it is unpacked, and again as the program that runs.
+TEST(CoverTunnel, TheMacsArchiveIsCheckedUnpackedAndRun) {
+    const auto folder = testutil::tempDir() / "cover tunnel archive"; // a space, as in Application Support
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    const auto program = folder / "cloudflared", archive = folder / "cloudflared.tgz";
+    std::ofstream(program) << "#!/bin/sh\necho 'Your quick Tunnel: https://test-tunnel.trycloudflare.com'\nexec sleep 60\n";
+    std::filesystem::permissions(program, std::filesystem::perms::owner_all);
+    const auto packed = platform::runForItsOutput("/usr/bin/tar -czf \"" + archive.string() + "\" -C \"" + folder.string() +
+                                                  "\" cloudflared");
+    ASSERT_TRUE(packed && packed->exitCode == 0);
+    std::ifstream file(archive, std::ios::binary);
+    testutil::FakeHttp web;
+    web.route("/cloudflared.tgz", std::string(std::istreambuf_iterator<char>(file), {}));
+
+    const auto stateWith = [&](const std::string& archiveSha256, const std::string& sha256) {
+        CoverTunnel::Options options;
+        options.executable = cloudflaredIn(folder / "data");
+        options.downloadUrl = web.base() + "/cloudflared.tgz";
+        options.archiveSha256 = archiveSha256;
+        options.sha256 = sha256;
+        CoverTunnel tunnel(options);
+        tunnel.serve({0xFF, 0xD8, 0xFF, 0xD9});
+        tunnel.setEnabled(true);
+        tunnel.setPlaying(true);
+        EXPECT_TRUE(waitFor([&] {
+            const auto state = tunnel.status().state;
+            return state == CoverTunnel::State::Failed || state == CoverTunnel::State::Ready;
+        })) << tunnel.status().error;
+        return tunnel.status().state;
+    };
+    const auto wrong = std::string(64, '0');
+    EXPECT_EQ(stateWith(wrong, update::sha256File(program)), CoverTunnel::State::Failed);
+    EXPECT_FALSE(std::filesystem::exists(cloudflaredIn(folder / "data")));
+    EXPECT_EQ(stateWith(update::sha256File(archive), wrong), CoverTunnel::State::Failed);
+    // The one unpacked is kept, not downloaded again.
+    EXPECT_EQ(stateWith(wrong, update::sha256File(program)), CoverTunnel::State::Ready);
+    EXPECT_EQ(web.requests().size(), 2U);
 }
 #endif
 
@@ -652,6 +689,7 @@ TEST(CoverTunnel, DownloadsCloudflaredOnlyWhenItsChecksumMatches) {
     wrong.executable = folder / "tools" / "cloudflared.exe";
     wrong.downloadUrl = web.base() + "/cloudflared.exe";
     wrong.sha256 = std::string(64, '0');
+    wrong.archiveSha256.clear();
     {
         CoverTunnel tunnel(wrong);
         tunnel.setEnabled(true);
