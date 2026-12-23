@@ -48,23 +48,27 @@ enum SettingsSection: String, CaseIterable {
 
     var link: String { self == .volume ? "Settings_Dsp.Text" : title }
 
-    /// The link over the card, which stands out while the card is at the top.
+    /// The link over the card, which stands out while the card is the one read.
     var group: SettingsSection { self == .crossfade || self == .dsp ? .volume : self }
 }
 
 struct SettingsView: View {
     let model: AppModel
     @State private var shown: SettingsSection?
+    /// The cards whose top has reached the upper third of the view.
+    @State private var reached: Set<SettingsSection> = []
+    @State private var atEnd = false
     @State private var progress = SettingsProgress()
 
     var body: some View {
         let words = model.words
+        let current = atEnd ? .about : SettingsSection.allCases.last(where: reached.contains) ?? .library
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(words("Settings_Title.Text")).font(TextStyle.title.font).accessibilityAddTraits(.isHeader)
                 Flow {
                     ForEach(SettingsSection.linked, id: \.self) { section in
-                        let here = (shown ?? .library).group == section
+                        let here = current.group == section
                         Button { shown = section } label: {
                             Text(words(section.link)).fontWeight(here ? .semibold : .regular)
                                 .foregroundStyle(model.look.color(.accentTextFillColorPrimary)).padding(.horizontal, 11).frame(height: 32)
@@ -78,12 +82,20 @@ struct SettingsView: View {
             ScrollView {
                 if model.opening == .open {
                     VStack(alignment: .leading, spacing: 16) {
-                        ForEach(SettingsSection.allCases, id: \.self) { SettingsCard(model: model, progress: progress, section: $0) }
+                        ForEach(SettingsSection.allCases, id: \.self) { section in
+                            SettingsCard(model: model, progress: progress, section: section)
+                                .onGeometryChange(for: Bool.self) {
+                                    $0.frame(in: .scrollView).minY <= ($0.bounds(of: .scrollView)?.height ?? 0) / 3
+                                } action: { if $0 { reached.insert(section) } else { reached.remove(section) } }
+                        }
                     }
                     .scrollTargetLayout()
                     .frame(maxWidth: 820, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.trailing, 16).padding(.bottom, 24)
+                    .onGeometryChange(for: Bool.self) {
+                        $0.frame(in: .scrollView).maxY <= ($0.bounds(of: .scrollView)?.height ?? 0) + 1
+                    } action: { atEnd = $0 }
                 }
             }
             .scrollPosition(id: $shown, anchor: .top)
