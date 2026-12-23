@@ -134,7 +134,7 @@ enum Dialog {
         if safe { yes.keyEquivalent = "" }
         alert.accessoryView = accessory
         set?(yes)
-        if let accessory { alert.window.initialFirstResponder = accessory }
+        if let accessory { alert.window.initialFirstResponder = accessory as? NSControl ?? accessory.subviews.first }
         return await show(alert) == .alertFirstButtonReturn
     }
 
@@ -159,23 +159,34 @@ enum Dialog {
         _ = await show(alert)
     }
 
-    /// A line of text, or nothing when it was cancelled. `usable` says whether the primary button takes what is typed.
+    /// A line of text, or nothing when it was cancelled. `usable` says whether the primary button takes what is typed,
+    /// and `refused` why it does not.
     static func text(_ title: String, _ text: String = "", label: String, value: String = "", placeholder: String = "",
-                     primary: String, cancel: String, usable: @escaping @Sendable (String) -> Bool = { _ in true }) async -> String? {
+                     primary: String, cancel: String, refused: String = "",
+                     usable: @escaping @Sendable (String) -> Bool = { _ in true }) async -> String? {
         let field = NSTextField(string: value)
         field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
         field.placeholderString = placeholder
         field.setAccessibilityLabel(label)
+        let why = NSTextField(labelWithString: refused)
+        why.textColor = .systemRed
+        why.frame = NSRect(x: 0, y: 0, width: 260, height: 18)
+        let both = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: refused.isEmpty ? 24 : 46))
+        field.frame.origin.y = both.frame.height - 24
+        both.subviews = refused.isEmpty ? [field] : [field, why]
         var watching: NSObjectProtocol?
         defer { watching.map(NotificationCenter.default.removeObserver) }
         let said = text.isEmpty ? label : "\(text)\n\n\(label)"
-        let yes = await ask(title, said, primary: primary, cancel: cancel, accessory: field) { button in
-            button.isEnabled = usable(value)
+        let yes = await ask(title, said, primary: primary, cancel: cancel, accessory: both) { button in
+            let check = { @MainActor @Sendable [weak button] in
+                let taken = usable(field.stringValue)
+                button?.isEnabled = taken
+                why.isHidden = taken || field.stringValue.trimmed.isEmpty
+            }
+            check()
             watching = NotificationCenter.default.addObserver(
                 forName: NSControl.textDidChangeNotification, object: field, queue: .main
-            ) { [weak button] _ in
-                MainActor.assumeIsolated { button?.isEnabled = usable(field.stringValue) }
-            }
+            ) { _ in MainActor.assumeIsolated { check() } }
         }
         return yes ? field.stringValue : nil
     }

@@ -18,8 +18,8 @@
 "Mac_Sidebar" = "導覽";
 "Mac_NowPlayingFullScreen" = "全螢幕顯示正在播放";
 "NowPlaying_FullScreenTip" = "全螢幕 (⇧⌘F)";
-"SignalPath_ModeShared" = "CoreAudio 共用";
-"SignalPath_ModeExclusive" = "CoreAudio 獨佔";
+"Mac_ModeShared" = "CoreAudio 共用";
+"Mac_ModeExclusive" = "CoreAudio 獨佔";
 "Settings_AccentWindows.Content" = "跟隨 Mac";
 "Accent_FollowsWindows" = "使用中：Mac 的強調色，在「系統設定」中更改時跟著變";
 "AirPlay_PairKept" = "CamelPlayer 會將它保存在這台 Mac 的鑰匙圈中；接收器不再接受時會再次詢問。";
@@ -28,8 +28,8 @@
 "Reset_InterfaceText.Text" = "語言、主題、關閉視窗時的行為、佇列面板、入門引導、快捷鍵、波形與其分析時段，以及曲目清單的欄寬回到預設值。";
 "Reset_InterfaceConfirm" = "重新啟動後語言改回跟隨 Mac；關閉視窗會留在選單列；佇列面板會關閉；入門引導視為尚未顯示；曲目清單的欄位回到 3:2:2。";
 "Reset_OpenFolder.Content" = "在 Finder 中顯示";
-"Reset_PlaybackConfirm" = "輸出會回到 CoreAudio 跟隨 Mac 預設輸出，各後端參數、轉換與解碼器也回到預設值。媒體庫、統計與介面設定不受影響。";
-"Reset_PlaybackText.Text" = "後端、裝置、各後端參數、轉換、解碼器與媒體庫掃描速度回到預設值（CoreAudio 跟隨 Mac 預設輸出）。";
+"Reset_PlaybackConfirm" = "輸出會回到 CoreAudio 跟隨 Mac 預設輸出，各後端參數與轉換也回到預設值。媒體庫、統計與介面設定不受影響。";
+"Reset_PlaybackText.Text" = "後端、裝置、各後端參數、轉換與媒體庫掃描速度回到預設值（CoreAudio 跟隨 Mac 預設輸出）。";
 "Settings_MonoNote.Text" = "在其他 DSP 之後把左右聲道混成一個，送到兩個聲道；左右各取一半，不會破音。和 Mac 內建的「將立體聲音訊播放為單聲道」不同，獨佔模式、網路播放器、AirPlay 和 HQPlayer 也有效。它套用到所有輸出，DSD 來源也會經過 DSP 一起混音。";
 "Settings_WindowKeysText.Text" = "空白鍵 播放／暫停 · ⌘→ 下一首 · ⌘← 上一首 · ⇧⌘→ 快轉 10 秒 · ⇧⌘← 倒轉 10 秒 · ⌘[ 或滑鼠的上一頁鍵：資料庫頁面返回 · ⌘F 搜尋 · ⌘L 跳到正在播放。播放的按鍵在文字欄位打字、或開著對話框和選單時不會作用。";
 "Mac_ShareWindows" = "共用（Windows 混音器，會轉換）";
