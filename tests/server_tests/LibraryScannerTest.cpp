@@ -1453,12 +1453,12 @@ TEST_F(LibraryScannerTest, MonitorScansChangesAndReconnectsAnOfflineRoot) {
     EXPECT_EQ(count(store), 1);
 }
 
-// Gone and back between two checks of the storage, and seen away only by the scan its loss started.
+// Gone and back between two checks of the storage, and seen away only by a scan.
 TEST_F(LibraryScannerTest, AStorageBackBeforeTheNextCheckIsWatchedAgain) {
     audio();
     LibraryStore store(dir / "db");
     LibraryScanner scanner(store);
-    scanner.addRoot(dir / "music");
+    const auto root = scanner.addRoot(dir / "music");
     std::atomic<int> checks = 0;
     LibraryMonitor::Options options;
     options.pollInterval = std::chrono::milliseconds(0);
@@ -1472,6 +1472,7 @@ TEST_F(LibraryScannerTest, AStorageBackBeforeTheNextCheckIsWatchedAgain) {
     ASSERT_TRUE(waitFor([&] { return count(store) == 1; }));
     ASSERT_TRUE(waitFor([&] { return checks >= 2; }));
     fs::rename(dir / "music", dir / "away");
+    EXPECT_FALSE(scanner.scan(root).online);
     ASSERT_TRUE(waitFor([&] { return count(store, "SELECT online FROM roots") == 0; }));
     fs::rename(dir / "away", dir / "music");
     ASSERT_TRUE(waitFor([&] { return count(store, "SELECT online FROM roots") == 1; }));
