@@ -1555,17 +1555,22 @@ TEST_F(ZonesTest, AMemberThatJoinsATrackPlaysTheNextOneGaplessly) {
 }
 
 TEST_F(ZonesTest, AMemberThatHasToBufferJoinsTheClockWhereItIsByThen) {
-    const auto file = testutil::generatedFile({"zone-share-second", 352800, 24, 2, 10.0});
-    setSlowShareForTest(file.parent_path(), double(std::filesystem::file_size(file)) / 10.0 * 1.6);
+    const auto file = testutil::generatedFile({"zone-share-first", 384000, 24, 2, 30.0});
+    setSlowShareForTest(file.parent_path(), double(std::filesystem::file_size(file)) / 30.0 * 1.8);
     struct Restore {
         ~Restore() { setSlowShareForTest({}, 0); }
     } restore;
     start(2);
-    send(groupOf(1, {2}));
     send(play(1, {file}));
-    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return ended(of(now, 1)); }));
-    const auto heard = captured(2);
-    EXPECT_GT(double(std::ranges::count_if(heard, [](int32_t sample) { return sample != 0; })) / (352800 * 2), 4.0) << "seconds";
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
+    send(groupOf(1, {2})); // it reads what the clock leaves of the share, and has to buffer for longer than two seconds
+    bool heard = false;
+    for (int i = 0; i < 30 && !heard; ++i) {
+        std::this_thread::sleep_for(500ms);
+        heard = std::ranges::count_if(captured(2), [](int32_t sample) { return sample != 0; }) > 384000 * 2;
+    }
+    EXPECT_TRUE(heard);
+    EXPECT_EQ(of(server->snapshot(), 1).playback.state, PlaybackState::Playing);
 }
 
 TEST_F(ZonesTest, ASleepTimerFadesEveryMemberOfAGroup) {

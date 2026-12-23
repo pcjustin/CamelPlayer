@@ -193,6 +193,7 @@ void EngineGroup::resync(Session& s, const EngineSnapshot& leader) {
 // is given the files queued before it joined.
 void EngineGroup::catchUp(Session& s, const EngineSnapshot& leader, const EngineSnapshot& follower) {
     if (follower.bufferingSeconds) {
+        s.resynced = std::chrono::steady_clock::now(); // once it has buffered, it takes a moment to play
         if (!leader.source || leader.position >= leader.total || std::exchange(s.soughtAhead, true)) return;
         // The less is left to play, the shorter the wait.
         const double left = double(leader.total - leader.position);
