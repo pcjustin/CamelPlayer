@@ -664,6 +664,7 @@ TEST(CoverTunnel, ACoverNobodyFetchedIsOfferedAgainOnce) {
         options.sha256 = update::sha256File(options.executable);
         options.settle = {};
         options.offerAgain = std::chrono::milliseconds(1000);
+        options.answers = [](const std::string&, const std::stop_token&) { return true; };
         options.command = [&](const std::filesystem::path&, uint16_t local) {
             port = local;
             return std::string(R"(/bin/sh -c "echo https://test-tunnel.trycloudflare.com; exec sleep 60")");
@@ -682,6 +683,29 @@ TEST(CoverTunnel, ACoverNobodyFetchedIsOfferedAgainOnce) {
         const auto second = tunnel.url();
         EXPECT_FALSE(waitFor([&] { return tunnel.url() != second; }, std::chrono::milliseconds(2500)));
     }
+}
+
+// Cloudflare named a tunnel its DNS never had, while cloudflared stayed connected and Discord got 502 for every cover.
+TEST(CoverTunnel, OneWhoseAddressNeverAnswersIsReplaced) {
+    std::atomic<int> starts{0};
+    CoverTunnel::Options options;
+    options.executable = "/bin/sh";
+    options.sha256 = update::sha256File(options.executable);
+    options.settle = {};
+    options.restart = std::chrono::milliseconds(50);
+    options.offerAgain = std::chrono::milliseconds(300);
+    options.answers = [](const std::string& address, const std::stop_token&) { return address.find("tunnel-1") == std::string::npos; };
+    options.command = [&](const std::filesystem::path&, uint16_t) {
+        return R"(/bin/sh -c "echo https://tunnel-)" + std::to_string(++starts) + R"(.trycloudflare.com; exec sleep 60")";
+    };
+    CoverTunnel tunnel(options);
+    tunnel.serve({0xFF, 0xD8, 0xFF, 0xD9});
+    tunnel.setEnabled(true);
+    tunnel.setPlaying(true);
+    ASSERT_TRUE(waitFor([&] { return tunnel.url().starts_with("https://tunnel-1."); }));
+    EXPECT_TRUE(waitFor([&] { return tunnel.url().starts_with("https://tunnel-2."); }, std::chrono::seconds(3)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    EXPECT_EQ(starts, 2);
 }
 
 // As when Cloudflare refuses another tunnel for now, which asking again every few seconds would only prolong.
