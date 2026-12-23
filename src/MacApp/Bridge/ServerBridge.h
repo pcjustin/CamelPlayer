@@ -306,8 +306,9 @@ using FoundOutcome = Outcome<std::vector<server::FoundServer>>;
 // The CamelPlayers on the network, by name, this Mac's own aside; about 1.5 s.
 FoundOutcome findComputers() noexcept;
 std::string computerName();
-// The settings as the file has them, and the role in it, for a start that did not reach the CamelPlayer controlled.
-server::SettingsDto ownSettings();
+// The settings as the file has them, a new installation's when it cannot be read, for before the Server opens and for a
+// start that did not reach the CamelPlayer controlled.
+server::SettingsDto ownSettings() noexcept;
 DoneOutcome saveRole(Role role, const ControlledServer& controlled) noexcept;
 
 // `settings` with that output in use.

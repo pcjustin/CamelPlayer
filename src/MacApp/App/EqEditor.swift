@@ -163,7 +163,7 @@ private struct EqCurve: View {
         for db in [-scale.range, -scale.range / 2, 0, scale.range / 2, scale.range] {
             let y = scale.y(db)
             line(CGPoint(x: 0, y: y), CGPoint(x: size.width, y: y), db == 0 ? .controlStrongStrokeColorDefault : .dividerStrokeColorDefault)
-            label(String(format: "%+g dB", db), 2, min(max(y - 16, 0), size.height - 16))
+            label(String(format: "%+g dB", db), 2, min(max(y - 16, 0), size.height - 32))
         }
         picture.opacity = model.settings.eq.enabled ? 1 : 0.45
         let split = bands.contains { $0.enabled && $0.channels != .All }

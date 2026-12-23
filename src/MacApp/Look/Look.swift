@@ -53,6 +53,14 @@ struct Look: Equatable {
 
     func color(_ paint: Paint) -> Color { Color(nsColor: nsColor(paint)) }
 
+    /// The played part of the position bar, beside the rest of it as it shows on the page.
+    var played: NSColor {
+        let rest = nsColor(.controlStrongFillColorDefault), page = nsColor(.solidBackgroundFillColorBase)
+        let grey = rest.redComponent * rest.alphaComponent + page.redComponent * (1 - rest.alphaComponent)
+        let level = UInt8((grey * 255).rounded())
+        return color(ui.playedBeside(ui.Rgb(r: level, g: level, b: level), accent, theme != .light), alpha: 1)
+    }
+
     private func fill(_ paint: Paint) -> Paint.Fill {
         switch theme {
         case .light: paint.light

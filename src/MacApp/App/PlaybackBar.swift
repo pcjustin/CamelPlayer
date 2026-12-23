@@ -148,12 +148,12 @@ private struct Timeline: View {
         var body: some View {
             if peaks.isEmpty {
                 Capsule().fill(look.color(.controlStrongFillColorDefault)).frame(height: 4)
-                    .overlay(alignment: .leading) { Capsule().fill(look.color(.accentFillColorDefault)).frame(width: played) }
+                    .overlay(alignment: .leading) { Capsule().fill(Color(nsColor: look.played)).frame(width: played) }
                     .onAppear { shown = false }
             } else {
                 Waveform(peaks: peaks).fill(look.color(.controlStrongFillColorDefault))
                     .overlay {
-                        Waveform(peaks: peaks).fill(look.color(.accentFillColorDefault))
+                        Waveform(peaks: peaks).fill(Color(nsColor: look.played))
                             .mask(alignment: .leading) { Rectangle().frame(width: played) }
                     }
                     .opacity(shown ? 1 : 0)
@@ -358,7 +358,7 @@ private struct Status: View {
                 if path.lossy { Text(words("Badge_Lossy.Text")).font(TextStyle.caption.font).badge(look, 10) }
                 if !path.bypass.isEmpty { Text(path.bypass).font(TextStyle.caption.font).badge(look, 10).help(path.bypassTip) }
             }
-            let name = words("Dsp_Button.AutomationProperties.Name"), active = path?.dsp == true
+            let name = words("Dsp_ButtonForOutput", Zones(model.shown, words).selectedLabel), active = path?.dsp == true
             MenuButton(style: BadgeButtonStyle(), above: true, entries: { model.dspMenu {
                 model.settingsAsked = .dsp
                 openSettings()

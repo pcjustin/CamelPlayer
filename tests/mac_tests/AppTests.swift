@@ -4,6 +4,7 @@
 
 import AppKit
 import CamelServer
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -37,6 +38,60 @@ final class AppTests: XCTestCase {
         trail.open(.person(Person(name: "Three")))
         trail.choose(.tag(.home))
         XCTAssertFalse(trail.canGoBack, "choosing a page starts afresh")
+    }
+
+    func testEscapeCancelsAQuestionWhoseReturnDoesToo() async {
+        _ = NSApplication.shared
+        var taken = false
+        let press = Timer(timeInterval: 0.2, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                              characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+                taken = NSApp.modalWindow?.performKeyEquivalent(with: escape) == true
+                if !taken { NSApp.abortModal() }
+            }
+        }
+        RunLoop.main.add(press, forMode: .modalPanel)
+        let yes = await Dialog.ask("Delete?", primary: "Delete", cancel: "取消", safe: true)
+        XCTAssertTrue(taken)
+        XCTAssertFalse(yes)
+    }
+
+    func testARowsMarksSayWhatTheyMean() {
+        let model = AppModel(), look = Look(theme: .light, accent: Look.systemAccent), words = model.words
+        func tips(_ style: RowStyle, _ change: (inout Row) -> Void) -> [String] {
+            var row = Row(title: "One")
+            change(&row)
+            let view = RowView(frame: NSRect(x: 0, y: 0, width: 900, height: 40))
+            view.show(row, RowContext(model: model, look: look, style: style))
+            return view.tips
+        }
+        XCTAssertEqual(tips(.queue) { $0.automatic = true }, [words("Queue_AutomaticIcon.ToolTipService.ToolTip")])
+        XCTAssertEqual(tips(.entries) { $0.unavailable = true }, [words("Playlist_UnavailableIcon.ToolTipService.ToolTip")])
+        XCTAssertEqual(tips(.played) { $0.unavailable = true }, [words("Home_UnavailableIcon.ToolTipService.ToolTip")])
+        XCTAssertEqual(tips(.entries) { _ in }, [])
+    }
+
+    func testAButtonsTooltipIsAppKits() {
+        func tips(_ view: NSView) -> [String] { [view.toolTip].compactMap { $0 } + view.subviews.flatMap(tips) }
+        func shown(_ text: String) -> [String] {
+            let host = NSHostingView(rootView: Button("Play") {}.help(text))
+            host.frame = NSRect(x: 0, y: 0, width: 100, height: 40)
+            host.layoutSubtreeIfNeeded()
+            return tips(host)
+        }
+        XCTAssertEqual(shown("Plays the album"), ["Plays the album"])
+        XCTAssertEqual(shown(""), [])
+    }
+
+    func testThePlayedListsColumnsAreNamedAfterWhatTheyShow() {
+        for (language, date, heard, plays) in [("en", "Date played", "Listened", "Plays"), ("zh-Hant", "播放日期", "聆聽時間", "播放次數")] {
+            let words = Words(language: language)
+            func names(_ list: PlayedList, _ byTime: Bool) -> [String] { list.columns(byTime: byTime).suffix(2).map { words($0) } }
+            XCTAssertEqual(names(.history, false), [date, heard])
+            XCTAssertEqual(names(.topTracks, false), [words("Library_SortAlbum"), plays])
+            XCTAssertEqual(names(.topTracks, true), [words("Library_SortAlbum"), heard])
+        }
     }
 
     func testARowsTimeAndAvatar() {

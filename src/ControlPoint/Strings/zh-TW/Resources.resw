@@ -245,7 +245,7 @@
   <data name="FileCheck_Files" xml:space="preserve"><value>{0} 個檔案</value></data>
   <data name="FileCheck_Files_One" xml:space="preserve"><value>{0} 個檔案</value></data>
   <data name="FileCheck_Unreadable" xml:space="preserve"><value>無法開啟</value></data>
-  <data name="FileCheck_Damaged" xml:space="preserve"><value>讀不到結尾：檔案損壞或被截斷</value></data>
+  <data name="FileCheck_Damaged" xml:space="preserve"><value>有部分讀不出來：檔案損壞或被截斷</value></data>
   <data name="FileCheck_CutShort" xml:space="preserve"><value>比標示的長度短：檔案被截斷</value></data>
   <data name="FileCheck_ChecksumMismatch" xml:space="preserve"><value>音訊和它保存的校驗碼不符</value></data>
   <data name="Settings_OneAtATimeMark" xml:space="preserve"><value>一次讀一個檔案</value></data>
@@ -303,7 +303,7 @@
   <data name="State_Stopped" xml:space="preserve"><value>已停止</value></data>
   <data name="State_Buffering" xml:space="preserve"><value>緩衝中，約 {0} 秒</value></data>
   <data name="State_BufferingDetail" xml:space="preserve"><value>來源讀取速度比播放慢，先緩衝再播，避免斷斷續續。</value></data>
-  <data name="State_WaitingForPlayer" xml:space="preserve"><value>等待播放機開始播放</value></data>
+  <data name="State_WaitingForPlayer" xml:space="preserve"><value>等待播放器開始播放</value></data>
   <data name="State_ReceiverAsking" xml:space="preserve"><value>請在「{0}」上允許 CamelPlayer</value></data>
   <data name="State_ReceiverAskingDetail" xml:space="preserve"><value>請在接收端跳出的通知中接受 CamelPlayer；它最多等 15 秒。</value></data>
   <data name="Lamp_BitPerfectToHQPlayer" xml:space="preserve"><value>Bit-perfect 到 HQPlayer</value></data>
@@ -397,7 +397,7 @@
   <data name="Guide_WelcomeTitle" xml:space="preserve"><value>歡迎使用 CamelPlayer</value></data>
   <data name="Guide_Welcome" xml:space="preserve"><value>幾個簡單步驟：這台電腦怎麼使用 CamelPlayer、外觀、音樂所在的資料夾，以及播放的輸出方式。也可以略過，之後在「設定」修改。</value></data>
   <data name="Guide_ThemeTitle" xml:space="preserve"><value>選擇外觀</value></data>
-  <data name="Guide_Theme" xml:space="preserve"><value>淺色、深色，或跟 Windows 設定一樣。選擇後視窗會立即改變。</value></data>
+  <data name="Guide_Theme" xml:space="preserve"><value>淺色、深色、黑色，或跟 Windows 設定一樣。選擇後視窗會立即改變。</value></data>
   <data name="Guide_FoldersTitle" xml:space="preserve"><value>加入音樂資料夾</value></data>
   <data name="Guide_Folders" xml:space="preserve"><value>可以加入多個資料夾，本機或 NAS 都可以。CamelPlayer 會在背景建立媒體庫。</value></data>
   <data name="Guide_OutputTitle" xml:space="preserve"><value>選擇輸出</value></data>
@@ -414,10 +414,10 @@
   <data name="Error_DataFolderMissing" xml:space="preserve"><value>CamelPlayer 的設定與媒體庫放在 {0}，但找不到這個資料夾，因此無法啟動。請接上它所在的磁碟機後再試一次。</value></data>
   <data name="Error_NewerData" xml:space="preserve"><value>這份 CamelPlayer 資料是由較新的版本建立的，這個版本無法使用。請改用較新版本的 CamelPlayer；資料都沒有變動。</value></data>
   <data name="Error_DataFailed" xml:space="preserve"><value>CamelPlayer 無法開啟它的資料，因此無法啟動：{0}。資料都沒有變動。回報這個問題時，請附上 {1} 中的紀錄檔。</value></data>
-  <data name="Error_LibraryUnavailableTitle" xml:space="preserve"><value>CamelPlayer 目前無法開啟音樂庫</value></data>
+  <data name="Error_LibraryUnavailableTitle" xml:space="preserve"><value>CamelPlayer 目前無法開啟媒體庫</value></data>
   <data name="Error_LibraryUnavailable" xml:space="preserve"><value>可能有其他程式（例如防毒或備份軟體）正在使用它，或磁碟空間已滿。
 
-音樂庫沒有任何變動。請關閉那個程式或稍候片刻，再試一次。
+媒體庫沒有任何變動。請關閉那個程式或稍候片刻，再試一次。
 
 詳細資訊：{0}</value></data>
   <data name="Error_SettingsUnavailableTitle" xml:space="preserve"><value>CamelPlayer 目前無法開啟設定</value></data>
@@ -453,7 +453,7 @@
   <data name="Move_RefusedInside" xml:space="preserve"><value>{0} 與資料夾會互相包含。請選擇資料夾以外的位置。</value></data>
   <data name="Move_RefusedNotEmpty" xml:space="preserve"><value>{0} 裡已有其他檔案。請選擇空的資料夾，或在對話方塊中新增一個資料夾。</value></data>
   <data name="Move_RefusedNotWritable" xml:space="preserve"><value>CamelPlayer 無法寫入 {0}。請選擇你的帳號可以寫入的資料夾。</value></data>
-  <data name="Move_RefusedNetwork" xml:space="preserve"><value>{0} 在另一台電腦上。音樂庫只能放在這台電腦的磁碟機上，例如內接或 USB 磁碟機。</value></data>
+  <data name="Move_RefusedNetwork" xml:space="preserve"><value>{0} 在另一台電腦上。媒體庫只能放在這台電腦的磁碟機上，例如內接或 USB 磁碟機。</value></data>
   <data name="Move_RefusedNoRoom" xml:space="preserve"><value>{0} 所在的磁碟機剩餘空間不足以放下資料（{1}）。</value></data>
   <data name="Move_NotLeft" xml:space="preserve"><value>CamelPlayer 無法寫入 {0}，下次啟動時要移動資料的記號放在那裡。沒有做任何變更；請確認這個資料夾可以寫入，然後再試一次。</value></data>
   <data name="Move_ConfirmTitle" xml:space="preserve"><value>要移動資料嗎？</value></data>
@@ -494,7 +494,7 @@
   <data name="Library_MenuNewPlaylist" xml:space="preserve"><value>新增播放清單…</value></data>
   <data name="Playlist_Failed" xml:space="preserve"><value>無法變更播放清單</value></data>
   <data name="Playlist_NothingAdded" xml:space="preserve"><value>沒有可加入的曲目</value></data>
-  <data name="Playlist_NothingAddedText" xml:space="preserve"><value>選取的項目在音樂庫中沒有可用的曲目。</value></data>
+  <data name="Playlist_NothingAddedText" xml:space="preserve"><value>選取的項目在媒體庫中沒有可用的曲目。</value></data>
   <data name="Playlist_NothingAddedTo" xml:space="preserve"><value>沒有加入「{0}」的曲目</value></data>
   <data name="Playlist_ConfirmTitle" xml:space="preserve"><value>大量曲目</value></data>
   <data name="Playlist_ConfirmText" xml:space="preserve"><value>此選取共有 {0} 首曲目（{1}）。</value></data>
@@ -518,7 +518,7 @@
   <data name="Playlist_None" xml:space="preserve"><value>還沒有播放清單。在專輯、資料夾、曲目或演出者上按右鍵選擇「建立播放清單」，或匯入 M3U8 檔案。</value></data>
   <data name="Playlist_UnavailableCount" xml:space="preserve"><value>{0} 首無法使用</value></data>
   <data name="Playlist_Listed" xml:space="preserve"><value>列出前 {0} 首</value></data>
-  <data name="Playlist_EmptyPlaylist" xml:space="preserve"><value>這個播放清單是空的。在音樂庫的音樂上按右鍵，選擇「加入播放清單」。</value></data>
+  <data name="Playlist_EmptyPlaylist" xml:space="preserve"><value>這個播放清單是空的。在媒體庫的音樂上按右鍵，選擇「加入播放清單」。</value></data>
   <data name="Playlist_EditFailed" xml:space="preserve"><value>無法變更播放清單，顯示的是已儲存的內容</value></data>
   <data name="Playlist_RenameTitle" xml:space="preserve"><value>重新命名播放清單</value></data>
   <data name="Playlist_RenamePrimary" xml:space="preserve"><value>重新命名</value></data>
@@ -536,7 +536,7 @@
   <data name="Playlist_SkippedUrls" xml:space="preserve"><value>略過 {0} 個網址</value></data>
   <data name="Playlist_SkippedUrls_One" xml:space="preserve"><value>略過 {0} 個網址</value></data>
   <data name="Playlist_Remove" xml:space="preserve"><value>從播放清單移除</value></data>
-  <data name="Playlist_UnavailableIcon.ToolTipService.ToolTip" xml:space="preserve"><value>無法使用：檔案不存在或所在的音樂庫資料夾離線</value></data>
+  <data name="Playlist_UnavailableIcon.ToolTipService.ToolTip" xml:space="preserve"><value>無法使用：檔案不存在或所在的媒體庫資料夾離線</value></data>
   <data name="Playlist_Play.Text" xml:space="preserve"><value>播放</value></data>
   <data name="Playlist_Rename.Text" xml:space="preserve"><value>重新命名</value></data>
   <data name="Playlist_Export.Text" xml:space="preserve"><value>匯出 M3U8</value></data>
@@ -551,7 +551,7 @@
   <data name="Playlist_SortTrackNumber.Text" xml:space="preserve"><value>曲目編號</value></data>
   <data name="Playlist_SortAdded.Text" xml:space="preserve"><value>加入日期</value></data>
   <data name="Settings_Autoplay.Header" xml:space="preserve"><value>播完佇列後</value></data>
-  <data name="Settings_Autoplay.OnContent" xml:space="preserve"><value>繼續隨機播放音樂庫的歌曲</value></data>
+  <data name="Settings_Autoplay.OnContent" xml:space="preserve"><value>從媒體庫隨機繼續播放</value></data>
   <data name="Settings_Autoplay.OffContent" xml:space="preserve"><value>停止</value></data>
   <data name="Settings_FolderPlaysOn.Header" xml:space="preserve"><value>從資料夾播放時</value></data>
   <data name="Settings_FolderPlaysOn.OnContent" xml:space="preserve"><value>一路播到媒體庫資料夾結尾</value></data>
@@ -574,7 +574,7 @@
   <data name="Hotkey_ClearNamed" xml:space="preserve"><value>清除{0}</value></data>
   <data name="Hotkey_Taken" xml:space="preserve"><value>這個組合已被其他程式使用，請改用其他組合。</value></data>
   <data name="Settings_WindowKeys.Text" xml:space="preserve"><value>視窗在前景時</value></data>
-  <data name="Settings_WindowKeysText.Text" xml:space="preserve"><value>Space 播放／暫停 · Ctrl+→ 下一首 · Ctrl+← 上一首 · Ctrl+Shift+→ 快轉 10 秒 · Ctrl+Shift+← 倒轉 10 秒 · Alt+← 或滑鼠的上一頁鍵：資料庫頁面返回。播放的按鍵在文字欄位打字、或開著對話框和選單時不會作用。</value></data>
+  <data name="Settings_WindowKeysText.Text" xml:space="preserve"><value>Space 播放／暫停 · Ctrl+→ 下一首 · Ctrl+← 上一首 · Ctrl+Shift+→ 快轉 10 秒 · Ctrl+Shift+← 倒轉 10 秒 · Alt+← 或滑鼠的上一頁鍵：媒體庫頁面返回。播放的按鍵在文字欄位打字、或開著對話框和選單時不會作用。</value></data>
   <data name="Home_Listening.Text" xml:space="preserve"><value>聆聽</value></data>
   <data name="Home_TopTracks.Text" xml:space="preserve"><value>最常播放的曲目</value></data>
   <data name="Home_NoPlaysInPeriod.Text" xml:space="preserve"><value>這段期間沒有播放紀錄。</value></data>
@@ -585,6 +585,9 @@
   <data name="Home_History" xml:space="preserve"><value>播放紀錄（{0} 次）</value></data>
   <data name="Home_History_One" xml:space="preserve"><value>播放紀錄（{0} 次）</value></data>
   <data name="Home_HistoryTitle" xml:space="preserve"><value>播放紀錄</value></data>
+  <data name="Home_DatePlayedColumn" xml:space="preserve"><value>播放日期</value></data>
+  <data name="Home_ListenedColumn" xml:space="preserve"><value>聆聽時間</value></data>
+  <data name="Home_PlaysColumn" xml:space="preserve"><value>播放次數</value></data>
   <data name="Library_MenuResetStatistics" xml:space="preserve"><value>重置統計…</value></data>
   <data name="Library_ResetStatisticsTitle" xml:space="preserve"><value>重置統計？</value></data>
   <data name="Library_ResetStatisticsText" xml:space="preserve"><value>將刪除 {0} 首曲目的播放紀錄，次數從零開始。此動作無法復原。</value></data>
@@ -594,7 +597,7 @@
   <data name="Reset_StatisticsText.Text" xml:space="preserve"><value>刪除所有播放紀錄，所有次數從零開始。</value></data>
   <data name="Reset_StatisticsConfirm" xml:space="preserve"><value>所有播放紀錄都會被刪除，所有次數從零開始。最愛、播放清單和媒體庫不受影響。此動作無法復原。</value></data>
   <data name="Library_SelectionChangedTitle" xml:space="preserve"><value>清單已經變動</value></data>
-  <data name="Library_SelectionChangedText" xml:space="preserve"><value>你選取之後音樂庫有變動，所以沒有做任何變更。請重新選取，再試一次。</value></data>
+  <data name="Library_SelectionChangedText" xml:space="preserve"><value>你選取之後媒體庫有變動，所以沒有做任何變更。請重新選取，再試一次。</value></data>
   <data name="Marks_AddFavorite" xml:space="preserve"><value>加入最愛</value></data>
   <data name="Marks_RemoveFavorite" xml:space="preserve"><value>從最愛移除</value></data>
   <data name="Marks_AddFavoriteAlbum" xml:space="preserve"><value>加入最愛專輯</value></data>
@@ -864,7 +867,7 @@
   <data name="Settings_ReplayGainClip.Header" xml:space="preserve"><value>防止削波</value></data>
   <data name="Settings_ReplayGainClip.OnContent" xml:space="preserve"><value>峰值會超過滿刻度時，自動少加一點增益</value></data>
   <data name="Settings_ReplayGainClip.OffContent" xml:space="preserve"><value>峰值會超過滿刻度時，自動少加一點增益</value></data>
-  <data name="Settings_ReplayGainNote.Text" xml:space="preserve"><value>自動模式在佇列依序播放同一張專輯時用專輯增益，其他情況（包括隨機播放）用曲目增益。數值來自檔案的 ReplayGain 標籤；沒有標籤的曲目會在 ReplayGain 開啟時於背景分析（EBU R128），先分析佇列中的曲目；節流分析在播放同一磁碟或網路共用的音樂時暫停。結果只存在音樂庫，不寫回檔案。設定變更從下一首開始生效。</value></data>
+  <data name="Settings_ReplayGainNote.Text" xml:space="preserve"><value>自動模式在佇列依序播放同一張專輯時用專輯增益，其他情況（包括隨機播放）用曲目增益。數值來自檔案的 ReplayGain 標籤；沒有標籤的曲目會在 ReplayGain 開啟時於背景分析（EBU R128），先分析佇列中的曲目；節流分析在播放同一磁碟或網路共用的音樂時暫停。結果只存在媒體庫，不寫回檔案。設定變更從下一首開始生效。</value></data>
   <data name="Volume_Slider.AutomationProperties.Name" xml:space="preserve"><value>音量</value></data>
   <data name="Volume_Mute" xml:space="preserve"><value>靜音</value></data>
   <data name="Volume_Unmute" xml:space="preserve"><value>取消靜音</value></data>
@@ -948,11 +951,11 @@
   <data name="Output_DeleteKeepQueue" xml:space="preserve"><value>先把它的佇列存成播放清單</value></data>
   <data name="Output_DeletedQueueName" xml:space="preserve"><value>{0} 的佇列</value></data>
   <data name="Output_Zone" xml:space="preserve"><value>它的區域</value></data>
-  <data name="Output_ZoneAutoplay" xml:space="preserve"><value>佇列播完時</value></data>
-  <data name="Output_ZoneAutoplayOn" xml:space="preserve"><value>從音樂庫隨機繼續播放</value></data>
+  <data name="Output_ZoneAutoplay" xml:space="preserve"><value>播完佇列後</value></data>
+  <data name="Output_ZoneAutoplayOn" xml:space="preserve"><value>從媒體庫隨機繼續播放</value></data>
   <data name="Output_ZoneAutoplayOff" xml:space="preserve"><value>停止</value></data>
-  <data name="Output_ZoneCrossfade" xml:space="preserve"><value>淡入淡出</value></data>
-  <data name="Output_ZoneCrossfadeOn" xml:space="preserve"><value>換曲時讓曲目交疊</value></data>
+  <data name="Output_ZoneCrossfade" xml:space="preserve"><value>交叉淡化</value></data>
+  <data name="Output_ZoneCrossfadeOn" xml:space="preserve"><value>換曲時讓前後兩首重疊</value></data>
   <data name="Output_ZoneCrossfadeSeconds" xml:space="preserve"><value>長度（秒）</value></data>
   <data name="Output_SameNameTitle" xml:space="preserve"><value>已有另一個輸出叫做 {0}</value></data>
   <data name="Output_SameNameText" xml:space="preserve"><value>兩個輸出不能顯示相同的名稱，這樣才分得出每個區域。請替這個輸出取一個自己的名稱。</value></data>
@@ -999,7 +1002,7 @@
   <data name="Zone_InUseBy" xml:space="preserve"><value>{0} 正在使用</value></data>
   <data name="Zone_RowName" xml:space="preserve"><value>{0}：{1}</value></data>
   <data name="Zone_RowSelectedName" xml:space="preserve"><value>{0}，已選取：{1}</value></data>
-  <data name="Zone_SettingsFor" xml:space="preserve"><value>下方的自動播放與淡入淡出屬於 {0}，也就是目前選取的區域。每個區域各自保留。</value></data>
+  <data name="Zone_SettingsFor" xml:space="preserve"><value>下方的自動播放與交叉淡化屬於 {0}，也就是目前選取的區域。每個區域各自保留。</value></data>
   <data name="Output_MenuSettings" xml:space="preserve"><value>音訊輸出設定…</value></data>
   <data name="Output_Button.AutomationProperties.Name" xml:space="preserve"><value>區域</value></data>
   <data name="Settings_AboutAirPlay.Text" xml:space="preserve"><value>AirPlay 是 Apple Inc. 的商標。</value></data>
@@ -1051,7 +1054,7 @@
   <data name="Settings_MaxPcmRate.Description" xml:space="preserve"><value>超過時轉成同家族中較低的取樣率（顯示為已處理）。</value></data>
   <data name="Settings_MaxDsdRate.Header" xml:space="preserve"><value>最高 DSD 取樣率</value></data>
   <data name="Settings_MaxDsdRate.Description" xml:space="preserve"><value>超過時重新調變成這個取樣率（顯示為已處理）。</value></data>
-  <data name="Limit_FollowDevice" xml:space="preserve"><value>跟隨設備</value></data>
+  <data name="Limit_FollowDevice" xml:space="preserve"><value>跟隨裝置</value></data>
   <data name="SignalPath_DsdRemodulate" xml:space="preserve"><value>DSD 重新調變</value></data>
   <data name="SignalPath_Modulator" xml:space="preserve"><value>Σ-Δ 調變器</value></data>
   <data name="SignalPath_ModulatorDetail" xml:space="preserve"><value>{0} 階 · {1}</value></data>

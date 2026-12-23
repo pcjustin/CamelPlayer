@@ -245,7 +245,7 @@
   <data name="FileCheck_Files" xml:space="preserve"><value>{0} files</value></data>
   <data name="FileCheck_Files_One" xml:space="preserve"><value>{0} file</value></data>
   <data name="FileCheck_Unreadable" xml:space="preserve"><value>Cannot be opened</value></data>
-  <data name="FileCheck_Damaged" xml:space="preserve"><value>Stops before its end: damaged or cut short</value></data>
+  <data name="FileCheck_Damaged" xml:space="preserve"><value>Some of it cannot be read: damaged or cut short</value></data>
   <data name="FileCheck_CutShort" xml:space="preserve"><value>Shorter than its length says: cut short</value></data>
   <data name="FileCheck_ChecksumMismatch" xml:space="preserve"><value>Its audio does not match the checksum it keeps</value></data>
   <data name="Settings_OneAtATimeMark" xml:space="preserve"><value>one file at a time</value></data>
@@ -397,7 +397,7 @@
   <data name="Guide_WelcomeTitle" xml:space="preserve"><value>Welcome to CamelPlayer</value></data>
   <data name="Guide_Welcome" xml:space="preserve"><value>A few quick steps: how this computer uses CamelPlayer, how it looks, where your music is and how it plays. You can skip and change all of it later in Settings.</value></data>
   <data name="Guide_ThemeTitle" xml:space="preserve"><value>Choose the look</value></data>
-  <data name="Guide_Theme" xml:space="preserve"><value>Light, dark, or the same as Windows. The window changes as you choose.</value></data>
+  <data name="Guide_Theme" xml:space="preserve"><value>Light, dark, black, or the same as Windows. The window changes as you choose.</value></data>
   <data name="Guide_FoldersTitle" xml:space="preserve"><value>Add your music folders</value></data>
   <data name="Guide_Folders" xml:space="preserve"><value>Add as many folders as you like, on this computer or a NAS. CamelPlayer builds the library in the background.</value></data>
   <data name="Guide_OutputTitle" xml:space="preserve"><value>Choose the output</value></data>
@@ -585,6 +585,9 @@ Details: {0}</value></data>
   <data name="Home_History" xml:space="preserve"><value>History ({0} plays)</value></data>
   <data name="Home_History_One" xml:space="preserve"><value>History ({0} play)</value></data>
   <data name="Home_HistoryTitle" xml:space="preserve"><value>History</value></data>
+  <data name="Home_DatePlayedColumn" xml:space="preserve"><value>Date played</value></data>
+  <data name="Home_ListenedColumn" xml:space="preserve"><value>Listened</value></data>
+  <data name="Home_PlaysColumn" xml:space="preserve"><value>Plays</value></data>
   <data name="Library_MenuResetStatistics" xml:space="preserve"><value>Reset statistics…</value></data>
   <data name="Library_ResetStatisticsTitle" xml:space="preserve"><value>Reset statistics?</value></data>
   <data name="Library_ResetStatisticsText" xml:space="preserve"><value>The plays of {0} tracks are deleted and their counts start from zero. This cannot be undone.</value></data>
