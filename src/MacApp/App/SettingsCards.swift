@@ -731,6 +731,8 @@ private final class Enabler: NSObject {
     @objc private func changed(_ box: NSButton) { button.isEnabled = box.state == .on }
 }
 
+let projectPage = URL(string: "https://github.com/pcjustin/CamelPlayer")!
+
 // MARK: About
 
 var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
@@ -747,7 +749,7 @@ struct AboutSettings: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("CamelPlayer \(appVersion)").font(TextStyle.bodyStrong.font).textSelection(.enabled)
             Text(words("Settings_AboutLicense.Text"))
-            Link(words("Settings_AboutGitHub.Content"), destination: URL(string: "https://github.com/pcjustin/CamelPlayer")!)
+            Link(words("Settings_AboutGitHub.Content"), destination: projectPage)
                 .foregroundStyle(look.color(.accentTextFillColorPrimary))
             Note(words("Settings_AboutAirPlay.Text"))
         }

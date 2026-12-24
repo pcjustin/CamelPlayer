@@ -7,8 +7,8 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
-#include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #endif
 
 #include <taglib/flacfile.h>
@@ -1034,9 +1034,11 @@ TEST_F(RemoteServerTest, AnAnswerThatIsNoServersLeavesNoConnectionOpen) {
             camel::platform::closeSocket(client);
         }
     });
+    // Sockets only: this test's own Server opens its library and the folders it watches meanwhile.
     const auto open = [] {
         int count = 0;
-        for (int fd = 0; fd < 1024; ++fd) count += fcntl(fd, F_GETFD) != -1;
+        struct stat info {};
+        for (int fd = 0; fd < 1024; ++fd) count += fstat(fd, &info) == 0 && S_ISSOCK(info.st_mode);
         return count;
     };
     RemoteServer::Options options;

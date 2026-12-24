@@ -227,8 +227,10 @@ private struct ListPage: View {
                 controls
             }
             if smart, let rows { actions(rows) }
-            if kind == .tracks {
-                ColumnHeader(model: model, style: played ? .played : .tracks, marks: !played, sorted: model.settings.libraryOrder.tracks.rawValue,
+            if kind == .tracks, case .played(let list, let choice) = page {
+                ColumnHeader(model: model, style: .played, marks: false, names: list.columns(byTime: choice.byTime))
+            } else if kind == .tracks {
+                ColumnHeader(model: model, sorted: model.settings.libraryOrder.tracks.rawValue,
                              descending: order.tracksDown, sort: sortable ? { sortTracks($0) } : nil)
             }
             if let rows {
@@ -481,6 +483,7 @@ struct ColumnHeader: View {
     let model: AppModel
     var style = RowStyle.tracks
     var marks = true
+    var names = ["Library_SortTitle", "Library_SortArtist", "Library_SortAlbum", "Library_SortDuration"]
     /// Server.TrackSort's numbers: title, artist, album, duration.
     var keys: [UInt8] = [0, 1, 2, 4]
     var album = true
@@ -490,8 +493,6 @@ struct ColumnHeader: View {
     var sort: ((UInt8) -> Void)?
     @Environment(\.look) private var look
     @State private var from: [CGFloat]?
-
-    private static let names = ["Title", "Artist", "Album", "Duration"]
 
     var body: some View {
         GeometryReader { room in
@@ -512,7 +513,7 @@ struct ColumnHeader: View {
     }
 
     @ViewBuilder private func name(_ index: Int) -> some View {
-        let words = model.words, text = words("Library_Sort" + Self.names[index])
+        let words = model.words, text = words(names[index])
         if let sort {
             let on = sorted == keys[index]
             HStack(spacing: 4) {
@@ -559,7 +560,7 @@ struct ColumnHeader: View {
             .onKeyPress(.rightArrow) { step(16); return .handled }
             .onKeyPress(.home) { model.keep(Columns()); return .handled }
             .accessibilityElement()
-            .accessibilityLabel(words("Columns_Divider", words("Library_Sort" + Self.names[left]), words("Library_Sort" + Self.names[left + 1])))
+            .accessibilityLabel(words("Columns_Divider", words(names[left]), words(names[left + 1])))
             .accessibilityHint(words("Columns_DividerHelp"))
             .accessibilityAdjustableAction { step($0 == .increment ? 16 : -16) }
     }

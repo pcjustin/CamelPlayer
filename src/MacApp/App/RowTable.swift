@@ -556,7 +556,8 @@ final class RowView: NSTableRowView {
         let role: Role
         let rect: CGRect
         let line: DrawnLine
-        var whole = ""
+        /// Shown under a pointer at rest: the whole text of one cut short, or what an icon means.
+        var tip = ""
         /// How far above the middle of the row its middle is.
         var rise: CGFloat = 0
     }
@@ -628,12 +629,16 @@ final class RowView: NSTableRowView {
                                   trailing: max(style.trailing, trailing.width))
         func add(_ line: DrawnLine, _ x: CGFloat, _ role: Role = .text, _ whole: String = "") {
             parts.append(Part(role: role, rect: CGRect(x: x, y: 0, width: line.width, height: bounds.height), line: line,
-                              whole: line.cut ? whole : ""))
+                              tip: line.cut ? whole : ""))
         }
         let mark = DrawnLine(context.playing.paused ? Icon.pause : .speaker2, size: 14, accent)
         if style.status > 0 {
             if playing { add(mark, ColumnLayout.left) }
-            else if row.unavailable { add(DrawnLine(.warning, size: 14, look.nsColor(.systemFillColorCaution)), ColumnLayout.left) }
+            else if row.unavailable {
+                add(DrawnLine(.warning, size: 14, look.nsColor(.systemFillColorCaution)), ColumnLayout.left)
+                parts[0].tip = context.words(style.heart > 0 ? "Playlist_UnavailableIcon.ToolTipService.ToolTip"
+                                                             : "Home_UnavailableIcon.ToolTipService.ToolTip")
+            }
         }
         // The title takes the columns the row leaves empty, as on an album with one artist.
         var title = layout.title
@@ -673,11 +678,14 @@ final class RowView: NSTableRowView {
 
     private func arrangeEntry(_ row: Row, _ current: Bool, _ primary: NSColor, _ secondary: NSColor, _ accent: NSColor) {
         func add(_ line: DrawnLine, _ rect: CGRect, _ role: Role = .text, _ whole: String = "", rise: CGFloat = 0) {
-            parts.append(Part(role: role, rect: rect, line: line, whole: line.cut ? whole : "", rise: rise))
+            parts.append(Part(role: role, rect: rect, line: line, tip: line.cut ? whole : "", rise: rise))
         }
         func column(_ x: CGFloat, _ width: CGFloat) -> CGRect { CGRect(x: x, y: 0, width: width, height: bounds.height) }
         if current { add(DrawnLine(.speaker2, size: 14, accent), column(12, 20)) }
-        else if row.automatic { add(DrawnLine(.arrowShuffle, size: 12, secondary), column(12, 20)) }
+        else if row.automatic {
+            add(DrawnLine(.arrowShuffle, size: 12, secondary), column(12, 20))
+            parts[0].tip = context?.words("Queue_AutomaticIcon.ToolTipService.ToolTip") ?? ""
+        }
         var end = bounds.width - 12 - 32
         add(DrawnLine(.dismiss, size: 12, primary), column(end, 32), .remove)
         if row.favorite {
@@ -693,7 +701,7 @@ final class RowView: NSTableRowView {
 
     private func add(_ line: DrawnLine, _ x: CGFloat, _ whole: String = "", rise: CGFloat = 0) {
         parts.append(Part(role: .text, rect: CGRect(x: x, y: 0, width: line.width, height: bounds.height), line: line,
-                          whole: line.cut ? whole : "", rise: rise))
+                          tip: line.cut ? whole : "", rise: rise))
     }
 
     private func mark(_ size: CGFloat, _ color: NSColor) -> DrawnLine {
@@ -735,6 +743,8 @@ final class RowView: NSTableRowView {
         add(trailing, bounds.width - ColumnLayout.right - trailing.width)
     }
 
+    var tips: [String] { parts.map(\.tip).filter { !$0.isEmpty } }
+
     func role(at point: CGPoint) -> Role { parts.last { $0.role != .text && $0.rect.contains(point) }?.role ?? .text }
 
     private func hoverChanged(_ before: CGPoint?) {
@@ -742,8 +752,7 @@ final class RowView: NSTableRowView {
         if was != now { needsDisplay = true }
         guard (before == nil) != (pointer == nil) else { return }
         removeAllToolTips()
-        // The whole text of those cut short.
-        if pointer != nil { for part in parts where !part.whole.isEmpty { addToolTip(part.rect, owner: part.whole as NSString, userData: nil) } }
+        if pointer != nil { for part in parts where !part.tip.isEmpty { addToolTip(part.rect, owner: part.tip as NSString, userData: nil) } }
     }
 
     // MARK: Drawing

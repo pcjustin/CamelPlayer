@@ -53,6 +53,12 @@ enum PlayedList: String {
     case topAlbums, topArtists, topTracks, history
 
     var title: String { self == .history ? "Home_HistoryTitle" : "Home_T" + rawValue.dropFirst() + ".Text" }
+
+    /// The names over a list's columns: a play's date and the time heard, or what the tracks are ranked by.
+    func columns(byTime: Bool) -> [String] {
+        ["Library_SortTitle", "Library_SortArtist", self == .history ? "Home_DatePlayedColumn" : "Library_SortAlbum",
+         self == .history || byTime ? "Home_ListenedColumn" : "Home_PlaysColumn"]
+    }
 }
 
 /// The Listening page's choices, kept while the app runs.

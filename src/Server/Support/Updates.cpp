@@ -120,7 +120,8 @@ bool flagOf(const nlohmann::json& j, const char* key) {
 
 // The stable release `json` describes when `wanted` accepts its version and it has the zip and the sums.
 std::optional<Release> releaseFrom(const std::string& json, bool allowHttp, const std::function<bool(const Version&)>& wanted) {
-    const auto j = nlohmann::json::parse(json);
+    const auto j = nlohmann::json::parse(json, nullptr, false);
+    if (j.is_discarded()) throw std::runtime_error("the answer is not GitHub's"); // as a hotel's sign-in page is
     if (flagOf(j, "draft") || flagOf(j, "prerelease")) return std::nullopt;
     const auto tagged = parseVersion(textOf(j, "tag_name"));
     if (!tagged || !wanted(*tagged)) return std::nullopt;

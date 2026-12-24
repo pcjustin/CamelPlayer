@@ -190,9 +190,15 @@ struct SignalPath: Equatable {
         if let skip { note += (note.isEmpty || note.hasSuffix("。") ? "" : " ") + words(skip) }
     }
 
-    /// An output's mode as its driver words it ("CoreAudio exclusive · hog"), in the window's language.
+    /// An output's mode as its driver words it ("CoreAudio exclusive · hog"), in the window's language; a Windows PC's too.
     static func mode(_ mode: String, _ words: Words) -> String {
-        let known = ["CoreAudio shared": "SignalPath_ModeShared", "CoreAudio exclusive": "SignalPath_ModeExclusive"]
+        let known = [
+            "CoreAudio shared": "Mac_ModeShared", "CoreAudio exclusive": "Mac_ModeExclusive",
+            "WASAPI shared": "SignalPath_ModeShared", "WASAPI exclusive": "SignalPath_ModeExclusive",
+            "event": "SignalPath_ModeEvent", "polling": "SignalPath_ModePolling",
+            "WaveRT event": "KsMode_RtEvent", "WaveRT polling": "KsMode_RtPoll",
+            "standard streaming": "KsMode_Standard", "native DSD": "Dsd_Native",
+        ]
         return mode.components(separatedBy: " · ").map { known[$0].map { words($0) } ?? $0 }.joined(separator: " · ")
     }
 }

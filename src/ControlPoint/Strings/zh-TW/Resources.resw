@@ -245,7 +245,7 @@
   <data name="FileCheck_Files" xml:space="preserve"><value>{0} 個檔案</value></data>
   <data name="FileCheck_Files_One" xml:space="preserve"><value>{0} 個檔案</value></data>
   <data name="FileCheck_Unreadable" xml:space="preserve"><value>無法開啟</value></data>
-  <data name="FileCheck_Damaged" xml:space="preserve"><value>讀不到結尾：檔案損毀或被截斷</value></data>
+  <data name="FileCheck_Damaged" xml:space="preserve"><value>有部分讀不出來：檔案損毀或被截斷</value></data>
   <data name="FileCheck_CutShort" xml:space="preserve"><value>比標示的長度短：檔案被截斷</value></data>
   <data name="FileCheck_ChecksumMismatch" xml:space="preserve"><value>音訊和它保存的校驗碼不符</value></data>
   <data name="Settings_OneAtATimeMark" xml:space="preserve"><value>一次讀一個檔案</value></data>
@@ -397,7 +397,7 @@
   <data name="Guide_WelcomeTitle" xml:space="preserve"><value>歡迎使用 CamelPlayer</value></data>
   <data name="Guide_Welcome" xml:space="preserve"><value>幾個簡單步驟：這台電腦怎麼使用 CamelPlayer、外觀、音樂所在的資料夾，以及播放的輸出方式。也可以略過，之後在「設定」修改。</value></data>
   <data name="Guide_ThemeTitle" xml:space="preserve"><value>選擇外觀</value></data>
-  <data name="Guide_Theme" xml:space="preserve"><value>淺色、深色，或跟 Windows 設定一樣。選擇後視窗會立即改變。</value></data>
+  <data name="Guide_Theme" xml:space="preserve"><value>淺色、深色、黑色，或跟 Windows 設定一樣。選擇後視窗會立即改變。</value></data>
   <data name="Guide_FoldersTitle" xml:space="preserve"><value>加入音樂資料夾</value></data>
   <data name="Guide_Folders" xml:space="preserve"><value>可以加入多個資料夾，本機或 NAS 都可以。CamelPlayer 會在背景建立媒體庫。</value></data>
   <data name="Guide_OutputTitle" xml:space="preserve"><value>選擇輸出</value></data>
@@ -557,7 +557,7 @@
   <data name="Playlist_SortTrackNumber.Text" xml:space="preserve"><value>曲目編號</value></data>
   <data name="Playlist_SortAdded.Text" xml:space="preserve"><value>加入日期</value></data>
   <data name="Settings_Autoplay.Header" xml:space="preserve"><value>播完佇列後</value></data>
-  <data name="Settings_Autoplay.OnContent" xml:space="preserve"><value>繼續隨機播放媒體庫的曲目</value></data>
+  <data name="Settings_Autoplay.OnContent" xml:space="preserve"><value>從媒體庫隨機繼續播放</value></data>
   <data name="Settings_Autoplay.OffContent" xml:space="preserve"><value>停止</value></data>
   <data name="Settings_FolderPlaysOn.Header" xml:space="preserve"><value>從資料夾播放時</value></data>
   <data name="Settings_FolderPlaysOn.OnContent" xml:space="preserve"><value>一路播到媒體庫資料夾結尾</value></data>
@@ -580,7 +580,7 @@
   <data name="Hotkey_ClearNamed" xml:space="preserve"><value>清除{0}</value></data>
   <data name="Hotkey_Taken" xml:space="preserve"><value>這個組合已被其他程式使用，請改用其他組合。</value></data>
   <data name="Settings_WindowKeys.Text" xml:space="preserve"><value>視窗在前景時</value></data>
-  <data name="Settings_WindowKeysText.Text" xml:space="preserve"><value>Space 播放／暫停 · Ctrl+→ 下一首 · Ctrl+← 上一首 · Ctrl+Shift+→ 快轉 10 秒 · Ctrl+Shift+← 倒轉 10 秒 · Alt+← 或滑鼠的上一頁鍵：資料庫頁面返回。播放的按鍵在文字欄位打字、或開著對話框和選單時不會作用。</value></data>
+  <data name="Settings_WindowKeysText.Text" xml:space="preserve"><value>Space 播放／暫停 · Ctrl+→ 下一首 · Ctrl+← 上一首 · Ctrl+Shift+→ 快轉 10 秒 · Ctrl+Shift+← 倒轉 10 秒 · Alt+← 或滑鼠的上一頁鍵：媒體庫頁面返回。播放的按鍵在文字欄位打字、或開著對話框和選單時不會作用。</value></data>
   <data name="Home_Listening.Text" xml:space="preserve"><value>聆聽</value></data>
   <data name="Home_TopTracks.Text" xml:space="preserve"><value>最常播放的曲目</value></data>
   <data name="Home_NoPlaysInPeriod.Text" xml:space="preserve"><value>這段期間沒有播放紀錄。</value></data>
@@ -591,6 +591,9 @@
   <data name="Home_History" xml:space="preserve"><value>播放紀錄（{0} 次）</value></data>
   <data name="Home_History_One" xml:space="preserve"><value>播放紀錄（{0} 次）</value></data>
   <data name="Home_HistoryTitle" xml:space="preserve"><value>播放紀錄</value></data>
+  <data name="Home_DatePlayedColumn" xml:space="preserve"><value>播放日期</value></data>
+  <data name="Home_ListenedColumn" xml:space="preserve"><value>聆聽時間</value></data>
+  <data name="Home_PlaysColumn" xml:space="preserve"><value>播放次數</value></data>
   <data name="Library_MenuResetStatistics" xml:space="preserve"><value>重設統計…</value></data>
   <data name="Library_ResetStatisticsTitle" xml:space="preserve"><value>重設統計？</value></data>
   <data name="Library_ResetStatisticsText" xml:space="preserve"><value>將刪除 {0} 首曲目的播放紀錄，次數從零開始。此動作無法復原。</value></data>
@@ -956,11 +959,11 @@
   <data name="Output_DeleteKeepQueue" xml:space="preserve"><value>先把它的佇列存成播放清單</value></data>
   <data name="Output_DeletedQueueName" xml:space="preserve"><value>{0} 的佇列</value></data>
   <data name="Output_Zone" xml:space="preserve"><value>它的區域</value></data>
-  <data name="Output_ZoneAutoplay" xml:space="preserve"><value>佇列播完時</value></data>
+  <data name="Output_ZoneAutoplay" xml:space="preserve"><value>播完佇列後</value></data>
   <data name="Output_ZoneAutoplayOn" xml:space="preserve"><value>從媒體庫隨機繼續播放</value></data>
   <data name="Output_ZoneAutoplayOff" xml:space="preserve"><value>停止</value></data>
   <data name="Output_ZoneCrossfade" xml:space="preserve"><value>交叉淡化</value></data>
-  <data name="Output_ZoneCrossfadeOn" xml:space="preserve"><value>換曲時讓曲目交疊</value></data>
+  <data name="Output_ZoneCrossfadeOn" xml:space="preserve"><value>換曲時讓前後兩首重疊</value></data>
   <data name="Output_ZoneCrossfadeSeconds" xml:space="preserve"><value>長度（秒）</value></data>
   <data name="Output_SameNameTitle" xml:space="preserve"><value>已有另一個輸出叫做 {0}</value></data>
   <data name="Output_SameNameText" xml:space="preserve"><value>兩個輸出不能顯示相同的名稱，這樣才分得出每個區域。請替這個輸出取一個自己的名稱。</value></data>
@@ -1039,7 +1042,7 @@
   <data name="Output_HQPlayerAdd" xml:space="preserve"><value>加入</value></data>
   <data name="Output_HQPlayerNote" xml:space="preserve"><value>本機的 HQPlayer 會自動列出。另一台電腦上的 HQPlayer 需在 HQPlayer 開啟「Allow control from network」，開啟後也會自動被找到，找不到時才需在這裡加入。</value></data>
   <data name="Error_HQPlayerInUse" xml:space="preserve"><value>HQPlayer 正被其他來源使用</value></data>
-  <data name="Error_HQPlayerLost" xml:space="preserve"><value>HQPlayer 未連線。未授權的 HQPlayer 在 30 分鐘試用結束時會自行關閉。</value></data>
+  <data name="Error_HQPlayerLost" xml:space="preserve"><value>HQPlayer 未連接。未授權的 HQPlayer 在 30 分鐘試用結束時會自行關閉。</value></data>
   <data name="Error_HQPlayerOutput" xml:space="preserve"><value>HQPlayer 無法開啟它的輸出。只打開 DAC 可能不夠，HQPlayer 可能需要重新啟動。</value></data>
   <data name="Error_HQPlayerNetworkControl" xml:space="preserve"><value>HQPlayer 沒有回應這台電腦。請在 HQPlayer 開啟「Allow control from network」。</value></data>
   <data name="Output_NetworkGroup" xml:space="preserve"><value>網路播放器</value></data>

@@ -164,7 +164,8 @@ extension AppModel {
         let all = Bridge.outputRows(settings, devices), others = Handed(value: (all, row))
         let name = await Dialog.text(
             words("Output_SameNameTitle", Zones(outputsShown, words).menuLabel(row)), words("Output_SameNameText"), label: words("Output_SameNameBox"),
-            value: String(Server.freeName(all, row)), primary: words(enable ? "Output_SameNameEnable" : "Output_Rename"), cancel: words("Reset_Cancel")
+            value: String(Server.freeName(all, row)), primary: words(enable ? "Output_SameNameEnable" : "Output_Rename"), cancel: words("Reset_Cancel"),
+            refused: words("Output_SameNameTaken")
         ) { typed in
             var named = others.value.1
             named.name = std.string(typed.trimmed)

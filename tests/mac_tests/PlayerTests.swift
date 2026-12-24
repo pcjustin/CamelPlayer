@@ -42,6 +42,15 @@ final class PlayerTests: XCTestCase {
         XCTAssertEqual(found.steps[2].detail, "16→24-bit")
     }
 
+    func testAnOutputsModeIsInTheWindowsLanguage() {
+        let chinese = Words(language: "zh-Hant")
+        XCTAssertEqual(SignalPath.mode("CoreAudio exclusive · hog", chinese), "CoreAudio 獨佔 · hog")
+        // Of a Windows PC controlled from here.
+        XCTAssertEqual(SignalPath.mode("WASAPI shared · event", chinese), "WASAPI 共用 · 事件驅動")
+        XCTAssertEqual(SignalPath.mode("WaveRT polling · native DSD", chinese), "WaveRT 輪詢 · 原生 DSD")
+        XCTAssertEqual(SignalPath.mode("WASAPI exclusive · polling", Words(language: "en")), "WASAPI exclusive · polling")
+    }
+
     func testTheSignalPathSaysWhatIsChanged() throws {
         let turned = try XCTUnwrap(path(playing()) { ($0.volumeDb, $0.state) = (-12, .Processed) })
         XCTAssertEqual(turned.steps.filter { $0.state == .processed }.map(\.detail), ["-12.0 dB", "24-bit", "CoreAudio exclusive · hog · 44.1 kHz / 24"])

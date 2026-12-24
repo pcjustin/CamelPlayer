@@ -4,7 +4,7 @@
 
 "Theme_System" = "Use the Mac’s setting";
 "Lang_System" = "Follow the Mac";
-"Guide_Theme" = "Light, dark, or the same as the Mac. The window changes as you choose.";
+"Guide_Theme" = "Light, dark, black, or the same as the Mac. The window changes as you choose.";
 "Guide_Output" = "CoreAudio following the Mac’s default output works everywhere. Pick a fixed device for your DAC, or a network player or AirPlay receiver on your network.";
 "Device_Default" = "Mac default output (CoreAudio)";
 "Library_GoToPlaying.AutomationProperties.Name" = "Go to playing (⌘L)";
@@ -19,8 +19,8 @@
 "Mac_Sidebar" = "Navigation";
 "Mac_NowPlayingFullScreen" = "Now Playing in full screen";
 "NowPlaying_FullScreenTip" = "Full screen (⇧⌘F)";
-"SignalPath_ModeShared" = "CoreAudio shared";
-"SignalPath_ModeExclusive" = "CoreAudio exclusive";
+"Mac_ModeShared" = "CoreAudio shared";
+"Mac_ModeExclusive" = "CoreAudio exclusive";
 "Settings_AccentWindows.Content" = "The Mac’s accent colour";
 "Accent_FollowsWindows" = "In use: the Mac’s accent colour, which follows a change made in System Settings";
 "AirPlay_PairKept" = "CamelPlayer keeps it on this Mac, protected in your keychain, and asks again if the receiver no longer takes it.";

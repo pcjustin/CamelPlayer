@@ -697,8 +697,12 @@ std::string computerName() {
     return server::computerName();
 }
 
-server::SettingsDto ownSettings() {
-    return server::settingsDto(readSettingsForTool(settingsPath()));
+server::SettingsDto ownSettings() noexcept {
+    try {
+        return server::settingsDto(readSettingsForTool(settingsPath()));
+    } catch (const std::exception&) {
+        return server::settingsDto(newSettings());
+    }
 }
 
 DoneOutcome saveRole(Role role, const ControlledServer& controlled) noexcept {

@@ -114,6 +114,9 @@ final class AppModel {
         accent = NotificationCenter.default.addObserver(
             forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.updateLook() } }
+        // Before the Server opens, so that the first window and what stops it have the chosen colors and language.
+        settings = Bridge.ownSettings()
+        updateWords()
         updateLook()
     }
 
@@ -143,7 +146,6 @@ final class AppModel {
             case .unreached, .notPaired, .serverTooOld, .thisTooOld:
                 settings = Bridge.ownSettings()
                 computers.sought = String(settings.controlled.name)
-                updateWords()
                 updates.startedAlone()
                 // Another CamelPlayer may be controlled instead.
                 await computers.find()

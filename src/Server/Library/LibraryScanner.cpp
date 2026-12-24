@@ -2617,8 +2617,9 @@ private:
                             watch.due = std::min(now + options_.coalesce, watch.waitingSince + options_.latestStart);
                         }
                         // One that fails other than for too many changes will fail again: the storage is polled from then on.
-                        const bool watching = changes->canBeWatchedOn && arm(watch);
-                        watch.unwatchable = !watching;
+                        // One that is not armed again is replaced at the next check that finds the storage there.
+                        watch.unwatchable = !changes->canBeWatchedOn;
+                        if (!watch.unwatchable) arm(watch);
                     }
                     if (watch.due != Clock::time_point{} && Clock::now() >= watch.due && !stop.stop_requested() &&
                         !scans.contains(id)) {

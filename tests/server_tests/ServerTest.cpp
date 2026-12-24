@@ -1012,6 +1012,23 @@ TEST_P(LibraryPlaybackTest, SavingTheQueueWhileItsStorageIsAwayKeepsItsTracksInT
     EXPECT_EQ(page.items[0].track, (LibraryTrackKey{id}));
 }
 
+TEST_P(LibraryPlaybackTest, PlayingWhileTheStorageIsAwayTellsTheFileCannotBeOpened) {
+    const auto a = testutil::generatedFile({"play-away", 48000, 16, 2, 0.3});
+    setUp({a});
+    const auto entry = send(queueReplace({track(a)})).queue.entries[0];
+    send(command(CommandKind::Stop));
+    store->write([](sqlite::Database& db) { db.prepare("UPDATE roots SET online=0").run(); }).get();
+    Command select = command(CommandKind::QueueSelect);
+    select.entryId = entry.id;
+    for (const auto& play : {select, command(CommandKind::Play), queueReplace({track(a)})}) {
+        send(play);
+        ASSERT_TRUE(waitFor([&] { return api().snapshot().commandError.has_value(); }));
+        const auto failure = *api().snapshot().commandError;
+        EXPECT_EQ(failure.code, audio::ErrorCode::FileOpen);
+        EXPECT_EQ(failure.detail, entry.source.pathUtf8());
+    }
+}
+
 // A library command waits for the library writer beside the command thread: while another holds the library, the
 // Server answers the commands that follow.
 TEST_P(LibraryPlaybackTest, ALibraryCommandHoldsUpNoOtherCommandWhileTheLibraryIsBusy) {

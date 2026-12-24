@@ -136,6 +136,7 @@ private struct PlayerCommands: Commands {
         // Not while the guide is open, nor before there is a Server.
         let ready = model.opening == .open && !model.guideShown
         CommandGroup(replacing: .newItem) {}
+        CommandGroup(replacing: .help) { Link(words("Settings_AboutGitHub.Content"), destination: projectPage) }
         CommandMenu(words("Settings_Playback.Text")) {
             Button(words("Mac_PlayPause")) { model.submit(.TogglePause) }.disabled(!ready)
             Button(words("Tip_Next")) { model.submit(.Next) }.keyboardShortcut(.rightArrow).disabled(!ready)
