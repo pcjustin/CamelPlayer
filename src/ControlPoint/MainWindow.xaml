@@ -383,6 +383,37 @@
                                     <TextBlock x:Uid="Settings_KsNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
 
+                                <StackPanel x:Name="CoreAudioGroup" Spacing="12">
+                                    <TextBlock Text="CoreAudio" Style="{StaticResource GroupHeaderStyle}" />
+                                    <ComboBox x:Name="CoreAudioShareCombo" x:Uid="Settings_WasapiShare" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioSharedQualityCombo" x:Uid="Settings_WasapiSharedQuality" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioRateCombo" x:Uid="Settings_FixedRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioMultipleCombo" x:Uid="Settings_UpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioQualityCombo" x:Uid="Settings_FilterQuality" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioPhaseCombo" x:Uid="Settings_FilterPhase" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioPassbandCombo" x:Uid="Settings_FilterPassband" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioModulatorCombo" x:Uid="Settings_Modulator" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioDsdUpsamplingCombo" x:Uid="Settings_DsdUpsampling" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioDsdMultipleCombo" x:Uid="Settings_DsdUpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ToggleSwitch x:Name="CoreAudioPcmAsDsdSwitch" x:Uid="Settings_PcmAsDsd" Toggled="OnSettingToggled" />
+                                    <ComboBox x:Name="CoreAudioPcmDsdRateCombo" x:Uid="Settings_PcmDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ToggleSwitch x:Name="CoreAudioDspOnDsdSwitch" x:Uid="Settings_DspOnDsd" Toggled="OnSettingToggled" />
+                                    <ComboBox x:Name="CoreAudioDsdCombo" x:Uid="Settings_DsdOutput" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioDsdRateCombo" x:Uid="Settings_DsdPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioMaxRateCombo" x:Uid="Settings_MaxPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioMaxDsdCombo" x:Uid="Settings_MaxDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <Expander x:Uid="Settings_Advanced" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                        <StackPanel Spacing="12">
+                                            <NumberBox x:Name="CoreAudioPredecodeBox" x:Uid="Settings_Predecode" Width="320" HorizontalAlignment="Left" Minimum="1" Maximum="60"
+                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                                            <NumberBox x:Name="CoreAudioSilenceBox" x:Uid="Settings_FormatSilence" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="2000"
+                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                                            <NumberBox x:Name="CoreAudioReleaseBox" x:Uid="Settings_ReleaseAfterPause" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="3600"
+                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                                        </StackPanel>
+                                    </Expander>
+                                </StackPanel>
+
                                 <StackPanel x:Name="NetworkGroup" Spacing="12">
                                     <TextBlock x:Uid="Settings_NetworkGroup" Style="{StaticResource GroupHeaderStyle}" />
                                     <ComboBox x:Name="NetworkSampleRateCombo" x:Uid="Settings_FixedRate" Width="360" SelectionChanged="OnSettingChanged" />

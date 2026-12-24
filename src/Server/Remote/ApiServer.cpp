@@ -461,21 +461,20 @@ struct ApiServer::Impl {
                 respond(s, 200, "OK", "application/json", json(server.setArtistPicture(textOf(query, "name"), bytes())).dump());
             } else if (request.first == "POST" && path == "/playlist") {
                 const auto imported = [&] {
-                    const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
-                    writeUpload(file, *body);
+                    const auto folder = uploadPath(L"playlist");
+                    std::filesystem::create_directory(folder);
                     const auto removeUpload = ScopeExit([&] {
                         std::error_code ignored;
-                        std::filesystem::remove(file, ignored);
+                        std::filesystem::remove_all(folder, ignored);
                     });
+                    const auto name = pathFromUtf8(textOf(query, "name")).filename();
+                    const auto file = folder / (name.empty() ? std::filesystem::path(L"playlist.m3u8") : name);
+                    writeUpload(file, *body);
                     return server.importPlaylist(file);
                 }();
                 respond(s, 200, "OK", "application/json", json(imported).dump());
             } else if (request.first == "GET" && path == "/playlist") {
-                const auto file = uploadPath(L"export.m3u8");
-                server.exportPlaylist(number(query, "id"), file);
-                const auto text = readFile(file);
-                std::filesystem::remove(file);
-                respond(s, 200, "OK", "audio/x-mpegurl", text);
+                respond(s, 200, "OK", "audio/x-mpegurl", server.playlistText(number(query, "id")));
             } else if (request.first == "POST" && path == "/upload") {
                 const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
                 writeUpload(file, *body);

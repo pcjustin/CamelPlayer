@@ -212,6 +212,13 @@ RateControls wasapiRateControls(MainWindow& w) {
             w.WasapiDsdMultipleCombo(), w.WasapiPcmAsDsdSwitch(), w.WasapiPcmDsdRateCombo(), w.WasapiDspOnDsdSwitch()};
 }
 
+RateControls coreAudioRateControls(MainWindow& w) {
+    return {w.CoreAudioRateCombo(),      w.CoreAudioMultipleCombo(),      w.CoreAudioQualityCombo(),
+            w.CoreAudioPhaseCombo(),     w.CoreAudioPassbandCombo(),      w.CoreAudioDsdRateCombo(),
+            w.CoreAudioModulatorCombo(), w.CoreAudioDsdUpsamplingCombo(), w.CoreAudioDsdMultipleCombo(),
+            w.CoreAudioPcmAsDsdSwitch(), w.CoreAudioPcmDsdRateCombo(),    w.CoreAudioDspOnDsdSwitch()};
+}
+
 RateControls asioRateControls(MainWindow& w) {
     return {w.AsioRateCombo(),        w.AsioMultipleCombo(),  w.AsioQualityCombo(),    w.AsioPhaseCombo(),
             w.AsioPassbandCombo(),    w.AsioDsdRateCombo(),   w.AsioModulatorCombo(),  w.AsioDsdUpsamplingCombo(),
@@ -295,6 +302,16 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     fill(WasapiMmcssTaskCombo(), tasks, int(p.wasapi.mmcssTask));
     fill(WasapiMmcssPriorityCombo(), priorities, int(p.wasapi.mmcssPriority));
     showTiming(WasapiPredecodeBox(), WasapiSilenceBox(), WasapiReleaseBox(), p.wasapi.timing);
+
+    fill(CoreAudioShareCombo(), {tr(L"Share_Exclusive"), tr(L"Mac_ShareShared")}, p.coreaudio.shared ? 1 : 0);
+    fill(CoreAudioSharedQualityCombo(), {tr(L"Quality_Quick"), tr(L"Quality_High"), tr(L"Quality_VeryHigh")},
+         int(p.coreaudio.sharedResampleQuality));
+    showRateControls(coreAudioRateControls(*this), p.coreaudio, p.mono);
+    fill(CoreAudioDsdCombo(), dopOrPcm, p.coreaudio.dsdOutput == DsdOutput::Pcm ? 1 : 0);
+    fill(CoreAudioDsdRateCombo(), dsdRates, dsdRateIndex(p.coreaudio.dsdPcmRate));
+    fill(CoreAudioMaxRateCombo(), deviceLimits, rateIndex(p.coreaudio.maxSampleRate));
+    fill(CoreAudioMaxDsdCombo(), deviceDsdLimits, maxDsdIndex(p.coreaudio.maxDsdRate));
+    showTiming(CoreAudioPredecodeBox(), CoreAudioSilenceBox(), CoreAudioReleaseBox(), p.coreaudio.timing);
 
     AsioBufferBox().Value(double(p.asio.bufferSize));
     AsioLeftBox().Value(p.asio.outLeft + 1);
@@ -403,6 +420,15 @@ void MainWindow::readOutputParameters(SettingsDto& p) {
     p.wasapi.mmcssTask = MmcssTask(std::min(idx(WasapiMmcssTaskCombo()), 2));
     p.wasapi.mmcssPriority = MmcssPriority(std::min(idx(WasapiMmcssPriorityCombo()), 2));
     readTiming(WasapiPredecodeBox(), WasapiSilenceBox(), WasapiReleaseBox(), p.wasapi.timing);
+
+    p.coreaudio.shared = idx(CoreAudioShareCombo()) == 1;
+    p.coreaudio.sharedResampleQuality = ResampleQuality(std::min(idx(CoreAudioSharedQualityCombo()), 2));
+    readRateControls(coreAudioRateControls(*this), p.coreaudio);
+    p.coreaudio.dsdOutput = idx(CoreAudioDsdCombo()) == 1 ? DsdOutput::Pcm : DsdOutput::Dop;
+    p.coreaudio.dsdPcmRate = dsdRateAt(idx(CoreAudioDsdRateCombo()));
+    p.coreaudio.maxSampleRate = rateAt(idx(CoreAudioMaxRateCombo()));
+    p.coreaudio.maxDsdRate = maxDsdAt(idx(CoreAudioMaxDsdCombo()));
+    readTiming(CoreAudioPredecodeBox(), CoreAudioSilenceBox(), CoreAudioReleaseBox(), p.coreaudio.timing);
 
     p.asio.bufferSize = long(numberOr(AsioBufferBox(), double(p.asio.bufferSize)));
     p.asio.outLeft = int(numberOr(AsioLeftBox(), p.asio.outLeft + 1)) - 1;
@@ -549,6 +575,7 @@ void MainWindow::settingsChanged() {
 void MainWindow::updateBackendGroups() {
     const auto& p = outputParameters();
     WasapiGroup().Visibility(p.backend == Backend::Wasapi ? Visibility::Visible : Visibility::Collapsed);
+    CoreAudioGroup().Visibility(p.backend == Backend::CoreAudio ? Visibility::Visible : Visibility::Collapsed);
     AsioGroup().Visibility(p.backend == Backend::Asio ? Visibility::Visible : Visibility::Collapsed);
     KsGroup().Visibility(p.backend == Backend::Ks ? Visibility::Visible : Visibility::Collapsed);
     NetworkGroup().Visibility(p.backend == Backend::Network ? Visibility::Visible : Visibility::Collapsed);
@@ -556,12 +583,16 @@ void MainWindow::updateBackendGroups() {
     HQPlayerGroup().Visibility(p.backend == Backend::HQPlayer ? Visibility::Visible : Visibility::Collapsed);
     WasapiPeriodBox().IsEnabled(p.wasapi.period == WasapiPeriod::Custom);
     enableRateControls(wasapiRateControls(*this), p.wasapi, !p.wasapi.shared, p.mono); // the mixer sets the rate in shared mode
+    enableRateControls(coreAudioRateControls(*this), p.coreaudio, !p.coreaudio.shared, p.mono);
     enableRateControls(asioRateControls(*this), p.asio, true, p.mono);
     enableRateControls(ksRateControls(*this), p.ks, true, p.mono);
     enableRateControls(networkRateControls(*this), p.network, true, p.mono);
     WasapiMaxRateCombo().IsEnabled(!p.wasapi.shared);
     WasapiMaxDsdCombo().IsEnabled(!p.wasapi.shared);
     WasapiPollBufferBox().IsEnabled(!p.wasapi.eventDriven);
+    CoreAudioSharedQualityCombo().IsEnabled(p.coreaudio.shared);
+    CoreAudioMaxRateCombo().IsEnabled(!p.coreaudio.shared);
+    CoreAudioMaxDsdCombo().IsEnabled(!p.coreaudio.shared);
 }
 
 winrt::fire_and_forget MainWindow::OnAsioPanelClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {

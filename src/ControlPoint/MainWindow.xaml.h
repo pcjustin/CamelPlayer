@@ -24,6 +24,7 @@
 #include "WaveformBar.h"
 #include "Common/util/DataMove.h"
 #include "Engine/ImpulseResponse.h"
+#include "OwnWork.h"
 #include "RepeatedPlay.h"
 #include "SkippedTrack.h"
 #include "NowPlaying.h"
@@ -418,6 +419,7 @@ private:
     uint64_t impulseLoads_ = 0;
     // The last play request and when it came, so the second click of a double click does not play it again.
     ui::RepeatedPlay repeatedPlay_;
+    ui::OwnWork ownWork_;
     std::vector<PathStep> shownPath_;
     size_t shownPathGroup_ = 0;
     // The theme brushes the playback state shows now, painted again when the theme changes.
@@ -614,6 +616,7 @@ private:
     // Switching backend keeps the same hardware; false when the new backend lists no matching device.
     void showStatusNotices(const camel::server::PlaybackSnapshot& s);
     void showError(camel::audio::ErrorCode code, const std::string& detail, camel::Backend backend);
+    void showFailedWork(const ui::FailedWork& work, camel::Backend backend);
     void showErrorDot();
     void showReceiverAsking();
     void showNowPlaying(const ui::NowPlaying& was);

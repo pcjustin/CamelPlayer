@@ -199,6 +199,12 @@ TEST_F(ControlPointsTest, ATransferTakesTheControlPointsFollowingTheQueueAlong) 
     mover.waitIdle();
     for (auto* point : {&mover, &other}) EXPECT_TRUE(within([&] { return point->snapshot().selectedZone == zone(2); }));
     EXPECT_EQ(of(other.snapshot(), 1).change.kind, "transferred");
+    const auto left = of(local->snapshot(), 1);
+    EXPECT_EQ(left.playback.state, PlaybackState::Stopped);
+    EXPECT_FALSE(left.track);
+    EXPECT_EQ(left.playback.pathUtf8, "");
+    EXPECT_FALSE(left.playback.source);
+    EXPECT_EQ(left.playback.total, 0U);
 }
 
 // Two Control points changing one setting at once: the last to arrive is kept, and both show it.

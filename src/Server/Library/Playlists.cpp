@@ -515,7 +515,8 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
             std::u16string slashes(line);
             std::ranges::replace(slashes, u'\\', u'/');
             const auto other = pathOf(slashes);
-            if ((found = fileOf(other))) path = other;
+            found = fileOf(other);
+            if (found) path = other;
         }
         // A file a CUE sheet has cut is listed as its tracks.
         cut.reset();
@@ -531,9 +532,8 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
     return change;
 }
 
-void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::filesystem::path& file) {
-    const auto target = std::filesystem::absolute(file);
-    const auto storage = platform::storageIdentity(target.parent_path());
+std::string playlistFileText(const LibraryStore& store, int64_t playlist, const std::filesystem::path& folder) {
+    const auto storage = folder.empty() ? std::string() : platform::storageIdentity(folder);
     std::string out = "#EXTM3U\r\n";
     auto db = store.openReader();
     for (int64_t offset = 0;;) {
@@ -547,11 +547,17 @@ void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::
             if (!item.artist.empty()) title.insert(0, item.artist + " - ");
             std::replace_if(title.begin(), title.end(), [](char c) { return c == '\r' || c == '\n'; }, ' ');
             out += "#EXTINF:" + std::to_string(item.durationMs > 0 ? (item.durationMs + 500) / 1000 : -1) + "," + title + "\r\n";
-            out += utf8Of(relativeTo(path, target.parent_path(), storage)) + "\r\n";
+            out += utf8Of(folder.empty() ? path : relativeTo(path, folder, storage)) + "\r\n";
         }
         offset += int64_t(page.items.size());
         if (page.items.empty() || offset >= page.total) break;
     }
+    return out;
+}
+
+void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::filesystem::path& file) {
+    const auto target = std::filesystem::absolute(file);
+    const auto out = playlistFileText(store, playlist, target.parent_path());
     auto temporary = target;
     temporary += L".tmp";
     {

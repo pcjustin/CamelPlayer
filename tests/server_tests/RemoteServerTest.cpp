@@ -425,6 +425,29 @@ TEST_F(RemoteServerTest, FilesGoOverHttp) {
     EXPECT_GT(std::filesystem::file_size(bundle), 100u);
 }
 
+TEST_F(RemoteServerTest, APlaylistFileKeepsItsNameAndTheServersPaths) {
+    const auto tracks = local->browseTracks(0, 10, std::nullopt).tracks;
+    const auto playlist = dir / "Evening list.m3u8";
+    std::ofstream(playlist) << "#EXTM3U\n" << tracks.at(1).path << "\n";
+    const auto imported = remote->importPlaylist(playlist);
+    const auto lists = local->playlists();
+    const auto kept = std::ranges::find(lists, imported.playlist, &PlaylistSummary::id);
+    ASSERT_NE(kept, lists.end());
+    EXPECT_EQ(kept->name, "Evening list");
+
+    const auto exported = dir / "out.m3u8";
+    remote->exportPlaylist(imported.playlist, exported);
+    std::ifstream in(exported);
+    std::vector<std::filesystem::path> files;
+    for (std::string line; std::getline(in, line);) {
+        while (line.ends_with('\r')) line.pop_back();
+        if (!line.empty() && !line.starts_with('#')) files.push_back(camel::pathFromUtf8(line));
+    }
+    ASSERT_EQ(files.size(), 1U);
+    EXPECT_TRUE(files.front().is_absolute()) << files.front();
+    EXPECT_TRUE(std::filesystem::equivalent(files.front(), camel::pathFromUtf8(tracks.at(1).path)));
+}
+
 TEST_F(RemoteServerTest, ALostConnectionFailsTheCallsUnderWay) {
     std::atomic<bool> failed = false;
     std::thread calling([&] {
@@ -940,9 +963,8 @@ TEST_F(RemoteServerTest, CallsWithoutEndFromAControlPointThatStoppedReadingHoldU
         local->waitIdle();
     }
     for (int id = 1; id <= 40; ++id)
-        remote::sendAll(stalled, websocket::encodeFrame(websocket::Opcode::Text,
-                                                                json{{"id", id}, {"call", "playlists"}}.dump(),
-                                                                std::array<uint8_t, 4>{1, 2, 3, 4}));
+        remote::sendAll(stalled, websocket::encodeFrame(websocket::Opcode::Text, json{{"id", id}, {"call", "playlists"}}.dump(),
+                                                        std::array<uint8_t, 4>{1, 2, 3, 4}));
     std::this_thread::sleep_for(std::chrono::seconds(1));
     auto command = std::async(std::launch::async, [&] {
         for (int i = 0; i < 2; ++i) {
@@ -1043,7 +1065,7 @@ TEST_F(RemoteServerTest, AnAnswerThatIsNoServersLeavesNoConnectionOpen) {
     // Sockets only: this test's own Server opens its library and the folders it watches meanwhile.
     const auto open = [] {
         int count = 0;
-        struct stat info {};
+        struct stat info{};
         for (int fd = 0; fd < 1024; ++fd) count += fstat(fd, &info) == 0 && S_ISSOCK(info.st_mode);
         return count;
     };
@@ -1075,11 +1097,11 @@ TEST_F(RemoteServerTest, AGreetingThatCannotBeReadIsNotKept) {
     const auto head = remote::readHead(client, rest, 16384, std::chrono::seconds(2));
     ASSERT_TRUE(head);
     const auto key = websocket::parseHead(*head).header("sec-websocket-key");
-    remote::sendAll(client, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                            "Sec-WebSocket-Accept: " +
-                                websocket::acceptKey(key) + "\r\n\r\n" +
-                                websocket::encodeFrame(websocket::Opcode::Text,
-                                                               R"({"hello":{"server":1,"api":{"min":1,"max":2}}})"));
+    remote::sendAll(client,
+                    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Accept: " +
+                        websocket::acceptKey(key) + "\r\n\r\n" +
+                        websocket::encodeFrame(websocket::Opcode::Text, R"({"hello":{"server":1,"api":{"min":1,"max":2}}})"));
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     EXPECT_EQ(remote->hello(), greeting);
     camel::platform::closeSocket(client);

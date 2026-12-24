@@ -1000,6 +1000,8 @@ Details: {0}</value></data>
   <data name="SignalPath_ModeExclusive" xml:space="preserve"><value>WASAPI exclusive</value></data>
   <data name="Mac_ModeShared" xml:space="preserve"><value>CoreAudio shared</value></data>
   <data name="Mac_ModeExclusive" xml:space="preserve"><value>CoreAudio exclusive</value></data>
+  <data name="Mac_DeviceDefault" xml:space="preserve"><value>Mac default output (CoreAudio)</value></data>
+  <data name="Mac_ShareShared" xml:space="preserve"><value>Shared (the Mac’s mixer, converted)</value></data>
   <data name="SignalPath_ModeEvent" xml:space="preserve"><value>event</value></data>
   <data name="SignalPath_ModePolling" xml:space="preserve"><value>polling</value></data>
   <data name="Zone_PauseAll" xml:space="preserve"><value>Pause all</value></data>
@@ -1346,6 +1348,7 @@ The next computer to connect claims this CamelPlayer without a code.</value></da
   <data name="ServerFolder_List" xml:space="preserve"><value>Folders</value></data>
   <data name="ServerFolder_Add" xml:space="preserve"><value>Add this folder</value></data>
   <data name="ServerFolder_Unreadable" xml:space="preserve"><value>{0} cannot be listed: it is not there, or the computer that plays is not allowed in.</value></data>
+  <data name="ServerFolder_NotAdded" xml:space="preserve"><value>The folder was not added</value></data>
   <data name="Link_LostTitle" xml:space="preserve"><value>CamelPlayer on {0} does not answer</value></data>
   <data name="Link_LostText" xml:space="preserve"><value>It may be switched off, asleep or cut off from the network. This computer connects again by itself once it is back.</value></data>
   <data name="Link_RefusedTitle" xml:space="preserve"><value>This computer is no longer paired with CamelPlayer on {0}</value></data>
