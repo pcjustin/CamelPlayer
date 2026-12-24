@@ -479,7 +479,11 @@ void MainWindow::InitializeComponent() {
     queueState >> queueOpen_;
     QueueList().ItemsSource(*queueItems_);
     updateQueuePanel();
-    Nav().SizeChanged([this](auto&&, auto&&) { fitNavigationPane(); });
+    Nav().SizeChanged([this](auto&&, auto&&) {
+        DispatcherQueue().TryEnqueue(Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [weak = get_weak()] {
+            if (const auto self = weak.get(); self && self->server_) self->fitNavigationPane();
+        });
+    });
     if (camel::measure::measuring()) {
         camel::log::info("measure: main window built %.0f ms after process start", camel::measure::sinceProcessStart());
         Media::CompositionTarget::Rendering([this](auto&&, auto&&) { recordFrame(); });
@@ -907,8 +911,11 @@ uint64_t MainWindow::submitCommand(Command command) {
         repeatedPlay_.other();
     }
     const bool settings = command.kind == CommandKind::ApplySettings;
+    const auto kind = command.kind;
+    const auto folder = kind == CommandKind::AddLibraryRoot ? command.path : std::string();
     const auto stamp = ui::submitChecked(*server_, std::move(command));
     if (!stamp) return 0;
+    ownWork_.submitted(stamp->id, kind, folder);
     cursor_.expect(*stamp);
     if (settings) settingsStamp_ = stamp->id;
     return stamp->id;
@@ -1405,8 +1412,8 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
             const auto done = std::move(pairing_->done);
             pairing_.reset();
             done(snapshot.finished.failure);
-        } else if (snapshot.finished.failure) {
-            showError(snapshot.finished.failure->code, snapshot.finished.failure->detail, snapshot.settings.backend);
+        } else if (const auto failed = ownWork_.failed(snapshot.finished)) {
+            showFailedWork(*failed, snapshot.settings.backend);
         }
     }
 
@@ -1489,6 +1496,14 @@ void MainWindow::showError(ErrorCode code, const std::string& detail, Backend ba
     ErrorBar().Title(reason.empty() ? ui::errorTitle(code) : reason);
     ErrorBar().Message(reason.empty() && !ui::errorSaysEnough(code) ? ui::utf8(detail) : hstring{});
     ErrorBar().IsOpen(true);
+}
+
+void MainWindow::showFailedWork(const ui::FailedWork& work, Backend backend) {
+    showError(work.failure.code, work.failure.detail, backend);
+    if (work.folder.empty()) return;
+    ErrorBar().Title(tr(L"ServerFolder_NotAdded"));
+    if (work.failure.code == ErrorCode::FileOpen)
+        ErrorBar().Message(ui::format(L"ServerFolder_Unreadable", {std::wstring(ui::utf8(work.folder))}));
 }
 
 // Requested ≠ active values and a missing saved device stay visible for as long as they apply.

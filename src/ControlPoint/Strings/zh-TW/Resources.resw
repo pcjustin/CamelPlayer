@@ -1000,6 +1000,8 @@
   <data name="SignalPath_ModeExclusive" xml:space="preserve"><value>WASAPI 獨佔</value></data>
   <data name="Mac_ModeShared" xml:space="preserve"><value>CoreAudio 共用</value></data>
   <data name="Mac_ModeExclusive" xml:space="preserve"><value>CoreAudio 獨佔</value></data>
+  <data name="Mac_DeviceDefault" xml:space="preserve"><value>Mac 預設輸出 (CoreAudio)</value></data>
+  <data name="Mac_ShareShared" xml:space="preserve"><value>共用（Mac 的混音器，會轉換）</value></data>
   <data name="SignalPath_ModeEvent" xml:space="preserve"><value>事件驅動</value></data>
   <data name="SignalPath_ModePolling" xml:space="preserve"><value>輪詢</value></data>
   <data name="Zone_PauseAll" xml:space="preserve"><value>全部暫停</value></data>
@@ -1346,6 +1348,7 @@
   <data name="ServerFolder_List" xml:space="preserve"><value>資料夾</value></data>
   <data name="ServerFolder_Add" xml:space="preserve"><value>加入這個資料夾</value></data>
   <data name="ServerFolder_Unreadable" xml:space="preserve"><value>無法列出 {0}：它不存在，或播放的電腦沒有權限存取。</value></data>
+  <data name="ServerFolder_NotAdded" xml:space="preserve"><value>資料夾沒有加入</value></data>
   <data name="Link_LostTitle" xml:space="preserve"><value>{0} 上的 CamelPlayer 沒有回應</value></data>
   <data name="Link_LostText" xml:space="preserve"><value>它可能已關機、在睡眠中或網路中斷。它回來後，這台電腦會自動重新連線。</value></data>
   <data name="Link_RefusedTitle" xml:space="preserve"><value>這台電腦已不再與 {0} 上的 CamelPlayer 配對</value></data>

@@ -40,6 +40,7 @@
 #include <taglib/tbytevectorstream.h>
 #include <taglib/xiphcomment.h>
 
+#include "Common/AudioTypes.h"
 #include "Server/Library/CueSheet.h"
 #include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryIdentity.h"
@@ -1337,6 +1338,8 @@ Path spelledLibraryPath(const Path& path) {
 }
 
 int64_t LibraryScanner::addRoot(const Path& path) {
+    if (!platform::FileHandle(path, platform::OpenFor::Attributes))
+        throw audio::Error(audio::ErrorCode::FileOpen, "cannot access library path: " + utf8Of(path));
     const Path resolved = platform::pathKey(platform::spellingOnDisk(canonicalRoot(path)));
     if (!platform::stateOf(resolved).folder) throw std::invalid_argument("root must be a directory");
     // A root beside the others is registered at once, even while another root's scan runs (a first NAS scan takes

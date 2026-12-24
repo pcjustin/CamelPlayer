@@ -963,6 +963,22 @@ TEST(CoreAudioOutputsTest, FollowingTheDefaultUsesTheSetOfTheCurrentDefaultDevic
     EXPECT_EQ(saved(s, Backend::CoreAudio, "c-dave")->coreaudio.fixedRate, 192000U);
 }
 
+TEST(CoreAudioOutputsTest, AMacListsWindowsDefaultOnlyWhileItIsOnOrInUse) {
+    DeviceCatalog mac;
+    mac.revision = 1;
+    mac.coreaudio = {{"c-builtin", "MacBook Speakers"}};
+    mac.defaultCoreAudio = "c-builtin";
+    const auto listed = [&](const Settings& s) {
+        return std::ranges::any_of(outputRows(s, mac), [](const OutputRow& r) { return r.backend == Backend::Wasapi; });
+    };
+    Settings s;
+    s.backend = Backend::CoreAudio;
+    syncOutputs(s, mac);
+    EXPECT_FALSE(listed(s));
+    s.backend = Backend::Wasapi;
+    EXPECT_TRUE(listed(s));
+}
+
 TEST(CoreAudioOutputsTest, EachDeviceKeepsItsParametersThroughTheFile) {
     Settings s = fresh();
     selectOutput(s, Backend::CoreAudio, "c-dave", withCoreAudio());

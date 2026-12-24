@@ -39,7 +39,7 @@ namespace {
 
 hstring outputLabel(const camel::server::OutputRow& row) {
     if (!row.alias.empty()) return ui::utf8(row.alias);
-    if (row.id.empty()) return tr(L"Device_Default");
+    if (row.id.empty()) return tr(row.backend == Backend::CoreAudio ? L"Mac_DeviceDefault" : L"Device_Default");
     // An HQPlayer is known by its address, which its name may not tell.
     if (row.backend == Backend::HQPlayer)
         return row.name.empty() || row.name == row.id ? ui::utf8(row.id) : ui::utf8(row.name + " · " + row.id);

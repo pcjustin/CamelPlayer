@@ -103,6 +103,7 @@ bool undoPlaylistChange(LibraryStore& store, const PlaylistUndo& undo);
 // file when they are on its drive or share.
 PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::path& file);
 void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::filesystem::path& file);
+std::string playlistFileText(const LibraryStore& store, int64_t playlist, const std::filesystem::path& folder = {});
 
 std::vector<PlaylistSummary> listPlaylists(const LibraryStore& store);
 PlaylistPage playlistItems(const LibraryStore& store, int64_t playlist, int64_t offset, int64_t limit);

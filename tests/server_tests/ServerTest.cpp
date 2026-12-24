@@ -942,7 +942,8 @@ TEST_P(LibraryPlaybackTest, AnAddedRootIsIndexedPromptlyAndBrowsable) {
     const auto refused = send(missing); // added beside the command thread, so it says how in `finished`
     EXPECT_FALSE(refused.commandError);
     EXPECT_EQ(refused.finished.command, refused.command.id);
-    EXPECT_TRUE(refused.finished.failure);
+    ASSERT_TRUE(refused.finished.failure);
+    EXPECT_EQ(refused.finished.failure->code, audio::ErrorCode::FileOpen);
 }
 
 TEST_P(LibraryPlaybackTest, RemovingARootTakesItsTracksOutOfTheQueue) {

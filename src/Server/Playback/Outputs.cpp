@@ -294,7 +294,11 @@ std::vector<OutputRow> outputRows(const Settings& s, const DeviceCatalog& device
     for (const Backend backend : {Backend::Wasapi, Backend::Asio, Backend::Ks, Backend::Network, Backend::AirPlay,
                                   Backend::HQPlayer, Backend::CoreAudio}) {
         // CoreAudio's default is shown only where it has one or is in use, so that Windows shows no CoreAudio row.
-        if (backend == Backend::Wasapi ||
+        const bool mac = devices.wasapi.empty() && !devices.coreaudio.empty();
+        const SavedOutput* windowsDefault = findOutput(s, Backend::Wasapi, {});
+        const bool windowsDefaultUsed =
+            (windowsDefault && windowsDefault->enabled) || (s.backend == Backend::Wasapi && followsDefault(s));
+        if ((backend == Backend::Wasapi && (!mac || windowsDefaultUsed)) ||
             (backend == Backend::CoreAudio && (!devices.defaultCoreAudio.empty() || (s.backend == backend && followsDefault(s)))))
             add(backend, {}, {}, true, {});
         for (const auto& device : devicesOf(devices, backend)) add(backend, device.id, device.name, true, device.unsupported);

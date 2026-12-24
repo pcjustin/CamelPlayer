@@ -2360,7 +2360,7 @@ private:
         if (playing == keptAwake_) return;
         keptAwake_ = playing;
         platform::keepSystemAwakeFromThisThread(playing);
-        log::info(playing ? "power: Windows kept from sleeping while zones play" : "power: Windows may sleep again");
+        log::info(playing ? "power: this computer kept from sleeping while zones play" : "power: this computer may sleep again");
     }
 
     bool anyZonePlaying() const {
@@ -2591,6 +2591,12 @@ private:
             p.total = z.q.restored->total;
             p.source = z.q.restored->source;
             p.format = z.q.restored->format;
+        }
+        if (!z.q.entryId && p.state == PlaybackState::Stopped && !p.error) {
+            p.pathUtf8.clear();
+            p.position = p.total = 0;
+            p.source.reset();
+            p.format.reset();
         }
         const auto& was = z.state.playback;
         if (p.state == PlaybackState::Playing && was.state != PlaybackState::Playing) z.state.played = ++playSerial_;
@@ -4056,6 +4062,9 @@ PlaylistChange LocalServer::importPlaylist(const std::filesystem::path& file) {
 }
 void LocalServer::exportPlaylist(int64_t playlist, const std::filesystem::path& file) const {
     exportPlaylistFile(impl_->library(), playlist, file);
+}
+std::string LocalServer::playlistText(int64_t playlist) const {
+    return playlistFileText(impl_->library(), playlist);
 }
 void LocalServer::writeDiagnosticBundle(const std::filesystem::path& file, bool includePaths,
                                         const std::string& appVersion) const {
