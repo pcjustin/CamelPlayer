@@ -22,8 +22,7 @@ struct GuideView: View {
         }
     }
 
-    /// Another computer's outputs are not this Mac's.
-    private var steps: [Step] { Step.allCases.filter { $0 != .output || !model.elsewhere } }
+    private var steps: [Step] { Step.allCases.filter { ![.control, .output].contains($0) || !model.elsewhere } }
     private var place: Int { steps.firstIndex(of: step) ?? 0 }
 
     var body: some View {
@@ -71,9 +70,11 @@ struct GuideView: View {
         switch step {
         case .welcome:
             Text(words("Guide_Welcome"))
-            Text(words("Guide_Role")).accessibilityHidden(true)
-            either("Guide_Role", $controls, "Guide_RolePlay", "Guide_RoleControl")
-            Text(words("Guide_RoleNote"))
+            if !model.elsewhere {
+                Text(words("Guide_Role")).accessibilityHidden(true)
+                either("Guide_Role", $controls, "Guide_RolePlay", "Guide_RoleControl")
+                Text(words("Guide_RoleNote"))
+            }
         case .control:
             Text(words("Guide_Control"))
             either("Guide_Control", $allows, "Guide_ControlNo", "Guide_ControlYes")

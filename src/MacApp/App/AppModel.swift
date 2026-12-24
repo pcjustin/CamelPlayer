@@ -320,6 +320,8 @@ final class AppModel {
         guard language != words.language else { return }
         words = Words(language: language)
         link?.tellDiscord(words)
+        (notice, computers.said) = (nil, nil)
+        alerts.close()
         // The menus and panels macOS words itself follow at the next start.
         UserDefaults.standard.set(language.map { [$0] }, forKey: "AppleLanguages")
     }

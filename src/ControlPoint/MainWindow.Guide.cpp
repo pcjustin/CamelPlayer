@@ -70,8 +70,10 @@ winrt::fire_and_forget MainWindow::showFirstRunGuide() {
     role.Items().Append(box_value(tr(L"Guide_RolePlay")));
     role.Items().Append(box_value(tr(L"Guide_RoleControl")));
     role.SelectedIndex(0);
-    welcome.Children().Append(role);
-    welcome.Children().Append(text(L"Guide_RoleNote"));
+    if (here) {
+        welcome.Children().Append(role);
+        welcome.Children().Append(text(L"Guide_RoleNote"));
+    }
 
     // Playing here asks once whether other computers may control this one, off by default.
     StackPanel others;
@@ -166,8 +168,9 @@ winrt::fire_and_forget MainWindow::showFirstRunGuide() {
     StackPanel done;
     done.Children().Append(text(L"Guide_Done"));
 
-    std::vector<std::pair<const wchar_t*, UIElement>> steps{
-        {L"Guide_WelcomeTitle", welcome}, {L"Guide_ControlTitle", others}, {L"Guide_ThemeTitle", appearance}};
+    std::vector<std::pair<const wchar_t*, UIElement>> steps{{L"Guide_WelcomeTitle", welcome}};
+    if (here) steps.emplace_back(L"Guide_ControlTitle", others);
+    steps.emplace_back(L"Guide_ThemeTitle", appearance);
     if (here) {
         steps.emplace_back(L"Guide_FoldersTitle", folders);
         steps.emplace_back(L"Guide_OutputTitle", output);

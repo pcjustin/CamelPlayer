@@ -292,7 +292,7 @@ struct ListeningPage: View {
                         }
                         .frame(width: 20)
                         Text(text(row)).lineLimit(2).multilineTextAlignment(.leading)
-                            .frame(width: lead, alignment: .leading).frame(minWidth: 16, alignment: .leading)
+                            .frame(minWidth: lead ?? 16, maxWidth: lead, alignment: .leading)
                             .foregroundStyle(look.color(.textFillColorSecondary))
                         GeometryReader { room in
                             HStack(spacing: 16) {

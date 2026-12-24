@@ -336,6 +336,22 @@ final class AppTests: XCTestCase {
         XCTAssertNil(model.computers.said)
     }
 
+    func testANoticeOpenAsTheLanguageChangesIsClosedAndAStandingErrorToldAnew() {
+        let model = AppModel()
+        var told = Server.Snapshot()
+        (told.playback.revision, told.playback.error) = (1, .init(.FileOpen))
+        model.alerts.take(told, model.words)
+        model.computers.said = "Paused by Phone."
+        let before = model.alerts.error?.title
+        model.change { $0.language = model.words.language == "en" ? "zh-TW" : "en-US" }
+        XCTAssertNil(model.computers.said)
+        XCTAssertNil(model.alerts.error)
+        model.alerts.take(told, model.words)
+        XCTAssertNotNil(model.alerts.error)
+        XCTAssertNotEqual(model.alerts.error?.title, before)
+        model.change { $0.language = "" }
+    }
+
     func testALibraryThatCannotBeOpenedIsToldAndTriedAgain() async throws {
         let library = folder.appending(path: "library.db")
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)

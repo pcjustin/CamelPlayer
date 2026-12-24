@@ -106,6 +106,11 @@ final class Alerts {
         if !name.isEmpty { error = ask(words) } else if error?.kind == .told { error = nil }
     }
 
+    func close() {
+        if error != nil { revision = .max }
+        (error, receiver, skipped, damaged) = (nil, nil, nil, nil)
+    }
+
     func submitted(_ id: UInt64, _ command: Server.Command) {
         own.submitted(id, command.kind, command.kind == .AddLibraryRoot ? command.path : "")
     }
