@@ -101,6 +101,7 @@ Settings withOutputParameters(Settings s, Backend backend, const std::string& id
 // The shuffle and repeat of this output's zone, which only the Server sets: in Settings' fields for the output in use.
 void keepQueueChoices(Settings& s, Backend backend, const std::string& id, bool shuffle, RepeatMode repeat,
                       const DeviceCatalog& devices);
+void keepEveryQueuesChoices(Settings& s, const Settings& before);
 // Takes this output's parameters from `edited`, which came from withOutputParameters. An output not in use only keeps them.
 void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, const std::string& id,
                           const DeviceCatalog& devices);

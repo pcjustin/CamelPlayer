@@ -1705,20 +1705,13 @@ private:
                     const auto lastFile = settings_.lastFile;
                     const bool adoptOutputSets = settings_.adoptOutputSets;
                     const bool adoptQueueChoices = settings_.adoptQueueChoices;
-                    const auto queueChoices = std::pair{settings_.shuffle, settings_.repeat};
-                    const auto outputs = settings_.outputs;
+                    const Settings before = settings_;
+                    const auto& outputs = before.outputs;
                     auto airplayLevels = std::move(settings_.airplayLevels);
                     settings_ = c.reset ? resetPlayback(settings_) : nativeSettings(*c.settings);
                     settings_.airplayLevels = std::move(airplayLevels);
                     // Shuffle and repeat are the queues', which only queue commands change.
-                    std::tie(settings_.shuffle, settings_.repeat) = queueChoices;
-                    for (auto& output : settings_.outputs)
-                        if (const auto was = std::ranges::find_if(
-                                outputs, [&](const SavedOutput& o) { return o.backend == output.backend && o.id == output.id; });
-                            was != outputs.end()) {
-                            output.zone.shuffle = was->zone.shuffle;
-                            output.zone.repeat = was->zone.repeat;
-                        }
+                    keepEveryQueuesChoices(settings_, before);
                     settings_.adoptQueueChoices = adoptQueueChoices;
                     for (const auto& output : outputs)
                         if (std::ranges::none_of(settings_.outputs, [&](const SavedOutput& o) {
