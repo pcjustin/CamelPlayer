@@ -772,7 +772,8 @@ TEST_F(LibraryScannerTest, AnAllTagsRereadKeepsIdentityAndFingerprint) {
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto title = [&] {
-        auto row = store.openReader().prepare("SELECT title FROM tracks");
+        auto reader = store.openReader();
+        auto row = reader.prepare("SELECT title FROM tracks");
         return row.step() ? row.text(0) : std::string{};
     };
     const std::string tagged = title();
@@ -800,7 +801,8 @@ TEST_F(LibraryScannerTest, AFileRefusedBeforeIsReadAgainOncePerVersion) {
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
     // The Server records its own version, which a project without CAMEL_VERSION would spell as the macro's name.
-    auto stored = store.openReader().prepare("SELECT value FROM app_state WHERE key LIKE 'library_refused_read:%'");
+    auto reader = store.openReader();
+    auto stored = reader.prepare("SELECT value FROM app_state WHERE key LIKE 'library_refused_read:%'");
     ASSERT_TRUE(stored.step());
     EXPECT_TRUE(std::regex_match(stored.text(0), std::regex(R"(\d+\.\d+\.\d+)"))) << stored.text(0);
     const auto refuse = [&](const char* version) {
@@ -1927,7 +1929,8 @@ TEST_F(LibraryScannerTest, AFolderScanReconcilesOnlyThatSubtree) {
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto scanned = count(store, "SELECT last_scan FROM roots");
-    auto row = store.openReader().prepare("SELECT path FROM roots");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
     const fs::path stored = camel::pathFromUtf8(row.text(0));
 
@@ -2048,7 +2051,8 @@ TEST_F(LibraryScannerTest, AFolderThatCannotBeCheckedKeepsItsFiles) {
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
     ASSERT_EQ(count(store), 1);
-    auto row = store.openReader().prepare("SELECT path FROM roots");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
     const fs::path stored = camel::pathFromUtf8(row.text(0));
     {
@@ -2080,7 +2084,8 @@ TEST_F(LibraryScannerTest, AScanOfAFolderThatIsAwayKeepsItsName) {
     const auto root = scanner.addRoot(music);
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto shown = [&] {
-        auto row = store.openReader().prepare("SELECT display,location FROM roots");
+        auto reader = store.openReader();
+        auto row = reader.prepare("SELECT display,location FROM roots");
         row.step();
         return std::pair{row.text(0), row.text(1)};
     };

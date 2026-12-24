@@ -166,7 +166,7 @@ void Database::exec(std::string_view sql) {
     }
 }
 
-Statement Database::prepare(std::string_view sql) {
+Statement Database::prepare(std::string_view sql) & {
     return Statement(db_, sql);
 }
 

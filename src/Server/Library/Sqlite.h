@@ -76,7 +76,8 @@ public:
     Database& operator=(Database&&) = delete;
 
     void exec(std::string_view sql); // one or more statements, no results
-    Statement prepare(std::string_view sql);
+    Statement prepare(std::string_view sql) &;
+    Statement prepare(std::string_view sql) && = delete;
     std::optional<int64_t> scalar(std::string_view sql); // first column of the first row
     int64_t lastInsertId() const;
     int changes() const;

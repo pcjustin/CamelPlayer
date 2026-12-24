@@ -53,7 +53,8 @@ protected:
     }
 
     int64_t albumId(LibraryStore& store, const char* title) {
-        auto row = store.openReader().prepare("SELECT id FROM albums WHERE title=?");
+        auto reader = store.openReader();
+        auto row = reader.prepare("SELECT id FROM albums WHERE title=?");
         row.bind(1, std::string(title));
         return row.step() ? row.integer(0) : 0;
     }
@@ -121,7 +122,8 @@ TEST_F(AlbumMergeTest, LikelySameAlbumsAreSuggestedFirst) {
 namespace {
 
 int64_t trackId(LibraryStore& store, const char* fileLike) {
-    auto row = store.openReader().prepare("SELECT t.id FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.path LIKE ?");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT t.id FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.path LIKE ?");
     row.bind(1, std::string(fileLike));
     return row.step() ? row.integer(0) : 0;
 }
@@ -207,7 +209,8 @@ TEST_F(AlbumMergeTest, AFolderScanLeavesTheDiscsOfAMergedAlbumAlone) {
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto alpha = albumId(store, "Alpha");
     scanner.mergeAlbums(alpha, {albumId(store, "Alpha (Bonus Tracks)")});
-    auto row = store.openReader().prepare("SELECT path FROM roots");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
     const fs::path stored = camel::pathFromUtf8(row.text(0));
     for (const char* folder : {"alpha bonus", "alpha", "alpha bonus"}) {

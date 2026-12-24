@@ -1595,7 +1595,8 @@ std::future<void> LibraryScanner::removeRoot(int64_t root) {
 }
 
 std::future<void> LibraryScanner::deleteRemovedRoots() {
-    if (!store_.openReader().prepare("SELECT 1 FROM roots WHERE removed IS NOT NULL").step()) {
+    auto reader = store_.openReader();
+    if (!reader.prepare("SELECT 1 FROM roots WHERE removed IS NOT NULL").step()) {
         std::promise<void> none;
         none.set_value();
         return none.get_future();
@@ -2544,8 +2545,9 @@ private:
                         auto watch = std::make_unique<Watch>(path);
                         watch->pace = scanner_.pace(path);
                         watch->ignoreModified = options_.ignoreModified;
+                        auto reader = store_.openReader();
                         watch->missesEdits =
-                            store_.openReader().prepare("SELECT 1 FROM app_state WHERE key=?").bind(1, missedEditsKey(id)).step();
+                            reader.prepare("SELECT 1 FROM app_state WHERE key=?").bind(1, missedEditsKey(id)).step();
                         if (options_.watchChanges) watch->unwatchable = !arm(*watch);
                         watch->due = time;
                         watch->lastPoll = time;
