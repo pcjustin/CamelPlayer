@@ -67,7 +67,10 @@ struct TitleBarHeight: NSViewRepresentable {
 
 extension View {
     /// In place of SwiftUI's own, whose tooltips never come up in the title bar and the playback bar.
-    func help(_ text: String) -> some View { background(Tooltip(text: text)).accessibilityHint(text) }
+    func help(_ text: String) -> some View { tooltip(text).accessibilityHint(text) }
+
+    /// Of a text cut short, which a screen reader reads whole already.
+    func tooltip(_ text: String) -> some View { background(Tooltip(text: text)) }
 }
 
 private struct Tooltip: NSViewRepresentable {
@@ -168,6 +171,17 @@ struct Capped: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews[0].place(at: bounds.origin, proposal: .init(bounds.size))
+    }
+}
+
+extension View {
+    /// The menu of a right click, which a screen reader and Full Keyboard Access open too.
+    @ViewBuilder func rightClickMenu(_ menu: (() -> [MenuEntry])?) -> some View {
+        if let menu {
+            overlay(PointerCatcher(menu: menu)).accessibilityAction(.showMenu) {
+                NSMenu(menu()).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            }
+        } else { self }
     }
 }
 

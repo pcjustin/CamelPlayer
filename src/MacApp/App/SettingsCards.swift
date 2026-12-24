@@ -96,7 +96,7 @@ struct LibrarySettings: View {
             Text(String(root.location)).font(TextStyle.caption.font).lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(look.color(.textFillColorSecondary))
         }
-        .help(String(root.path))
+        .tooltip(String(root.path))
         .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -133,7 +133,7 @@ struct LibrarySettings: View {
                         let path = String(problem.path)
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(path).lineLimit(1).truncationMode(.middle).help(path)
+                                Text(path).lineLimit(1).truncationMode(.middle).tooltip(path)
                                 Text(words(problem.kind.key)).foregroundStyle(look.color(.textFillColorSecondary)).help(String(problem.detail))
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -486,7 +486,7 @@ struct InterfaceSettings: View {
         Choice(name: words("Settings_Language.Header"), value: Binding { String(model.settings.language) } set: { language in
             model.change { $0.language = std.string(language) }
         }, choices: [("", words("Lang_System")), ("zh-TW", "繁體中文"), ("en-US", "English")])
-        Labelled(name: words("Settings_Theme.Header")) { ThemePicker(model: model).frame(width: 360, alignment: .leading) }
+        Labelled(name: words("Settings_Theme.Header")) { ThemePicker(model: model).frame(width: 360, alignment: .leading).textTint() }
         accent
         Choice(name: words("Settings_CloseAction.Header"), value: model.setting(\.closeAction) { $0.closeAction = $1 },
                choices: [(camel.CloseAction.Tray, words("Close_Tray")), (.Exit, words("Close_Exit"))])

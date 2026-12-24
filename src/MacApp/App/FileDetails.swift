@@ -130,7 +130,10 @@ private struct SectionCard: View {
                             }
                         }
                     }
-                    .accessibilityElement(children: .combine)
+                    // Combined, texts that can be selected have no words.
+                    .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel([line.name, line.value, line.library.map { words("FileDetails_InLibrary", $0) } ?? ""]
+                        .filter { !$0.isEmpty }.joined(separator: ", "))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

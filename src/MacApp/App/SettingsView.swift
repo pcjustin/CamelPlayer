@@ -262,9 +262,20 @@ struct Choice<Value: Hashable>: View {
             Picker(name, selection: $value) {
                 ForEach(choices, id: \.0) { Text($0.1).tag($0.0) }
             }
-            .frame(width: width, alignment: .leading)
+            .frame(width: width, alignment: .leading).textTint()
         }
     }
+}
+
+extension View {
+    /// A pop-up button writes its choice in the tint, and a white accent's fill reads as switched off in the light theme.
+    func textTint() -> some View { modifier(TextTint()) }
+}
+
+private struct TextTint: ViewModifier {
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View { content.tint(look.color(.textFillColorPrimary)) }
 }
 
 /// A switch with what it does beside it.

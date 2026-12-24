@@ -194,6 +194,7 @@ TEST_F(ServerBridgeTest, AnErrorIsNamedByThePlayersReasonWhereItHasOne) {
     EXPECT_EQ(reasonKey(DeviceInUse, "", Backend::CoreAudio), "");
     EXPECT_EQ(reasonKey(DeviceInUse, "", Backend::Network), "Error_PlayerInUse");
     EXPECT_EQ(reasonKey(DeviceInUse, "", Backend::HQPlayer), "Error_HQPlayerInUse");
+    EXPECT_EQ(reasonKey(DeviceNotFound, "", Backend::HQPlayer), "Error_HQPlayerLost");
     EXPECT_EQ(reasonKey(AccessDenied, "", Backend::AirPlay), "Error_ReceiverRefuses");
     EXPECT_EQ(reasonKey(AccessDenied, std::string(airplay::kNotAllowedOnReceiver), Backend::AirPlay), "Error_ReceiverNotAllowed");
     EXPECT_EQ(reasonKey(DriverError, std::string(audio::kDeviceRunsFast), Backend::CoreAudio), "Error_DeviceRunsFast");
@@ -375,6 +376,8 @@ TEST(SettingsBridge, TwoOutputsOnDoNotShareAName) {
 TEST(SettingsBridge, AnHQPlayerIsAddedByItsAddress) {
     EXPECT_EQ(hqplayerAddress("", "4321"), "localhost:4321");
     EXPECT_EQ(hqplayerAddress("fe80::1", "4321"), "[fe80::1]:4321");
+    EXPECT_EQ(hqplayerAddress("music-pc.local", "4321"), "music-pc.local:4321");
+    EXPECT_EQ(hqplayerAddress("bad host!", "4321"), "");
     EXPECT_FALSE(isPort("0"));
     EXPECT_FALSE(isPort("70000"));
     EXPECT_FALSE(isPort("x"));

@@ -5,7 +5,9 @@
 #include "MacApp/Bridge/SettingsBridge.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 
@@ -65,6 +67,7 @@ server::SettingsDto withHQPlayer(const server::SettingsDto& settings, const std:
 
 std::string hqplayerAddress(std::string host, const std::string& port) {
     if (host.empty()) host = "localhost";
+    if (std::ranges::any_of(host, [](unsigned char c) { return c < 0x80 && !std::isalnum(c) && !std::strchr("-._:[]%", c); })) return {};
     if (host.find(':') != std::string::npos && !host.starts_with('[')) host = "[" + host + "]";
     std::string splitHost;
     uint16_t splitPort = 0;

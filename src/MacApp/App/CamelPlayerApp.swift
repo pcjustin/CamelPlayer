@@ -146,6 +146,14 @@ private struct PlayerCommands: Commands {
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .shift]).disabled(!ready)
             Button(words("Mac_Back10")) { model.skip(forward: false) }
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .shift]).disabled(!ready)
+            Divider()
+            Button(words("Tip_Stop")) { model.submit(.Stop) }.disabled(!ready)
+            Menu(words("Sleep_Menu.Text")) {
+                ForEach(Array(model.sleepMenu(other: true).enumerated()), id: \.offset) { _, entry in
+                    if let act = entry.action { Button(entry.title, action: act).disabled(!entry.enabled) } else { Divider() }
+                }
+            }
+            .disabled(!ready || !model.serves("sleepTimer"))
         }
         CommandMenu(words("Mac_Go")) {
             Button(words("Mac_Back")) { model.goBack() }.keyboardShortcut("[").disabled(!model.canGoBack)

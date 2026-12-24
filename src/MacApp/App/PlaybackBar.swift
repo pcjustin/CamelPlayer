@@ -234,9 +234,7 @@ private struct TrackLinks: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .overlay(PointerCatcher(menu: track.path.isEmpty ? nil : {
-            Array(model.detailsEntries(Row(value: track.path, title: track.title)).dropFirst())
-        }))
+        .rightClickMenu(track.path.isEmpty ? nil : { Array(model.detailsEntries(Row(value: track.path, title: track.title)).dropFirst()) })
         .task(id: track.path) {
             cover = track.path.isEmpty ? nil : model.artwork.last(.track(track.path))
             guard !track.path.isEmpty else { return }
@@ -288,7 +286,7 @@ private struct PlayButton: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        let state = PlayState(model.shown.playback, model.words)
+        let state = PlayState(model.shown.playback, model.settings.backend, model.words)
         Button { model.submit(.TogglePause) } label: { (state.pauses ? Icon.pause : .play).text(size: 20) }
             .buttonStyle(RoundButtonStyle(size: 48, accent: true))
             .overlay { if state.waits { Ring().frame(width: 60, height: 60).allowsHitTesting(false) } }
@@ -299,7 +297,7 @@ private struct PlayButton: View {
                         .frame(width: 12, height: 12).padding(EdgeInsets(top: 2, leading: 0, bottom: 0, trailing: 2)).allowsHitTesting(false)
                 }
             }
-            .overlay { PointerCatcher(menu: { model.playMenu() }) }
+            .rightClickMenu { model.playMenu() }
             .help(state.tip)
             .accessibilityLabel(state.action)
             .accessibilityHint(state.tip == state.action ? "" : state.tip)

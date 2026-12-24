@@ -89,7 +89,7 @@ struct Zones {
         if output(of: zone)?.connected == false { state = words("Zone_Offline") }
         else if !zone.inUseBy.empty() { state = words("Zone_InUseBy", holder(zone.inUseBy)) }
         else {
-            let shown = PlayState(playback, words)
+            let shown = PlayState(playback, zone.backend, words)
             state = playback.state == .Stopped && !shown.error && !shown.waits ? "" : shown.said
             let place = Bridge.placeOf(zone.queue.entries, zone.queueEntryId)
             if playback.state != .Stopped, place >= 0 {
@@ -349,6 +349,8 @@ private struct ZoneLine: View {
         .disabled(!connected)
         .help(detail.isEmpty ? name : "\(name)\n\(detail)")
         .accessibilityLabel(words(selected ? "Zone_RowSelectedName" : "Zone_RowName", name, detail.isEmpty ? words("State_Stopped") : detail))
+        // The button is there under the pointer alone.
+        .accessibilityActions { if pauses { Button(words("Tip_Pause")) { model.pause(zone: String(zone.id)) } } }
         .overlay(alignment: .trailing) {
             // For a zone playing that the window does not follow.
             if pauses {
@@ -357,7 +359,7 @@ private struct ZoneLine: View {
                     .help(words("Tip_Pause")).accessibilityLabel(words("Zone_PlayName", words("Tip_Pause"), name))
             }
         }
-        .overlay { PointerCatcher(menu: { model.zoneMenu(zone, settings: { openSettings() }, close: close) }) }
+        .rightClickMenu { model.zoneMenu(zone, settings: { openSettings() }, close: close) }
         .onHover { hovered = $0 }
     }
 

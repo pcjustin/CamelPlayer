@@ -18,6 +18,16 @@ struct HealthPage: View {
         var act: (() -> Void)?
     }
 
+    /// Told apart from the rows of the other sections too, which the page lays out as one list.
+    private struct Numbered<Value>: Identifiable {
+        let id: String
+        let value: Value
+    }
+
+    private func numbered<Value>(_ key: String, _ values: [Value]) -> [Numbered<Value>] {
+        values.enumerated().map { Numbered(id: "\(key) \($0)", value: $1) }
+    }
+
     var body: some View {
         let words = model.words
         VStack(alignment: .leading, spacing: 12) {
@@ -34,7 +44,7 @@ struct HealthPage: View {
                         section("Health_Unreadable", health.unreadableCount, health.unreadable.map(unreadable))
                         if !health.duplicates.empty() {
                             header("Health_Duplicates", health.duplicatesCount)
-                            ForEach(Array(health.duplicates.enumerated()), id: \.offset) { _, group in duplicates(group) }
+                            ForEach(numbered("Health_Duplicates", Array(health.duplicates))) { duplicates($0.value) }
                         }
                         if total == 0 { Text(words("Health_Nothing")).foregroundStyle(look.color(.textFillColorSecondary)) }
                     }
@@ -109,12 +119,13 @@ struct HealthPage: View {
             if lines.count < count {
                 Text(model.words("Health_Shown", String(lines.count), String(count))).foregroundStyle(look.color(.textFillColorSecondary))
             }
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+            ForEach(numbered(key, lines)) { row in
+                let line = row.value
                 Button { line.act?() } label: {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(line.title).lineLimit(1).help(line.title)
+                        Text(line.title).lineLimit(1).tooltip(line.title)
                         if !line.detail.isEmpty {
-                            Text(line.detail).lineLimit(1).help(line.detail).foregroundStyle(look.color(.textFillColorSecondary))
+                            Text(line.detail).lineLimit(1).tooltip(line.detail).foregroundStyle(look.color(.textFillColorSecondary))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 4)
@@ -136,7 +147,7 @@ struct HealthPage: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(what(copy))
-                        Text(path).lineLimit(1).help(path).foregroundStyle(look.color(.textFillColorSecondary))
+                        Text(path).lineLimit(1).tooltip(path).foregroundStyle(look.color(.textFillColorSecondary))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
                     if !settled {

@@ -359,6 +359,7 @@ final class AppModel {
     var canGoBack: Bool { nowPlaying != .Closed || trail.canGoBack }
 
     func goBack() { if !leaveNowPlaying() { position.restore = trail.goBack() } }
+    func forget(albums gone: [Int64]) { if let offset = trail.forget(gone) { position.restore = offset } }
 
     /// Waits for the commands sent, then has the page shown read itself again.
     func reload() async {

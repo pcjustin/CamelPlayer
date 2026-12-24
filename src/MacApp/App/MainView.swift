@@ -95,18 +95,30 @@ struct MainView: View {
         .onChange(of: model.opening, initial: true) { if model.opening == .open { model.submit(.RefreshDevices) } }
         .sheet(item: Bindable(model).grouping) { GroupSheet(model: model, zone: $0.id).environment(\.look, model.look) }
         .sheet(item: Bindable(model).merging) { MergeSheet(model: model, merging: $0).environment(\.look, model.look) }
-        .alert(failure.title, isPresented: .constant(failure.shown)) {
-            if failure.retry { Button(model.words("Error_LibraryRetry")) { Task { await model.open() } } }
-            if failure.control {
-                Button(model.words("Control_PlayHere")) { Task { await model.startOver() } }
-                ForEach(model.computers.others.map(Handed.init), id: \.value.announced.id) { found in
-                    Button(model.words("Control_ControlFound", String(found.value.announced.name))) { Task { await model.startOver(found.value) } }
+        // Not an alert, which shows three buttons at most and keeps the words it came up with.
+        .sheet(isPresented: .constant(failure.shown)) { stopped.environment(\.look, model.look) }
+    }
+
+    private var stopped: some View {
+        Sheet(title: failure.title) {
+            Text(failure.text).fixedSize(horizontal: false, vertical: true)
+        } buttons: {
+            VStack(spacing: 8) {
+                if failure.retry { answer("Error_LibraryRetry", accent: true) { await model.open() } }
+                if failure.control {
+                    answer("Control_PlayHere") { await model.startOver() }
+                    ForEach(model.computers.others.map(Handed.init), id: \.value.announced.id) { found in
+                        answer("Control_ControlFound", String(found.value.announced.name)) { await model.startOver(found.value) }
+                    }
                 }
+                answer("Error_LibraryClose") { model.quit() }.keyboardShortcut(.cancelAction)
             }
-            Button(model.words("Error_LibraryClose"), role: .cancel) { NSApp.terminate(nil) }
-        } message: {
-            Text(failure.text)
         }
+    }
+
+    private func answer(_ key: String, _ name: String = "", accent: Bool = false, _ act: @escaping @MainActor () async -> Void) -> some View {
+        Button { Task { await act() } } label: { Text(model.words(key, name)).frame(maxWidth: .infinity) }
+            .buttonStyle(FilledButtonStyle(accent: accent)).keyboardShortcut(accent ? .defaultAction : nil)
     }
 
     private func actions(_ notice: Notice) -> [(title: String, act: () -> Void)] {

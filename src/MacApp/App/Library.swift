@@ -260,6 +260,9 @@ extension AppModel {
         do {
             _ = try await link?.read { bridge, _ in change(bridge) }
             announce(words(done, name))
+            var gone: [Int64] = []
+            for album in trail.albums where (try? await link?.read({ $0.album(album, $1) }))?.tracks.empty() != false { gone.append(album) }
+            forget(albums: gone)
             reloads += 1
         } catch { NSLog("CamelPlayer: the album was not changed: \(error)") }
     }
