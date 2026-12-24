@@ -123,6 +123,15 @@ protected:
         return waitFor([&] { return rtsp_.packetCount() >= count; });
     }
 
+    // The levels sent, in order.
+    std::vector<std::string> levels() const {
+        std::vector<std::string> out;
+        for (const auto& request : rtsp_.requestsOf("SET_PARAMETER"))
+            if (const auto at = request.find("volume: "); at != std::string::npos)
+                out.push_back(request.substr(at + 8, request.find("\r\n", at) - at - 8));
+        return out;
+    }
+
     FakeRtsp rtsp_;
     std::vector<airplay::Speaker> others_;
     bool transient_ = false;
@@ -772,6 +781,59 @@ TEST_F(AirPlayOutputTest, TheReceiversVolumeIsSentAtTheStartAndWhenItChanges) {
     EXPECT_TRUE(hasVolume("volume: -20.100000\r\n"));
     db = airplay::kMutedDb;
     EXPECT_TRUE(hasVolume("volume: -144.000000\r\n"));
+    out->close();
+}
+
+// The KECES puts back its last level within 0.7 s of a start or of its mute lifted (2026-12-24).
+TEST_F(AirPlayOutputTest, TheLevelIsSentAgainForAMomentAfterItIsSet) {
+    std::atomic<double> db = -20.1;
+    CountingSource source(44100);
+    auto out = output([&]() -> std::optional<double> { return db.load(); });
+    out->open(kCd, &source);
+    const auto keepsOn = [&](const std::string& level) {
+        if (!waitFor([&] { return std::ranges::count(levels(), level) >= 1; })) return false;
+        std::this_thread::sleep_for(1s);
+        const auto then = std::ranges::count(levels(), level);
+        return waitFor([&] { return std::ranges::count(levels(), level) > then; }, 400ms);
+    };
+    EXPECT_TRUE(keepsOn("-20.100000"));
+    db = -15.0;
+    EXPECT_TRUE(keepsOn("-15.000000"));
+    std::this_thread::sleep_for(1500ms);
+    const auto settled = levels().size();
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(levels().size(), settled);
+    out->close();
+}
+
+// It passes over a mute while it takes itself as muted, so after each start a faint level goes before the second one.
+TEST_F(AirPlayOutputTest, AMuteIsSentAgainAfterAFaintLevelAtEachStart) {
+    CountingSource source(44100);
+    auto out = output([]() -> std::optional<double> { return airplay::kMutedDb; });
+    for (int start = 0; start < 2; ++start) {
+        out->open(kCd, &source);
+        out->start();
+        ASSERT_TRUE(waitFor([&] { return levels().size() > 1 && levels().back() == "-29.000000"; }));
+        ASSERT_TRUE(waitFor([&] { return levels().back() == "-144.000000"; }));
+        const auto settled = levels().size();
+        std::this_thread::sleep_for(1s);
+        EXPECT_EQ(levels().size(), settled);
+        out->close();
+    }
+}
+
+TEST_F(AirPlayOutputTest, AMuteWhilePlayingIsSentAtOnceWithNoFaintLevel) {
+    std::atomic<double> db = -20.1;
+    CountingSource source(kSecond * 20);
+    auto out = output([&]() -> std::optional<double> { return db.load(); });
+    out->open(kCd, &source);
+    out->start();
+    std::this_thread::sleep_for(1500ms);
+    db = airplay::kMutedDb;
+    ASSERT_TRUE(waitFor([&] { return levels().back() == "-144.000000"; }));
+    std::this_thread::sleep_for(1s);
+    EXPECT_EQ(std::ranges::count(levels(), "-29.000000"), 0);
+    EXPECT_EQ(levels().back(), "-144.000000");
     out->close();
 }
 

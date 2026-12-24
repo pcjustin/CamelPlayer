@@ -241,7 +241,7 @@ struct FileDetails {
     Problem problem = Problem::None;
     Cause cause = Cause::Unopened; // of an unreadable file
     std::string reason;            // the same in English, for a log
-    bool folderPresent = false; // the file's folder can be opened
+    bool folderPresent = false;    // the file's folder can be opened
     bool inLibrary = false;
     std::vector<FileTagSection> sections;
     std::vector<FileTag> library; // the library's fields, when the file could not be read

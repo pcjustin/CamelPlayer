@@ -77,8 +77,8 @@ Snapshot fullSnapshot() {
     plan.state = PipelineState::LossySource;
     p.plan = plan;
     p.md5 = Md5State::Verified;
-    p.skipped = TrackSkipped{2, "Surround mix", ErrorCode::FormatNotSupported, "6 channels",
-                             AudioFormat::Flac, SourceInfo{48000, 6, 24, 960000, {}}};
+    p.skipped = TrackSkipped{
+        2, "Surround mix", ErrorCode::FormatNotSupported, "6 channels", AudioFormat::Flac, SourceInfo{48000, 6, 24, 960000, {}}};
     p.backend = Backend::Ks;
     p.activeBackend = Backend::Ks;
     p.outputMode = "KS · WaveRT event";
