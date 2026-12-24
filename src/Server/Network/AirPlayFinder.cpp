@@ -69,9 +69,8 @@ struct Waits {
 };
 
 // What OPTIONS says and, for a session, what ANNOUNCE says after it.
-std::optional<Support> askOn(RtspClient& client, const Receiver& receiver, bool session, Waits waits, bool& optionsRefused) {
+std::optional<Support> askOn(RtspClient& client, const Receiver& receiver, bool session, Waits waits) {
     const auto options = verdictOf(client.request("OPTIONS", "*").status);
-    optionsRefused = options == Support::Refused;
     // ANNOUNCE is AirPlay 1's: one played over AirPlay 2 is asked for a session when it plays.
     if (!session || options != Support::Supported || receiver.airplay2) return options;
     const auto description = sessionDescription(client.localAddress(), receiver.address, client.session());
@@ -89,23 +88,22 @@ Support pairingWanted(const Receiver& receiver) {
 
 std::optional<Answer> ask(const Receiver& receiver, bool session, Waits waits, AirPlayPairings* pairings) {
     try {
-        bool optionsRefused = false;
         if (pairings && pairings->find(receiver.id)) {
             RtspClient client(receiver.address, receiver.port, waits.request);
             // One that no longer takes what it was paired with asks for it again.
             if (pairFor(client, receiver, pairings) != PairOutcome::Paired) return Answer{pairingWanted(receiver)};
-            const auto verdict = askOn(client, receiver, session, waits, optionsRefused);
+            const auto verdict = askOn(client, receiver, session, waits);
             return verdict ? std::optional(Answer{*verdict}) : std::nullopt;
         }
         {
             RtspClient client(receiver.address, receiver.port, waits.request);
-            const auto plain = askOn(client, receiver, session, waits, optionsRefused);
-            if (!optionsRefused) return plain ? std::optional(Answer{*plain}) : std::nullopt;
+            const auto plain = askOn(client, receiver, session, waits);
+            if (plain != Support::Refused) return plain ? std::optional(Answer{*plain}) : std::nullopt;
         }
-        // One that refuses even OPTIONS may take a session once paired.
+        // One that refuses OPTIONS, or a session, may take one once paired.
         RtspClient paired(receiver.address, receiver.port, waits.request);
         if (paired.pairTransiently() != PairOutcome::Paired) return Answer{pairingWanted(receiver)};
-        const auto after = askOn(paired, receiver, session, waits, optionsRefused);
+        const auto after = askOn(paired, receiver, session, waits);
         if (!after) return std::nullopt;
         return Answer{*after, *after == Support::Supported};
     } catch (const std::exception& e) {

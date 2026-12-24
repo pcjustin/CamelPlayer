@@ -349,7 +349,21 @@ private:
         if (options_.memberLeft) options_.memberLeft(id, why);
     }
 
+    // The finder asks an enabled receiver only OPTIONS after a start, and the KECES answers that but refuses the session
+    // (2026-12-24): a session refused unpaired is tried once more, paired.
     Connected connectToSpeaker(const Speaker& speaker, const Receiver& receiver) {
+        const bool paired = receiver.transient || (options_.pairings && options_.pairings->find(receiver.id));
+        try {
+            return openSession(speaker, receiver);
+        } catch (const Error& e) {
+            if (paired || std::string_view(e.what()) != kRefused) throw;
+        }
+        Receiver again = receiver;
+        again.transient = true;
+        return openSession(speaker, again);
+    }
+
+    Connected openSession(const Speaker& speaker, const Receiver& receiver) {
         try {
             auto client = std::make_unique<RtspClient>(speaker.address, speaker.port, options_.requestTimeoutMs);
             if (pairFor(*client, receiver, options_.pairings.get()) != PairOutcome::Paired)
