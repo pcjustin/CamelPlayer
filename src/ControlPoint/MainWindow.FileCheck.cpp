@@ -125,7 +125,8 @@ void MainWindow::showFileCheck(const FileCheckProgress& progress, std::optional<
         TextBlock what;
         what.Text(tr(problemKey(problem.kind)));
         what.Foreground(Application::Current().Resources().Lookup(box_value(L"TextFillColorSecondaryBrush")).as<Media::Brush>());
-        if (!problem.detail.empty()) ToolTipService::SetToolTip(what, box_value(hstring(camel::toWide(problem.detail))));
+        if (const auto at = camel::server::firstDamageAt(problem.detail))
+            ToolTipService::SetToolTip(what, box_value(ui::format(L"FileCheck_DamagedAt", {ui::formatTime(double(*at))})));
         lines.Children().Append(what);
         row.Children().Append(lines);
         Automation::AutomationProperties::SetName(row, hstring(camel::toWide(problem.path)) + L", " + what.Text());

@@ -97,12 +97,12 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
     const bool clean = !std::exchange(tempCleaned_, true);
     co_await resume_background();
     std::optional<update::Release> release;
-    std::string failure;
+    hstring failure;
     try {
         if (clean) update::cleanTemp(camel::dataDirectory());
         release = update::check(CAMEL_VERSION_STRING);
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
         camel::log::warn("update check: %s", e.what());
     }
     queue.TryEnqueue([weak, manual, release, failure] {
@@ -110,7 +110,7 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
         if (!self) return;
         if (manual) {
             self->CheckUpdatesButton().IsEnabled(true);
-            self->UpdateStatusText().Text(!failure.empty() ? ui::format(L"Update_CheckFailed", {std::wstring(ui::utf8(failure))})
+            self->UpdateStatusText().Text(!failure.empty() ? ui::format(L"Update_CheckFailed", {std::wstring(failure)})
                                           : release        ? ui::format(L"Update_Found", {toWide(release->version)})
                                                            : tr(L"Update_UpToDate"));
         }
@@ -167,7 +167,7 @@ winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IIn
     auto queue = DispatcherQueue();
     co_await resume_background();
     update::Prepared files;
-    std::string failure;
+    hstring failure;
     auto shownPercent = std::make_shared<int>(-1);
     try {
         files = update::prepare(
@@ -187,19 +187,19 @@ winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IIn
             },
             token);
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        camel::log::warn("update download: %s", e.what());
     }
     const bool cancelled = token.cancelled();
     queue.TryEnqueue([weak, release, files, failure, cancelled] {
         auto self = weak.get();
         if (!self) return;
         if (!failure.empty()) {
-            camel::log::warn("update download: %s", failure.c_str());
             self->showUpdateOffer();
             if (cancelled) return;
             self->UpdateBar().Severity(InfoBarSeverity::Error);
             self->UpdateBar().Title(tr(L"Update_DownloadFailedTitle"));
-            self->UpdateBar().Message(ui::utf8(failure));
+            self->UpdateBar().Message(failure);
             self->UpdateInstallButton().Content(box_value(tr(L"Update_Retry")));
             return;
         }
@@ -261,7 +261,7 @@ winrt::fire_and_forget MainWindow::restartToUpdate(update::Release release, upda
             showUpdateOffer();
         }
         bar.Severity(InfoBarSeverity::Error);
-        bar.Title(ui::format(L"Update_StartFailed", {std::wstring(ui::utf8(e.what()))}));
+        bar.Title(ui::format(L"Update_StartFailed", {std::wstring(ui::failureText(e))}));
         co_return;
     }
     camel::log::info("update: CamelUpdater takes over to %s %s", repair ? "repair" : "install", release.version.c_str());
@@ -306,12 +306,12 @@ winrt::fire_and_forget MainWindow::checkInstallation(bool manual) {
     const auto data = camel::dataDirectory();
     const bool full = manual || !update::verified(data, CAMEL_VERSION_STRING);
     std::optional<update::InstallCheck> check;
-    std::string failure;
+    hstring failure;
     try {
         check = update::checkInstallation(programDirectory(), full);
         if (check && check->intact() && full) update::markVerified(data, CAMEL_VERSION_STRING);
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
         camel::log::warn("installation check: %s", e.what());
     }
     if (check && !check->intact())
@@ -323,7 +323,7 @@ winrt::fire_and_forget MainWindow::checkInstallation(bool manual) {
         if (manual) {
             self->CheckInstallButton().IsEnabled(true);
             self->InstallStatusText().Text(
-                !failure.empty()  ? ui::format(L"Install_CheckFailed", {std::wstring(ui::utf8(failure))})
+                !failure.empty()  ? ui::format(L"Install_CheckFailed", {std::wstring(failure)})
                 : !check          ? tr(L"Install_NoManifest")
                 : check->intact() ? ui::format(L"Install_Intact", {std::to_wstring(check->files)})
                                   : ui::counted(L"Install_Problems", int64_t(check->missing.size() + check->damaged.size())));
@@ -393,7 +393,7 @@ winrt::fire_and_forget MainWindow::OnRepairClick(Windows::Foundation::IInspectab
     co_await resume_background();
     std::optional<update::Release> release, newer;
     update::Prepared files;
-    std::string failure;
+    hstring failure;
     auto shownPercent = std::make_shared<int>(-1);
     try {
         release = update::releaseOf(CAMEL_VERSION_STRING);
@@ -418,7 +418,8 @@ winrt::fire_and_forget MainWindow::OnRepairClick(Windows::Foundation::IInspectab
                 token);
         }
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        camel::log::warn("repair: %s", e.what());
     }
     const bool cancelled = token.cancelled();
     queue.TryEnqueue([weak, release, newer, files, failure, cancelled] {
@@ -437,12 +438,11 @@ winrt::fire_and_forget MainWindow::OnRepairClick(Windows::Foundation::IInspectab
             self->UpdateBar().Message(tr(L"Repair_UseUpdate"));
             return;
         }
-        if (!failure.empty()) camel::log::warn("repair: %s", failure.c_str());
         self->showRepairOffer();
         if (cancelled) return;
         self->RepairBar().Severity(InfoBarSeverity::Error);
         self->RepairBar().Title(tr(failure.empty() ? L"Repair_GoneTitle" : L"Repair_DownloadFailedTitle"));
-        self->RepairBar().Message(failure.empty() ? tr(L"Repair_GoneText") : hstring(ui::utf8(failure)));
+        self->RepairBar().Message(failure.empty() ? tr(L"Repair_GoneText") : failure);
         self->RepairButton().Content(box_value(tr(L"Update_Retry")));
     });
 }

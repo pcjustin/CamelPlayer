@@ -1043,7 +1043,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     const Symbol symbol = s.state == PlaybackState::Playing || s.bufferingSeconds ? Symbol::Pause : Symbol::Play;
     if (PlayPauseIcon().Symbol() != symbol) PlayPauseIcon().Symbol(symbol);
     const hstring action = tr(symbol == Symbol::Pause ? L"Tip_Pause" : L"Tip_Play");
-    const hstring playTip = s.error     ? ui::errorTitle(*s.error)
+    const hstring playTip = s.error     ? ui::errorTitle(*s.error, s.errorDetail, snapshot.settings.backend)
                             : buffering ? ui::format(L"State_Buffering", {std::to_wstring(*s.bufferingSeconds)})
                             : waiting   ? tr(L"State_WaitingForPlayer")
                                         : action;
@@ -1312,7 +1312,8 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
                 clock == s.members.end() ? hstring{} : memberLabel(snapshot, clock->id) + L" · " + tr(L"SignalPath_GroupClock"));
             for (const auto& member : s.members)
                 if (!member.clock)
-                    add(tr(L"SignalPath_Device"), member.lost ? ui::errorTitle(*member.lost) : tr(L"SignalPath_DriftCorrection"),
+                    add(tr(L"SignalPath_Device"),
+                        member.lost ? ui::errorTitle(*member.lost, member.detail, s.backend) : tr(L"SignalPath_DriftCorrection"),
                         PathState::Processed, memberLabel(snapshot, member.id));
         }
         if (s.backend == Backend::Network && !settings_.network.gapless)
@@ -1482,9 +1483,7 @@ void MainWindow::showReceiverAsking() {
 // A network player's reason, or a known one of a device, is said whole in its title; the engine's English detail stays
 // in the log.
 void MainWindow::showError(ErrorCode code, const std::string& detail, Backend backend) {
-    const hstring reason = backend == Backend::HQPlayer ? ui::hqplayerErrorTitle(code)
-                           : isNetworkPlayer(backend)   ? ui::playerErrorTitle(code, detail)
-                                                        : ui::deviceErrorTitle(code, detail);
+    const hstring reason = ui::backendErrorTitle(code, detail, backend);
     ErrorBar().Severity(InfoBarSeverity::Warning);
     ErrorBar().IsClosable(true);
     ErrorBar().Title(reason.empty() ? ui::errorTitle(code) : reason);
@@ -1501,7 +1500,7 @@ void MainWindow::showStatusNotices(const PlaybackSnapshot& s) {
     std::vector<Notice> notices;
     if (s.error == ErrorCode::DeviceNotFound) notices.push_back({InfoBarSeverity::Error, tr(L"Status_NotConnected"), hstring{}});
     for (const auto& adjustment : s.outputAdjustments)
-        notices.push_back({InfoBarSeverity::Warning, tr(L"Status_Adjusted"), ui::utf8(adjustment)});
+        notices.push_back({InfoBarSeverity::Warning, tr(L"Status_Adjusted"), ui::adjustmentText(adjustment)});
     std::wstring key;
     for (const auto& notice : notices) key += std::wstring(notice.title) + L"\n" + std::wstring(notice.message) + L"\n";
     if (key == shownNotices_) return;

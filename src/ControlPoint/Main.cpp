@@ -35,6 +35,7 @@
 #include "Common/util/FolderWalk.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
+#include "Common/util/ReasonedError.h"
 #include "Common/platform/win/StartWithWindows.h"
 #include "Common/platform/win/WideText.h"
 #include "Common/Version.h"
@@ -140,7 +141,7 @@ std::string applyPendingMove(const std::filesystem::path& data) {
         if (camel::chooseDataFolder(to))
             return "data folder: using the data in " + camel::toUtf8(to.wstring()) + ", " + camel::toUtf8(data.wstring()) +
                    " left as it was";
-        const auto text = ui::format(L"Move_Failed", {to.wstring(), L"the choice cannot be written to the registry"});
+        const auto text = ui::format(L"Move_Failed", {to.wstring(), std::wstring(ui::tr(L"Reason_choice"))});
         tell(std::wstring(text), TD_WARNING_ICON);
         return "data folder: not using " + camel::toUtf8(to.wstring()) + ": the choice cannot be written to the registry";
     }
@@ -152,18 +153,24 @@ std::string applyPendingMove(const std::filesystem::path& data) {
         progress->SetLine(2, to.c_str(), TRUE, nullptr);
         progress->StartProgressDialog(nullptr, nullptr, PROGDLG_NOCANCEL | PROGDLG_AUTOTIME, nullptr);
     }
-    auto failure = camel::copyData(data, to, [&](uint64_t done, uint64_t total) {
-        if (progress) progress->SetProgress64(done, total);
-    });
+    std::string reason;
+    auto failure = camel::copyData(
+        data, to,
+        [&](uint64_t done, uint64_t total) {
+            if (progress) progress->SetProgress64(done, total);
+        },
+        &reason);
     if (!failure && !camel::chooseDataFolder(to)) {
         camel::removeEntries(to);
+        reason = "choice";
         failure = "the choice cannot be written to the registry";
     }
     if (progress) progress->StopProgressDialog();
     progress = nullptr;
     if (SUCCEEDED(com)) CoUninitialize();
     if (failure) {
-        const auto text = ui::format(L"Move_Failed", {to.wstring(), camel::toWide(*failure)});
+        const auto text =
+            ui::format(L"Move_Failed", {to.wstring(), std::wstring(ui::tr(camel::toWide(camel::failureKey(reason)).c_str()))});
         tell(std::wstring(text), TD_WARNING_ICON);
         return "data folder: not moved to " + camel::toUtf8(to.wstring()) + ": " + *failure;
     }
