@@ -78,7 +78,8 @@ final class PlayerTests: XCTestCase {
         snapshot.playback.errorDetail = "code 1"
         snapshot.playback.revision = 1
         alerts.take(snapshot, words)
-        XCTAssertEqual(alerts.error, .init(title: words("Error_DeviceInUse"), message: "code 1"))
+        XCTAssertEqual(alerts.error, .init(title: words("Error_DeviceInUse")))
+        XCTAssertEqual(Alerts.Bar(words, .DriverError, "code 1", .CoreAudio), .init(title: words("Error_DriverError"), message: "code 1"))
         alerts.error = nil
         alerts.take(snapshot, words)
         XCTAssertNil(alerts.error)
@@ -147,7 +148,7 @@ final class PlayerTests: XCTestCase {
                 XCTAssertEqual(alerts.skipped, .init(title: words("Playback_Skipped", "One"),
                                                      message: words("Error_FormatRefused", "FLAC · 24-bit / 48 kHz · 6 ch")))
             }
-            XCTAssertFalse(words("Error_FormatNotSupported").contains(language == "en" ? "skipped" : "跳過"))
+            XCTAssertFalse(words("Error_FormatNotSupported").contains(language == "en" ? "skipped" : "略過"))
 
             // A window that opens on it is told too, and one track's skip does not hide another's error.
             let later = Alerts()

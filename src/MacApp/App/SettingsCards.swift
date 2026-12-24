@@ -345,7 +345,7 @@ struct DspSettings: View {
                 // Custom starts from the preset it replaces.
                 if preset == .Custom { (s.crossfeed.cutoffHz, s.crossfeed.feedDb) = (crossfeed.first, crossfeed.second) }
                 s.crossfeed.preset = preset
-            }, choices: [(camel.CrossfeedPreset.Default, "Default"), (.ChuMoy, "Chu Moy"), (.JanMeier, "Jan Meier"),
+            }, choices: [(camel.CrossfeedPreset.Default, words("Settings_CrossfeedDefault.Content")), (.ChuMoy, "Chu Moy"), (.JanMeier, "Jan Meier"),
                          (.Custom, words("Settings_CrossfeedCustom.Content"))])
             NumberField(name: words("Settings_CrossfeedCutoff.Header"),
                         value: model.setting({ _ in Double(crossfeed.first) }) { $0.crossfeed.cutoffHz = UInt32($1) },
@@ -444,7 +444,7 @@ struct StatusSettings: View {
     var body: some View {
         let words = model.words, playback = model.shown.playback
         if playback.error.value == .DeviceNotFound {
-            InfoBar(title: words("Status_NotConnected"), message: String(playback.errorDetail), closeName: "", kind: .failed, closable: false) {}
+            InfoBar(title: words("Status_NotConnected"), message: "", closeName: "", kind: .failed, closable: false) {}
         }
         ForEach(Array(playback.outputAdjustments.enumerated()), id: \.offset) { _, adjustment in
             InfoBar(title: words("Status_Adjusted"), message: String(adjustment), closeName: "", closable: false) {}
@@ -601,7 +601,7 @@ struct ResetSettings: View {
                     }
                 }
                 .buttonStyle(FilledButtonStyle())
-                .accessibilityLabel("\(words(reset.button)), \(words("Reset_\(reset.key)Title.Text"))")
+                .accessibilityLabel(reset == .all ? words(reset.button) : "\(words(reset.button)), \(words("Reset_\(reset.key)Title.Text"))")
             }
         }
     }

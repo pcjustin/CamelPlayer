@@ -160,10 +160,10 @@ final class Alerts {
 }
 
 extension Alerts.Bar {
-    /// A player's reason, or a known one of a device, is said whole in the title.
+    /// The title says what is wrong; only a driver's own message and an unknown error add their detail.
     init(_ words: Words, _ code: camel.audio.ErrorCode, _ detail: String, _ backend: camel.Backend) {
         let reason = words.reason(code, detail, backend)
-        self.init(title: reason ?? words.error(code), message: reason == nil ? detail : "")
+        self.init(title: reason ?? words.error(code), message: reason == nil && (code == .Other || code == .DriverError) ? detail : "")
     }
 }
 

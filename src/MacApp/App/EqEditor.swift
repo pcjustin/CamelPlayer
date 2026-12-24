@@ -71,7 +71,7 @@ struct EqScale {
     /// What takes in the highest of the bands' gains.
     static func range(for bands: [camel.EqBand]) -> Double {
         let largest = bands.filter { $0.enabled && $0.kind.hasGain }.map { abs($0.gainDb) }.max() ?? 0
-        return min(max(((largest + 3) / 3).rounded(.up) * 3, 12), 30)
+        return min(max(((largest + 3) / 3).rounded(.up) * 3, 12), 60)
     }
 
     func x(_ hz: Double) -> Double { size.width * log(min(max(hz, Self.low), Self.high) / Self.low) / log(Self.high / Self.low) }
@@ -143,7 +143,7 @@ private struct EqCurve: View {
     private func turn(_ index: Int, _ notches: Int) {
         model.changeBands(soon: true) { bands in
             guard bands.indices.contains(index) else { return }
-            bands[index].q = min(max((bands[index].q * pow(1.1, Double(notches)) * 100).rounded() / 100, 0.1), 20)
+            bands[index].q = min(max((bands[index].q * pow(1.1, Double(notches)) * 100).rounded() / 100, 0.01), 100)
         }
     }
 
@@ -196,9 +196,9 @@ private struct BandRow: View {
                 ForEach([(camel.EqChannels.All, "All"), (.Left, "Left"), (.Right, "Right")], id: \.0) { Text(words("Eq_Channels_" + $0.1)).tag($0.0) }
             }
             .frame(width: 96, alignment: .leading).textTint()
-            field(named("Eq_Column_Frequency"), \.frequencyHz, 10...40000, 96)
-            field(named("Eq_Column_Gain"), \.gainDb, -30...30, 80).disabled(!band.kind.hasGain)
-            field(named("Eq_Column_Q"), \.q, 0.1...20, 72).disabled(band.kind.hasSlope && band.slope != 12)
+            field(named("Eq_Column_Frequency"), \.frequencyHz, 1...1_000_000, 96)
+            field(named("Eq_Column_Gain"), \.gainDb, -60...60, 80).disabled(!band.kind.hasGain)
+            field(named("Eq_Column_Q"), \.q, 0.01...100, 72).disabled(band.kind.hasSlope && band.slope != 12)
             Picker(named("Eq_Column_Slope"), selection: value(\.slope)) {
                 ForEach([6, 12, 18, 24, 36, 48] as [UInt32], id: \.self) { Text(verbatim: "\($0) dB").tag($0) }
             }
@@ -271,7 +271,7 @@ extension AppModel {
         panel.nameFieldStringValue = (name.isEmpty ? "CamelPlayer EQ" : name.replacing("/", with: "-")) + ".txt"
         guard panel.runModal() == .OK, let file = panel.url else { return }
         do { try Data(String(Bridge.eqText(settings.eq, rate)).utf8).write(to: file) } catch {
-            NSAlert(error: error).runModal()
+            show(Notice(kind: .failed, title: words("Eq_ExportFailed"), message: file.path(percentEncoded: false)))
         }
     }
 }
