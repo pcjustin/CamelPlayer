@@ -187,7 +187,7 @@ private struct TitleBar: View {
                         .padding(.horizontal, 8).accessibilityHidden(true)
                     Text(verbatim: model.title).font(TextStyle.caption.font).lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: (width + MainWindowSize.SearchBox.width) / 2 + 8) // clear of the search field
             }
             .padding(.leading, 80) // the window's own buttons
             HStack(spacing: 0) {

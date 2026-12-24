@@ -1708,7 +1708,8 @@ private:
                     const auto queueChoices = std::pair{settings_.shuffle, settings_.repeat};
                     const auto outputs = settings_.outputs;
                     auto airplayLevels = std::move(settings_.airplayLevels);
-                    settings_ = nativeSettings(*c.settings);
+                    // Defaults worked out by a Control point may be another system's.
+                    settings_ = c.reset ? resetPlayback(settings_) : nativeSettings(*c.settings);
                     settings_.airplayLevels = std::move(airplayLevels);
                     // Shuffle and repeat are the queues', which only queue commands change.
                     std::tie(settings_.shuffle, settings_.repeat) = queueChoices;

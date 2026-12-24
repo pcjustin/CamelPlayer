@@ -737,7 +737,13 @@ private struct AlbumPage: View {
     }
 
     private func read() async {
-        guard let link = model.link, let detail = try? await link.read({ [album] in $0.album(album, $1) }) else { return }
+        guard let link = model.link else { return }
+        let detail: Server.LibraryAlbumDetail
+        do {
+            detail = try await link.read { [album] in $0.album(album, $1) }
+        } catch ServerFault.other("unknown or unavailable album", _) {
+            return model.forget(albums: [album])
+        } catch { return }
         guard detail.revision != shown?.revision else { return }
         let words = model.words, about = detail.album
         let merged = (try? await link.read { [album] bridge, _ in bridge.albumFixes(album) })?.merged ?? 0
