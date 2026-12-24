@@ -87,13 +87,13 @@ final class Computers {
         }
     }
 
-    /// Neither this Mac's own nor the one it controls is offered.
     func find() async {
         if finding { return }
         finding = true
         defer { finding = false }
         guard let found = try? await ServerLink.answer({ _ in Bridge.findComputers() }) else { return }
-        let controlled = model.opening == .open && !model.elsewhere ? std.string() : model.settings.controlled.id
+        let offered = model.opening == .open && !model.elsewhere || link == .Refused
+        let controlled = offered ? std.string() : model.settings.controlled.id
         others = found.filter { $0.announced.id != controlled }
     }
 }
@@ -200,7 +200,8 @@ extension AppModel {
     func stopControl() async {
         let cut = ((try? await link?.read { bridge, _ in bridge.pairedDevices() }) ?? []).filter(\.connected).map(words.device)
         let text = cut.isEmpty ? words("Control_StopNone") : words("Control_StopCut", cut.joined(separator: "\n"))
-        if await Dialog.ask(words("Control_StopTitle"), text, primary: words("Control_StopButton"), cancel: words("Reset_Cancel"), safe: true) {
+        let title = elsewhere ? words("Control_StopTitleOn", String(settings.controlled.name)) : words("Control_StopTitle")
+        if await Dialog.ask(title, text, primary: words("Control_StopButton"), cancel: words("Reset_Cancel"), safe: true) {
             change { $0.allowControl = false }
         }
     }
@@ -452,7 +453,7 @@ private struct PairSheet: View {
                 ScrollView {
                     VStack(spacing: 2) {
                         ForEach(found.map { (id: String($0.announced.id), text: "\($0.announced.name) · \($0.address):\($0.announced.port)") }, id: \.id) { server in
-                            Button { selected = server.id } label: {
+                            Button { (selected, address) = (server.id, "") } label: {
                                 Text(server.text).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 36)
                             }
                             .buttonStyle(SubtleButtonStyle(selected: server.id == selected))
@@ -465,6 +466,7 @@ private struct PairSheet: View {
             if looking || found.isEmpty { Note(words(looking ? "Pair_Looking" : "Pair_NoneFound")) }
             Button(words("Pair_LookAgain")) { Task { await look() } }.buttonStyle(FilledButtonStyle()).disabled(looking)
             field("Pair_Address", $address, placeholder: words("Pair_AddressPlaceholder"))
+                .onChange(of: address) { if !address.trimmed.isEmpty { selected = nil } }
             field("Pair_Name", $name)
             if asksCode {
                 field("Pair_Code", $code).focused($codeFocused).onAppear { codeFocused = true }
@@ -506,7 +508,7 @@ private struct PairSheet: View {
     private func show(_ servers: [Server.FoundServer]) {
         found = servers
         let ids = servers.map { String($0.announced.id) }
-        if selected.map(ids.contains) != true { selected = ids.contains(preferred) ? preferred : ids.first }
+        if address.trimmed.isEmpty, selected.map(ids.contains) != true { selected = ids.contains(preferred) ? preferred : ids.first }
     }
 
     private func look() async {

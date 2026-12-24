@@ -684,6 +684,69 @@ TEST_F(RemoteServerTest, AControlPointKeepsItsOwnInterfaceSettings) {
     EXPECT_EQ(controlPoint->snapshot().settings.theme, camel::Theme::Light);
 }
 
+TEST_F(RemoteServerTest, AResetFromAControlPointGoesBackToTheServersOwnDefaults) {
+    auto settings = remote->snapshot().settings;
+    settings.autoplay = false;
+    settings.language = "zh-TW";
+    Command change;
+    change.kind = CommandKind::ApplySettings;
+    change.settings = settings;
+    remote->submit(change);
+    remote->waitIdle();
+    ASSERT_FALSE(local->snapshot().settings.autoplay);
+
+    Command reset;
+    reset.kind = CommandKind::ApplySettings;
+    reset.settings = settingsDto(camel::Settings{});
+    reset.settings->backend = camel::Backend::Asio;
+    reset.reset = true;
+    remote->submit(reset);
+    remote->waitIdle();
+    const auto now = local->snapshot().settings;
+    EXPECT_EQ(now.backend, camel::newSettings().backend);
+    EXPECT_TRUE(now.autoplay);
+    EXPECT_EQ(now.language, "zh-TW");
+}
+
+TEST_F(RemoteServerTest, AControlPointSavesTheQueueOfTheZoneItFollows) {
+    auto settings = nativeSettings(local->snapshot().settings);
+    settings.outputs = {
+        {.backend = camel::Backend::Network, .id = "one", .name = "One", .enabled = true, .network = {.udn = "one"}},
+        {.backend = camel::Backend::Network, .id = "two", .name = "Two", .enabled = true, .network = {.udn = "two"}}};
+    settings.backend = camel::Backend::Network;
+    settings.network.udn = "one";
+    Command apply;
+    apply.kind = CommandKind::ApplySettings;
+    apply.settings = settingsDto(camel::fromJson(camel::toJson(settings)));
+    local->submit(apply);
+    const auto two = zoneId(camel::Backend::Network, "two");
+    Command add;
+    add.kind = CommandKind::QueueAdd;
+    add.zone = two;
+    add.sources = {TrackSource(camel::utf8Of(dir / "music" / "Amy-First.flac"))};
+    local->submit(add);
+    local->waitIdle();
+    ASSERT_NE(local->snapshot().selectedZone, two);
+
+    const auto own = dir / "control" / "settings.json";
+    std::filesystem::create_directories(own.parent_path());
+    camel::Settings mine;
+    mine.role = camel::Role::Control;
+    mine.followedZone = two;
+    camel::saveSettings(mine, own);
+    RemoteServer::Options options;
+    options.host = "127.0.0.1";
+    options.port = api->port();
+    options.cache = dir / "cache";
+    options.token = token;
+    options.ownSettings = own;
+    const auto controlPoint = std::make_unique<RemoteServer>(options);
+    ASSERT_EQ(controlPoint->snapshot().selectedZone, two);
+    ASSERT_EQ(controlPoint->snapshot().queue.entries.size(), 1u);
+    const auto saved = controlPoint->saveQueueAsPlaylist("Shown");
+    EXPECT_EQ(local->playlistItems(saved.playlist, 0, 10).items.size(), 1u);
+}
+
 // A Control point chooses music folders among the Server's, and sends the Server the files it chooses, which it reads
 // back to show them; nothing else of the Server's computer is sent (docs/Plan.md §17.8).
 TEST_F(RemoteServerTest, FoldersAndFilesGoThroughTheServer) {

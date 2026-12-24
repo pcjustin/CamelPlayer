@@ -28,6 +28,7 @@
 #include "Engine/SamplePacker.h"
 #include "Engine/SlowSource.h"
 #include "OutputBridge/CaptureOutput.h"
+#include "OutputBridge/IOutput.h"
 #include "Server/Api/ApiJson.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryStore.h"
@@ -930,7 +931,7 @@ namespace {
 SavedOutput enabled(Backend backend, const std::string& id, const std::string& name) {
     SavedOutput output;
     output.backend = backend;
-    output.id = output.wasapi.deviceId = output.asio.driverClsid = output.ks.deviceId = id;
+    output.id = output.wasapi.deviceId = output.asio.driverClsid = output.ks.deviceId = output.coreaudio.deviceId = id;
     output.name = name;
     output.enabled = true;
     output.zone.autoplay = false;
@@ -1095,6 +1096,90 @@ TEST_F(ZonesTest, AnotherDefaultPlaysAtItsOwnLevelAtOnce) {
     server->defaultOutputChanged();
     EXPECT_TRUE(waitFor([](const Snapshot& s) { return s.settings.volume.db == -40; }, 900ms));
     EXPECT_EQ(server->snapshot().settings.followedDefault, "w-dave");
+}
+
+TEST_F(ZonesTest, TheDefaultDevicesZonePlaysAtItsLevelAfterARestart) {
+    localDevices = daveAndCirrus();
+    start(
+        0,
+        [](Settings& s) {
+            SavedOutput cirrus = enabled(Backend::Wasapi, "w-cirrus", "Cirrus"),
+                        dave = enabled(Backend::Wasapi, "w-dave", "DAVE");
+            cirrus.volumeMode = dave.volumeMode = VolumeMode::Software;
+            cirrus.volumeDb = -80;
+            cirrus.volumeMuted = true;
+            dave.volumeDb = -40;
+            outputsOf(s, {enabled(Backend::Wasapi, "", "Default"), cirrus, dave}, Backend::Wasapi, "w-dave");
+        },
+        true);
+    send(refresh());
+    restart();
+    send(refresh());
+    const auto followed = zoneId(Backend::Wasapi, "");
+    send(playIn(followed, track(1, 6.0)));
+    ASSERT_TRUE(waitFor([&](const Snapshot& s) { return playing(in(s, followed)) && in(s, followed).playback.plan; }));
+    EXPECT_TRUE(in(server->snapshot(), followed).playback.plan->muted);
+}
+
+TEST_F(ZonesTest, TheDefaultDevicesZoneTakesTheNewDefaultsLevel) {
+    localDevices = daveAndCirrus();
+    start(0, [](Settings& s) {
+        SavedOutput cirrus = enabled(Backend::Wasapi, "w-cirrus", "Cirrus"), dave = enabled(Backend::Wasapi, "w-dave", "DAVE");
+        SavedOutput other = enabled(Backend::Ks, "k-dave", "DAVE KS");
+        cirrus.volumeMode = dave.volumeMode = VolumeMode::Software;
+        cirrus.volumeDb = -10;
+        dave.volumeDb = -40;
+        outputsOf(s, {enabled(Backend::Wasapi, "", "Default"), cirrus, dave, other}, Backend::Ks, "k-dave");
+    });
+    send(refresh());
+    {
+        std::scoped_lock lock(mutex);
+        localDevices->defaultWasapi = "w-dave";
+    }
+    send(refresh());
+    const auto followed = zoneId(Backend::Wasapi, "");
+    send(playIn(followed, track(1, 6.0)));
+    ASSERT_TRUE(waitFor([&](const Snapshot& s) { return playing(in(s, followed)) && in(s, followed).playback.plan; }));
+    EXPECT_EQ(in(server->snapshot(), followed).playback.plan->volumeDb, -40);
+}
+
+TEST_F(ZonesTest, TheCoreAudioDefaultsZoneTakesItsDevicesLevel) {
+    localDevices = daveAndCirrus();
+    localDevices->coreaudio = {{"c-speakers", "MacBook Air Speakers"}, {"c-lg", "LG UltraFine"}};
+    localDevices->defaultCoreAudio = "c-lg";
+    start(0, [](Settings& s) {
+        SavedOutput lg = enabled(Backend::CoreAudio, "c-lg", "LG UltraFine");
+        lg.volumeMode = VolumeMode::Software;
+        lg.volumeDb = -30;
+        outputsOf(s, {enabled(Backend::CoreAudio, "", "Default"), lg, enabled(Backend::Wasapi, "w-dave", "DAVE")},
+                  Backend::Wasapi, "w-dave");
+    });
+    send(refresh());
+    const auto followed = zoneId(Backend::CoreAudio, "");
+    send(playIn(followed, track(1, 6.0)));
+    ASSERT_TRUE(waitFor([&](const Snapshot& s) { return playing(in(s, followed)) && in(s, followed).playback.plan; }));
+    EXPECT_EQ(in(server->snapshot(), followed).playback.plan->volumeDb, -30);
+}
+
+TEST_F(ZonesTest, TheDefaultDevicesZoneHasItsLevelBeforeDevicesAreListed) {
+#if defined(__APPLE__)
+    constexpr auto backend = Backend::CoreAudio;
+    const auto device = camel::audio::defaultCoreAudioDevice();
+#else
+    constexpr auto backend = Backend::Wasapi;
+    const auto device = camel::audio::defaultWasapiDevice();
+#endif
+    if (device.empty()) GTEST_SKIP() << "this computer has no default device";
+    start(0, [&](Settings& s) {
+        SavedOutput behind = enabled(backend, device, "Default's own");
+        behind.volumeMode = VolumeMode::Software;
+        behind.volumeMuted = true;
+        outputsOf(s, {enabled(backend, "", "Default"), behind, enabled(Backend::Ks, "k-dave", "DAVE KS")}, Backend::Ks, "k-dave");
+    });
+    const auto followed = zoneId(backend, "");
+    send(playIn(followed, track(1, 6.0)));
+    ASSERT_TRUE(waitFor([&](const Snapshot& s) { return playing(in(s, followed)) && in(s, followed).playback.plan; }));
+    EXPECT_TRUE(in(server->snapshot(), followed).playback.plan->muted);
 }
 
 TEST_F(ZonesTest, OtherZonesPlayOnWhileTheOutputInUseChanges) {
@@ -1567,9 +1652,7 @@ TEST_F(ZonesTest, AMemberThatJoinsATrackPlaysTheNextOneGaplessly) {
     ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
     const auto first = of(server->snapshot(), 1).queueEntryId;
     send(groupOf(1, {2}));
-    ASSERT_TRUE(waitFor([&](const Snapshot& now) {
-        return of(now, 1).queueEntryId != first && playing(of(now, 1), 1.0);
-    }));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return of(now, 1).queueEntryId != first && playing(of(now, 1), 1.0); }));
     EXPECT_EQ(opened(2), 1);
     EXPECT_EQ(closed(2), 0);
 }
@@ -1587,7 +1670,7 @@ TEST_F(ZonesTest, AMemberThatHasToBufferJoinsTheClockWhereItIsByThen) {
     bool heard = false;
     for (int i = 0; i < 30 && !heard; ++i) {
         std::this_thread::sleep_for(500ms);
-        heard = std::ranges::count_if(captured(2), [](int32_t sample) { return sample != 0; }) > 384000 * 2;
+        heard = std::ranges::count_if(captured(2), [](int32_t sample) { return sample != 0; }) > 768000;
     }
     EXPECT_TRUE(heard);
     EXPECT_EQ(of(server->snapshot(), 1).playback.state, PlaybackState::Playing);

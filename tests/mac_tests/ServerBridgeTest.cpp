@@ -139,6 +139,7 @@ TEST_F(ServerBridgeTest, AnAlbumItsPlaceAndItsInitial) {
     ASSERT_TRUE(album.value) << album.fault.detail;
     EXPECT_EQ(album.value->tracks.size(), 1u);
     EXPECT_EQ(bridge_->album(id + 1, {}).fault.kind, FaultKind::Other);
+    EXPECT_EQ(std::string(bridge_->album(id + 1, {}).fault.detail), "unknown or unavailable album"); // the album page closes by it
     EXPECT_EQ(bridge_->albumPosition(AlbumSort::Title, false, {}, id, {}).value, 0);
     EXPECT_EQ(bridge_->albumPosition(AlbumSort::Title, false, {}, id + 1, {}).value, -1);
     EXPECT_EQ(bridge_->trackPosition(TrackSort::Title, false, {}, track.track.file, {}).value, 0);

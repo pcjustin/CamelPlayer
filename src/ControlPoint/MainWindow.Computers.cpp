@@ -157,7 +157,8 @@ void showFound(const PairForm& form, std::vector<FoundServer> found) {
         form.servers.Items().Append(
             box_value(toWide(s.announced.name + " · " + s.address + ":" + std::to_string(s.announced.port))));
     const auto at = std::ranges::find(*form.found, chosen, [](const FoundServer& s) { return s.announced.id; });
-    if (!form.found->empty()) form.servers.SelectedIndex(at == form.found->end() ? 0 : int32_t(at - form.found->begin()));
+    if (!form.found->empty() && trimmed(form.address.Text()).empty())
+        form.servers.SelectedIndex(at == form.found->end() ? 0 : int32_t(at - form.found->begin()));
 }
 
 winrt::fire_and_forget lookForServers(PairForm form) {
@@ -654,7 +655,9 @@ winrt::fire_and_forget MainWindow::stopControl() {
     }
     co_await foreground;
     const auto text = cut.empty() ? tr(L"Control_StopNone") : ui::format(L"Control_StopCut", {lines(cut)});
-    auto dialog = question(ContentLayout().XamlRoot(), tr(L"Control_StopTitle"), text, tr(L"Control_StopButton"));
+    const auto title =
+        remote ? ui::format(L"Control_StopTitleOn", {toWide(settings_.controlled.name)}) : tr(L"Control_StopTitle");
+    auto dialog = question(ContentLayout().XamlRoot(), title, text, tr(L"Control_StopButton"));
     dialog.DefaultButton(ContentDialogButton::Close);
     if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) {
         populateComputers();
@@ -953,6 +956,18 @@ winrt::fire_and_forget MainWindow::chooseServerToControl(std::string preferred) 
                   access_,
                   preferred};
     again.Click([form](auto&&, auto&&) { lookForServers(form); });
+    address.TextChanged([list = make_weak(servers), found = form.found](auto&& typed, auto&&) {
+        const auto servers = list.get();
+        if (!servers) return;
+        if (!trimmed(typed.template as<TextBox>().Text()).empty())
+            servers.SelectedIndex(-1);
+        else if (servers.SelectedIndex() < 0 && !found->empty())
+            servers.SelectedIndex(0);
+    });
+    servers.SelectionChanged([typed = make_weak(address)](auto&& list, auto&&) {
+        const auto address = typed.get();
+        if (address && list.template as<ListView>().SelectedIndex() >= 0 && !trimmed(address.Text()).empty()) address.Text(L"");
+    });
     // One chosen in the zone picker is tried at once: a code is asked for only when it needs one.
     if (std::ranges::find(otherComputers_, preferred, [](const FoundServer& s) { return s.announced.id; }) !=
         otherComputers_.end()) {

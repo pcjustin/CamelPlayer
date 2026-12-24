@@ -295,6 +295,7 @@ public:
           }),
           airplayPairings_(std::make_shared<AirPlayPairings>(
               settingsFile_.empty() ? std::filesystem::path() : settingsFile_.parent_path() / L"airplay-pairings.dat")) {
+        askDefaultDevices();
         syncZones();
         for (auto& zone : zones_) refreshZoneState(*zone);
         collectZones();
@@ -1707,7 +1708,7 @@ private:
                     const auto queueChoices = std::pair{settings_.shuffle, settings_.repeat};
                     const auto outputs = settings_.outputs;
                     auto airplayLevels = std::move(settings_.airplayLevels);
-                    settings_ = nativeSettings(*c.settings);
+                    settings_ = c.reset ? resetPlayback(settings_) : nativeSettings(*c.settings);
                     settings_.airplayLevels = std::move(airplayLevels);
                     // Shuffle and repeat are the queues', which only queue commands change.
                     std::tie(settings_.shuffle, settings_.repeat) = queueChoices;
@@ -2728,6 +2729,14 @@ private:
         });
     }
 
+    void askDefaultDevices() {
+        for (const auto& output : settings_.outputs) {
+            if (!output.enabled || !output.id.empty()) continue;
+            if (output.backend == Backend::Wasapi) state_.devices.defaultWasapi = audio::defaultWasapiDevice();
+            if (output.backend == Backend::CoreAudio) state_.devices.defaultCoreAudio = audio::defaultCoreAudioDevice();
+        }
+    }
+
     void refreshDevices() {
         DeviceCatalog catalog;
         const LocalDevices local =
@@ -2744,6 +2753,8 @@ private:
         findAirPlayReceivers(catalog);
         findHQPlayers(catalog);
         catalog.revision = state_.devices.revision + 1;
+        const bool sameDefaults =
+            catalog.defaultWasapi == state_.devices.defaultWasapi && catalog.defaultCoreAudio == state_.devices.defaultCoreAudio;
         state_.devices = std::move(catalog);
         const auto outputs = settings_.outputs;
         const auto followed = settings_.followedDefault;
@@ -2752,7 +2763,7 @@ private:
         // Speakers paired while one of them played: the pair is in use now and plays on once it can.
         if (!receiver.empty() && settings_.airplay.deviceId != receiver && selected_)
             selected_->pairedAt = std::chrono::steady_clock::now();
-        if (settings_.outputs == outputs && settings_.followedDefault == followed) return;
+        if (sameDefaults && settings_.outputs == outputs && settings_.followedDefault == followed) return;
         syncZones();
         persist();
     }

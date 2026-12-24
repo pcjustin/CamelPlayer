@@ -292,10 +292,10 @@ struct RemoteServer::Impl {
         for (auto& byte : nonce) byte = uint8_t(generator());
         const auto key = websocket::base64(nonce);
         std::string rest;
-        const bool sent = sendAll(s, "GET /api HTTP/1.1\r\nHost: " + to + ":" + std::to_string(at) +
-                                         "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key +
-                                         "\r\nSec-WebSocket-Version: 13\r\n" + kKnowsBackends + ": coreaudio\r\n" +
-                                         authorization() + "\r\n");
+        const bool sent =
+            sendAll(s, "GET /api HTTP/1.1\r\nHost: " + to + ":" + std::to_string(at) +
+                           "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key +
+                           "\r\nSec-WebSocket-Version: 13\r\n" + kKnowsBackends + ": coreaudio\r\n" + authorization() + "\r\n");
         const auto head = sent ? readHead(s, rest, kMaxHead, options.timeout) : std::nullopt;
         if (!head) throw std::runtime_error("Server API: the Server did not answer the connection");
         const auto answer = websocket::parseHead(*head);
@@ -1055,7 +1055,7 @@ PlaylistChange RemoteServer::addToPlaylist(int64_t playlist, std::optional<int64
 }
 
 PlaylistChange RemoteServer::saveQueueAsPlaylist(std::string name, const std::string& zone) {
-    return as<PlaylistChange>(impl_->call("saveQueueAsPlaylist", args(name, zone), {}));
+    return as<PlaylistChange>(impl_->call("saveQueueAsPlaylist", args(name, zone.empty() ? snapshot().selectedZone : zone), {}));
 }
 
 PlaylistChange RemoteServer::editPlaylist(const PlaylistEdit& edit) {

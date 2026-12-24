@@ -268,6 +268,7 @@ void LibraryView::attach(std::shared_ptr<IServer> server, std::function<void(Com
     refreshTimer_.Interval(3s); // scans change the library continuously; refresh at a pace that keeps scrolling smooth
     refreshTimer_.Tick([this](auto&&, auto&&) {
         if (collection_) collection_->refresh();
+        if (current_.mode == Mode::AlbumDetail) checkAlbum();
         if (current_.mode == Mode::Health && !healthChecking_ && server_ && healthRevision_) {
             healthChecking_ = true;
             background([this, server = server_, revision = healthRevision_, generation = generation_] {
@@ -524,10 +525,11 @@ void LibraryView::showNowPlaying(const ui::NowPlaying& was) {
 }
 
 void LibraryView::setActive(bool active) {
-    if (!refreshTimer_ || !collection_) return;
+    const bool album = current_.mode == Mode::AlbumDetail && Visibility() == Visibility::Visible;
+    if (!refreshTimer_ || (!collection_ && !album)) return;
     if (active) {
         refreshTimer_.Start();
-        collection_->refresh();
+        if (collection_) collection_->refresh();
     } else {
         refreshTimer_.Stop();
     }
@@ -961,7 +963,44 @@ void LibraryView::startCollection() {
     });
 }
 
+void LibraryView::checkAlbum() {
+    if (albumChecking_ || !server_ || !albumRevision_) return;
+    albumChecking_ = true;
+    background([this, server = server_, album = current_.album, revision = albumRevision_] {
+        bool gone = false;
+        uint64_t seen = revision;
+        try {
+            server->smartTracks(SmartList::RecentlyAdded, 0, 1, revision);
+        } catch (const LibraryRevisionChanged&) {
+            try {
+                seen = server->albumDetail(album).revision;
+            } catch (const std::invalid_argument&) {
+                gone = true;
+            } catch (const std::exception&) {
+                seen = revision;
+            }
+        } catch (const std::exception&) {
+            seen = revision;
+        }
+        return std::function<void()>([this, album, gone, seen] {
+            albumChecking_ = false;
+            albumRevision_ = seen;
+            if (gone && refreshTimer_.IsRunning()) leaveAlbum(album);
+        });
+    });
+}
+
+void LibraryView::leaveAlbum(int64_t album) {
+    forgetAlbums({album});
+    if (canGoBack())
+        goBack();
+    else
+        show(L"albums", tr(L"Nav_Albums/Content"));
+}
+
 void LibraryView::loadAlbumDetail() {
+    albumRevision_ = 0;
+    albumChecking_ = false;
     // The album wall's thumbnail, so the cover needs no reading of the music storage.
     ui::loadArtwork(DetailCover(), server_, {ArtworkKind::Album, current_.album, {}}, detailArtwork_);
     detailTracks_.clear();
@@ -987,6 +1026,7 @@ void LibraryView::loadAlbumDetail() {
         }
         return std::function<void()>([this, detail, texts, credits, parts, mergedFrom, split] {
             const auto& a = detail->album;
+            albumRevision_ = detail->revision;
             std::wstring info;
             if (a.year) info += L" · " + std::to_wstring(a.year);
             info += L" · " + std::wstring(counted(texts.tracks, a.tracks)) + L" · " + std::wstring(duration(a.durationMs));
@@ -2447,10 +2487,8 @@ winrt::fire_and_forget LibraryView::undoSplit(int64_t album) {
     if (gone) forgetAlbums({album});
     if (!gone || current_.mode != Mode::AlbumDetail || current_.album != album)
         open(current_, false);
-    else if (canGoBack())
-        goBack();
     else
-        show(L"albums", tr(L"Nav_Albums/Content"));
+        leaveAlbum(album);
 }
 
 namespace {
