@@ -68,6 +68,15 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(PlayState(playback, .CoreAudio, words).tip, words("Error_DeviceInUse"))
     }
 
+    func testAGroupsLostMemberIsToldWithItsOwnReason() {
+        var member = Server.GroupMemberState(), zone = Server.ZoneSnapshot()
+        member.lost = .init(.DeviceInUse)
+        zone.backend = .Network
+        zone.playback.members.push_back(member)
+        let words = Words(language: "en")
+        XCTAssertEqual(Zones(Server.Snapshot(), words).detail(zone), words("Zone_MemberLost", "", words("Error_PlayerInUse")))
+    }
+
     func testEscapeCancelsAQuestionWhoseReturnDoesToo() async {
         _ = NSApplication.shared
         var taken = false

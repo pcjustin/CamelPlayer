@@ -103,6 +103,11 @@ final class PlayerTests: XCTestCase {
         XCTAssertEqual(chinese.why(ServerFault.other("HTTP 503", why: "Reason_answer")), chinese("Reason_answer"))
         XCTAssertEqual(chinese.why(ServerFault.other("HTTP 503")), chinese("Reason_other"))
         XCTAssertEqual(chinese.why(ServerFault.changed), chinese("Reason_other"))
+        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .AccessDenied, detail: "not the receiver's")), chinese("AirPlay_PairWrong"))
+        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .DriverError, detail: "the receiver did not pair")),
+                       "HomePod 未能配對：" + chinese("Reason_other"))
+        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .DeviceNotFound, detail: "timed out")),
+                       "HomePod 未能配對：" + chinese("Error_DeviceNotFound"))
 
         XCTAssertEqual(chinese.adjusted("Fixed sample rate: requested 96000 Hz, using 44100 Hz (the device refused it)"),
                        "取樣率：設定 96000 Hz，實際使用 44100 Hz")

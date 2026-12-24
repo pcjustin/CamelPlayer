@@ -100,7 +100,8 @@ struct Zones {
         }
         for member in playback.members {
             if let lost = member.lost.value {
-                let gone = words("Zone_MemberLost", self.member(member.id), words.error(lost))
+                let gone = words("Zone_MemberLost", self.member(member.id),
+                                 words.reason(lost, String(member.detail), zone.backend) ?? words.error(lost))
                 state = state.isEmpty ? gone : "\(gone) · \(state)"
             }
         }
