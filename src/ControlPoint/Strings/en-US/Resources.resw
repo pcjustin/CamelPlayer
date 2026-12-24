@@ -1284,7 +1284,7 @@ Details: {0}</value></data>
   <data name="Paired_Connected" xml:space="preserve"><value>{0} · connected now</value></data>
   <data name="Paired_Since" xml:space="preserve"><value>{0} · paired {1}</value></data>
   <data name="Paired_This" xml:space="preserve"><value>{0} (this computer)</value></data>
-  <data name="Paired_None" xml:space="preserve"><value>No other computer has paired yet. The first one to connect needs no code and becomes the owner.</value></data>
+  <data name="Paired_None" xml:space="preserve"><value>No other computer is paired. The first one ever to pair needs no code and becomes the owner; after that each one needs a pairing code, unless the owner is reset.</value></data>
   <data name="Paired_Revoke" xml:space="preserve"><value>Revoke</value></data>
   <data name="Paired_RevokeTitle" xml:space="preserve"><value>Revoke {0}?</value></data>
   <data name="Paired_RevokeText" xml:space="preserve"><value>{0} is cut off now, and has to pair again with a code.</value></data>

@@ -1284,7 +1284,7 @@
   <data name="Paired_Connected" xml:space="preserve"><value>{0} · 目前已連線</value></data>
   <data name="Paired_Since" xml:space="preserve"><value>{0} · 配對於 {1}</value></data>
   <data name="Paired_This" xml:space="preserve"><value>{0}（這台電腦）</value></data>
-  <data name="Paired_None" xml:space="preserve"><value>還沒有其他電腦配對。第一台連線的電腦不需要配對碼，就會成為擁有者。</value></data>
+  <data name="Paired_None" xml:space="preserve"><value>目前沒有已配對的電腦。最早配對的那一台不需要配對碼，就會成為擁有者；之後的每一台都需要配對碼，除非重設擁有者。</value></data>
   <data name="Paired_Revoke" xml:space="preserve"><value>撤銷</value></data>
   <data name="Paired_RevokeTitle" xml:space="preserve"><value>撤銷 {0}？</value></data>
   <data name="Paired_RevokeText" xml:space="preserve"><value>{0} 會立即中斷，之後要再用配對碼配對。</value></data>
