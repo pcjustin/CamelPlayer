@@ -777,6 +777,7 @@ std::string reasonKey(audio::ErrorCode code, const std::string& detail, Backend 
         case DeviceInUse:
             return "Error_HQPlayerInUse";
         case DeviceLost:
+        case DeviceNotFound:
             return "Error_HQPlayerLost";
         case DriverError:
             return "Error_HQPlayerOutput";

@@ -301,6 +301,7 @@ struct ComputersSettings: View {
         Labelled(name: model.words(key)) {
             HStack(spacing: 8) {
                 TextField(model.words(key), text: text, prompt: Text(placeholder)).textFieldStyle(.roundedBorder).frame(width: 320)
+                    .accessibilityLabel(model.words(key))
                     .onSubmit(take)
                 Button(model.words("Settings_RenameDevice.Content"), action: take).buttonStyle(FilledButtonStyle())
             }
@@ -496,6 +497,7 @@ private struct PairSheet: View {
     private func field(_ key: String, _ text: Binding<String>, placeholder: String = "") -> some View {
         Labelled(name: model.words(key)) {
             TextField(model.words(key), text: text, prompt: Text(placeholder)).textFieldStyle(.roundedBorder)
+                .accessibilityLabel(model.words(key))
         }
     }
 
@@ -597,6 +599,7 @@ private struct ServerFolderSheet: View {
             Labelled(name: words("ServerFolder_Path")) {
                 HStack(spacing: 8) {
                     TextField(words("ServerFolder_Path"), text: $path, prompt: Text(words("ServerFolder_PathPlaceholder"))).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(words("ServerFolder_Path"))
                         .onSubmit { open(path.trimmed) }
                     Button(words("ServerFolder_Up")) { open(folderAbove(path.trimmed)) }.buttonStyle(FilledButtonStyle())
                 }

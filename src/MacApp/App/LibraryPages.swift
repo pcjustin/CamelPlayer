@@ -321,7 +321,7 @@ private struct ListPage: View {
                 }
                 .frame(width: 136)
             }
-            .accessibilityLabel("\(words("Library_SortCombo.AutomationProperties.Name")): \(words("Library_Sort" + keys[chosen]))")
+            .accessibilityLabel("\(words("Library_SortCombo.AutomationProperties.Name")), \(words("Library_Sort" + keys[chosen]))")
             let down = albums ? order.albumsDown : order.tracksDown
             let says = words(orderWords(keys[chosen], down, albums: albums))
             Button {
@@ -1047,7 +1047,7 @@ private struct SearchPage: View {
                                 .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(look.color(.controlStrokeColorDefault)) }
                         }
                         .buttonStyle(PlainPressStyle())
-                        .overlay(ContextMenuArea { NSMenu(model.personMenu(Row(value: name, title: name), RowStore([Row(value: name)]), [0])) })
+                        .rightClickMenu { model.personMenu(Row(value: name, title: name), RowStore([Row(value: name)]), [0]) }
                     }
                 }
             }
@@ -1066,25 +1066,5 @@ private struct SearchPage: View {
         answered = true
         guard let counted = try? await link.read({ [query] in $0.searchLibrary(std.string(query), 0, 1, .init(from: nil), true, $1) }) else { return }
         totals = (Int(counted.tracks.total), Int(counted.totalAlbums), Int(counted.totalArtists))
-    }
-}
-
-/// Gives what it lies over a context menu, every other click passing through.
-private struct ContextMenuArea: NSViewRepresentable {
-    let menu: () -> NSMenu
-
-    func makeNSView(context: Context) -> Area { Area() }
-    func updateNSView(_ view: Area, context: Context) { view.make = menu }
-
-    final class Area: NSView {
-        var make: (() -> NSMenu)?
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            let event = NSApp.currentEvent
-            let asked = event?.type == .rightMouseDown || event?.type == .leftMouseDown && event?.modifierFlags.contains(.control) == true
-            return asked ? super.hitTest(point) : nil
-        }
-
-        override func menu(for _: NSEvent) -> NSMenu? { make?() }
     }
 }

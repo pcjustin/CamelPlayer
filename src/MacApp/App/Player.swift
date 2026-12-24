@@ -190,14 +190,15 @@ struct PlayState: Equatable {
     /// Said to a screen reader as it changes.
     var said = ""
 
-    init(_ playback: Server.PlaybackSnapshot, _ words: Words) {
+    init(_ playback: Server.PlaybackSnapshot, _ backend: camel.Backend, _ words: Words) {
         let playing = playback.state == .Playing, buffering = playback.bufferingSeconds.value
         error = playback.error.value != nil
         let waiting = !error && buffering == nil && playing && playback.waitingForPlayer
         waits = !error && buffering != nil || waiting
         pauses = playing || buffering != nil
         action = words(pauses ? "Tip_Pause" : "Tip_Play")
-        tip = playback.error.value.map(words.error) ?? buffering.map { words("State_Buffering", "\($0)") }
+        tip = playback.error.value.map { words.reason($0, String(playback.errorDetail), backend) ?? words.error($0) }
+            ?? buffering.map { words("State_Buffering", "\($0)") }
             ?? (waiting ? words("State_WaitingForPlayer") : action)
         said = error || waits ? tip : words(playing ? "State_Playing" : playback.state == .Paused ? "State_Paused" : "State_Stopped")
     }

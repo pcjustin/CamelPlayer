@@ -830,7 +830,6 @@ final class RowView: NSTableRowView {
         guard let row, let context else { return setAccessibilityLabel(nil) }
         let words = context.words
         setAccessibilityLabel(row.spoken(playing: isPlaying, paused: context.playing.paused, words))
-        setAccessibilityValue([row.detail, row.trailing].filter { !$0.isEmpty }.joined(separator: ", "))
         if context.style.tree {
             setAccessibilityDisclosureLevel(row.depth)
             setAccessibilityDisclosed(row.expanded)
@@ -867,7 +866,7 @@ extension Row {
     /// What a screen reader says for the row or the card.
     func spoken(playing: Bool, paused: Bool, _ words: Words) -> String {
         var said = [number.isEmpty ? title : "\(number) \(title)"]
-        if !subtitle.isEmpty { said.append(subtitle) }
+        said += [subtitle, detail, trailing].filter { !$0.isEmpty }
         if unavailable { said.append(words("Library_UnavailableMark")) }
         if current { said.append(words("Queue_CurrentMark")) }
         else if automatic { said.append(words("Queue_AutomaticMark")) }

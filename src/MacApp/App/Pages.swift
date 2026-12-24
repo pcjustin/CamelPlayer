@@ -83,6 +83,8 @@ enum Page: Equatable {
     case recentlyPlayed, recentlyAdded
     case listening
     case played(PlayedList, ListeningChoice)
+
+    var album: Int64? { if case .album(let id, _) = self { id } else { nil } }
 }
 
 /// The page shown and those Back returns to: choosing a page in the navigation pane starts afresh, opening an album, an
@@ -127,5 +129,18 @@ struct Trail: Equatable {
         guard let last = covered.popLast() else { return 0 }
         page = last.page
         return last.offset
+    }
+
+    var albums: [Int64] { (covered.map(\.page) + [page]).compactMap(\.album) }
+
+    /// Leaves out the pages of albums that are no more, and gives how far the page returned to was scrolled.
+    @discardableResult
+    mutating func forget(_ gone: [Int64]) -> CGFloat? {
+        func lost(_ page: Page) -> Bool { page.album.map(gone.contains) == true }
+        covered.removeAll { lost($0.page) }
+        guard lost(page) else { return nil }
+        if canGoBack { return goBack() }
+        choose(.tag(.albums))
+        return 0
     }
 }

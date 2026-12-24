@@ -252,7 +252,7 @@ struct ListeningPage: View {
                 }
                 .frame(minWidth: 88)
             }
-            .accessibilityLabel("\(words("Home_MetricCombo.AutomationProperties.Name")): \(words(metric))")
+            .accessibilityLabel("\(words("Home_MetricCombo.AutomationProperties.Name")), \(words(metric))")
         }
         .padding(.top, 12)
         CardRow(model: model, title: words(PlayedList.topAlbums.title), style: .bodyStrong, cards: shown.albums, fitted: true) { all(.topAlbums) }
@@ -403,9 +403,7 @@ private struct ArtistChip: View {
             .background(look.color(.controlFillColorSecondary), in: Capsule())
         }
         .buttonStyle(.plain)
-        .overlay {
-            PointerCatcher(menu: { row.value.isEmpty ? [] : model.personMenu(row, RowStore([row]), [0]) })
-        }
+        .rightClickMenu(row.value.isEmpty ? nil : { model.personMenu(row, RowStore([row]), [0]) })
     }
 }
 

@@ -40,6 +40,34 @@ final class AppTests: XCTestCase {
         XCTAssertFalse(trail.canGoBack, "choosing a page starts afresh")
     }
 
+    func testThePagesOfAnAlbumThatIsNoMoreAreLeft() {
+        var trail = Trail()
+        trail.choose(.album(1, title: "One"))
+        trail.open(.album(2, title: "Two"))
+        trail.open(.search("three"))
+        XCTAssertEqual(trail.albums, [1, 2])
+        trail.forget([2])
+        XCTAssertEqual(trail.page, .search("three"))
+        trail.goBack()
+        XCTAssertEqual(trail.page, .album(1, title: "One"))
+        trail.forget([1])
+        XCTAssertEqual(trail.page, .tag(.albums))
+        XCTAssertFalse(trail.canGoBack)
+    }
+
+    func testARowIsReadOutWithItsAlbumAndLength() {
+        XCTAssertEqual(Row(title: "One", subtitle: "Two", detail: "Three", trailing: "3:20").spoken(playing: false, paused: false, Words(language: "en")),
+                       "One, Two, Three, 3:20")
+    }
+
+    func testThePlayButtonNamesAPlayersOwnReason() {
+        var playback = Server.PlaybackSnapshot()
+        playback.error = .init(.DeviceInUse)
+        let words = Words(language: "en")
+        XCTAssertEqual(PlayState(playback, .Network, words).tip, words("Error_PlayerInUse"))
+        XCTAssertEqual(PlayState(playback, .CoreAudio, words).tip, words("Error_DeviceInUse"))
+    }
+
     func testEscapeCancelsAQuestionWhoseReturnDoesToo() async {
         _ = NSApplication.shared
         var taken = false

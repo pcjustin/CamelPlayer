@@ -72,7 +72,7 @@ struct OutputsSettings: View {
         let words = model.words, label = row.backend == .AirPlay ? zones.menuLabel(row) : zones.label(row), state = state(row)
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(label).fontWeight(row.selected ? .semibold : .regular).lineLimit(1).help(label)
+                Text(label).fontWeight(row.selected ? .semibold : .regular).lineLimit(1).tooltip(label)
                 if !state.isEmpty {
                     Text(state).font(TextStyle.caption.font).fixedSize(horizontal: false, vertical: true)
                 }
@@ -220,7 +220,7 @@ extension AppModel {
 }
 
 /// A sheet's title, what it holds and its buttons.
-private struct Sheet<Content: View, Buttons: View>: View {
+struct Sheet<Content: View, Buttons: View>: View {
     let title: String
     var width: CGFloat = 460
     @ViewBuilder let content: Content
@@ -311,6 +311,7 @@ private struct HQPlayerSheet: View {
         Sheet(title: words("Output_AddHQPlayer")) {
             Labelled(name: words("Output_HQPlayerHost")) {
                 TextField(words("Output_HQPlayerHost"), text: $host, prompt: Text(verbatim: "localhost")).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(words("Output_HQPlayerHost"))
             }
             if portOk, address.empty() { wrong("Output_HQPlayerBadHost") }
             Labelled(name: words("Output_HQPlayerPort")) {

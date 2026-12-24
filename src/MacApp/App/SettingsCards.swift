@@ -96,7 +96,7 @@ struct LibrarySettings: View {
             Text(String(root.location)).font(TextStyle.caption.font).lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(look.color(.textFillColorSecondary))
         }
-        .help(String(root.path))
+        .tooltip(String(root.path))
         .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -133,7 +133,7 @@ struct LibrarySettings: View {
                         let path = String(problem.path)
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(path).lineLimit(1).truncationMode(.middle).help(path)
+                                Text(path).lineLimit(1).truncationMode(.middle).tooltip(path)
                                 Text(words(problem.kind.key)).foregroundStyle(look.color(.textFillColorSecondary)).help(String(problem.detail))
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
