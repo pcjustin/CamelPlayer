@@ -332,7 +332,7 @@ void EqEditor::redraw() {
         line(0, yOf(db), width, yOf(db), db == 0 ? L"ControlStrongStrokeColorDefaultBrush" : L"DividerStrokeColorDefaultBrush");
         wchar_t text[16];
         swprintf_s(text, L"%+g dB", db);
-        label(text, 2, std::clamp(yOf(db) - 16, 0.0, height - 16));
+        label(text, 2, std::clamp(yOf(db) - 16, 0.0, height - 32));
     }
 
     const auto curve = [&](Media::Brush const& color) {

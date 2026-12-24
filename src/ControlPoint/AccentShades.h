@@ -122,7 +122,7 @@ inline Rgb textOnAccent(Rgb accent, bool dark) {
 // rest's own grey (a white accent in the light theme), the first shade further from the page that is not.
 inline Rgb playedBeside(Rgb rest, Rgb accent, bool dark) {
     const auto shades = accentShades(accent);
-    for (int i = dark ? 5 : 2; i >= 0 && i < int(shades.size()); i += dark ? 1 : -1) {
+    for (std::ptrdiff_t i = dark ? 5 : 2; i >= 0 && i < std::ssize(shades); i += dark ? 1 : -1) {
         const Rgb c = shades[size_t(i)];
         if (std::max({std::abs(c.r - rest.r), std::abs(c.g - rest.g), std::abs(c.b - rest.b)}) >= 32) return c;
     }

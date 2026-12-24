@@ -965,7 +965,7 @@ winrt::fire_and_forget MainWindow::chooseServerToControl(std::string preferred) 
     if (*chosen && chosen->value().id != controlledId) switchToControl(chosen->value());
 }
 
-// The drives, shares and folders of the Server's computer, as its Windows user reaches them; no password is asked for
+// The drives, shares and folders of the Server's computer, as its user reaches them; no password is asked for
 // or sent (docs/Plan.md §17.8).
 winrt::fire_and_forget MainWindow::chooseServerFolder() {
     auto strong = get_strong();

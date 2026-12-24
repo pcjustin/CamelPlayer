@@ -387,9 +387,12 @@ void LibraryView::showArtistList(hstring const& title, ui::BrowseFetch fetch, st
     refreshTimer_.Start();
 }
 
-void LibraryView::showTrackList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave) {
+void LibraryView::showTrackList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave,
+                                const wchar_t* albumColumn, const wchar_t* durationColumn) {
     View view;
     view.mode = Mode::Tracks;
+    view.albumColumn = albumColumn;
+    view.durationColumn = durationColumn;
     view.title = title;
     view.fetch = std::move(fetch);
     back_.clear();
@@ -868,7 +871,7 @@ void LibraryView::fillSortChoices() {
     OrderButton().Visibility(sortable || albums ? Visibility::Visible : Visibility::Collapsed);
     showOrder();
     TrackColumns().Visibility(sortable ? Visibility::Visible : Visibility::Collapsed);
-    if (current_.mode == Mode::Tracks) showListColumns(!sortable);
+    if (current_.mode == Mode::Tracks) showListColumns(!sortable, false, !current_.fetch);
     // The sorted column's header carries an arrow pointing the way it sorts, and says it in its name.
     const std::tuple<Button, TextBlock, FontIcon, TrackSort, const wchar_t*> columns[] = {
         {TitleColumn(), TitleColumnText(), TitleColumnArrow(), TrackSort::Title, L"Library_SortTitle"},
@@ -2924,8 +2927,11 @@ void LibraryView::showListColumns(bool shown, bool album, bool marks) {
     ListMarksColumn().Width(GridLengthHelper::FromPixels(marks ? 32 : 0));
     ListTitleColumn().Text(tr(L"Library_SortTitle"));
     ListArtistColumn().Text(tr(L"Library_SortArtist"));
-    ListAlbumColumn().Text(album ? hstring{} : tr(L"Library_SortAlbum"));
-    ListDurationColumn().Text(tr(L"Library_SortDuration"));
+    ListAlbumColumn().Text(album ? hstring{} : tr(current_.albumColumn));
+    ListDurationColumn().Text(tr(current_.durationColumn));
+    Automation::AutomationProperties::SetName(
+        ListAlbumDivider(),
+        ui::format(L"Columns_Divider", {std::wstring(tr(L"Library_SortArtist")), std::wstring(tr(current_.albumColumn))}));
     Grid::SetColumnSpan(ListArtistColumn(), album ? 2 : 1);
     ListAlbumDivider().Visibility(album ? Visibility::Collapsed : Visibility::Visible);
 }

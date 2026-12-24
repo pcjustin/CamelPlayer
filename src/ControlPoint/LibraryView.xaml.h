@@ -50,7 +50,8 @@ struct LibraryView : LibraryViewT<LibraryView> {
     // Albums as the library's walls show them, cards the playing album is marked on.
     static ui::BrowsePage albumRows(const camel::server::LibraryAlbumPage& page);
     void showArtistList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave);
-    void showTrackList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave);
+    void showTrackList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave, const wchar_t* albumColumn,
+                       const wchar_t* durationColumn);
     void hide();
     // Settings › Interface: the Folders page as one tree, as in foobar2000, instead of one folder at a time.
     void setFolderTree(bool on);
@@ -179,6 +180,8 @@ private:
         bool favoriteArtists = false; // artists and composers, so it lists groups of both fields
         bool favoritesOnly = false;   // the Artists or Composers list narrowed to its favorites
         hstring title, detail;
+        const wchar_t* albumColumn = L"Library_SortAlbum";
+        const wchar_t* durationColumn = L"Library_SortDuration";
         double offset = 0; // where its list was scrolled when another view opened over it
     };
 

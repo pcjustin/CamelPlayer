@@ -152,12 +152,6 @@
                 <local:LibraryView x:Name="Library" Visibility="Collapsed" />
                 <local:PlaylistView x:Name="Playlists" Visibility="Collapsed" />
 
-                <!-- Pages of later versions (smart playlists) -->
-                <StackPanel x:Name="PlaceholderPanel" Spacing="8" Visibility="Collapsed">
-                    <TextBlock x:Name="PlaceholderTitle" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
-                    <TextBlock x:Uid="Placeholder_Text" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                </StackPanel>
-
                 <!-- Settings (docs/Plan.md §6, §8.2): one card per area; rarely changed timing values sit in expanders. -->
                 <!-- The title and the links to each card stay in place while the cards scroll. -->
                 <Grid x:Name="SettingsPanel" Visibility="Collapsed" RowSpacing="12">
@@ -1109,7 +1103,13 @@
                 <Grid>
                     <Grid x:Name="WaveformLayer" Height="26" Margin="10,0,10,0" VerticalAlignment="Center" />
                     <Slider x:Name="PositionSlider" x:Uid="Player_Position" Minimum="0" Maximum="1" StepFrequency="0.1" IsThumbToolTipEnabled="False"
-                            VerticalAlignment="Center" ValueChanged="OnSliderValueChanged" PointerMoved="OnPositionPointerMoved" />
+                            VerticalAlignment="Center" ValueChanged="OnSliderValueChanged" PointerMoved="OnPositionPointerMoved">
+                        <Slider.Resources>
+                            <SolidColorBrush x:Key="SliderTrackValueFill" />
+                            <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" />
+                            <SolidColorBrush x:Key="SliderTrackValueFillPressed" />
+                        </Slider.Resources>
+                    </Slider>
                 </Grid>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                     <StackPanel x:Name="SleepPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Visibility="Collapsed">

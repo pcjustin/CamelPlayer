@@ -21,7 +21,6 @@
   <data name="Nav_Folders.Content" xml:space="preserve"><value>資料夾</value></data>
   <data name="Nav_Playlists.Content" xml:space="preserve"><value>清單</value></data>
   <data name="Nav_SmartPlaylists.Content" xml:space="preserve"><value>智慧清單</value></data>
-  <data name="Placeholder_Text.Text" xml:space="preserve"><value>這個頁面會在之後的版本加入。</value></data>
   <data name="Settings_Title.Text" xml:space="preserve"><value>設定</value></data>
   <data name="Settings_Playback.Text" xml:space="preserve"><value>播放</value></data>
   <data name="Settings_Backend.Header" xml:space="preserve"><value>輸出後端</value></data>
@@ -267,17 +266,13 @@
   <data name="Library_Scanning" xml:space="preserve"><value>正在掃描媒體庫：已檢查 {0} / {1} 個檔案</value></data>
   <data name="Library_Finishing" xml:space="preserve"><value>已檢查所有檔案，正在整理專輯…</value></data>
   <data name="Queue_Title.Text" xml:space="preserve"><value>播放佇列</value></data>
-  <data name="Queue_Close.Content" xml:space="preserve"><value>關閉</value></data>
   <data name="Queue_RemoveEntry" xml:space="preserve"><value>從佇列移除此曲</value></data>
   <data name="Queue_Clear.Text" xml:space="preserve"><value>清空佇列</value></data>
   <data name="Queue_Cleared" xml:space="preserve"><value>已清空佇列</value></data>
   <data name="Queue_Save.Text" xml:space="preserve"><value>將佇列儲存為播放清單</value></data>
   <data name="Queue_More.AutomationProperties.Name" xml:space="preserve"><value>更多佇列選項</value></data>
   <data name="Queue_More.ToolTipService.ToolTip" xml:space="preserve"><value>更多佇列選項</value></data>
-  <data name="Queue_SaveTitle" xml:space="preserve"><value>將佇列儲存為播放清單</value></data>
   <data name="Queue_DefaultName" xml:space="preserve"><value>播放佇列</value></data>
-  <data name="Queue_SavePrimary" xml:space="preserve"><value>儲存</value></data>
-  <data name="Queue_Saved" xml:space="preserve"><value>播放清單已儲存</value></data>
   <data name="Queue_SaveFailed" xml:space="preserve"><value>無法將佇列儲存為播放清單</value></data>
   <data name="Library_AddAlbum.Text" xml:space="preserve"><value>加入佇列尾端</value></data>
   <data name="Library_PlayAlbumNext.Text" xml:space="preserve"><value>接著播放整張專輯</value></data>
@@ -1003,6 +998,8 @@
   <data name="SignalPath_GroupClock" xml:space="preserve"><value>時脈</value></data>
   <data name="SignalPath_ModeShared" xml:space="preserve"><value>WASAPI 共用</value></data>
   <data name="SignalPath_ModeExclusive" xml:space="preserve"><value>WASAPI 獨佔</value></data>
+  <data name="Mac_ModeShared" xml:space="preserve"><value>CoreAudio 共用</value></data>
+  <data name="Mac_ModeExclusive" xml:space="preserve"><value>CoreAudio 獨佔</value></data>
   <data name="SignalPath_ModeEvent" xml:space="preserve"><value>事件驅動</value></data>
   <data name="SignalPath_ModePolling" xml:space="preserve"><value>輪詢</value></data>
   <data name="Zone_PauseAll" xml:space="preserve"><value>全部暫停</value></data>
@@ -1342,9 +1339,9 @@
   <data name="Convolution_NotSent" xml:space="preserve"><value>無法把 IR 傳送到播放的電腦。</value></data>
   <data name="FileDetails_OnServer" xml:space="preserve"><value>檔案在 {0} 上，所以這台電腦的檔案總管無法開啟它的資料夾。</value></data>
   <data name="ServerFolder_Title" xml:space="preserve"><value>在 {0} 上加入音樂資料夾</value></data>
-  <data name="ServerFolder_Note" xml:space="preserve"><value>播放的電腦上、它的 Windows 使用者能存取的資料夾，包括 NAS 的共用資料夾。輸入 \\電腦名稱 可列出那台電腦的共用資料夾；不會要求密碼。</value></data>
+  <data name="ServerFolder_Note" xml:space="preserve"><value>播放的電腦上、它的使用者能存取的資料夾，包括 NAS 的共用資料夾。在 Windows 電腦上，輸入 \\電腦名稱 可列出那台電腦的共用資料夾；不會要求密碼。</value></data>
   <data name="ServerFolder_Path" xml:space="preserve"><value>資料夾</value></data>
-  <data name="ServerFolder_PathPlaceholder" xml:space="preserve"><value>D:\Music 或 \\NAS\Music</value></data>
+  <data name="ServerFolder_PathPlaceholder" xml:space="preserve"><value>D:\Music、\\NAS\Music 或 /Volumes/Music</value></data>
   <data name="ServerFolder_Up" xml:space="preserve"><value>上一層</value></data>
   <data name="ServerFolder_List" xml:space="preserve"><value>資料夾</value></data>
   <data name="ServerFolder_Add" xml:space="preserve"><value>加入這個資料夾</value></data>

@@ -729,7 +729,7 @@ void HomeView::OnViewAllClick(Windows::Foundation::IInspectable const& sender, R
     if (!handlers_.viewAll) return;
     const auto list = unbox_value_or<hstring>(sender.as<FrameworkElement>().Tag(), L"");
     if (list == L"played" || list == L"added") {
-        handlers_.viewAll(list, {}, {});
+        handlers_.viewAll(list, {}, {}, false);
         return;
     }
     // Titled by the list and the chosen card's period, as "Most played albums · This month".
@@ -741,7 +741,7 @@ void HomeView::OnViewAllClick(Windows::Foundation::IInspectable const& sender, R
                             : list == L"topArtists" ? tr(L"Home_TopArtists/Text")
                             : list == L"topTracks"  ? tr(L"Home_TopTracks/Text")
                                                     : tr(L"Home_HistoryTitle");
-    handlers_.viewAll(list, heading + L" · " + period, periodFetch(list));
+    handlers_.viewAll(list, heading + L" · " + period, periodFetch(list), metric() == PlayMetric::ListeningTime);
 }
 
 void HomeView::OnStatTileChecked(Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&) {
