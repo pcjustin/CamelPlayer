@@ -326,6 +326,7 @@ struct MergeSheet: View {
                     Text(merging.title).tag(merging.id)
                     ForEach(choices.filter { chosen.contains($0.id) }) { Text($0.text).tag($0.id) }
                 }
+                .textTint()
             } else {
                 ProgressView()
             }

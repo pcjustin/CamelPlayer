@@ -105,7 +105,7 @@ struct GuideView: View {
                     Text(verbatim: "AirPlay").tag(camel.Backend.AirPlay)
                     Text(verbatim: "HQPlayer").tag(camel.Backend.HQPlayer)
                 }
-                .frame(width: 320, alignment: .leading)
+                .frame(width: 320, alignment: .leading).textTint()
                 .onChange(of: backend) { device = saved(backend) }
             }
             labelled("Settings_Device.Header") {
@@ -113,7 +113,7 @@ struct GuideView: View {
                     if backend == .CoreAudio { Text(words("Device_Default")).tag("") }
                     ForEach(listed, id: \.id) { Text($0.name).tag($0.id) }
                 }
-                .frame(width: 420, alignment: .leading)
+                .frame(width: 420, alignment: .leading).textTint()
             }
         case .done: Text(words("Guide_Done"))
         }

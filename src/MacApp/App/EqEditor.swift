@@ -27,7 +27,7 @@ struct EqEditor: View {
                     if !saved { Text(words("Settings_EqPreset.PlaceholderText")).tag("") }
                     ForEach(presets, id: \.self) { Text($0).tag($0) }
                 }
-                .labelsHidden().frame(width: 240, height: 32, alignment: .leading)
+                .labelsHidden().frame(width: 240, height: 32, alignment: .leading).textTint()
                 Button(words("Settings_EqSavePreset.Content")) { Task { await model.saveEqPreset() } }
                 Button(words("Settings_EqDeletePreset.Content")) {
                     model.change { s in
@@ -191,18 +191,18 @@ private struct BandRow: View {
             Picker(named("Eq_Column_Type"), selection: value(\.kind)) {
                 ForEach(camel.EqKind.all, id: \.0) { Text(words("Eq_Kind_" + $0.1)).tag($0.0) }
             }
-            .frame(width: 120, alignment: .leading)
+            .frame(width: 120, alignment: .leading).textTint()
             Picker(named("Eq_Column_Channels"), selection: value(\.channels)) {
                 ForEach([(camel.EqChannels.All, "All"), (.Left, "Left"), (.Right, "Right")], id: \.0) { Text(words("Eq_Channels_" + $0.1)).tag($0.0) }
             }
-            .frame(width: 96, alignment: .leading)
+            .frame(width: 96, alignment: .leading).textTint()
             field(named("Eq_Column_Frequency"), \.frequencyHz, 10...40000, 96)
             field(named("Eq_Column_Gain"), \.gainDb, -30...30, 80).disabled(!band.kind.hasGain)
             field(named("Eq_Column_Q"), \.q, 0.1...20, 72).disabled(band.kind.hasSlope && band.slope != 12)
             Picker(named("Eq_Column_Slope"), selection: value(\.slope)) {
                 ForEach([6, 12, 18, 24, 36, 48] as [UInt32], id: \.self) { Text(verbatim: "\($0) dB").tag($0) }
             }
-            .frame(width: 96, alignment: .leading).disabled(!band.kind.hasSlope)
+            .frame(width: 96, alignment: .leading).textTint().disabled(!band.kind.hasSlope)
             Button { model.changeBands { if $0.indices.contains(index) { $0.remove(at: index) } } } label: {
                 Icon.dismiss.text(size: 12).frame(width: 28, height: 28)
             }

@@ -486,7 +486,7 @@ struct InterfaceSettings: View {
         Choice(name: words("Settings_Language.Header"), value: Binding { String(model.settings.language) } set: { language in
             model.change { $0.language = std.string(language) }
         }, choices: [("", words("Lang_System")), ("zh-TW", "繁體中文"), ("en-US", "English")])
-        Labelled(name: words("Settings_Theme.Header")) { ThemePicker(model: model).frame(width: 360, alignment: .leading) }
+        Labelled(name: words("Settings_Theme.Header")) { ThemePicker(model: model).frame(width: 360, alignment: .leading).textTint() }
         accent
         Choice(name: words("Settings_CloseAction.Header"), value: model.setting(\.closeAction) { $0.closeAction = $1 },
                choices: [(camel.CloseAction.Tray, words("Close_Tray")), (.Exit, words("Close_Exit"))])
