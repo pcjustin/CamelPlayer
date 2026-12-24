@@ -76,6 +76,9 @@ TEST(HQPlayerTest, AddressesKeepTheirHostAndPort) {
     EXPECT_FALSE(hqplayer::splitAddress("host:70000", host, port));
     EXPECT_FALSE(hqplayer::splitAddress(":4321", host, port));
     EXPECT_FALSE(hqplayer::splitAddress("host", host, port));
+    EXPECT_FALSE(hqplayer::splitAddress("bad host:4321", host, port));
+    EXPECT_FALSE(hqplayer::splitAddress("host!:4321", host, port));
+    EXPECT_TRUE(hqplayer::splitAddress("音樂-pc_1.local:4321", host, port));
 }
 
 TEST(HQPlayerTest, ASlowFirstReplyIsWaitedForAndEveryConnectionStartsClean) {

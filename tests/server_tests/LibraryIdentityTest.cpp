@@ -449,7 +449,8 @@ TEST_F(LibraryIdentityTest, AScanCancelledBeforeItsWritesRunWritesNoFolder) {
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(music);
     ASSERT_TRUE(scanner.scan(root).complete);
-    auto row = store.openReader().prepare("SELECT path FROM roots");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
     const fs::path stored = camel::pathFromUtf8(row.text(0));
     fs::create_directories(music / "a" / "b" / "c");
@@ -532,7 +533,8 @@ TEST_F(LibraryIdentityTest, ARemovedRootLeavesNoRowsAndComesBackAsNew) {
     const auto rootState = "SELECT COUNT(*) FROM app_state WHERE key LIKE 'library_%:" + std::to_string(root) + "'";
     EXPECT_EQ(scalar(store, rootState.c_str()), 0);
     EXPECT_EQ(scalar(store, "SELECT value FROM app_state WHERE key='library_deletions'"), 1);
-    EXPECT_FALSE(store.openReader().prepare("PRAGMA foreign_key_check").step());
+    auto reader = store.openReader();
+    EXPECT_FALSE(reader.prepare("PRAGMA foreign_key_check").step());
     EXPECT_THROW(scanner.scan(root), std::invalid_argument);
     EXPECT_FALSE(scanner.fingerprint(root).complete);
 

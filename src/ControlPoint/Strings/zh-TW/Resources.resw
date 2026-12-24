@@ -21,7 +21,6 @@
   <data name="Nav_Folders.Content" xml:space="preserve"><value>資料夾</value></data>
   <data name="Nav_Playlists.Content" xml:space="preserve"><value>清單</value></data>
   <data name="Nav_SmartPlaylists.Content" xml:space="preserve"><value>智慧清單</value></data>
-  <data name="Placeholder_Text.Text" xml:space="preserve"><value>這個頁面會在之後的版本加入。</value></data>
   <data name="Settings_Title.Text" xml:space="preserve"><value>設定</value></data>
   <data name="Settings_Playback.Text" xml:space="preserve"><value>播放</value></data>
   <data name="Settings_Backend.Header" xml:space="preserve"><value>輸出後端</value></data>
@@ -134,7 +133,7 @@
   <data name="Tip_Stop" xml:space="preserve"><value>停止</value></data>
   <data name="Error_FileOpen" xml:space="preserve"><value>無法開啟檔案</value></data>
   <data name="Error_UnsupportedStream" xml:space="preserve"><value>不支援這個檔案的格式或編碼</value></data>
-  <data name="Error_DecodeFailed" xml:space="preserve"><value>檔案已損壞</value></data>
+  <data name="Error_DecodeFailed" xml:space="preserve"><value>檔案已損毀</value></data>
   <data name="Error_SeekFailed" xml:space="preserve"><value>跳轉失敗</value></data>
   <data name="Error_DeviceNotFound" xml:space="preserve"><value>找不到輸出裝置</value></data>
   <data name="Error_DeviceInUse" xml:space="preserve"><value>裝置被其他程式佔用，按播放重試</value></data>
@@ -162,10 +161,10 @@
   <data name="Error_Other" xml:space="preserve"><value>播放錯誤</value></data>
   <data name="Error_PlayerInUse" xml:space="preserve"><value>播放器正被其他來源使用，按播放可改回這裡播放</value></data>
   <data name="Error_PlayerLost" xml:space="preserve"><value>播放器未連接，恢復連線後按播放</value></data>
-  <data name="Error_ReceiverRefuses" xml:space="preserve"><value>接收端拒絕這台電腦：請在「家庭」App 的「家庭設定 › 喇叭與電視 › 允許喇叭與電視存取」選「同一網路上的任何人」，再按播放</value></data>
-  <data name="Error_ReceiverNotAllowed" xml:space="preserve"><value>接收端沒有允許 CamelPlayer：請在接收端跳出的通知中於 15 秒內接受 CamelPlayer，再按播放</value></data>
+  <data name="Error_ReceiverRefuses" xml:space="preserve"><value>接收器拒絕這台電腦：請在「家庭」App 的「家庭設定 › 喇叭與電視 › 允許喇叭與電視存取」選「同一網路上的任何人」，再按播放</value></data>
+  <data name="Error_ReceiverNotAllowed" xml:space="preserve"><value>接收器沒有允許 CamelPlayer：請在接收器跳出的通知中於 15 秒內接受 CamelPlayer，再按播放</value></data>
   <data name="Error_MacRefuses" xml:space="preserve"><value>這台 Mac 只允許它自己的使用者隔空播放：請在 Mac 的「系統設定 › 一般 › AirDrop 與接力」，把「允許隔空播放的對象」改成「同一網路上的任何人」或「所有人」，再按播放</value></data>
-  <data name="Error_ReceiverRegrouped" xml:space="preserve"><value>接收端已變更，例如在「家庭」App 中組成或拆開了立體聲：請在區域選單重新選擇；剛組成的立體聲會自動接著播放</value></data>
+  <data name="Error_ReceiverRegrouped" xml:space="preserve"><value>接收器已變更，例如在「家庭」App 中組成或拆開了立體聲：請在區域選單重新選擇；剛組成的立體聲會自動接著播放</value></data>
   <data name="Error_PlayerDidNotPlay" xml:space="preserve"><value>播放器沒有開始播放，請確認它已開機且不在待機，再按播放</value></data>
   <data name="Library_Empty.Text" xml:space="preserve"><value>還沒有音樂。請到「設定 › 媒體庫」加入資料夾，會在背景建立索引。</value></data>
   <data name="Library_Unknown" xml:space="preserve"><value>未知</value></data>
@@ -231,7 +230,7 @@
   <data name="Settings_OneAtATime.OffContent" xml:space="preserve"><value>關閉</value></data>
   <data name="Settings_OneAtATimeNote.Text" xml:space="preserve"><value>讓機械硬碟安靜地讀取：封面、指紋和分析會和掃描輪流讀，不會同時讀。這台電腦裡的機械硬碟會自動開啟；如果你的 NAS 是機械硬碟、掃描時很吵，可以手動開啟。用在 NAS 或 SSD 上會比較慢。</value></data>
   <data name="FileCheck_Header.Text" xml:space="preserve"><value>檢查檔案</value></data>
-  <data name="FileCheck_Note.Text" xml:space="preserve"><value>像播放一樣把每個檔案讀到結尾，FLAC 也會和它保存的校驗碼比對，找出因為硬碟故障或網路分享而損壞、被截斷的檔案。不會更動任何檔案。播放時會讓路，中斷後會從停下的地方接著檢查。</value></data>
+  <data name="FileCheck_Note.Text" xml:space="preserve"><value>像播放一樣把每個檔案讀到結尾，FLAC 也會和它保存的校驗碼比對，找出因為硬碟故障或網路分享而損毀、被截斷的檔案。不會更動任何檔案。播放時會讓路，中斷後會從停下的地方接著檢查。</value></data>
   <data name="FileCheck_Now" xml:space="preserve"><value>立即檢查檔案</value></data>
   <data name="FileCheck_Stop" xml:space="preserve"><value>停止檢查</value></data>
   <data name="FileCheck_Monthly.Header" xml:space="preserve"><value>每個月在沒有播放時重新檢查</value></data>
@@ -245,7 +244,7 @@
   <data name="FileCheck_Files" xml:space="preserve"><value>{0} 個檔案</value></data>
   <data name="FileCheck_Files_One" xml:space="preserve"><value>{0} 個檔案</value></data>
   <data name="FileCheck_Unreadable" xml:space="preserve"><value>無法開啟</value></data>
-  <data name="FileCheck_Damaged" xml:space="preserve"><value>有部分讀不出來：檔案損壞或被截斷</value></data>
+  <data name="FileCheck_Damaged" xml:space="preserve"><value>有部分讀不出來：檔案損毀或被截斷</value></data>
   <data name="FileCheck_CutShort" xml:space="preserve"><value>比標示的長度短：檔案被截斷</value></data>
   <data name="FileCheck_ChecksumMismatch" xml:space="preserve"><value>音訊和它保存的校驗碼不符</value></data>
   <data name="Settings_OneAtATimeMark" xml:space="preserve"><value>一次讀一個檔案</value></data>
@@ -267,26 +266,22 @@
   <data name="Library_Scanning" xml:space="preserve"><value>正在掃描媒體庫：已檢查 {0} / {1} 個檔案</value></data>
   <data name="Library_Finishing" xml:space="preserve"><value>已檢查所有檔案，正在整理專輯…</value></data>
   <data name="Queue_Title.Text" xml:space="preserve"><value>播放佇列</value></data>
-  <data name="Queue_Close.Content" xml:space="preserve"><value>關閉</value></data>
   <data name="Queue_RemoveEntry" xml:space="preserve"><value>從佇列移除此曲</value></data>
   <data name="Queue_Clear.Text" xml:space="preserve"><value>清空佇列</value></data>
   <data name="Queue_Cleared" xml:space="preserve"><value>已清空佇列</value></data>
   <data name="Queue_Save.Text" xml:space="preserve"><value>將佇列儲存為播放清單</value></data>
   <data name="Queue_More.AutomationProperties.Name" xml:space="preserve"><value>更多佇列選項</value></data>
   <data name="Queue_More.ToolTipService.ToolTip" xml:space="preserve"><value>更多佇列選項</value></data>
-  <data name="Queue_SaveTitle" xml:space="preserve"><value>將佇列儲存為播放清單</value></data>
   <data name="Queue_DefaultName" xml:space="preserve"><value>播放佇列</value></data>
-  <data name="Queue_SavePrimary" xml:space="preserve"><value>儲存</value></data>
-  <data name="Queue_Saved" xml:space="preserve"><value>播放清單已儲存</value></data>
   <data name="Queue_SaveFailed" xml:space="preserve"><value>無法將佇列儲存為播放清單</value></data>
-  <data name="Library_AddAlbum.Text" xml:space="preserve"><value>加入佇列末端</value></data>
-  <data name="Library_PlayAlbumNext.Text" xml:space="preserve"><value>插播整張專輯</value></data>
+  <data name="Library_AddAlbum.Text" xml:space="preserve"><value>加入佇列尾端</value></data>
+  <data name="Library_PlayAlbumNext.Text" xml:space="preserve"><value>接著播放整張專輯</value></data>
   <data name="Library_PlayAlbum.AutomationProperties.Name" xml:space="preserve"><value>播放整張專輯</value></data>
   <data name="Library_PlayAlbum.ToolTipService.ToolTip" xml:space="preserve"><value>播放整張專輯</value></data>
   <data name="Library_PlayFolder.AutomationProperties.Name" xml:space="preserve"><value>播放整個資料夾</value></data>
   <data name="Library_PlayFolder.ToolTipService.ToolTip" xml:space="preserve"><value>播放整個資料夾</value></data>
-  <data name="Library_PlayFolderNext.Text" xml:space="preserve"><value>插播整個資料夾</value></data>
-  <data name="Library_QueueFolder.Text" xml:space="preserve"><value>加入佇列末端</value></data>
+  <data name="Library_PlayFolderNext.Text" xml:space="preserve"><value>接著播放整個資料夾</value></data>
+  <data name="Library_QueueFolder.Text" xml:space="preserve"><value>加入佇列尾端</value></data>
   <data name="Tip_Previous" xml:space="preserve"><value>上一首</value></data>
   <data name="Tip_Next" xml:space="preserve"><value>下一首</value></data>
   <data name="Tip_Shuffle" xml:space="preserve"><value>隨機播放</value></data>
@@ -305,7 +300,7 @@
   <data name="State_BufferingDetail" xml:space="preserve"><value>來源讀取速度比播放慢，先緩衝再播，避免斷斷續續。</value></data>
   <data name="State_WaitingForPlayer" xml:space="preserve"><value>等待播放器開始播放</value></data>
   <data name="State_ReceiverAsking" xml:space="preserve"><value>請在「{0}」上允許 CamelPlayer</value></data>
-  <data name="State_ReceiverAskingDetail" xml:space="preserve"><value>請在接收端跳出的通知中接受 CamelPlayer；它最多等 15 秒。</value></data>
+  <data name="State_ReceiverAskingDetail" xml:space="preserve"><value>請在接收器跳出的通知中接受 CamelPlayer；它最多等 15 秒。</value></data>
   <data name="Lamp_BitPerfectToHQPlayer" xml:space="preserve"><value>Bit-perfect 到 HQPlayer</value></data>
   <data name="Lamp_BitPerfect" xml:space="preserve"><value>Bit-perfect</value></data>
   <data name="Badge_Lossy.Text" xml:space="preserve"><value>有損來源</value></data>
@@ -409,7 +404,7 @@
   <data name="Guide_Skip" xml:space="preserve"><value>略過</value></data>
   <data name="Guide_Finish" xml:space="preserve"><value>完成</value></data>
   <data name="Guide_Step" xml:space="preserve"><value>第 {0} 步，共 {1} 步</value></data>
-  <data name="Error_NoDataFolder" xml:space="preserve"><value>CamelPlayer 找不到或無法建立 %LOCALAPPDATA% 中的資料夾，因此無法啟動。請確認該資料夾存在且你的帳號可以寫入。</value></data>
+  <data name="Error_NoDataFolder" xml:space="preserve"><value>CamelPlayer 找不到或無法建立 %LOCALAPPDATA% 中的資料夾，因此無法啟動。請確認該資料夾存在且你的帳戶可以寫入。</value></data>
   <data name="Error_DataFolderMissingTitle" xml:space="preserve"><value>找不到資料資料夾</value></data>
   <data name="Error_DataFolderMissing" xml:space="preserve"><value>CamelPlayer 的設定與媒體庫放在 {0}，但找不到這個資料夾，因此無法啟動。請接上它所在的磁碟機後再試一次。</value></data>
   <data name="Error_NewerData" xml:space="preserve"><value>這份 CamelPlayer 資料是由較新的版本建立的，這個版本無法使用。請改用較新版本的 CamelPlayer；資料都沒有變動。</value></data>
@@ -443,7 +438,7 @@
   <data name="Settings_DiagnosticButton.Content" xml:space="preserve"><value>建立診斷資料…</value></data>
   <data name="Diagnostic_Saved" xml:space="preserve"><value>診斷資料已儲存</value></data>
   <data name="Diagnostic_Failed" xml:space="preserve"><value>無法建立診斷資料</value></data>
-  <data name="Reset_Title.Text" xml:space="preserve"><value>重置與資料</value></data>
+  <data name="Reset_Title.Text" xml:space="preserve"><value>重設與資料</value></data>
   <data name="Reset_DataHeader.Text" xml:space="preserve"><value>資料位置</value></data>
   <data name="Reset_Sizes" xml:space="preserve"><value>媒體庫 {0} · 封面 {1} · 設定 {2} · 紀錄檔 {3}</value></data>
   <data name="Reset_OpenFolder.Content" xml:space="preserve"><value>在檔案總管中開啟</value></data>
@@ -452,7 +447,7 @@
   <data name="Move_RefusedSame" xml:space="preserve"><value>資料已經在 {0}。</value></data>
   <data name="Move_RefusedInside" xml:space="preserve"><value>{0} 與資料夾會互相包含。請選擇資料夾以外的位置。</value></data>
   <data name="Move_RefusedNotEmpty" xml:space="preserve"><value>{0} 裡已有其他檔案。請選擇空的資料夾，或在對話方塊中新增一個資料夾。</value></data>
-  <data name="Move_RefusedNotWritable" xml:space="preserve"><value>CamelPlayer 無法寫入 {0}。請選擇你的帳號可以寫入的資料夾。</value></data>
+  <data name="Move_RefusedNotWritable" xml:space="preserve"><value>CamelPlayer 無法寫入 {0}。請選擇你的帳戶可以寫入的資料夾。</value></data>
   <data name="Move_RefusedNetwork" xml:space="preserve"><value>{0} 在另一台電腦上。媒體庫只能放在這台電腦的磁碟機上，例如內接或 USB 磁碟機。</value></data>
   <data name="Move_RefusedNoRoom" xml:space="preserve"><value>{0} 所在的磁碟機剩餘空間不足以放下資料（{1}）。</value></data>
   <data name="Move_NotLeft" xml:space="preserve"><value>CamelPlayer 無法寫入 {0}，下次啟動時要移動資料的記號放在那裡。沒有做任何變更；請確認這個資料夾可以寫入，然後再試一次。</value></data>
@@ -466,28 +461,34 @@
   <data name="Move_Close" xml:space="preserve"><value>關閉</value></data>
   <data name="Move_Progress" xml:space="preserve"><value>正在移動 CamelPlayer 的資料到</value></data>
   <data name="Move_Failed" xml:space="preserve"><value>CamelPlayer 無法把資料移到 {0}：{1}。資料仍在原處，沒有做任何變更。</value></data>
-  <data name="Reset_Button.Content" xml:space="preserve"><value>重置</value></data>
+  <data name="Reset_Button.Content" xml:space="preserve"><value>重設</value></data>
+  <data name="Reset_PlaybackButton.Content" xml:space="preserve"><value>重設</value></data>
+  <data name="Reset_PlaybackButton.AutomationProperties.Name" xml:space="preserve"><value>重設：播放與輸出</value></data>
+  <data name="Reset_InterfaceButton.Content" xml:space="preserve"><value>重設</value></data>
+  <data name="Reset_InterfaceButton.AutomationProperties.Name" xml:space="preserve"><value>重設：介面</value></data>
+  <data name="Reset_StatisticsButton.Content" xml:space="preserve"><value>重設</value></data>
+  <data name="Reset_StatisticsButton.AutomationProperties.Name" xml:space="preserve"><value>重設：聆聽統計</value></data>
   <data name="Reset_RebuildButton.Content" xml:space="preserve"><value>重建</value></data>
   <data name="Reset_ClearButton.Content" xml:space="preserve"><value>清除</value></data>
-  <data name="Reset_AllButton.Content" xml:space="preserve"><value>全部重置</value></data>
+  <data name="Reset_AllButton.Content" xml:space="preserve"><value>全部重設</value></data>
   <data name="Reset_PlaybackTitle.Text" xml:space="preserve"><value>播放與輸出</value></data>
   <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>後端、裝置、各後端參數、轉換與媒體庫掃描速度回到預設值（WASAPI 跟隨 Windows 預設裝置）。</value></data>
   <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>輸出會回到 WASAPI 跟隨 Windows 預設裝置，各後端參數與轉換也回到預設值。媒體庫、統計與介面設定不受影響。</value></data>
   <data name="Reset_InterfaceTitle.Text" xml:space="preserve"><value>介面</value></data>
   <data name="Reset_InterfaceText.Text" xml:space="preserve"><value>語言、主題、關閉視窗時的行為、佇列面板、系統列提示、入門引導、快捷鍵、波形與其分析時段，以及曲目清單的欄寬回到預設值。</value></data>
-  <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>重新啟動後語言改回跟隨 Windows；關閉視窗會縮到系統列；佇列面板會關閉；系統列提示與入門引導視為尚未顯示；曲目清單的欄位回到 3:2:2。</value></data>
+  <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>語言與主題改回跟隨 Windows；關閉視窗會縮到系統列；佇列面板會關閉；系統列提示與入門引導視為尚未顯示；快捷鍵、波形與其分析時段，以及曲目清單的欄寬回到預設值。</value></data>
   <data name="Reset_LibraryTitle.Text" xml:space="preserve"><value>重建媒體庫</value></data>
   <data name="Reset_LibraryText.Text" xml:space="preserve"><value>重新讀取每個檔案的標籤與封面並重建專輯；播放統計與播放清單會保留。</value></data>
   <data name="Reset_LibraryConfirm" xml:space="preserve"><value>所有媒體庫資料夾中的檔案都會在背景重新讀取，NAS 上的大型媒體庫可能需要一小時以上。播放統計、播放清單與資料夾清單會保留。</value></data>
   <data name="Reset_CoversTitle.Text" xml:space="preserve"><value>封面快取</value></data>
   <data name="Reset_CoversText.Text" xml:space="preserve"><value>刪除產生的封面縮圖，顯示時會重新產生。</value></data>
   <data name="Reset_CoversConfirm" xml:space="preserve"><value>產生的封面縮圖會被刪除，顯示封面時再重新產生。音樂檔案不受影響。</value></data>
-  <data name="Reset_AllTitle.Text" xml:space="preserve"><value>全部重置</value></data>
+  <data name="Reset_AllTitle.Text" xml:space="preserve"><value>全部重設</value></data>
   <data name="Reset_AllText.Text" xml:space="preserve"><value>回到全新安裝：刪除設定、媒體庫與資料夾清單、播放統計、播放清單、封面快取與紀錄檔。音樂檔案不受影響。</value></data>
   <data name="Reset_AllConfirm" xml:space="preserve"><value>CamelPlayer 會重新啟動，刪除設定、媒體庫資料庫（含資料夾清單、播放統計與播放清單）、封面快取與紀錄檔，接著開啟入門引導。音樂檔案不受影響。</value></data>
   <data name="Reset_AllAcknowledge" xml:space="preserve"><value>我了解播放統計與播放清單會被刪除</value></data>
-  <data name="Reset_AllPrimary" xml:space="preserve"><value>重置並重新啟動</value></data>
-  <data name="Reset_Confirm" xml:space="preserve"><value>重置</value></data>
+  <data name="Reset_AllPrimary" xml:space="preserve"><value>重設並重新啟動</value></data>
+  <data name="Reset_Confirm" xml:space="preserve"><value>重設</value></data>
   <data name="Reset_Cancel" xml:space="preserve"><value>取消</value></data>
   <data name="Library_MenuCreatePlaylist" xml:space="preserve"><value>建立播放清單</value></data>
   <data name="Library_MenuAddToPlaylist" xml:space="preserve"><value>加入播放清單</value></data>
@@ -588,11 +589,11 @@
   <data name="Home_DatePlayedColumn" xml:space="preserve"><value>播放日期</value></data>
   <data name="Home_ListenedColumn" xml:space="preserve"><value>聆聽時間</value></data>
   <data name="Home_PlaysColumn" xml:space="preserve"><value>播放次數</value></data>
-  <data name="Library_MenuResetStatistics" xml:space="preserve"><value>重置統計…</value></data>
-  <data name="Library_ResetStatisticsTitle" xml:space="preserve"><value>重置統計？</value></data>
+  <data name="Library_MenuResetStatistics" xml:space="preserve"><value>重設統計…</value></data>
+  <data name="Library_ResetStatisticsTitle" xml:space="preserve"><value>重設統計？</value></data>
   <data name="Library_ResetStatisticsText" xml:space="preserve"><value>將刪除 {0} 首曲目的播放紀錄，次數從零開始。此動作無法復原。</value></data>
   <data name="Library_ResetStatisticsText_One" xml:space="preserve"><value>將刪除 {0} 首曲目的播放紀錄，次數從零開始。此動作無法復原。</value></data>
-  <data name="Library_ResetStatisticsPrimary" xml:space="preserve"><value>重置</value></data>
+  <data name="Library_ResetStatisticsPrimary" xml:space="preserve"><value>重設</value></data>
   <data name="Reset_StatisticsTitle.Text" xml:space="preserve"><value>聆聽統計</value></data>
   <data name="Reset_StatisticsText.Text" xml:space="preserve"><value>刪除所有播放紀錄，所有次數從零開始。</value></data>
   <data name="Reset_StatisticsConfirm" xml:space="preserve"><value>所有播放紀錄都會被刪除，所有次數從零開始。最愛、播放清單和媒體庫不受影響。此動作無法復原。</value></data>
@@ -648,7 +649,7 @@
   <data name="Health_NoCover" xml:space="preserve"><value>沒有封面的專輯</value></data>
   <data name="Health_Untagged" xml:space="preserve"><value>缺少標題、演出者或專輯的曲目</value></data>
   <data name="Health_Numbering" xml:space="preserve"><value>曲目編號有缺漏或重複的專輯</value></data>
-  <data name="Health_Unreadable" xml:space="preserve"><value>無法讀取或已損壞的檔案</value></data>
+  <data name="Health_Unreadable" xml:space="preserve"><value>無法讀取或已損毀的檔案</value></data>
   <data name="Health_Shown" xml:space="preserve"><value>{1} 項中的前 {0} 項</value></data>
   <data name="Health_Lacks" xml:space="preserve"><value>缺少{0}</value></data>
   <data name="Health_Title" xml:space="preserve"><value>標題</value></data>
@@ -791,6 +792,7 @@
   <data name="Eq_ImportTitle" xml:space="preserve"><value>匯入等化器</value></data>
   <data name="Eq_ImportHeld" xml:space="preserve"><value>第 {0} 行的數值超出等化器保留的範圍（增益 -60 到 60 dB、Q 0.01 到 100、頻率 1 Hz 到 1 MHz），已調整到範圍邊界。</value></data>
   <data name="Eq_ImportDropped" xml:space="preserve"><value>第 {0} 行已略過：數值不是等化器能使用的數字。</value></data>
+  <data name="Eq_ExportFailed" xml:space="preserve"><value>無法匯出等化器</value></data>
   <data name="Eq_ImportFailed" xml:space="preserve"><value>檔案裡沒有 CamelPlayer 能讀取的濾波器。請選擇 Equalizer APO 設定檔或 AutoEq 的 ParametricEQ.txt。</value></data>
   <data name="SignalPath_Eq" xml:space="preserve"><value>參數式等化器</value></data>
   <data name="Dsp_Button.ToolTipService.ToolTip" xml:space="preserve"><value>DSP：ReplayGain、等化器、Crossfeed、卷積與單聲道</value></data>
@@ -821,7 +823,8 @@
   <data name="Settings_Crossfeed.Header" xml:space="preserve"><value>Crossfeed</value></data>
   <data name="Settings_Crossfeed.OnContent" xml:space="preserve"><value>把一部分聲音送到另一耳，模擬喇叭聆聽（耳機用）</value></data>
   <data name="Settings_Crossfeed.OffContent" xml:space="preserve"><value>把一部分聲音送到另一耳，模擬喇叭聆聽（耳機用）</value></data>
-  <data name="Settings_CrossfeedPreset.Header" xml:space="preserve"><value>預設</value></data>
+  <data name="Settings_CrossfeedPreset.Header" xml:space="preserve"><value>預設組</value></data>
+  <data name="Settings_CrossfeedDefault.Content" xml:space="preserve"><value>預設</value></data>
   <data name="Settings_CrossfeedCustom.Content" xml:space="preserve"><value>自訂</value></data>
   <data name="Settings_CrossfeedCutoff.Header" xml:space="preserve"><value>截止頻率 (Hz)</value></data>
   <data name="Settings_CrossfeedFeed.Header" xml:space="preserve"><value>串音量 (dB)</value></data>
@@ -995,10 +998,12 @@
   <data name="SignalPath_GroupClock" xml:space="preserve"><value>時脈</value></data>
   <data name="SignalPath_ModeShared" xml:space="preserve"><value>WASAPI 共用</value></data>
   <data name="SignalPath_ModeExclusive" xml:space="preserve"><value>WASAPI 獨佔</value></data>
+  <data name="Mac_ModeShared" xml:space="preserve"><value>CoreAudio 共用</value></data>
+  <data name="Mac_ModeExclusive" xml:space="preserve"><value>CoreAudio 獨佔</value></data>
   <data name="SignalPath_ModeEvent" xml:space="preserve"><value>事件驅動</value></data>
   <data name="SignalPath_ModePolling" xml:space="preserve"><value>輪詢</value></data>
   <data name="Zone_PauseAll" xml:space="preserve"><value>全部暫停</value></data>
-  <data name="Zone_Offline" xml:space="preserve"><value>未連線</value></data>
+  <data name="Zone_Offline" xml:space="preserve"><value>未連接</value></data>
   <data name="Zone_InUseBy" xml:space="preserve"><value>{0} 正在使用</value></data>
   <data name="Zone_RowName" xml:space="preserve"><value>{0}：{1}</value></data>
   <data name="Zone_RowSelectedName" xml:space="preserve"><value>{0}，已選取：{1}</value></data>
@@ -1015,7 +1020,7 @@
   <data name="AirPlay_PairButton" xml:space="preserve"><value>配對</value></data>
   <data name="AirPlay_PairCodeName" xml:space="preserve"><value>代碼</value></data>
   <data name="AirPlay_PairPasswordName" xml:space="preserve"><value>密碼</value></data>
-  <data name="AirPlay_PairCode" xml:space="preserve"><value>輸入 {0} 顯示的代碼。若它先詢問是否允許 CamelPlayer，請在接收端接受，接著就會顯示代碼。</value></data>
+  <data name="AirPlay_PairCode" xml:space="preserve"><value>輸入 {0} 顯示的代碼。若它先詢問是否允許 CamelPlayer，請在接收器接受，接著就會顯示代碼。</value></data>
   <data name="AirPlay_PairPassword" xml:space="preserve"><value>輸入 {0} 為 AirPlay 設定的密碼。</value></data>
   <data name="AirPlay_PairTitle" xml:space="preserve"><value>與 {0} 配對</value></data>
   <data name="Output_Pair" xml:space="preserve"><value>輸入密碼或代碼…</value></data>
@@ -1034,7 +1039,7 @@
   <data name="Output_HQPlayerAdd" xml:space="preserve"><value>加入</value></data>
   <data name="Output_HQPlayerNote" xml:space="preserve"><value>本機的 HQPlayer 會自動列出。另一台電腦上的 HQPlayer 需在 HQPlayer 開啟「Allow control from network」，開啟後也會自動被找到，找不到時才需在這裡加入。</value></data>
   <data name="Error_HQPlayerInUse" xml:space="preserve"><value>HQPlayer 正被其他來源使用</value></data>
-  <data name="Error_HQPlayerLost" xml:space="preserve"><value>HQPlayer 未連線。未授權的 HQPlayer 在 30 分鐘試用結束時會自行關閉。</value></data>
+  <data name="Error_HQPlayerLost" xml:space="preserve"><value>HQPlayer 未連接。未授權的 HQPlayer 在 30 分鐘試用結束時會自行關閉。</value></data>
   <data name="Error_HQPlayerOutput" xml:space="preserve"><value>HQPlayer 無法開啟它的輸出。只打開 DAC 可能不夠，HQPlayer 可能需要重新啟動。</value></data>
   <data name="Error_HQPlayerNetworkControl" xml:space="preserve"><value>HQPlayer 沒有回應這台電腦。請在 HQPlayer 開啟「Allow control from network」。</value></data>
   <data name="Output_NetworkGroup" xml:space="preserve"><value>網路播放器</value></data>
@@ -1084,14 +1089,14 @@
   <data name="Channels_LeftBoth" xml:space="preserve"><value>左聲道送到雙聲道</value></data>
   <data name="Channels_RightBoth" xml:space="preserve"><value>右聲道送到雙聲道</value></data>
   <data name="SignalPath_OneChannel" xml:space="preserve"><value>單一聲道</value></data>
-  <data name="Playback_Damaged" xml:space="preserve"><value>{0} 有損壞</value></data>
+  <data name="Playback_Damaged" xml:space="preserve"><value>{0} 有損毀</value></data>
   <data name="Playback_DamagedAt" xml:space="preserve"><value>從 {0} 起補了靜音</value></data>
-  <data name="Playback_Skipped" xml:space="preserve"><value>已跳過 {0}</value></data>
+  <data name="Playback_Skipped" xml:space="preserve"><value>已略過 {0}</value></data>
   <data name="Output_ReceiverLeft" xml:space="preserve"><value>{0} 已離開 AirPlay 群組</value></data>
   <data name="Volume_ReceiverSlider" xml:space="preserve"><value>{0} 的音量</value></data>
   <data name="Settings_StartWithWindows.Header" xml:space="preserve"><value>隨 Windows 啟動</value></data>
-  <data name="Settings_StartWithWindows.OnContent" xml:space="preserve"><value>登入時在通知區域啟動 CamelPlayer</value></data>
-  <data name="Settings_StartWithWindows.OffContent" xml:space="preserve"><value>登入時在通知區域啟動 CamelPlayer</value></data>
+  <data name="Settings_StartWithWindows.OnContent" xml:space="preserve"><value>登入時在系統列啟動 CamelPlayer</value></data>
+  <data name="Settings_StartWithWindows.OffContent" xml:space="preserve"><value>登入時在系統列啟動 CamelPlayer</value></data>
   <data name="Settings_StartWithWindowsFailed.Text" xml:space="preserve"><value>Windows 不允許 CamelPlayer 變更它的啟動項目，可能被原則或防護程式鎖住。</value></data>
   <data name="Settings_StartWithWindowsDisabled.Text" xml:space="preserve"><value>已在 Windows 的啟動設定中關閉（設定 › 應用程式 › 啟動，或工作管理員）。請在那裡開啟，CamelPlayer 才會隨 Windows 啟動。</value></data>
   <data name="NowPlaying_View.AutomationProperties.Name" xml:space="preserve"><value>正在播放</value></data>
@@ -1247,7 +1252,7 @@
   <data name="Control_Allow" xml:space="preserve"><value>讓其他電腦控制這台 CamelPlayer</value></data>
   <data name="Control_AllowOn" xml:space="preserve"><value>讓其他電腦控制 {0} 上的 CamelPlayer</value></data>
   <data name="Control_Address" xml:space="preserve"><value>其他電腦可以在這個網路上找到它，或輸入位址 {0} 連線。</value></data>
-  <data name="Control_NotServed" xml:space="preserve"><value>其他電腦暫時無法連線：從 9440 起沒有可用的連接埠，詳情見記錄檔。</value></data>
+  <data name="Control_NotServed" xml:space="preserve"><value>其他電腦暫時無法連線：從 9440 起沒有可用的連接埠，詳情見紀錄檔。</value></data>
   <data name="Control_FirewallNotice.Title" xml:space="preserve"><value>Windows 防火牆不讓其他電腦連入</value></data>
   <data name="Control_FirewallNotice.Message" xml:space="preserve"><value>CamelPlayer 會加入一條規則，只允許這個程式在私人網路上連入；網路播放器也使用這條規則。</value></data>
   <data name="Control_PublicNotice.Title" xml:space="preserve"><value>其他電腦無法在這個網路上連到 CamelPlayer</value></data>
@@ -1331,12 +1336,12 @@
   <data name="Guide_ControlYes" xml:space="preserve"><value>要，讓其他電腦控制它</value></data>
   <data name="Settings_AllowControl.Header" xml:space="preserve"><value>其他電腦</value></data>
   <data name="Firewall_ElsewhereText" xml:space="preserve"><value>網路播放器連到的是播放的電腦，也就是 {0} 上的 CamelPlayer，所以規則要在那台電腦加入：在它的「設定 › 音訊輸出」中加入，Windows 會在那裡要求系統管理員權限。</value></data>
-  <data name="Convolution_NotSent" xml:space="preserve"><value>無法把脈衝響應傳送到播放的電腦。</value></data>
+  <data name="Convolution_NotSent" xml:space="preserve"><value>無法把 IR 傳送到播放的電腦。</value></data>
   <data name="FileDetails_OnServer" xml:space="preserve"><value>檔案在 {0} 上，所以這台電腦的檔案總管無法開啟它的資料夾。</value></data>
   <data name="ServerFolder_Title" xml:space="preserve"><value>在 {0} 上加入音樂資料夾</value></data>
-  <data name="ServerFolder_Note" xml:space="preserve"><value>播放的電腦上、它的 Windows 使用者能存取的資料夾，包括 NAS 的共用資料夾。輸入 \\電腦名稱 可列出那台電腦的共用資料夾；不會要求密碼。</value></data>
+  <data name="ServerFolder_Note" xml:space="preserve"><value>播放的電腦上、它的使用者能存取的資料夾，包括 NAS 的共用資料夾。在 Windows 電腦上，輸入 \\電腦名稱 可列出那台電腦的共用資料夾；不會要求密碼。</value></data>
   <data name="ServerFolder_Path" xml:space="preserve"><value>資料夾</value></data>
-  <data name="ServerFolder_PathPlaceholder" xml:space="preserve"><value>D:\Music 或 \\NAS\Music</value></data>
+  <data name="ServerFolder_PathPlaceholder" xml:space="preserve"><value>D:\Music、\\NAS\Music 或 /Volumes/Music</value></data>
   <data name="ServerFolder_Up" xml:space="preserve"><value>上一層</value></data>
   <data name="ServerFolder_List" xml:space="preserve"><value>資料夾</value></data>
   <data name="ServerFolder_Add" xml:space="preserve"><value>加入這個資料夾</value></data>

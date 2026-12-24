@@ -183,7 +183,8 @@ TEST_F(LibraryHealthTest, ACoverInADiscFolderIsTheAlbumsCover) {
     const auto health = libraryHealth(store);
     ASSERT_EQ(health.noCoverCount, 1);
     EXPECT_EQ(health.noCover[0].album.title, "Gaps");
-    auto covers = store.openReader().prepare(
+    auto reader = store.openReader();
+    auto covers = reader.prepare(
         "SELECT f.path FROM albums a JOIN covers c ON c.id=a.cover_id JOIN files f ON f.id=c.file_id WHERE c.source='folder' AND "
         "a.title IN('box','set')");
     for (int i = 0; i < 2; ++i) {

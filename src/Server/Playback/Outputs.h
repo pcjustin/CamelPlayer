@@ -56,6 +56,8 @@ struct OutputMove {
 // outputs that came back under another ID.
 std::vector<OutputMove> syncOutputs(Settings& s, const DeviceCatalog& devices);
 
+bool showOneName(const OutputRow& a, const OutputRow& b);
+
 // Whether another enabled output of `row`'s backend shows the same name, which no two may (docs/Plan.md §5.12); and the
 // name offered instead, "DMP-A6 (2)" and on.
 bool nameTaken(const std::vector<OutputRow>& rows, const OutputRow& row);

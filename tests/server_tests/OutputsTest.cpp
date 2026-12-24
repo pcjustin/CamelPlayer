@@ -687,6 +687,11 @@ TEST(OutputsTest, TwoEnabledOutputsOfOneNameAreFoundAndOfferedANumberedName) {
     const auto renamed = outputRows(s, catalog());
     EXPECT_FALSE(nameTaken(renamed, row(renamed, Backend::Network, "uuid:b")));
     EXPECT_FALSE(nameTaken(renamed, a));
+    renameOutput(s, Backend::Network, "uuid:b", std::string("DMP-A6 (") + backendName(Backend::Network) + ")", catalog());
+    const auto alike = outputRows(s, catalog());
+    EXPECT_TRUE(nameTaken(alike, row(alike, Backend::Network, "uuid:b")));
+    EXPECT_TRUE(nameTaken(alike, row(alike, Backend::Network, "uuid:a")));
+    renameOutput(s, Backend::Network, "uuid:b", "DMP-A6 (2)", catalog());
     // A third of that name is offered the next number.
     s.outputs.push_back(savedPlayer("uuid:c", "DMP-A6", "Eversolo DMP-A6", ""));
     const auto three = outputRows(s, catalog());

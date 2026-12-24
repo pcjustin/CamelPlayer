@@ -291,7 +291,7 @@ private:
     void showPage(winrt::hstring const& tag);
     // Selects the navigation item with this tag; its page opens through the selection handler.
     void selectPage(winrt::hstring const& tag);
-    void viewAll(winrt::hstring const& list, winrt::hstring const& title, ui::BrowseFetch fetch);
+    void viewAll(winrt::hstring const& list, winrt::hstring const& title, ui::BrowseFetch fetch, bool byTime);
     void showSearchResults(winrt::hstring const& query);
     void returnToPage(winrt::hstring const& tag);
     void showSettingsCard(Microsoft::UI::Xaml::FrameworkElement const& card);
@@ -311,7 +311,7 @@ private:
     int64_t frameLast_ = 0, frameWindow_ = 0;
     std::vector<double> frameIntervals_;
     void recordFrame();
-    winrt::hstring shownTag_ = L"albums";
+    winrt::hstring shownTag_ = L"albums", pageTitle_;
     winrt::hstring shownArtist_; // the player bar's artist credit
     void removeSelectedQueueEntries();
     void moveQueueEntries(int step);
@@ -355,7 +355,8 @@ private:
     void showChanges(const camel::server::Snapshot& snapshot);
     std::string ownDevice() const;
     std::optional<camel::server::IServer::Link> shownLink_;
-    std::string changesZone_;                    // the zone whose changes are shown, the one followed
+    std::string changesZone_; // the zone whose changes are shown, the one followed
+    bool pauseTold_ = false;
     uint64_t shownChange_ = 0;                   // its last change shown or passed over
     uint64_t shownNotice_ = 0;                   // the last change of no one zone shown or passed over
     uint64_t shownTransfer_ = 0;                 // the last Transfer to… seen

@@ -387,9 +387,12 @@ void LibraryView::showArtistList(hstring const& title, ui::BrowseFetch fetch, st
     refreshTimer_.Start();
 }
 
-void LibraryView::showTrackList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave) {
+void LibraryView::showTrackList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave,
+                                const wchar_t* albumColumn, const wchar_t* durationColumn) {
     View view;
     view.mode = Mode::Tracks;
+    view.albumColumn = albumColumn;
+    view.durationColumn = durationColumn;
     view.title = title;
     view.fetch = std::move(fetch);
     back_.clear();
@@ -472,6 +475,8 @@ void LibraryView::showEmpty(int64_t total) {
     // An album always has tracks; the search groups, the artist page or Home explain an empty list.
     if (current_.mode == Mode::AlbumDetail || current_.mode == Mode::Artist || current_.mode == Mode::Search || current_.fetch)
         return;
+    constexpr double kBelowColumnHeaders = 40;
+    EmptyText().Margin(ThicknessHelper::FromLengths(0, current_.mode == Mode::Tracks ? kBelowColumnHeaders : 0, 0, 0));
     if (current_.smartList() || current_.favoriteArtists || current_.favoritesOnly) {
         EmptyText().Text(tr(L"Smart_Empty"));
         EmptyText().Visibility(total == 0 ? Visibility::Visible : Visibility::Collapsed);
@@ -866,7 +871,7 @@ void LibraryView::fillSortChoices() {
     OrderButton().Visibility(sortable || albums ? Visibility::Visible : Visibility::Collapsed);
     showOrder();
     TrackColumns().Visibility(sortable ? Visibility::Visible : Visibility::Collapsed);
-    if (current_.mode == Mode::Tracks) showListColumns(!sortable);
+    if (current_.mode == Mode::Tracks) showListColumns(!sortable, false, !current_.fetch);
     // The sorted column's header carries an arrow pointing the way it sorts, and says it in its name.
     const std::tuple<Button, TextBlock, FontIcon, TrackSort, const wchar_t*> columns[] = {
         {TitleColumn(), TitleColumnText(), TitleColumnArrow(), TrackSort::Title, L"Library_SortTitle"},
@@ -2612,11 +2617,19 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
             if (query.size() < 2) return box.ItemsSource(nullptr);
             searchMergeAlbums(box, server, query, album, latest, mine, found, texts.tracks);
         });
-    search.SuggestionChosen([found, addChoice, shown = winrt::make_weak(choices), texts,
-                             server](AutoSuggestBox const& box, AutoSuggestBoxSuggestionChosenEventArgs const& args) {
+    search.UpdateTextOnSelect(false);
+    search.PreviewKeyDown([shown = winrt::make_weak(dialog)](auto&& sender, Input::KeyRoutedEventArgs const& args) {
+        const auto box = sender.template as<AutoSuggestBox>();
+        const auto dialog = shown.get();
+        if (args.Key() != Windows::System::VirtualKey::Escape || box.IsSuggestionListOpen() || !dialog) return;
+        args.Handled(true);
+        dialog.Hide();
+    });
+    search.QuerySubmitted([found, addChoice, shown = winrt::make_weak(choices), texts,
+                           server](AutoSuggestBox const& box, AutoSuggestBoxQuerySubmittedEventArgs const& args) {
         const auto choices = shown.get();
-        if (!choices) return;
-        const auto chosen = unbox_value_or<hstring>(args.SelectedItem(), L"");
+        if (!choices || !args.ChosenSuggestion()) return;
+        const auto chosen = unbox_value_or<hstring>(args.ChosenSuggestion(), L"");
         for (const auto& a : *found)
             if (mergeRowText(a.title, a.artist, 0, texts.tracks) == chosen) {
                 if (const auto row = addChoice(a.id, chosen, {})) {
@@ -2914,8 +2927,11 @@ void LibraryView::showListColumns(bool shown, bool album, bool marks) {
     ListMarksColumn().Width(GridLengthHelper::FromPixels(marks ? 32 : 0));
     ListTitleColumn().Text(tr(L"Library_SortTitle"));
     ListArtistColumn().Text(tr(L"Library_SortArtist"));
-    ListAlbumColumn().Text(album ? hstring{} : tr(L"Library_SortAlbum"));
-    ListDurationColumn().Text(tr(L"Library_SortDuration"));
+    ListAlbumColumn().Text(album ? hstring{} : tr(current_.albumColumn));
+    ListDurationColumn().Text(tr(current_.durationColumn));
+    Automation::AutomationProperties::SetName(
+        ListAlbumDivider(),
+        ui::format(L"Columns_Divider", {std::wstring(tr(L"Library_SortArtist")), std::wstring(tr(current_.albumColumn))}));
     Grid::SetColumnSpan(ListArtistColumn(), album ? 2 : 1);
     ListAlbumDivider().Visibility(album ? Visibility::Collapsed : Visibility::Visible);
 }

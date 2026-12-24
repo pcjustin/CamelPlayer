@@ -90,7 +90,7 @@ ColumnDivider::ColumnDivider() {
     };
     Loaded([this, paint](Windows::Foundation::IInspectable const& divider, RoutedEventArgs const& e) {
         const wchar_t* names[] = {L"Library_SortTitle", L"Library_SortArtist", L"Library_SortAlbum"};
-        if (boundary_ >= 0 && boundary_ <= 1)
+        if (boundary_ >= 0 && boundary_ <= 1 && Automation::AutomationProperties::GetName(*this).empty())
             Automation::AutomationProperties::SetName(
                 *this, ui::format(L"Columns_Divider",
                                   {std::wstring(ui::tr(names[boundary_])), std::wstring(ui::tr(names[boundary_ + 1]))}));

@@ -234,6 +234,8 @@ void Pairings::resetOwner() {
     damaged_ = false;
     owned_ = false;
     code_.reset();
+    wrong_ = 0;
+    stoppedUntil_ = 0;
     save();
 }
 

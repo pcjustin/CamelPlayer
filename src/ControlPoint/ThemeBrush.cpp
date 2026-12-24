@@ -310,6 +310,20 @@ Media::Brush shapeBrush(FrameworkElement const& element, const wchar_t* key) {
     return shapeBrush(element.ActualTheme(), key);
 }
 
+Media::SolidColorBrush playedBrush(FrameworkElement const& element) {
+    auto fill = shapeBrush(element, L"AccentFillColorDefaultBrush").as<Media::SolidColorBrush>();
+    if (highContrast()) return fill;
+    const auto rest = themeBrush(element, L"ControlStrongFillColorDefaultBrush").as<Media::SolidColorBrush>().Color();
+    const auto page = themeBrush(element, L"SolidBackgroundFillColorBaseBrush").as<Media::SolidColorBrush>().Color();
+    const auto over = [&](uint8_t front, uint8_t back) { return uint8_t((front * rest.A + back * (255 - rest.A)) / 255); };
+    const auto windows = systemColors().GetColorValue(UIColorType::Accent);
+    const Rgb chosen = accent().shown.value_or(Rgb{windows.R, windows.G, windows.B});
+    const bool dark = element.ActualTheme() == ElementTheme::Dark;
+    const auto played = playedBeside({over(rest.R, page.R), over(rest.G, page.G), over(rest.B, page.B)}, chosen, dark);
+    if (played == accentShades(chosen)[dark ? 5 : 2]) return fill;
+    return Media::SolidColorBrush(Windows::UI::Color{255, played.r, played.g, played.b});
+}
+
 void followTheme(FrameworkElement const& element, std::function<void()> paint) {
     // The colours' subscription lives as long as the element's own handler, which holds it.
     auto changed = std::make_shared<UISettings::ColorValuesChanged_revoker>(systemColors().ColorValuesChanged(
@@ -319,6 +333,22 @@ void followTheme(FrameworkElement const& element, std::function<void()> paint) {
             });
         }));
     element.ActualThemeChanged([changed, paint = std::move(paint)](auto&&, auto&&) { paint(); });
+}
+
+void recolourAnimatedIcons(DependencyObject const& root) {
+    std::vector<DependencyObject> pending{root};
+    while (!pending.empty()) {
+        const auto element = pending.back();
+        pending.pop_back();
+        const auto icon = element.try_as<Controls::AnimatedIcon>();
+        const auto brush = icon ? icon.Foreground().try_as<Media::SolidColorBrush>() : nullptr;
+        if (const auto source = brush ? icon.Source() : nullptr)
+            source.SetColorProperty(L"Foreground", highContrast() ? systemColors().UIElementColor(
+                                                                        Windows::UI::ViewManagement::UIElementType::WindowText)
+                                                                  : brush.Color());
+        for (int32_t child = 0; child < Media::VisualTreeHelper::GetChildrenCount(element); ++child)
+            pending.push_back(Media::VisualTreeHelper::GetChild(element, child));
+    }
 }
 
 } // namespace ui

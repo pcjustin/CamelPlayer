@@ -130,6 +130,7 @@ hstring decibels(double db) {
 hstring outputModeText(const std::string& mode) {
     static constexpr std::pair<std::string_view, const wchar_t*> kWords[] = {
         {"WASAPI shared", L"SignalPath_ModeShared"}, {"WASAPI exclusive", L"SignalPath_ModeExclusive"},
+        {"CoreAudio shared", L"Mac_ModeShared"},     {"CoreAudio exclusive", L"Mac_ModeExclusive"},
         {"event", L"SignalPath_ModeEvent"},          {"polling", L"SignalPath_ModePolling"},
         {"WaveRT event", L"KsMode_RtEvent"},         {"WaveRT polling", L"KsMode_RtPoll"},
         {"standard streaming", L"KsMode_Standard"},  {"native DSD", L"Dsd_Native"}};
@@ -316,6 +317,7 @@ void MainWindow::InitializeComponent() {
         ui::showAccent(ui::parseAccent(shownAccent_)); // Windows' accent changed under the one chosen
         colorCaptionButtons();
         repaintTheme();
+        ui::recolourAnimatedIcons(Content());
         fileDetails_.setTheme(Content().as<FrameworkElement>().ActualTheme());
     });
     ui::setFileDetailsOpener([this](const std::string& path, hstring const& title) { showFileDetails(path, title); });
@@ -465,13 +467,14 @@ void MainWindow::InitializeComponent() {
         return [this, tag = shownTag_] { returnToPage(tag); };
     };
     get_self<HomeView>(Home())->attach(
-        server_,
-        {[this, leaveHome](int64_t album, hstring const& title) {
-             get_self<LibraryView>(Library())->showAlbum(album, title, leaveHome());
-         },
-         [this, leaveHome](hstring const& artist) { get_self<LibraryView>(Library())->showArtist(artist, leaveHome()); },
-         [this](hstring const& list, hstring const& title, ui::BrowseFetch fetch) { viewAll(list, title, std::move(fetch)); },
-         [this](Command command) { submitCommand(std::move(command)); }, [this] { showPage(L"listening"); }});
+        server_, {[this, leaveHome](int64_t album, hstring const& title) {
+                      get_self<LibraryView>(Library())->showAlbum(album, title, leaveHome());
+                  },
+                  [this, leaveHome](hstring const& artist) { get_self<LibraryView>(Library())->showArtist(artist, leaveHome()); },
+                  [this](hstring const& list, hstring const& title, ui::BrowseFetch fetch, bool byTime) {
+                      viewAll(list, title, std::move(fetch), byTime);
+                  },
+                  [this](Command command) { submitCommand(std::move(command)); }, [this] { showPage(L"listening"); }});
     std::ifstream queueState(camel::dataDirectory() / L"queue-panel-open");
     queueState >> queueOpen_;
     QueueList().ItemsSource(*queueItems_);
@@ -1485,7 +1488,7 @@ void MainWindow::showError(ErrorCode code, const std::string& detail, Backend ba
     ErrorBar().Severity(InfoBarSeverity::Warning);
     ErrorBar().IsClosable(true);
     ErrorBar().Title(reason.empty() ? ui::errorTitle(code) : reason);
-    ErrorBar().Message(reason.empty() ? ui::utf8(detail) : hstring{});
+    ErrorBar().Message(reason.empty() && !ui::errorSaysEnough(code) ? ui::utf8(detail) : hstring{});
     ErrorBar().IsOpen(true);
 }
 
@@ -1496,8 +1499,7 @@ void MainWindow::showStatusNotices(const PlaybackSnapshot& s) {
         hstring title, message;
     };
     std::vector<Notice> notices;
-    if (s.error == ErrorCode::DeviceNotFound)
-        notices.push_back({InfoBarSeverity::Error, tr(L"Status_NotConnected"), ui::utf8(s.errorDetail)});
+    if (s.error == ErrorCode::DeviceNotFound) notices.push_back({InfoBarSeverity::Error, tr(L"Status_NotConnected"), hstring{}});
     for (const auto& adjustment : s.outputAdjustments)
         notices.push_back({InfoBarSeverity::Warning, tr(L"Status_Adjusted"), ui::utf8(adjustment)});
     std::wstring key;
@@ -1534,7 +1536,7 @@ void MainWindow::selectPage(hstring const& tag) {
 }
 
 // "View all" on Home or Listening opens the full list in the library pages; Back returns to that page.
-void MainWindow::viewAll(hstring const& list, hstring const& title, ui::BrowseFetch fetch) {
+void MainWindow::viewAll(hstring const& list, hstring const& title, ui::BrowseFetch fetch, bool byTime) {
     auto server = server_;
     const auto back = [this, tag = shownTag_] { returnToPage(tag); };
     clearSelection(Nav());
@@ -1561,7 +1563,9 @@ void MainWindow::viewAll(hstring const& list, hstring const& title, ui::BrowseFe
     } else if (list == L"topArtists") {
         view->showArtistList(title, std::move(fetch), back);
     } else {
-        view->showTrackList(title, std::move(fetch), back);
+        const bool history = list == L"history";
+        view->showTrackList(title, std::move(fetch), back, history ? L"Home_DatePlayedColumn" : L"Library_SortAlbum",
+                            history || byTime ? L"Home_ListenedColumn" : L"Home_PlaysColumn");
     }
 }
 
@@ -1581,7 +1585,7 @@ void MainWindow::showPage(hstring const& tag) {
     Library().Visibility(library ? Visibility::Visible : Visibility::Collapsed);
     auto view = get_self<LibraryView>(Library());
     if (library)
-        view->show(tag, PlaceholderTitle().Text());
+        view->show(tag, pageTitle_);
     else
         view->hide();
     const std::wstring_view page(tag);
@@ -1594,8 +1598,6 @@ void MainWindow::showPage(hstring const& tag) {
         playlistView->showPlaylist(std::stoll(std::wstring(page.substr(9))));
     else
         playlistView->hide();
-    const bool placeholder = !library && !playlists && tag != L"settings" && !home;
-    PlaceholderPanel().Visibility(placeholder ? Visibility::Visible : Visibility::Collapsed);
     if (tag == L"settings") {
         refreshRoots();
         refreshFileCheck();
@@ -1640,6 +1642,7 @@ void MainWindow::showRoots(ListView const& list) {
 // The switch shows what the folder chosen is read as; a Server of 0.6.1 reads every folder its own way, without one.
 void MainWindow::OnRootSelected(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&) {
     const int index = RootList().SelectedIndex();
+    RemoveFolderButton().IsEnabled(index >= 0);
     const bool shown = index >= 0 && size_t(index) < roots_.size() && server_ && server_->serves("oneAtATime");
     OneAtATimePanel().Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
     if (!shown) return;
@@ -2295,7 +2298,6 @@ std::function<void()> MainWindow::openLibraryOverPage() {
     const hstring tag = shownTag_;
     clearSelection(Nav());
     SettingsPanel().Visibility(Visibility::Collapsed);
-    PlaceholderPanel().Visibility(Visibility::Collapsed);
     Home().Visibility(Visibility::Collapsed);
     Playlists().Visibility(Visibility::Collapsed);
     get_self<PlaylistView>(Playlists())->hide();
@@ -2662,7 +2664,7 @@ void MainWindow::OnNavSelectionChanged(NavigationView const&, NavigationViewSele
     if (!item) return;
     SearchBox().Text(L"");
     const hstring tag = unbox_value_or<hstring>(item.Tag(), L"albums");
-    PlaceholderTitle().Text(unbox_value_or<hstring>(item.Content(), L""));
+    pageTitle_ = unbox_value_or<hstring>(item.Content(), L"");
     showPage(tag);
 }
 
@@ -2699,6 +2701,7 @@ void MainWindow::changeLanguage() {
             camel::log::warn("language override failed: 0x%08X", static_cast<unsigned>(e.code()));
             return;
         }
+        ui::useSystemTextIn(self->settings_.language);
         ui::reloadText();
         self->replaceOnceIdle(self->server_);
     });

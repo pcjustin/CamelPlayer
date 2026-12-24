@@ -177,14 +177,16 @@ TEST(ScanSpeed, RescanningAndScanNowAreTheUsersScansAndAnAddedFolderIsNot) {
 namespace {
 
 int64_t availableLike(LibraryStore& store, const char* name) {
-    auto row = store.openReader().prepare("SELECT COUNT(*) FROM files WHERE available=1 AND path LIKE ?");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT COUNT(*) FROM files WHERE available=1 AND path LIKE ?");
     row.bind(1, std::string("%") + name);
     row.step();
     return row.integer(0);
 }
 
 fs::path storedRoot(LibraryStore& store) {
-    auto row = store.openReader().prepare("SELECT path FROM roots");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
     row.step();
     return pathFromUtf8(row.text(0));
 }

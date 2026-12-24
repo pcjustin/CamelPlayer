@@ -28,10 +28,14 @@ winrt::Microsoft::UI::Xaml::Media::Brush shapeBrush(winrt::Microsoft::UI::Xaml::
 winrt::Microsoft::UI::Xaml::Media::Brush shapeBrush(winrt::Microsoft::UI::Xaml::FrameworkElement const& element,
                                                     const wchar_t* key);
 
+winrt::Microsoft::UI::Xaml::Media::SolidColorBrush playedBrush(winrt::Microsoft::UI::Xaml::FrameworkElement const& element);
+
 // Calls `paint` on `element`'s thread when its theme changes, and when a contrast theme is turned on or off or another
 // is chosen, which WinUI does not count as a change of theme while the window stays light: what `element` paints from
 // code follows both.
 void followTheme(winrt::Microsoft::UI::Xaml::FrameworkElement const& element, std::function<void()> paint);
+
+void recolourAnimatedIcons(winrt::Microsoft::UI::Xaml::DependencyObject const& root);
 
 // The black theme: the dark theme's surface brushes recoloured pure black, and back.
 void showBlackSurfaces(bool black);

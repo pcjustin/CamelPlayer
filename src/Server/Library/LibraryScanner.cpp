@@ -438,6 +438,7 @@ void writeMetadata(sqlite::Database& db, int64_t file, const Metadata& m, std::s
     auto row = db.prepare("SELECT id FROM tracks WHERE file_id=?");
     row.bind(1, file).step();
     const int64_t track = row.integer(0);
+    if (tag(m, "TITLE").empty()) updateLibraryTrackText(db, track, locale);
     db.prepare("DELETE FROM track_values WHERE track_id=? AND field='genre'").bind(1, track).run();
     db.prepare("DELETE FROM track_tags WHERE track_id=?").bind(1, track).run();
     auto value = db.prepare("INSERT INTO track_values(track_id,field,position,value,sort_source,value_norm,sort_key) "
@@ -966,8 +967,7 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
                     const auto at = std::ranges::find_if(audio, [&](const File& f) { return same(f.path); });
                     return at == audio.end() ? nullptr : &*at;
                 };
-                const auto* file =
-                    matching([&](const auto& path) { return utf8Of(pathFromUtf8(path).filename()) == name; });
+                const auto* file = matching([&](const auto& path) { return utf8Of(pathFromUtf8(path).filename()) == name; });
                 if (!file)
                     file = matching([&](const auto& path) {
                         return foldedFileName(utf8Of(pathFromUtf8(path).filename())) == foldedFileName(name);
@@ -1595,7 +1595,8 @@ std::future<void> LibraryScanner::removeRoot(int64_t root) {
 }
 
 std::future<void> LibraryScanner::deleteRemovedRoots() {
-    if (!store_.openReader().prepare("SELECT 1 FROM roots WHERE removed IS NOT NULL").step()) {
+    auto reader = store_.openReader();
+    if (!reader.prepare("SELECT 1 FROM roots WHERE removed IS NOT NULL").step()) {
         std::promise<void> none;
         none.set_value();
         return none.get_future();
@@ -1616,8 +1617,7 @@ std::future<void> LibraryScanner::deleteRemovedRoots() {
         auto state = db.prepare("DELETE FROM app_state WHERE key=?");
         for (const auto root : roots)
             for (const auto* prefix : {"library_derived_dirty:", "library_refused_read:", "library_refused_from:",
-                                       "library_reread:", "library_album_grouping:", "library_storage:",
-                                       "root_one_at_a_time:"}) {
+                                       "library_reread:", "library_album_grouping:", "library_storage:", "root_one_at_a_time:"}) {
                 state.reset();
                 state.bind(1, prefix + std::to_string(root)).run();
             }
@@ -2545,8 +2545,9 @@ private:
                         auto watch = std::make_unique<Watch>(path);
                         watch->pace = scanner_.pace(path);
                         watch->ignoreModified = options_.ignoreModified;
+                        auto reader = store_.openReader();
                         watch->missesEdits =
-                            store_.openReader().prepare("SELECT 1 FROM app_state WHERE key=?").bind(1, missedEditsKey(id)).step();
+                            reader.prepare("SELECT 1 FROM app_state WHERE key=?").bind(1, missedEditsKey(id)).step();
                         if (options_.watchChanges) watch->unwatchable = !arm(*watch);
                         watch->due = time;
                         watch->lastPoll = time;

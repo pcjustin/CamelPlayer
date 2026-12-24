@@ -410,10 +410,16 @@ std::vector<OutputMove> syncOutputs(Settings& s, const DeviceCatalog& devices) {
     return moves;
 }
 
+bool showOneName(const OutputRow& a, const OutputRow& b) {
+    const auto shown = [](const OutputRow& r) {
+        return r.alias.empty() && !r.id.empty() ? r.name + " (" + backendName(r.backend) + ")" : r.name;
+    };
+    return a.backend == b.backend && (a.name == b.name || shown(a) == b.name || a.name == shown(b));
+}
+
 bool nameTaken(const std::vector<OutputRow>& rows, const OutputRow& row) {
-    return std::ranges::any_of(rows, [&](const OutputRow& other) {
-        return other.enabled && other.backend == row.backend && other.id != row.id && other.name == row.name;
-    });
+    return std::ranges::any_of(
+        rows, [&](const OutputRow& other) { return other.enabled && other.id != row.id && showOneName(other, row); });
 }
 
 std::string freeName(const std::vector<OutputRow>& rows, const OutputRow& row) {

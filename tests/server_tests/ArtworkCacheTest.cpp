@@ -508,8 +508,8 @@ TEST_F(ArtworkCacheTest, ScannedCoversAreServedWithoutReadingTheirSourceAgain) {
     ASSERT_EQ(store.openReader().scalar("SELECT COUNT(*) FROM albums WHERE cover_id IS NOT NULL").value(), 2);
 
     std::vector<int64_t> albums;
-    for (auto rows = store.openReader().prepare("SELECT id FROM albums ORDER BY id"); rows.step();)
-        albums.push_back(rows.integer(0));
+    auto reader = store.openReader();
+    for (auto rows = reader.prepare("SELECT id FROM albums ORDER BY id"); rows.step();) albums.push_back(rows.integer(0));
     ArtworkCache cache(dir / "thumbs");
     EXPECT_EQ(cache.prepare(store, {}), 2u);
     EXPECT_EQ(cache.prepare(store, {}), 0u);
@@ -602,8 +602,8 @@ TEST(ArtworkCachePrepare, WarmingStopsWhenTheCacheIsFull) {
     LibraryScanner scanner(store);
     ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
     std::vector<int64_t> albums;
-    for (auto rows = store.openReader().prepare("SELECT id FROM albums WHERE cover_id IS NOT NULL ORDER BY sort_key,id");
-         rows.step();)
+    auto reader = store.openReader();
+    for (auto rows = reader.prepare("SELECT id FROM albums WHERE cover_id IS NOT NULL ORDER BY sort_key,id"); rows.step();)
         albums.push_back(rows.integer(0));
     ASSERT_EQ(albums.size(), kAlbums);
     ArtworkCache probe(dir / "probe");

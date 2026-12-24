@@ -217,7 +217,10 @@ void MainWindow::OnEqExportClick(Windows::Foundation::IInspectable const&, Route
     const auto text = camel::formatEqualizerApo(settings_.eq.bands, analyzeDsp(eqChain(shown), eqRate()).preampDb);
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
     out.write(text.data(), std::streamsize(text.size()));
-    if (!out) camel::log::warn("EQ export: cannot write %s", camel::toUtf8(file.wstring()).c_str());
+    out.close();
+    if (out) return;
+    camel::log::warn("EQ export: cannot write %s", camel::toUtf8(file.wstring()).c_str());
+    showPlaylistNotice(tr(L"Eq_ExportFailed"), hstring(file.wstring()), true);
 }
 
 void MainWindow::showCrossfade() {

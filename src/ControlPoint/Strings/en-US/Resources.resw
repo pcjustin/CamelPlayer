@@ -21,7 +21,6 @@
   <data name="Nav_Folders.Content" xml:space="preserve"><value>Folders</value></data>
   <data name="Nav_Playlists.Content" xml:space="preserve"><value>Playlists</value></data>
   <data name="Nav_SmartPlaylists.Content" xml:space="preserve"><value>Smart Playlists</value></data>
-  <data name="Placeholder_Text.Text" xml:space="preserve"><value>This page arrives in a later version.</value></data>
   <data name="Settings_Title.Text" xml:space="preserve"><value>Settings</value></data>
   <data name="Settings_Playback.Text" xml:space="preserve"><value>Playback</value></data>
   <data name="Settings_Backend.Header" xml:space="preserve"><value>Output backend</value></data>
@@ -267,17 +266,13 @@
   <data name="Library_Scanning" xml:space="preserve"><value>Scanning the library: {0} of {1} files checked</value></data>
   <data name="Library_Finishing" xml:space="preserve"><value>Scan checked every file; organizing albums…</value></data>
   <data name="Queue_Title.Text" xml:space="preserve"><value>Queue</value></data>
-  <data name="Queue_Close.Content" xml:space="preserve"><value>Close</value></data>
   <data name="Queue_RemoveEntry" xml:space="preserve"><value>Remove track from queue</value></data>
   <data name="Queue_Clear.Text" xml:space="preserve"><value>Clear queue</value></data>
   <data name="Queue_Cleared" xml:space="preserve"><value>Queue cleared</value></data>
   <data name="Queue_Save.Text" xml:space="preserve"><value>Save queue as playlist</value></data>
   <data name="Queue_More.AutomationProperties.Name" xml:space="preserve"><value>More queue options</value></data>
   <data name="Queue_More.ToolTipService.ToolTip" xml:space="preserve"><value>More queue options</value></data>
-  <data name="Queue_SaveTitle" xml:space="preserve"><value>Save queue as playlist</value></data>
   <data name="Queue_DefaultName" xml:space="preserve"><value>Queue</value></data>
-  <data name="Queue_SavePrimary" xml:space="preserve"><value>Save</value></data>
-  <data name="Queue_Saved" xml:space="preserve"><value>Playlist saved</value></data>
   <data name="Queue_SaveFailed" xml:space="preserve"><value>Could not save the queue as a playlist</value></data>
   <data name="Library_AddAlbum.Text" xml:space="preserve"><value>Add album to end of queue</value></data>
   <data name="Library_PlayAlbumNext.Text" xml:space="preserve"><value>Play album next</value></data>
@@ -467,6 +462,12 @@ Details: {0}</value></data>
   <data name="Move_Progress" xml:space="preserve"><value>Moving CamelPlayer's data to</value></data>
   <data name="Move_Failed" xml:space="preserve"><value>CamelPlayer could not move its data to {0}: {1}. The data stays where it was, and nothing was changed.</value></data>
   <data name="Reset_Button.Content" xml:space="preserve"><value>Reset</value></data>
+  <data name="Reset_PlaybackButton.Content" xml:space="preserve"><value>Reset</value></data>
+  <data name="Reset_PlaybackButton.AutomationProperties.Name" xml:space="preserve"><value>Reset: Playback and output</value></data>
+  <data name="Reset_InterfaceButton.Content" xml:space="preserve"><value>Reset</value></data>
+  <data name="Reset_InterfaceButton.AutomationProperties.Name" xml:space="preserve"><value>Reset: Interface</value></data>
+  <data name="Reset_StatisticsButton.Content" xml:space="preserve"><value>Reset</value></data>
+  <data name="Reset_StatisticsButton.AutomationProperties.Name" xml:space="preserve"><value>Reset: Listening statistics</value></data>
   <data name="Reset_RebuildButton.Content" xml:space="preserve"><value>Rebuild</value></data>
   <data name="Reset_ClearButton.Content" xml:space="preserve"><value>Clear</value></data>
   <data name="Reset_AllButton.Content" xml:space="preserve"><value>Reset everything</value></data>
@@ -475,7 +476,7 @@ Details: {0}</value></data>
   <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>Output goes back to WASAPI following the Windows default device, and every backend setting and conversion to its default. The library, statistics and interface settings stay.</value></data>
   <data name="Reset_InterfaceTitle.Text" xml:space="preserve"><value>Interface</value></data>
   <data name="Reset_InterfaceText.Text" xml:space="preserve"><value>Language, theme, what closing the window does, the queue panel, the tray notice, the first-run guide, the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
-  <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>The language follows Windows again after a restart; closing the window minimizes to the notification area; the queue panel closes; the tray notice and the first-run guide count as not shown; track list columns share the room 3:2:2 again.</value></data>
+  <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>The language and the theme follow Windows again; closing the window minimizes to the notification area; the queue panel closes; the tray notice and the first-run guide count as not shown; the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
   <data name="Reset_LibraryTitle.Text" xml:space="preserve"><value>Rebuild the library</value></data>
   <data name="Reset_LibraryText.Text" xml:space="preserve"><value>Reads the tags and covers of every file again and rebuilds the albums. Play statistics and playlists stay.</value></data>
   <data name="Reset_LibraryConfirm" xml:space="preserve"><value>Every file in every library folder is read again in the background; a large NAS library can take an hour or more. Play statistics, playlists and the folder list stay.</value></data>
@@ -484,7 +485,7 @@ Details: {0}</value></data>
   <data name="Reset_CoversConfirm" xml:space="preserve"><value>The generated cover thumbnails are deleted and made again as covers are shown. Music files are not touched.</value></data>
   <data name="Reset_AllTitle.Text" xml:space="preserve"><value>Reset everything</value></data>
   <data name="Reset_AllText.Text" xml:space="preserve"><value>Back to a new installation: settings, the library with its folder list, play statistics, playlists, the cover cache and the logs are removed. Music files are not touched.</value></data>
-  <data name="Reset_AllConfirm" xml:space="preserve"><value>CamelPlayer restarts and removes its settings, the library database (including the folder list, play statistics and playlists) the cover cache and the logs, then opens the first-run guide. Music files are not touched.</value></data>
+  <data name="Reset_AllConfirm" xml:space="preserve"><value>CamelPlayer restarts and removes its settings, the library database (including the folder list, play statistics and playlists), the cover cache and the logs, then opens the first-run guide. Music files are not touched.</value></data>
   <data name="Reset_AllAcknowledge" xml:space="preserve"><value>I understand that play statistics and playlists will be deleted</value></data>
   <data name="Reset_AllPrimary" xml:space="preserve"><value>Reset and restart</value></data>
   <data name="Reset_Confirm" xml:space="preserve"><value>Reset</value></data>
@@ -789,8 +790,9 @@ Details: {0}</value></data>
   <data name="Eq_PresetName" xml:space="preserve"><value>Name</value></data>
   <data name="Eq_Save" xml:space="preserve"><value>Save</value></data>
   <data name="Eq_ImportTitle" xml:space="preserve"><value>Import EQ</value></data>
-  <data name="Eq_ImportHeld" xml:space="preserve"><value>Values outside what the EQ keeps (gain -60 to 60 dB, Q 0.01 to 100, frequency 1 Hz to 1 MHz) were held to its limits on lines {0}.</value></data>
-  <data name="Eq_ImportDropped" xml:space="preserve"><value>Lines {0} were left out: their values are not numbers the EQ can use.</value></data>
+  <data name="Eq_ImportHeld" xml:space="preserve"><value>Values outside what the EQ keeps (gain -60 to 60 dB, Q 0.01 to 100, frequency 1 Hz to 1 MHz) were held to its limits. Lines: {0}.</value></data>
+  <data name="Eq_ImportDropped" xml:space="preserve"><value>Some lines were left out, because their values are not numbers the EQ can use. Lines: {0}.</value></data>
+  <data name="Eq_ExportFailed" xml:space="preserve"><value>Could not export the EQ</value></data>
   <data name="Eq_ImportFailed" xml:space="preserve"><value>The file has no filters CamelPlayer can read. Choose an Equalizer APO configuration or an AutoEq ParametricEQ.txt file.</value></data>
   <data name="SignalPath_Eq" xml:space="preserve"><value>Parametric EQ</value></data>
   <data name="Dsp_Button.ToolTipService.ToolTip" xml:space="preserve"><value>DSP: ReplayGain, equalizer, crossfeed, convolution and mono</value></data>
@@ -822,6 +824,7 @@ Details: {0}</value></data>
   <data name="Settings_Crossfeed.OnContent" xml:space="preserve"><value>Send some of each channel to the other ear, as speakers do (for headphones)</value></data>
   <data name="Settings_Crossfeed.OffContent" xml:space="preserve"><value>Send some of each channel to the other ear, as speakers do (for headphones)</value></data>
   <data name="Settings_CrossfeedPreset.Header" xml:space="preserve"><value>Preset</value></data>
+  <data name="Settings_CrossfeedDefault.Content" xml:space="preserve"><value>Default</value></data>
   <data name="Settings_CrossfeedCustom.Content" xml:space="preserve"><value>Custom</value></data>
   <data name="Settings_CrossfeedCutoff.Header" xml:space="preserve"><value>Cut-off (Hz)</value></data>
   <data name="Settings_CrossfeedFeed.Header" xml:space="preserve"><value>Feed (dB)</value></data>
@@ -995,6 +998,8 @@ Details: {0}</value></data>
   <data name="SignalPath_GroupClock" xml:space="preserve"><value>clock</value></data>
   <data name="SignalPath_ModeShared" xml:space="preserve"><value>WASAPI shared</value></data>
   <data name="SignalPath_ModeExclusive" xml:space="preserve"><value>WASAPI exclusive</value></data>
+  <data name="Mac_ModeShared" xml:space="preserve"><value>CoreAudio shared</value></data>
+  <data name="Mac_ModeExclusive" xml:space="preserve"><value>CoreAudio exclusive</value></data>
   <data name="SignalPath_ModeEvent" xml:space="preserve"><value>event</value></data>
   <data name="SignalPath_ModePolling" xml:space="preserve"><value>polling</value></data>
   <data name="Zone_PauseAll" xml:space="preserve"><value>Pause all</value></data>
@@ -1334,9 +1339,9 @@ The next computer to connect claims this CamelPlayer without a code.</value></da
   <data name="Convolution_NotSent" xml:space="preserve"><value>The impulse response could not be sent to the computer that plays.</value></data>
   <data name="FileDetails_OnServer" xml:space="preserve"><value>The file is on {0}, so File Explorer on this computer cannot open its folder.</value></data>
   <data name="ServerFolder_Title" xml:space="preserve"><value>Add a music folder on {0}</value></data>
-  <data name="ServerFolder_Note" xml:space="preserve"><value>The folders of the computer that plays, as its Windows user reaches them, NAS shares included. Type \\computer to see a computer’s shares; no password is asked for.</value></data>
+  <data name="ServerFolder_Note" xml:space="preserve"><value>The folders of the computer that plays, as its user reaches them, NAS shares included. On a Windows PC, type \\computer to see a computer’s shares; no password is asked for.</value></data>
   <data name="ServerFolder_Path" xml:space="preserve"><value>Folder</value></data>
-  <data name="ServerFolder_PathPlaceholder" xml:space="preserve"><value>D:\Music or \\NAS\Music</value></data>
+  <data name="ServerFolder_PathPlaceholder" xml:space="preserve"><value>D:\Music, \\NAS\Music or /Volumes/Music</value></data>
   <data name="ServerFolder_Up" xml:space="preserve"><value>Up</value></data>
   <data name="ServerFolder_List" xml:space="preserve"><value>Folders</value></data>
   <data name="ServerFolder_Add" xml:space="preserve"><value>Add this folder</value></data>

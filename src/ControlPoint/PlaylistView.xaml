@@ -84,36 +84,36 @@
                 <TextBlock x:Name="HeaderDetail" TextWrapping="NoWrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" />
             </StackPanel>
             <StackPanel x:Name="PlaylistActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button Style="{StaticResource AccentButtonStyle}" Click="OnPlayClick">
+                <Button AutomationProperties.LabeledBy="{x:Bind PlaylistPlayText}" Style="{StaticResource AccentButtonStyle}" Click="OnPlayClick">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE768;" FontSize="14" />
-                        <TextBlock x:Uid="Playlist_Play" />
+                        <TextBlock x:Name="PlaylistPlayText" x:Uid="Playlist_Play" />
                     </StackPanel>
                 </Button>
-                <Button Click="OnRenameClick">
+                <Button AutomationProperties.LabeledBy="{x:Bind PlaylistRenameText}" Click="OnRenameClick">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE8AC;" FontSize="14" />
-                        <TextBlock x:Uid="Playlist_Rename" />
+                        <TextBlock x:Name="PlaylistRenameText" x:Uid="Playlist_Rename" />
                     </StackPanel>
                 </Button>
-                <Button x:Name="ExportButton" Click="OnExportClick">
+                <Button AutomationProperties.LabeledBy="{x:Bind PlaylistExportText}" x:Name="ExportButton" Click="OnExportClick">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xEDE1;" FontSize="14" />
-                        <TextBlock x:Uid="Playlist_Export" />
+                        <TextBlock x:Name="PlaylistExportText" x:Uid="Playlist_Export" />
                         <ProgressRing x:Name="ExportRing" IsActive="False" Width="14" Height="14" Visibility="Collapsed" />
                     </StackPanel>
                 </Button>
-                <Button Click="OnDeleteClick">
+                <Button AutomationProperties.LabeledBy="{x:Bind PlaylistDeleteText}" Click="OnDeleteClick">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE74D;" FontSize="14" />
-                        <TextBlock x:Uid="Playlist_Delete" />
+                        <TextBlock x:Name="PlaylistDeleteText" x:Uid="Playlist_Delete" />
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <Button x:Name="ImportButton" Grid.Column="1" Click="OnImportClick" VerticalAlignment="Center">
+            <Button x:Name="ImportButton" AutomationProperties.LabeledBy="{x:Bind ImportButtonText}" Grid.Column="1" Click="OnImportClick" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE8B5;" FontSize="14" />
-                    <TextBlock x:Uid="Playlist_Import" />
+                    <TextBlock x:Name="ImportButtonText" x:Uid="Playlist_Import" />
                     <ProgressRing x:Name="ImportRing" IsActive="False" Width="14" Height="14" Visibility="Collapsed" />
                 </StackPanel>
             </Button>

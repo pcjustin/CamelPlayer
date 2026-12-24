@@ -23,7 +23,7 @@ struct HomeView : HomeViewT<HomeView> {
         std::function<void(hstring const& artist)> openArtist;
         // played and added list every album; topAlbums, topArtists, topTracks and history come with the title and
         // rows of the chosen period.
-        std::function<void(hstring const& list, hstring const& title, ui::BrowseFetch fetch)> viewAll;
+        std::function<void(hstring const& list, hstring const& title, ui::BrowseFetch fetch, bool byTime)> viewAll;
         std::function<void(camel::server::Command)> submit;
         std::function<void()> openListening;
     };

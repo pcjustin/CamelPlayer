@@ -18,6 +18,8 @@
 #include <future>
 #include <iterator>
 
+#include <nlohmann/json.hpp>
+
 #include "InstanceName.h"
 #include "TrayIcon.h"
 #include "UiText.h"
@@ -75,8 +77,9 @@ void applySavedLanguage() {
     std::ifstream in(camel::settingsPath(), std::ios::binary);
     if (!in) return;
     try {
-        const auto language = camel::fromJson(std::string(std::istreambuf_iterator<char>(in), {})).language;
+        const auto language = nlohmann::json::parse(in).value("language", std::string());
         if (language.empty()) return;
+        ui::useSystemTextIn(language);
         winrt::Microsoft::Windows::Globalization::ApplicationLanguages::PrimaryLanguageOverride(winrt::to_hstring(language));
         ui::reloadText();
     } catch (const std::exception& e) {
@@ -107,6 +110,19 @@ bool askToRetry(const wchar_t* titleKey, const wchar_t* textKey, const std::wstr
     return SUCCEEDED(TaskDialogIndirect(&config, &chosen, nullptr, nullptr)) && chosen == IDRETRY;
 }
 
+void tell(const std::wstring& text, PCWSTR icon) {
+    const auto close = ui::tr(L"Error_LibraryClose");
+    const TASKDIALOG_BUTTON button{IDCLOSE, close.c_str()};
+    TASKDIALOGCONFIG config{.cbSize = sizeof(TASKDIALOGCONFIG)};
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
+    config.pszWindowTitle = L"CamelPlayer";
+    config.pszMainIcon = icon;
+    config.pszContent = text.c_str();
+    config.cButtons = 1;
+    config.pButtons = &button;
+    TaskDialogIndirect(&config, nullptr, nullptr, nullptr);
+}
+
 // Settings › Reset and data leaves the folder chosen in kMovePending and restarts: the data is copied there and checked
 // before the Server opens it, and the old folder goes only once the choice is kept. Returns what to log.
 std::string applyPendingMove(const std::filesystem::path& data) {
@@ -125,7 +141,7 @@ std::string applyPendingMove(const std::filesystem::path& data) {
             return "data folder: using the data in " + camel::toUtf8(to.wstring()) + ", " + camel::toUtf8(data.wstring()) +
                    " left as it was";
         const auto text = ui::format(L"Move_Failed", {to.wstring(), L"the choice cannot be written to the registry"});
-        MessageBoxW(nullptr, text.c_str(), L"CamelPlayer", MB_ICONWARNING | MB_OK);
+        tell(std::wstring(text), TD_WARNING_ICON);
         return "data folder: not using " + camel::toUtf8(to.wstring()) + ": the choice cannot be written to the registry";
     }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -148,7 +164,7 @@ std::string applyPendingMove(const std::filesystem::path& data) {
     if (SUCCEEDED(com)) CoUninitialize();
     if (failure) {
         const auto text = ui::format(L"Move_Failed", {to.wstring(), camel::toWide(*failure)});
-        MessageBoxW(nullptr, text.c_str(), L"CamelPlayer", MB_ICONWARNING | MB_OK);
+        tell(std::wstring(text), TD_WARNING_ICON);
         return "data folder: not moved to " + camel::toUtf8(to.wstring()) + ": " + *failure;
     }
     std::string moved = "data folder: moved from " + camel::toUtf8(data.wstring()) + " to " + camel::toUtf8(to.wstring());
@@ -330,7 +346,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         const auto chosen =
             GetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr, 0) ? std::filesystem::path() : camel::chosenDataFolder();
         if (chosen.empty()) {
-            MessageBoxW(nullptr, ui::tr(L"Error_NoDataFolder").c_str(), L"CamelPlayer", MB_ICONERROR | MB_OK);
+            tell(std::wstring(ui::tr(L"Error_NoDataFolder")), TD_ERROR_ICON);
             return 1;
         }
         if (!askToRetry(L"Error_DataFolderMissingTitle", L"Error_DataFolderMissing", chosen.wstring())) return 1;
@@ -409,11 +425,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (!askToRetry(L"Error_SettingsUnavailableTitle", L"Error_SettingsUnavailable", camel::toWide(e.what()))) return 1;
         } catch (const std::exception& e) {
             camel::log::error("cannot open the data: %s", e.what());
+            applySavedLanguage();
             const bool newer =
                 dynamic_cast<const camel::NewerSettingsError*>(&e) || dynamic_cast<const camel::server::NewerLibraryError*>(&e);
             const auto text =
                 newer ? ui::tr(L"Error_NewerData") : ui::format(L"Error_DataFailed", {camel::toWide(e.what()), logs.wstring()});
-            MessageBoxW(nullptr, text.c_str(), L"CamelPlayer", MB_ICONERROR | MB_OK);
+            tell(std::wstring(text), TD_ERROR_ICON);
             return 1;
         }
     }
@@ -430,6 +447,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     }
     try {
         const auto s = server->snapshot().settings;
+        ui::useSystemTextIn(s.language);
         if (!s.language.empty()) // "" = follow Windows (docs/Plan.md §8.5)
             winrt::Microsoft::Windows::Globalization::ApplicationLanguages::PrimaryLanguageOverride(
                 winrt::to_hstring(s.language));
