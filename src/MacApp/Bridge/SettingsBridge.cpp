@@ -15,6 +15,7 @@
 #include "Common/settings/EqText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/FolderWalk.h"
+#include "Common/util/ReasonedError.h"
 #include "Engine/Dsp.h"
 #include "Engine/ImpulseResponse.h"
 #include "Server/Network/HQPlayer.h"
@@ -218,14 +219,16 @@ MoveDone moveData(const std::string& data, const std::string& to) {
     constexpr char kNotKept[] = "the choice cannot be written to the preferences";
     if (camel::holdsData(folder)) {
         if (chooseDataFolder(folder)) return {{}, "data folder: using the data in " + to + ", " + data + " left as it was"};
-        return {kNotKept, "data folder: not using " + to + ": " + kNotKept};
+        return {failureKey("choice"), "data folder: not using " + to + ": " + kNotKept};
     }
-    auto failure = copyData(from, folder);
+    std::string reason;
+    auto failure = copyData(from, folder, {}, &reason);
     if (!failure && !chooseDataFolder(folder)) {
         removeEntries(folder);
         failure = kNotKept;
+        reason = "choice";
     }
-    if (failure) return {*failure, "data folder: not moved to " + to + ": " + *failure};
+    if (failure) return {failureKey(reason), "data folder: not moved to " + to + ": " + *failure};
     std::string moved = "data folder: moved from " + data + " to " + to;
     for (const auto& name : removeEntries(from)) moved += "; could not remove " + utf8Of(name);
     std::filesystem::remove(from, error);

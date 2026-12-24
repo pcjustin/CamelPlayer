@@ -25,6 +25,7 @@
 #include "Common/platform/Process.h"
 #include "Common/platform/Sha256.h"
 #include "Common/platform/TextEncoding.h"
+#include "Common/util/ReasonedError.h"
 #include "Common/util/Zip.h"
 #include "Server/Support/Http.h"
 #include "Updater/UpdateFiles.h"
@@ -39,9 +40,9 @@ constexpr char kGitHubApi[] = "https://api.github.com";
 constexpr char kLatestPath[] = "/repos/pcjustin/CamelPlayer/releases/latest";
 constexpr char kTagPath[] = "/repos/pcjustin/CamelPlayer/releases/tags/v";
 
-class NotFound : public std::runtime_error {
+class NotFound : public ReasonedError {
 public:
-    NotFound() : std::runtime_error("HTTP 404") {}
+    NotFound() : ReasonedError("answer", "HTTP 404") {}
 };
 
 std::string versionText(const Version& v) {
@@ -55,14 +56,20 @@ void fail(const char* what, uint32_t error) {
 // Streams the body of a successful GET to `sink`; `onLength` receives Content-Length (0 when the server sends none).
 void get(const std::string& url, const char* accept, const CancellationToken& token,
          const std::function<void(uint64_t)>& onLength, const std::function<void(const char*, size_t)>& sink) {
-    http::get(
-        url, accept, token,
-        [&](unsigned status, uint64_t length) {
-            if (status == 404) throw NotFound();
-            if (status != 200) throw std::runtime_error("HTTP " + std::to_string(status));
-            if (onLength) onLength(length);
-        },
-        sink);
+    try {
+        http::get(
+            url, accept, token,
+            [&](unsigned status, uint64_t length) {
+                if (status == 404) throw NotFound();
+                if (status != 200) throw ReasonedError("answer", "HTTP " + std::to_string(status));
+                if (onLength) onLength(length);
+            },
+            sink);
+    } catch (const ReasonedError&) {
+        throw;
+    } catch (const std::exception& e) {
+        throw ReasonedError("network", e.what());
+    }
 }
 
 // The entry name as a relative path below the target folder; refuses absolute paths, drives and "..".
@@ -121,7 +128,7 @@ bool flagOf(const nlohmann::json& j, const char* key) {
 // The stable release `json` describes when `wanted` accepts its version and it has the zip and the sums.
 std::optional<Release> releaseFrom(const std::string& json, bool allowHttp, const std::function<bool(const Version&)>& wanted) {
     const auto j = nlohmann::json::parse(json, nullptr, false);
-    if (j.is_discarded()) throw std::runtime_error("the answer is not GitHub's"); // as a hotel's sign-in page is
+    if (j.is_discarded()) throw ReasonedError("answer", "the answer is not GitHub's"); // as a hotel's sign-in page is
     if (flagOf(j, "draft") || flagOf(j, "prerelease")) return std::nullopt;
     const auto tagged = parseVersion(textOf(j, "tag_name"));
     if (!tagged || !wanted(*tagged)) return std::nullopt;
@@ -209,7 +216,7 @@ void extractZip(const std::filesystem::path& zip, const std::filesystem::path& d
             std::ofstream file(target, std::ios::binary | std::ios::trunc);
             file.write(bytes.data(), std::streamsize(bytes.size()));
             file.close();
-            if (!file) throw std::runtime_error("zip: cannot write " + item.name);
+            if (!file) throw ReasonedError("write", "zip: cannot write " + item.name);
         }
     } catch (...) {
         std::error_code error;
@@ -240,7 +247,7 @@ std::string httpGet(const std::string& url, const CancellationToken& token) {
 void download(const std::string& url, const std::filesystem::path& file, const Progress& progress,
               const CancellationToken& token) {
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    if (!out) throw std::runtime_error("cannot create " + utf8Of(file.filename()));
+    if (!out) throw ReasonedError("write", "cannot create " + utf8Of(file.filename()));
     uint64_t total = 0, done = 0;
     get(
         url, "application/octet-stream", token, [&total](uint64_t length) { total = length; },
@@ -250,7 +257,7 @@ void download(const std::string& url, const std::filesystem::path& file, const P
             if (progress) progress(done, total);
         });
     out.close();
-    if (!out) throw std::runtime_error("cannot write " + utf8Of(file.filename()));
+    if (!out) throw ReasonedError("write", "cannot write " + utf8Of(file.filename()));
 }
 
 std::optional<Release> check(std::string_view current, const CancellationToken& token) {
@@ -297,7 +304,7 @@ void unpackImage(const std::filesystem::path& image, const std::filesystem::path
     const bool copied =
         copyfile((disk / "CamelPlayer.app").c_str(), app.c_str(), nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE) == 0;
     hdiutil("detach -quiet -force " + quotedDisk);
-    if (!copied) throw std::runtime_error("CamelPlayer.app cannot be copied from the disk image");
+    if (!copied) throw ReasonedError("write", "CamelPlayer.app cannot be copied from the disk image");
 }
 
 // Whether the program is as it was signed; the manifest covers the other files.
@@ -319,7 +326,7 @@ bool signatureHolds(const std::filesystem::path& app) {
 } // namespace
 #endif
 
-Prepared prepare(const Release& release, const Progress& progress, const CancellationToken& token) {
+Prepared prepare(const Release& release, const Progress& progress, const CancellationToken& token) try {
     const auto folder = tempDirectory() / pathFromUtf8(release.version);
     std::filesystem::create_directories(folder);
     const auto zip = folder / pathFromUtf8(release.zipName);
@@ -347,6 +354,12 @@ Prepared prepare(const Release& release, const Progress& progress, const Cancell
         if (!std::filesystem::exists(files / needed, error))
             throw std::runtime_error("the package has no " + utf8Of(std::filesystem::path(needed).filename()));
     return {files, sha256File(files / files::kManifest)};
+} catch (const ReasonedError&) {
+    throw;
+} catch (const std::filesystem::filesystem_error& e) {
+    throw ReasonedError("write", e.what());
+} catch (const std::exception& e) {
+    throw ReasonedError("download", e.what()); // not what was published, or not a package
 }
 
 void startUpdater(const std::filesystem::path& programDirectory, const Prepared& prepared,

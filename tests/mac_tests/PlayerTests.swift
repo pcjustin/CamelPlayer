@@ -95,6 +95,29 @@ final class PlayerTests: XCTestCase {
         XCTAssertNil(alerts.error)
     }
 
+    func testWhatFailedAndWhatWasAdjustedIsSaidInTheWindowsLanguage() {
+        let chinese = Words(language: "zh-Hant")
+        for reason in ["network", "answer", "download", "write", "read", "copy", "differs", "notEmpty", "choice", "lost", "other"] {
+            for words in [words, chinese] { XCTAssertNotEqual(words("Reason_" + reason), "Reason_" + reason) }
+        }
+        XCTAssertEqual(chinese.why(ServerFault.other("HTTP 503", why: "Reason_answer")), chinese("Reason_answer"))
+        XCTAssertEqual(chinese.why(ServerFault.other("HTTP 503")), chinese("Reason_other"))
+        XCTAssertEqual(chinese.why(ServerFault.changed), chinese("Reason_other"))
+
+        XCTAssertEqual(chinese.adjusted("Fixed sample rate: requested 96000 Hz, using 44100 Hz (the device refused it)"),
+                       "取樣率：設定 96000 Hz，實際使用 44100 Hz")
+        XCTAssertEqual(chinese.adjusted("MMCSS task: requested Pro Audio, using none (Windows refused it)"),
+                       "MMCSS 任務：設定 Pro Audio，實際使用 停用")
+        XCTAssertEqual(chinese.adjusted("this player cannot follow one track with the next without a gap"), "這台播放器無法無縫銜接下一首")
+        for setting in ["Upsampling", "DSD upsampling", "WASAPI period", "WASAPI polling buffer", "ASIO buffer", "ASIO output channels",
+                        "KS WaveRT buffer", "MMCSS priority"] {
+            for words in [words, chinese] {
+                let said = words.adjusted(std.string(setting + ": requested 1, using 2"))
+                XCTAssertFalse(said.contains("requested") || said.contains("_"), said)
+            }
+        }
+    }
+
     func testAReceiversQuestionIsShownWhileItIsAsked() {
         let alerts = Alerts()
         var playback = Server.PlaybackSnapshot()

@@ -403,6 +403,7 @@ TEST_F(FileDetailsTest, AFileThatCannotBeDecodedSaysWhy) {
     const auto details = read(file);
     EXPECT_EQ(details.problem, FileDetails::Problem::Unreadable);
     EXPECT_FALSE(details.reason.empty());
+    EXPECT_NE(details.cause, FileDetails::Cause::Unopened) << details.reason;
     EXPECT_TRUE(details.sections.empty());
     EXPECT_EQ(details.size, 16U);
     EXPECT_TRUE(details.folderPresent);

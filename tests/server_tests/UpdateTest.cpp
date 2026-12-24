@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "Common/platform/Paths.h"
+#include "Common/util/ReasonedError.h"
 #include "FakeHttp.h"
 #include "Server/Support/Updates.h"
 #include "Server/Support/ZipWriter.h"
@@ -219,13 +220,22 @@ TEST(Update, ChecksDownloadsAndVerifiesAgainstAFakeGitHub) {
 
     const std::string unlisted = testutil::makePackage(dir / L"unlisted.zip", {{player, "new"}});
     writeText(dir / L"hash" / L"u", unlisted);
+    const auto reason = [](const auto& call) -> std::string {
+        try {
+            call();
+        } catch (const camel::ReasonedError& e) {
+            return e.reason;
+        }
+        return {};
+    };
+    const auto preparing = [&] { update::prepare(*release, {}, {}); };
     github.route("/zip", unlisted);
     github.route("/sums", update::sha256File(dir / L"hash" / L"u") + "  " + release->zipName + "\n");
-    EXPECT_THROW(update::prepare(*release, {}, {}), std::runtime_error) << "a package without install-manifest.txt";
+    EXPECT_EQ(reason(preparing), "download") << "a package without install-manifest.txt";
     github.route("/zip", zip);
 
     github.route("/sums", std::string(64, '0') + "  " + release->zipName + "\n");
-    EXPECT_THROW(update::prepare(*release, {}, {}), std::runtime_error);
+    EXPECT_EQ(reason(preparing), "download");
     EXPECT_FALSE(fs::exists(dir / L"temp" / L"CamelPlayer-update" / L"0.1.1")) << "a bad download is deleted";
 
     github.route("/sums", hash + "  " + release->zipName + "\n");
@@ -233,7 +243,12 @@ TEST(Update, ChecksDownloadsAndVerifiesAgainstAFakeGitHub) {
     cancelled.cancel();
     EXPECT_THROW(update::prepare(*release, {}, cancelled), std::runtime_error);
     github.route("/zip", "gone", 404);
-    EXPECT_THROW(update::prepare(*release, {}, {}), std::runtime_error);
+    EXPECT_EQ(reason(preparing), "answer");
+    github.route(latest, "busy", 503);
+    EXPECT_EQ(reason([] { update::check("0.1.0"); }), "answer");
+    github.route(latest, "<html>sign in</html>");
+    EXPECT_EQ(reason([] { update::check("0.1.0"); }), "answer");
+    EXPECT_EQ(reason([] { update::httpGet("http://127.0.0.1:1/"); }), "network");
 }
 
 TEST(Update, CleansTheTempFolderOnlyWhenNoUpdateIsRunning) {

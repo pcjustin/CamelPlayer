@@ -236,9 +236,11 @@ struct FileTagSection {
 
 struct FileDetails {
     enum class Problem : uint8_t { None, Missing, Unreadable };
+    enum class Cause : uint8_t { Unopened, Unsupported, Damaged };
     std::string path; // as the library spells it, else as asked for
     Problem problem = Problem::None;
-    std::string reason;         // why the file could not be read
+    Cause cause = Cause::Unopened; // of an unreadable file
+    std::string reason;            // the same in English, for a log
     bool folderPresent = false; // the file's folder can be opened
     bool inLibrary = false;
     std::vector<FileTagSection> sections;

@@ -101,7 +101,7 @@ private struct FileDetailsView: View {
         }
         if model.elsewhere { Note(words("FileDetails_OnServer", String(model.settings.controlled.name))) }
         if details.problem != .None {
-            InfoBar(title: details.problem == .Missing ? words("FileDetails_Missing") : words("FileDetails_Unreadable", String(details.reason)),
+            InfoBar(title: details.problem == .Missing ? words("FileDetails_Missing") : words("FileDetails_Unreadable", words(String(Bridge.causeKey(details.cause)))),
                     message: "", closeName: "", closable: false) {}
         } else if details.sections.empty() { Text(words("FileDetails_NoTags")) }
         ForEach(Array(words.sections(details).enumerated()), id: \.offset) { _, section in SectionCard(section: section, words: words) }

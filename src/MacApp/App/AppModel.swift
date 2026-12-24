@@ -167,7 +167,7 @@ final class AppModel {
             movingTo = ""
             lines.append(done.log)
             if !done.failure.empty() {
-                await Dialog.tell("CamelPlayer", words("Move_Failed", to, String(done.failure)), close: words("Move_Close"))
+                await Dialog.tell("CamelPlayer", words("Move_Failed", to, words(String(done.failure))), close: words("Move_Close"))
             }
         }
         lines.append(Bridge.carryOutReset(Bridge.dataFolder()))

@@ -17,7 +17,8 @@ enum ServerFault: Error, Equatable {
     /// The CamelPlayer controlled: see the bridge's FaultKind. `needsCode` is another one tried in its place.
     case unreached, notPaired, needsCode
     case serverTooOld(String), thisTooOld(String)
-    case other(String)
+    /// What failed in English, for the log, and the key of what the windows say of it.
+    case other(String, why: String = "Reason_other")
 
     init(_ fault: Bridge.Fault) {
         switch fault.kind {
@@ -30,7 +31,7 @@ enum ServerFault: Error, Equatable {
         case .NotPaired: self = .notPaired
         case .ServerTooOld: self = .serverTooOld(String(fault.detail))
         case .ThisTooOld: self = .thisTooOld(String(fault.detail))
-        default: self = .other(String(fault.detail))
+        default: self = .other(String(fault.detail), why: String(fault.why))
         }
     }
 }

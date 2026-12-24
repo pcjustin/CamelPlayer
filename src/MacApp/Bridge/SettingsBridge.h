@@ -116,7 +116,7 @@ std::string dataFolderChosen();
 // The folder a move was left for; empty for none.
 std::string moveLeft(const std::string& data);
 struct MoveDone {
-    std::string failure; // why the data stays where it was
+    std::string failure; // the resource key of why the data stays where it was
     std::string log;
 };
 // Moves the data in `data` to `to`, or uses the data `to` already holds.

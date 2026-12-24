@@ -21,6 +21,7 @@
 #include <thread>
 
 #include "Common/platform/Paths.h"
+#include "Common/util/ReasonedError.h"
 #include "FakeHttp.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
@@ -288,6 +289,18 @@ TEST_F(ServerUpdateTest, AServerUpToDateHasNothingToInstall) {
     EXPECT_THROW(asking.updateServer(), std::invalid_argument);
     std::lock_guard lock(mutex);
     EXPECT_FALSE(installed);
+}
+
+TEST_F(ServerUpdateTest, AControlPointIsToldWhyTheServerFoundNoRelease) {
+    start(dir / "program");
+    auto& asking = connect();
+    github.route("/repos/pcjustin/CamelPlayer/releases/latest", "busy", 503);
+    try {
+        asking.serverUpdate();
+        FAIL();
+    } catch (const ReasonedError& e) {
+        EXPECT_EQ(e.reason, "answer") << e.what();
+    }
 }
 
 // A Server in a folder only an administrator may change is updated at its own computer.

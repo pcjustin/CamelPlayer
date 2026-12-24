@@ -154,7 +154,7 @@ struct MainView: View {
         case .settingsBusy(let detail):
             (true, words("Error_SettingsUnavailableTitle"), words("Error_SettingsUnavailable", detail), true, false)
         case .newer: (true, "CamelPlayer", words("Error_NewerData"), false, false)
-        case .other(let detail):
+        case .other(let detail, _):
             (true, "CamelPlayer", words("Error_DataFailed", detail, String(Bridge.dataFolder()) + "/logs"), false, false)
         case .unreached: (true, words("Control_UnreachedTitle", sought), words("Control_UnreachedText"), true, true)
         case .notPaired: (true, words("Control_NotPairedTitle", sought), words("Control_NotPairedText"), false, true)

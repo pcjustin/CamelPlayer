@@ -11,6 +11,7 @@
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
+#include "Common/util/ReasonedError.h"
 #include "Common/Version.h"
 
 namespace camel::mac {
@@ -25,7 +26,8 @@ template <class Call> auto found(const char* what, const Call& call) noexcept ->
         return {call(), {}};
     } catch (const std::exception& e) {
         log::warn("%s: %s", what, e.what());
-        return {std::nullopt, {FaultKind::Other, e.what()}};
+        const auto* known = dynamic_cast<const ReasonedError*>(&e);
+        return {std::nullopt, {FaultKind::Other, e.what(), failureKey(known ? known->reason : std::string())}};
     }
 }
 
@@ -61,7 +63,7 @@ PreparedOutcome Download::run(const update::Release& release) const noexcept {
             },
             state->token));
     });
-    if (state->token.cancelled()) prepared = {std::nullopt, {FaultKind::Cancelled, {}}};
+    if (state->token.cancelled()) prepared = {std::nullopt, {FaultKind::Cancelled, {}, {}}};
     return prepared;
 }
 
