@@ -308,6 +308,25 @@ final class AppTests: XCTestCase {
         await second.close()
     }
 
+    func testAnotherDevicesPauseIsToldUntilTheMusicPlaysAgain() {
+        let model = AppModel()
+        var zone = Server.ZoneSnapshot(), told = Server.Snapshot()
+        (zone.id, told.selectedZone) = ("a", "a")
+        func take() {
+            told.zones = .init([zone])
+            model.computers.take(told)
+        }
+        zone.playback.state = .Playing
+        take()
+        (zone.change.serial, zone.change.device, zone.change.name, zone.change.kind) = (1, "phone", "Phone", "paused")
+        zone.playback.state = .Paused
+        take()
+        XCTAssertEqual(model.computers.said, model.words("Change_paused", "Phone", ""))
+        zone.playback.state = .Playing
+        take()
+        XCTAssertNil(model.computers.said)
+    }
+
     func testALibraryThatCannotBeOpenedIsToldAndTriedAgain() async throws {
         let library = folder.appending(path: "library.db")
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)

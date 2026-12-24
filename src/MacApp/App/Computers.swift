@@ -49,13 +49,16 @@ final class Computers {
 
     @ObservationIgnored private unowned let model: AppModel
     @ObservationIgnored private var changes = Changes()
+    @ObservationIgnored private var pauseTold = false
     @ObservationIgnored private var finding = false
     @ObservationIgnored private var offered = false
 
     init(_ model: AppModel) { self.model = model }
 
     func take(_ told: Server.Snapshot) {
+        if pauseTold, told.zones.first(where: { $0.id == told.selectedZone })?.playback.state == .Playing { (said, pauseTold) = (nil, false) }
         guard let said = changes.take(told, own: model.link?.device ?? "") else { return }
+        pauseTold = said.key == "Change_paused" || said.key == "Change_stopped"
         let by = said.change.name.empty() ? model.settings.controlled.name : said.change.name
         self.said = model.words(said.key, String(by), said.name)
     }
@@ -438,6 +441,7 @@ private struct PairSheet: View {
     @State private var name = ""
     @State private var code = ""
     @State private var asksCode = false
+    @FocusState private var codeFocused: Bool
     @State private var working = false
     @State private var connecting: Task<Void, Never>?
     @State private var problem = ""
@@ -467,7 +471,10 @@ private struct PairSheet: View {
             Button(words("Pair_LookAgain")) { Task { await look() } }.buttonStyle(FilledButtonStyle()).disabled(looking)
             field("Pair_Address", $address, placeholder: words("Pair_AddressPlaceholder"))
             field("Pair_Name", $name)
-            if asksCode { field("Pair_Code", $code).onChange(of: code) { code = String(code.prefix(6)) } }
+            if asksCode {
+                field("Pair_Code", $code).focused($codeFocused).onAppear { codeFocused = true }
+                    .onChange(of: code) { code = String(code.prefix(6)) }
+            }
             if working { Note(words("Pair_Working")) } else if !problem.isEmpty {
                 Text(problem).foregroundStyle(look.color(.systemFillColorCritical)).fixedSize(horizontal: false, vertical: true)
             }
@@ -547,7 +554,7 @@ private struct PairSheet: View {
             asksCode = true
             let time = DateFormatter()
             (time.locale, time.dateFormat) = (Locale(identifier: "en_US_POSIX"), "HH:mm")
-            say(words("Pair_Stopped", time.string(from: Date(timeIntervalSince1970: Double(paired.until) / 1000))))
+            say(words("Pair_Stopped", time.string(from: Date(timeIntervalSince1970: Double(paired.until + 59999) / 1000))))
         case "wrongCode":
             asksCode = true
             say(words("Pair_WrongCode"))

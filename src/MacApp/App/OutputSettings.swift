@@ -154,8 +154,8 @@ extension AppModel {
 
     /// Names apart two outputs that show one name, as a player renamed on itself may come to.
     func askSameNames() async {
-        var seen: Set<String> = []
-        for row in rows where row.enabled && !seen.insert("\(Bridge.backendText(row.backend)):\(row.name)").inserted {
+        let on = rows.filter(\.enabled)
+        for (index, row) in on.enumerated() where on[..<index].contains(where: { Server.showOneName($0, row) }) {
             return await askOwnName(row, enable: false)
         }
     }
