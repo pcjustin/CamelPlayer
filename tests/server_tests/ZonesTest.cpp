@@ -1670,7 +1670,7 @@ TEST_F(ZonesTest, AMemberThatHasToBufferJoinsTheClockWhereItIsByThen) {
     bool heard = false;
     for (int i = 0; i < 30 && !heard; ++i) {
         std::this_thread::sleep_for(500ms);
-        heard = std::ranges::count_if(captured(2), [](int32_t sample) { return sample != 0; }) > 384000 * 2;
+        heard = std::ranges::count_if(captured(2), [](int32_t sample) { return sample != 0; }) > 768000;
     }
     EXPECT_TRUE(heard);
     EXPECT_EQ(of(server->snapshot(), 1).playback.state, PlaybackState::Playing);
