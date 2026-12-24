@@ -1428,7 +1428,7 @@ void MainWindow::showZoneRows(const Snapshot& snapshot) {
         const hstring state = !row.output.connected ? tr(L"Zone_Offline")
                               : !zone.inUseBy.empty()
                                   ? ui::format(L"Zone_InUseBy", {std::wstring(zoneName(snapshot, zone.inUseBy))})
-                              : p.error            ? ui::errorTitle(*p.error)
+                              : p.error            ? ui::errorTitle(*p.error, p.errorDetail, row.output.backend)
                               : p.bufferingSeconds ? ui::format(L"State_Buffering", {std::to_wstring(*p.bufferingSeconds)})
                               : playing && p.waitingForPlayer    ? tr(L"State_WaitingForPlayer")
                               : playing                          ? tr(L"State_Playing")
@@ -1437,8 +1437,9 @@ void MainWindow::showZoneRows(const Snapshot& snapshot) {
         hstring detail = state;
         for (const auto& member : zone.playback.members)
             if (member.lost)
-                detail = ui::format(L"Zone_MemberLost", {std::wstring(memberLabel(snapshot, member.id)),
-                                                         std::wstring(ui::errorTitle(*member.lost))}) +
+                detail = ui::format(L"Zone_MemberLost",
+                                    {std::wstring(memberLabel(snapshot, member.id)),
+                                     std::wstring(ui::errorTitle(*member.lost, member.detail, row.output.backend))}) +
                          (detail.empty() ? hstring() : L" · " + detail);
         if (const auto entry = std::ranges::find(zone.queue.entries, zone.queueEntryId, &QueueEntry::id);
             !unavailable && p.state != PlaybackState::Stopped && entry != zone.queue.entries.end()) {

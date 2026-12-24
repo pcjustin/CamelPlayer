@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "Common/AudioTypes.h"
+#include "Common/settings/Settings.h"
 
 namespace ui {
 
@@ -23,6 +24,8 @@ winrt::hstring playerErrorTitle(camel::audio::ErrorCode code, std::string_view d
 winrt::hstring hqplayerErrorTitle(camel::audio::ErrorCode code);
 // The same for a device on this computer.
 winrt::hstring deviceErrorTitle(camel::audio::ErrorCode code, std::string_view detail);
+winrt::hstring backendErrorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend);
+winrt::hstring errorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend);
 winrt::hstring utf8(const std::string& s);
 std::wstring formatTime(double seconds); // m:ss or h:mm:ss
 std::wstring count(int64_t n);           // 70,715

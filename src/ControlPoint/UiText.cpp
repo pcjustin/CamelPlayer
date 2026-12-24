@@ -113,6 +113,7 @@ winrt::hstring hqplayerErrorTitle(camel::audio::ErrorCode code) {
     switch (code) {
     case ErrorCode::DeviceInUse:
         return tr(L"Error_HQPlayerInUse");
+    case ErrorCode::DeviceNotFound:
     case ErrorCode::DeviceLost:
         return tr(L"Error_HQPlayerLost");
     case ErrorCode::DriverError:
@@ -128,6 +129,16 @@ winrt::hstring deviceErrorTitle(camel::audio::ErrorCode code, std::string_view d
     if (code == camel::audio::ErrorCode::DriverError && detail == camel::audio::kDeviceRunsFast)
         return tr(L"Error_DeviceRunsFast");
     return {};
+}
+
+winrt::hstring backendErrorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend) {
+    if (backend == camel::Backend::HQPlayer) return hqplayerErrorTitle(code);
+    return camel::isNetworkPlayer(backend) ? playerErrorTitle(code, detail) : deviceErrorTitle(code, detail);
+}
+
+winrt::hstring errorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend) {
+    const auto reason = backendErrorTitle(code, detail, backend);
+    return reason.empty() ? errorTitle(code) : reason;
 }
 
 winrt::hstring utf8(const std::string& s) {
