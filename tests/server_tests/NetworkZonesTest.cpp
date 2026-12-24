@@ -450,6 +450,7 @@ TEST_F(AirPlayZonesTest, AZoneOfAnotherKindOrPlayingApartIsNotGrouped) {
     ASSERT_TRUE(s.commandError);
     EXPECT_EQ(s.commandError->code, audio::ErrorCode::DeviceInUse);
     EXPECT_EQ(s.commandError->detail, "in use by Receiver B");
+    EXPECT_EQ(s.commandError->zone, zoneB);
     EXPECT_EQ(s.zones.size(), 3U);
     EXPECT_LT(nativeSettings(s.settings).airplayGroup.size(), 2U);
     server->shutdown();

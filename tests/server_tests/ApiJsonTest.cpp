@@ -95,7 +95,7 @@ Snapshot fullSnapshot() {
     p.revision = 17;
     s.devices = {8, {{"w1", "Speakers"}}, {{"{CLSID}", "Chord ASIO"}}, {{"k|1", "DAVE"}, {"k|2", "Cirrus"}}};
     s.devices.airplay = {{"800A805D016B", "DMP-A6"}, {"GROUP", "主臥", "refused"}};
-    s.commandError = Failure{ErrorCode::FormatNotSupported, "no bit-perfect format"};
+    s.commandError = Failure{ErrorCode::FormatNotSupported, "no bit-perfect format", "wasapi:speakers"};
     s.controlPanelOpened = false;
     s.settings.backend = Backend::Wasapi;
     s.settings.wasapi.shared = true;

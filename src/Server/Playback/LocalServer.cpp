@@ -846,8 +846,7 @@ private:
     void transfer(Zone& from, Zone& to) {
         if (&from == &to) throw std::invalid_argument("a zone cannot take its own queue");
         if (const Zone* holder = holderFor(to); holder && holder != &from) {
-            state_.commandError = Failure{audio::ErrorCode::DeviceInUse,
-                                          "in use by " + (holder->state.name.empty() ? holder->id : holder->state.name)};
+            state_.commandError = heldBy(*holder);
             return;
         }
         from.engine->waitIdle();
@@ -915,6 +914,10 @@ private:
 
     static bool holdsDevice(const Zone& z) { return z.engine->snapshot().output.has_value(); }
 
+    static Failure heldBy(const Zone& z) {
+        return {audio::ErrorCode::DeviceInUse, "in use by " + (z.state.name.empty() ? z.id : z.state.name), z.id};
+    }
+
     // The zone holding z's device: the first to have opened it, which keeps it until it stops or lets it go after a
     // pause (docs/Plan.md §6).
     const Zone* holderFor(const Zone& z) const {
@@ -934,8 +937,7 @@ private:
     bool mayPlay(const Zone& z) {
         const Zone* holder = holderFor(z);
         if (!holder) return true;
-        state_.commandError =
-            Failure{audio::ErrorCode::DeviceInUse, "in use by " + (holder->state.name.empty() ? holder->id : holder->state.name)};
+        state_.commandError = heldBy(*holder);
         return false;
     }
 
@@ -1229,8 +1231,7 @@ private:
             const auto held =
                 local ? (other->groupKeys.size() > 1 ? other->groupKeys : std::vector{other->id}) : airplayGroup(*other);
             if (std::ranges::any_of(outputs, [&](const std::string& o) { return std::ranges::find(held, o) != held.end(); })) {
-                state_.commandError = Failure{audio::ErrorCode::DeviceInUse,
-                                              "in use by " + (other->state.name.empty() ? other->id : other->state.name)};
+                state_.commandError = heldBy(*other);
                 return;
             }
         }
@@ -1240,8 +1241,7 @@ private:
                 const auto zone = std::ranges::find(zones_, member, &Zone::id);
                 const Zone* holder = zone == zones_.end() ? nullptr : holderFor(**zone);
                 if (!holder || holder == &z) continue;
-                state_.commandError = Failure{audio::ErrorCode::DeviceInUse,
-                                              "in use by " + (holder->state.name.empty() ? holder->id : holder->state.name)};
+                state_.commandError = heldBy(*holder);
                 return;
             }
         if (local) {

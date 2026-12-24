@@ -297,6 +297,7 @@ struct TrackSkipped {
 struct Failure {
     audio::ErrorCode code = audio::ErrorCode::Other;
     std::string detail;
+    std::string zone;
     bool operator==(const Failure&) const = default;
 };
 

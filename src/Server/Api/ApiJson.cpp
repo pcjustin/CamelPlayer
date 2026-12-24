@@ -198,11 +198,14 @@ SettingsDto settingsFrom(const json& j) {
 }
 
 json toJson(const Failure& f) {
-    return {{"code", nameOf(f.code, kErrorCodes)}, {"detail", f.detail}};
+    json j = {{"code", nameOf(f.code, kErrorCodes)}, {"detail", f.detail}};
+    if (!f.zone.empty()) j["zone"] = f.zone;
+    return j;
 }
 
 Failure failureFrom(const json& j) {
-    return {enumFrom(field(j, "code"), kErrorCodes, "error code"), value<std::string>(j, "detail")};
+    return {enumFrom(field(j, "code"), kErrorCodes, "error code"), value<std::string>(j, "detail"),
+            j.contains("zone") ? value<std::string>(j, "zone") : std::string()};
 }
 
 json toJson(const SourceInfo& s) {

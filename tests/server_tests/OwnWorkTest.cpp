@@ -24,6 +24,16 @@ TEST(OwnWork, OnlyTheWindowThatAskedTellsOfAFailure) {
     EXPECT_FALSE(asked.failed(refused));
 }
 
+TEST(OwnWork, ACommandsEndIsOnlyForTheWindowThatAsked) {
+    ui::OwnWork asked, other;
+    asked.submitted(7, CommandKind::Play, {});
+    other.submitted(8, CommandKind::Play, {});
+    EXPECT_TRUE(asked.asked(7));
+    EXPECT_FALSE(other.asked(7));
+    EXPECT_TRUE(other.asked(8));
+    EXPECT_FALSE(asked.asked(8));
+}
+
 TEST(OwnWork, WorkThatSucceededTellsNothing) {
     ui::OwnWork own;
     own.submitted(3, CommandKind::AddLibraryRoot, "D:/Music");
