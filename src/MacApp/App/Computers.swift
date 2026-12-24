@@ -87,7 +87,6 @@ final class Computers {
         }
     }
 
-    /// Neither this Mac's own nor the one it controls is offered, unless that one has to be paired with again.
     func find() async {
         if finding { return }
         finding = true

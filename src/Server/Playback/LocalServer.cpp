@@ -1708,7 +1708,6 @@ private:
                     const auto queueChoices = std::pair{settings_.shuffle, settings_.repeat};
                     const auto outputs = settings_.outputs;
                     auto airplayLevels = std::move(settings_.airplayLevels);
-                    // Defaults worked out by a Control point may be another system's.
                     settings_ = c.reset ? resetPlayback(settings_) : nativeSettings(*c.settings);
                     settings_.airplayLevels = std::move(airplayLevels);
                     // Shuffle and repeat are the queues', which only queue commands change.
@@ -2754,8 +2753,8 @@ private:
         findAirPlayReceivers(catalog);
         findHQPlayers(catalog);
         catalog.revision = state_.devices.revision + 1;
-        const bool sameDefaults = catalog.defaultWasapi == state_.devices.defaultWasapi &&
-                                  catalog.defaultCoreAudio == state_.devices.defaultCoreAudio;
+        const bool sameDefaults =
+            catalog.defaultWasapi == state_.devices.defaultWasapi && catalog.defaultCoreAudio == state_.devices.defaultCoreAudio;
         state_.devices = std::move(catalog);
         const auto outputs = settings_.outputs;
         const auto followed = settings_.followedDefault;

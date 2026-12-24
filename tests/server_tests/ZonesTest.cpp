@@ -1103,7 +1103,8 @@ TEST_F(ZonesTest, TheDefaultDevicesZonePlaysAtItsLevelAfterARestart) {
     start(
         0,
         [](Settings& s) {
-            SavedOutput cirrus = enabled(Backend::Wasapi, "w-cirrus", "Cirrus"), dave = enabled(Backend::Wasapi, "w-dave", "DAVE");
+            SavedOutput cirrus = enabled(Backend::Wasapi, "w-cirrus", "Cirrus"),
+                        dave = enabled(Backend::Wasapi, "w-dave", "DAVE");
             cirrus.volumeMode = dave.volumeMode = VolumeMode::Software;
             cirrus.volumeDb = -80;
             cirrus.volumeMuted = true;
@@ -1150,8 +1151,8 @@ TEST_F(ZonesTest, TheCoreAudioDefaultsZoneTakesItsDevicesLevel) {
         SavedOutput lg = enabled(Backend::CoreAudio, "c-lg", "LG UltraFine");
         lg.volumeMode = VolumeMode::Software;
         lg.volumeDb = -30;
-        outputsOf(s, {enabled(Backend::CoreAudio, "", "Default"), lg, enabled(Backend::Wasapi, "w-dave", "DAVE")}, Backend::Wasapi,
-                  "w-dave");
+        outputsOf(s, {enabled(Backend::CoreAudio, "", "Default"), lg, enabled(Backend::Wasapi, "w-dave", "DAVE")},
+                  Backend::Wasapi, "w-dave");
     });
     send(refresh());
     const auto followed = zoneId(Backend::CoreAudio, "");
@@ -1651,9 +1652,7 @@ TEST_F(ZonesTest, AMemberThatJoinsATrackPlaysTheNextOneGaplessly) {
     ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
     const auto first = of(server->snapshot(), 1).queueEntryId;
     send(groupOf(1, {2}));
-    ASSERT_TRUE(waitFor([&](const Snapshot& now) {
-        return of(now, 1).queueEntryId != first && playing(of(now, 1), 1.0);
-    }));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return of(now, 1).queueEntryId != first && playing(of(now, 1), 1.0); }));
     EXPECT_EQ(opened(2), 1);
     EXPECT_EQ(closed(2), 0);
 }

@@ -684,8 +684,6 @@ TEST_F(RemoteServerTest, AControlPointKeepsItsOwnInterfaceSettings) {
     EXPECT_EQ(controlPoint->snapshot().settings.theme, camel::Theme::Light);
 }
 
-// A reset asked for by a Control point is worked out by the Server: the Control point's own defaults may be another
-// system's.
 TEST_F(RemoteServerTest, AResetFromAControlPointGoesBackToTheServersOwnDefaults) {
     auto settings = remote->snapshot().settings;
     settings.autoplay = false;
@@ -710,16 +708,16 @@ TEST_F(RemoteServerTest, AResetFromAControlPointGoesBackToTheServersOwnDefaults)
     EXPECT_EQ(now.language, "zh-TW");
 }
 
-// The queue a Control point saves without naming its zone is the one it shows, not the one the Server's window shows.
 TEST_F(RemoteServerTest, AControlPointSavesTheQueueOfTheZoneItFollows) {
     auto settings = nativeSettings(local->snapshot().settings);
-    settings.outputs = {{.backend = camel::Backend::Network, .id = "one", .name = "One", .enabled = true, .network = {.udn = "one"}},
-                        {.backend = camel::Backend::Network, .id = "two", .name = "Two", .enabled = true, .network = {.udn = "two"}}};
+    settings.outputs = {
+        {.backend = camel::Backend::Network, .id = "one", .name = "One", .enabled = true, .network = {.udn = "one"}},
+        {.backend = camel::Backend::Network, .id = "two", .name = "Two", .enabled = true, .network = {.udn = "two"}}};
     settings.backend = camel::Backend::Network;
     settings.network.udn = "one";
     Command apply;
     apply.kind = CommandKind::ApplySettings;
-    apply.settings = settingsDto(camel::fromJson(camel::toJson(settings))); // as a settings file holds them
+    apply.settings = settingsDto(camel::fromJson(camel::toJson(settings)));
     local->submit(apply);
     const auto two = zoneId(camel::Backend::Network, "two");
     Command add;
