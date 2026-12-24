@@ -31,8 +31,10 @@ void reloadText() {
 void useSystemTextIn(const std::string& language) {
     std::wstring languages(winrt::to_hstring(language));
     languages.push_back(L'\0');
+    const auto* const chosen = language.empty() ? nullptr : languages.c_str();
     ULONG count = 0;
-    if (!SetProcessPreferredUILanguages(MUI_LANGUAGE_NAME, language.empty() ? nullptr : languages.c_str(), &count))
+    if (!SetProcessPreferredUILanguages(MUI_LANGUAGE_NAME, chosen, &count) ||
+        !SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, chosen, &count))
         camel::log::warn("system text in \"%s\" refused: error %lu", language.c_str(), GetLastError());
 }
 
