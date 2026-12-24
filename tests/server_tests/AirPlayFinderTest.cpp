@@ -555,6 +555,22 @@ TEST_F(AirPlayFinderTest, AReceiverThatRefusesUntilPairedIsSupportedPaired) {
     EXPECT_TRUE(waitFor(pairedNow));
 }
 
+// One that answers OPTIONS but refuses a session until paired, as the KECES does, is played paired once it is turned on.
+TEST_F(AirPlayFinderTest, AReceiverThatRefusesOnlyASessionUntilPairedIsSupportedPaired) {
+    rtsp_.demandPairingForASession();
+    mdns_.add(record(rtsp_));
+    start(1s * testutil::kPairingSlowdown);
+    ASSERT_TRUE(found(1));
+    ASSERT_TRUE(waitFor([&] { return rtsp_.count("OPTIONS") == 1; }));
+    finder_->check("800A805D016B");
+    EXPECT_TRUE(waitFor([&] {
+        const auto list = receivers();
+        return !list.empty() && list.front().transient;
+    }));
+    EXPECT_EQ(supportOf(), Support::Supported);
+    EXPECT_EQ(rtsp_.count("TEARDOWN"), 1);
+}
+
 // A Mac refuses every plain request and transient pairing too.
 TEST_F(AirPlayFinderTest, AReceiverThatRefusesAndDoesNotPairIsRefused) {
     rtsp_.demandPairing("1234");
@@ -569,13 +585,13 @@ TEST_F(AirPlayFinderTest, AReceiverThatRefusesAndDoesNotPairIsRefused) {
 TEST_F(AirPlayFinderTest, AnEnabledReceiverIsAskedForASessionThatItRefuses) {
     rtsp_.answer("ANNOUNCE", 403);
     mdns_.add(record(rtsp_));
-    start();
+    start(1s * testutil::kPairingSlowdown);
     ASSERT_TRUE(found(1));
     EXPECT_EQ(supportOf(), Support::Supported);
     finder_->check("800A805D016B");
     EXPECT_TRUE(waitFor([&] { return supportOf() == Support::Refused; }));
     const auto methods = rtsp_.methods();
-    EXPECT_EQ(std::ranges::count(methods, "ANNOUNCE"), 1);
+    EXPECT_EQ(std::ranges::count(methods, "ANNOUNCE"), 2) << "unpaired, then paired";
     EXPECT_EQ(std::ranges::count(methods, "TEARDOWN"), 0);
 }
 
@@ -583,14 +599,14 @@ TEST_F(AirPlayFinderTest, AnEnabledReceiverIsAskedForASessionThatItRefuses) {
 TEST_F(AirPlayFinderTest, AReceiverThatRefusedIsAskedAgainWhenTheUserTurnsItOn) {
     rtsp_.answer("ANNOUNCE", 403);
     mdns_.add(record(rtsp_));
-    start();
+    start(1s * testutil::kPairingSlowdown);
     ASSERT_TRUE(found(1));
     finder_->check("800A805D016B");
     ASSERT_TRUE(waitFor([&] { return supportOf() == Support::Refused; }));
     rtsp_.answer("ANNOUNCE", 200);
     finder_->check("800A805D016B");
     EXPECT_TRUE(waitFor([&] { return supportOf() == Support::Supported; }));
-    EXPECT_EQ(std::ranges::count(rtsp_.methods(), "ANNOUNCE"), 2);
+    EXPECT_EQ(std::ranges::count(rtsp_.methods(), "ANNOUNCE"), 3);
 }
 
 TEST_F(AirPlayFinderTest, ASessionThatIsTakenIsClosedAtOnceAndNeverStarted) {

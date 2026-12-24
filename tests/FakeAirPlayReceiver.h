@@ -236,6 +236,11 @@ public:
         pin_ = std::move(pin);
         demandPairing_ = true;
     }
+    // As demandPairing, but answers OPTIONS unpaired, as the KECES does (2026-12-24).
+    void demandPairingForASession(std::string pin = "3939") {
+        demandPairing(std::move(pin));
+        answersOptions_ = true;
+    }
     // Takes only pair-setup with a code, which leaves keys for pair-verify, as a receiver that shows a code does; transient
     // pair-setup fails as with a wrong code.
     void pairOnlyWithKeys() {
@@ -430,7 +435,7 @@ private:
             requests_.push_back(request);
             if (channel_) ++encryptedRequests_;
             if (const auto chosen = statuses_.find(method); chosen != statuses_.end()) status = chosen->second;
-            demanded = demandPairing_;
+            demanded = demandPairing_ && !(answersOptions_ && method == "OPTIONS");
         }
         if (silent_ || (method == "SETUP" && timeBeforeSetup_ && !timedSender())) return true;
         const bool plist = request.find("Content-Type: application/x-apple-binary-plist\r\n") < headEnd;
@@ -605,7 +610,7 @@ private:
     std::map<std::string, int> statuses_;
     std::vector<std::string> requests_;
     std::string pin_ = "3939"; // the code transient pairing uses, which a receiver takes though it does not demand it
-    bool demandPairing_ = false, keysOnly_ = false;
+    bool demandPairing_ = false, answersOptions_ = false, keysOnly_ = false;
     int encryptedRequests_ = 0, pinsShown_ = 0;
     std::map<std::string, std::string> controllers_;
     // Only the serving thread.
