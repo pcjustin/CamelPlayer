@@ -467,6 +467,7 @@ private struct PairSheet: View {
             if looking || found.isEmpty { Note(words(looking ? "Pair_Looking" : "Pair_NoneFound")) }
             Button(words("Pair_LookAgain")) { Task { await look() } }.buttonStyle(FilledButtonStyle()).disabled(looking)
             field("Pair_Address", $address, placeholder: words("Pair_AddressPlaceholder"))
+                .onChange(of: address) { if !address.trimmed.isEmpty { selected = nil } }
             field("Pair_Name", $name)
             if asksCode {
                 field("Pair_Code", $code).focused($codeFocused).onAppear { codeFocused = true }
@@ -508,7 +509,7 @@ private struct PairSheet: View {
     private func show(_ servers: [Server.FoundServer]) {
         found = servers
         let ids = servers.map { String($0.announced.id) }
-        if selected.map(ids.contains) != true { selected = ids.contains(preferred) ? preferred : ids.first }
+        if address.trimmed.isEmpty, selected.map(ids.contains) != true { selected = ids.contains(preferred) ? preferred : ids.first }
     }
 
     private func look() async {
