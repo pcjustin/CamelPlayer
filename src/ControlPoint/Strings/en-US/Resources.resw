@@ -472,8 +472,8 @@ Details: {0}</value></data>
   <data name="Reset_ClearButton.Content" xml:space="preserve"><value>Clear</value></data>
   <data name="Reset_AllButton.Content" xml:space="preserve"><value>Reset everything</value></data>
   <data name="Reset_PlaybackTitle.Text" xml:space="preserve"><value>Playback and output</value></data>
-  <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>Backend, devices, every backend setting, conversion and the library scan's speed return to their defaults (WASAPI following the Windows default device).</value></data>
-  <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>Output goes back to WASAPI following the Windows default device, and every backend setting and conversion to its default. The library, statistics and interface settings stay.</value></data>
+  <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>Backend, devices, every backend setting, conversion and the library scan's speed return to their defaults (following the system's default device).</value></data>
+  <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>Output goes back to following the system's default device, and every backend setting and conversion to its default. The library, statistics and interface settings stay.</value></data>
   <data name="Reset_InterfaceTitle.Text" xml:space="preserve"><value>Interface</value></data>
   <data name="Reset_InterfaceText.Text" xml:space="preserve"><value>Language, theme, what closing the window does, the queue panel, the tray notice, the first-run guide, the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
   <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>The language and the theme follow Windows again; closing the window minimizes to the notification area; the queue panel closes; the tray notice and the first-run guide count as not shown; the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
@@ -1268,6 +1268,7 @@ Details: {0}</value></data>
   <data name="Control_SignInOptions" xml:space="preserve"><value>Open sign-in options</value></data>
   <data name="Control_NotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="Control_StopTitle" xml:space="preserve"><value>Stop letting other computers control this CamelPlayer?</value></data>
+  <data name="Control_StopTitleOn" xml:space="preserve"><value>Stop letting other computers control CamelPlayer on {0}?</value></data>
   <data name="Control_StopCut" xml:space="preserve"><value>These are cut off now:
 {0}</value></data>
   <data name="Control_StopNone" xml:space="preserve"><value>No other computer is connected now.</value></data>
@@ -1283,17 +1284,17 @@ Details: {0}</value></data>
   <data name="Paired_Connected" xml:space="preserve"><value>{0} · connected now</value></data>
   <data name="Paired_Since" xml:space="preserve"><value>{0} · paired {1}</value></data>
   <data name="Paired_This" xml:space="preserve"><value>{0} (this computer)</value></data>
-  <data name="Paired_None" xml:space="preserve"><value>No other computer has paired yet. The first one to connect claims this CamelPlayer without a code.</value></data>
+  <data name="Paired_None" xml:space="preserve"><value>No other computer has paired yet. The first one to connect needs no code and becomes the owner.</value></data>
   <data name="Paired_Revoke" xml:space="preserve"><value>Revoke</value></data>
   <data name="Paired_RevokeTitle" xml:space="preserve"><value>Revoke {0}?</value></data>
-  <data name="Paired_RevokeText" xml:space="preserve"><value>{0} is cut off now, and has to pair again with a code to control this CamelPlayer.</value></data>
+  <data name="Paired_RevokeText" xml:space="preserve"><value>{0} is cut off now, and has to pair again with a code.</value></data>
   <data name="Paired_RevokeSelfText" xml:space="preserve"><value>This computer is cut off now, and has to pair again with a code.</value></data>
   <data name="Paired_ResetTitle" xml:space="preserve"><value>Reset the owner?</value></data>
   <data name="Paired_ResetText" xml:space="preserve"><value>Every paired device is forgotten and cut off:
 {0}
 
-The next computer to connect claims this CamelPlayer without a code.</value></data>
-  <data name="Paired_ResetEmpty" xml:space="preserve"><value>The next computer to connect claims this CamelPlayer without a code.</value></data>
+The next computer to connect needs no code and becomes the owner.</value></data>
+  <data name="Paired_ResetEmpty" xml:space="preserve"><value>The next computer to connect needs no code and becomes the owner.</value></data>
   <data name="Paired_Reset" xml:space="preserve"><value>Reset owner</value></data>
   <data name="Pairing_CodeTitle" xml:space="preserve"><value>Pairing code</value></data>
   <data name="Pairing_CodeText" xml:space="preserve"><value>Enter it on the other computer within five minutes. It pairs one computer, once.</value></data>
