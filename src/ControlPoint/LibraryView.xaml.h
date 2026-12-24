@@ -207,6 +207,10 @@ private:
     void showInitials(std::vector<camel::server::LibraryInitial> initials);
     void layoutInitials();
     void loadAlbumDetail();
+    void checkAlbum();
+    void leaveAlbum(int64_t album);
+    uint64_t albumRevision_ = 0;
+    bool albumChecking_ = false;
     void loadArtist();
     void loadHealth();
     void showHealth(const camel::server::LibraryHealth& health);
