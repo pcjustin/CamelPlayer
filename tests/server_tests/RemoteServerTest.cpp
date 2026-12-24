@@ -41,6 +41,7 @@
 #include "Common/util/ReadWholeFile.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Sockets.h"
+#include "Common/util/ReasonedError.h"
 #include "TestUtil.h"
 
 using namespace camel::server;
@@ -438,7 +439,12 @@ TEST_F(RemoteServerTest, ALostConnectionFailsTheCallsUnderWay) {
     calling.join();
     EXPECT_TRUE(failed);
     EXPECT_FALSE(remote->connected());
-    EXPECT_THROW(remote->libraryRoots(), std::runtime_error);
+    try {
+        remote->libraryRoots();
+        ADD_FAILURE();
+    } catch (const camel::ReasonedError& e) {
+        EXPECT_EQ(e.reason, "lost");
+    }
 }
 
 TEST_F(RemoteServerTest, APortAnotherProgramHoldsMovesToTheNext) {

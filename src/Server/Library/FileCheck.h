@@ -50,6 +50,8 @@ struct FileCheckProgress {
 };
 
 std::vector<FileProblem> fileProblems(const LibraryStore& store);
+// The second its first damaged part is at, as checkFile left it in `detail`; nothing when it left none.
+std::optional<int64_t> firstDamageAt(const std::string& detail);
 
 class FileChecker {
 public:

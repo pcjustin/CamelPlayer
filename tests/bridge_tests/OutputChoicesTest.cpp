@@ -42,3 +42,19 @@ TEST(OutputChoices, MissingAsioOutputChannelsFallBackToOneAndTwo) {
     }
     EXPECT_EQ(requestedVsActive("ASIO buffer", "100", "512"), "ASIO buffer: requested 100, using 512");
 }
+
+TEST(OutputChoicesTest, AnAdjustmentIsReadBackForTheWindowsToPutIntoWords) {
+    const auto rate = adjustmentOf(requestedVsActive("Fixed sample rate", "96000 Hz", "44100 Hz (the device refused it)"));
+    ASSERT_TRUE(rate);
+    EXPECT_EQ(rate->setting, "Settings_FixedRate.Header");
+    EXPECT_EQ(rate->requested, "96000 Hz");
+    EXPECT_EQ(rate->active, "44100 Hz");
+    const auto priority = adjustmentOf(requestedVsActive("MMCSS priority", "critical", "normal (Windows refused it)"));
+    ASSERT_TRUE(priority);
+    EXPECT_EQ(adjustmentValueKey(priority->requested), "Priority_Critical");
+    EXPECT_EQ(adjustmentValueKey(priority->active), "Priority_Normal");
+    EXPECT_EQ(adjustmentValueKey(rate->active), "");
+    EXPECT_EQ(adjustmentOf(kNotGapless)->setting, "Adjusted_NotGapless");
+    EXPECT_FALSE(adjustmentOf("a sentence of a newer Server"));
+    EXPECT_FALSE(adjustmentOf("Another setting: requested 1, using 2"));
+}

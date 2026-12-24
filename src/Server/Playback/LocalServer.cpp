@@ -2666,9 +2666,12 @@ private:
             state_.revision = published_.revision + 1;
             published_ = state_;
             // A receiver CamelPlayer cannot play is not offered; the Server still knows it, to take it out of use. One that
-            // asks for a password or a code is, to be paired.
-            std::erase_if(published_.devices.airplay, [](const DeviceInfo& d) {
-                return !d.unsupported.empty() && d.unsupported != "password" && d.unsupported != "code";
+            // asks for a password or a code is, to be paired, and a saved one is, to say why it cannot be used.
+            std::erase_if(published_.devices.airplay, [this](const DeviceInfo& d) {
+                return !d.unsupported.empty() && d.unsupported != "password" && d.unsupported != "code" &&
+                       std::ranges::none_of(settings_.outputs, [&d](const SavedOutput& saved) {
+                           return saved.backend == Backend::AirPlay && saved.id == d.id;
+                       });
             });
             event = {completed ? EventKind::CommandCompleted : EventKind::StateChanged, published_};
             listeners = audience();

@@ -19,6 +19,7 @@
 #include "Common/platform/Paths.h"
 #include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
+#include "Common/util/ReasonedError.h"
 #include "Common/util/ScopeExit.h"
 #include "Server/Api/ApiCalls.h"
 #include "Server/Api/ApiJson.h"
@@ -472,7 +473,7 @@ struct RemoteServer::Impl {
         std::shared_ptr<Connection> sending;
         {
             std::lock_guard lock(mutex);
-            if (!connected) throw std::runtime_error("Server API: not connected to the Server");
+            if (!connected) throw ReasonedError("lost", "Server API: not connected to the Server");
             id = ++lastCall;
             made = generation;
             sending = connection;
@@ -484,7 +485,7 @@ struct RemoteServer::Impl {
         } catch (const std::exception&) {
             std::lock_guard lock(mutex);
             pending.erase(id);
-            throw std::runtime_error("Server API: the connection to the Server was lost");
+            throw ReasonedError("lost", "Server API: the connection to the Server was lost");
         }
         bool cancelSent = false;
         std::unique_lock lock(mutex);
@@ -499,7 +500,7 @@ struct RemoteServer::Impl {
             }
             if (!connected || generation != made) {
                 pending.erase(id);
-                throw std::runtime_error("Server API: the connection to the Server was lost");
+                throw ReasonedError("lost", "Server API: the connection to the Server was lost");
             }
             if (token.cancelled() && !cancelSent) {
                 cancelSent = true;
@@ -1137,7 +1138,9 @@ Lyrics RemoteServer::lyrics(const std::string& pathUtf8) const {
 }
 
 FileDetails RemoteServer::fileDetails(const std::string& pathUtf8) const {
-    return as<FileDetails>(impl_->call("fileDetails", args(pathUtf8), {}));
+    auto told = impl_->call("fileDetails", args(pathUtf8), {});
+    if (told.is_object() && !told.contains("cause")) told["cause"] = "unopened"; // a Server before 0.7.0
+    return as<FileDetails>(told);
 }
 
 std::optional<std::vector<uint8_t>> RemoteServer::waveform(const std::string& pathUtf8) const {

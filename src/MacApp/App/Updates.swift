@@ -58,11 +58,6 @@ final class Updates {
 
     func close() { line = nil }
 
-    private func text(_ error: any Error) -> String {
-        if case .other(let detail) = error as? ServerFault { return detail }
-        return "\(error)"
-    }
-
     // MARK: Updating
 
     /// A check not asked for passes over a version skipped, and says nothing of a failure.
@@ -83,7 +78,7 @@ final class Updates {
             release = found
             offer()
         } catch {
-            if asked { checkSaid = words("Update_CheckFailed", text(error)) }
+            if asked { checkSaid = words("Update_CheckFailed", words.why(error)) }
         }
     }
 
@@ -120,7 +115,7 @@ final class Updates {
             } catch {
                 offer()
                 guard error as? ServerFault != .cancelled else { return }
-                fail(words("Update_DownloadFailedTitle"), text(error))
+                fail(words("Update_DownloadFailedTitle"), words.why(error))
                 line?.actions[0].title = words("Update_Retry")
             }
         }
@@ -173,7 +168,7 @@ final class Updates {
         if started.fault.kind != .None {
             prepared = nil
             repair ? offerRepair() : offer()
-            return fail(words("Update_StartFailed", String(started.fault.detail)))
+            return fail(words("Update_StartFailed", words(String(started.fault.why))))
         }
         model.quit()
     }
@@ -226,7 +221,7 @@ final class Updates {
             // What a repair came to is left to be read.
             if damage != nil, asked || line == nil { offerRepair() }
         } catch {
-            if asked { installSaid = words("Install_CheckFailed", text(error)) }
+            if asked { installSaid = words("Install_CheckFailed", words.why(error)) }
         }
     }
 
@@ -273,7 +268,7 @@ final class Updates {
             } catch ServerFault.cancelled {
                 line = nil
                 offerRepair()
-            } catch { failRepair(words("Repair_DownloadFailedTitle"), text(error)) }
+            } catch { failRepair(words("Repair_DownloadFailedTitle"), words.why(error)) }
         }
     }
 

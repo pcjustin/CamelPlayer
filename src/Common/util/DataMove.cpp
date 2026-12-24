@@ -87,12 +87,16 @@ bool leaveMovePending(const fs::path& data, const fs::path& to) {
 }
 
 std::optional<std::string> copyData(const fs::path& from, const fs::path& to,
-                                    const std::function<void(uint64_t, uint64_t)>& progress) {
+                                    const std::function<void(uint64_t, uint64_t)>& progress, std::string* reason) {
+    const auto because = [reason](const char* why, std::string text) {
+        if (reason) *reason = why;
+        return text;
+    };
     std::error_code error;
-    if (fs::exists(to, error) && !empty(to)) return utf8Of(to) + " is not empty";
+    if (fs::exists(to, error) && !empty(to)) return because("notEmpty", utf8Of(to) + " is not empty");
     const bool made = !fs::exists(to, error);
     fs::create_directories(to, error);
-    if (error) return systemError("cannot make", to, platform::SystemError(error.value()));
+    if (error) return because("write", systemError("cannot make", to, platform::SystemError(error.value())));
     std::vector<fs::path> files;
     uint64_t size = 0;
     std::optional<std::string> failure;
@@ -107,7 +111,7 @@ std::optional<std::string> copyData(const fs::path& from, const fs::path& to,
         }
         if (error) break;
     }
-    if (error) failure = systemError("cannot read", from, platform::SystemError(error.value()));
+    if (error) failure = because("read", systemError("cannot read", from, platform::SystemError(error.value())));
     const uint64_t total = size * 2; // copied, then read back
     uint64_t done = 0;
     for (const auto& file : files) {
@@ -116,7 +120,7 @@ std::optional<std::string> copyData(const fs::path& from, const fs::path& to,
             if (progress) progress(done + copied, total);
         };
         if (const auto problem = platform::copyToNewFile(from / file, to / file, tell)) {
-            failure = systemError("cannot copy", from / file, *problem);
+            failure = because("copy", systemError("cannot copy", from / file, *problem));
             break;
         }
         done += fs::file_size(from / file, error);
@@ -124,7 +128,7 @@ std::optional<std::string> copyData(const fs::path& from, const fs::path& to,
     for (const auto& file : files) {
         if (failure) break;
         if (!sameContent(from / file, to / file, done, total, progress))
-            failure = "the copy of " + utf8Of(from / file) + " differs from it";
+            failure = because("differs", "the copy of " + utf8Of(from / file) + " differs from it");
     }
     if (failure) {
         removeEntries(to);

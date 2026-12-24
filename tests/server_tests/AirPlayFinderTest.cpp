@@ -912,21 +912,32 @@ TEST(AirPlayServerTest, EnablingAReceiverAsksItAndARefusalTakesItBackOff) {
     server.submit(std::move(apply));
     server.waitIdle();
 
-    // Refused, it is not offered any more; its saved output stays, off and not connected.
+    // Refused, its saved output stays, off and saying why.
     EXPECT_TRUE(waitFor([&] {
         refresh();
-        return server.snapshot().devices.airplay.empty();
+        return server.snapshot().devices.airplay.front().unsupported == "refused";
     }));
     const auto snapshot = server.snapshot();
     const auto rows = outputRows(nativeSettings(snapshot.settings), snapshot.devices);
     const auto row =
         *std::ranges::find_if(rows, [](const OutputRow& r) { return r.backend == Backend::AirPlay && r.id == "800A805D016B"; });
-    EXPECT_FALSE(row.connected);
+    EXPECT_TRUE(row.connected);
+    EXPECT_EQ(row.unsupported, "refused");
     EXPECT_FALSE(row.enabled);
+
+    // Deleted, it is not offered any more.
+    chosen = nativeSettings(snapshot.settings);
+    deleteOutput(chosen, Backend::AirPlay, "800A805D016B", snapshot.devices);
+    apply = {};
+    apply.kind = CommandKind::ApplySettings;
+    apply.settings = settingsDto(chosen);
+    server.submit(std::move(apply));
+    server.waitIdle();
+    EXPECT_TRUE(server.snapshot().devices.airplay.empty());
 }
 
 // A receiver CamelPlayer cannot play, here one that takes only encrypted sessions, is not in the catalog the Control
-// point gets; one that becomes playable appears, and a saved one that becomes unplayable shows as not connected.
+// point gets; one that becomes playable appears, and a saved one that becomes unplayable stays, saying why.
 TEST(AirPlayServerTest, OnlyReceiversThatCanBePlayedAreOffered) {
     FakeRtsp rtsp;
     FakeMdns mdns;
@@ -961,12 +972,16 @@ TEST(AirPlayServerTest, OnlyReceiversThatCanBePlayedAreOffered) {
     server.submit(std::move(apply));
     server.waitIdle();
     mdns.setRaop("C0FFEE000002", {"am=Other", "cn=1", "et=1,3,5"});
-    ASSERT_TRUE(waitFor([&] { return offered() == std::vector<std::string>{"DMP-A6"}; }));
+    ASSERT_TRUE(waitFor([&] {
+        offered();
+        return std::ranges::any_of(server.snapshot().devices.airplay, [](const DeviceInfo& d) { return d.unsupported == "encrypted"; });
+    }));
     const auto snapshot = server.snapshot();
     const auto rows = outputRows(nativeSettings(snapshot.settings), snapshot.devices);
     const auto row = std::ranges::find_if(rows, [](const OutputRow& r) { return r.id == "C0FFEE000002"; });
     ASSERT_NE(row, rows.end());
-    EXPECT_FALSE(row->connected);
+    EXPECT_EQ(row->unsupported, "encrypted");
+    EXPECT_FALSE(row->enabled);
 }
 
 // The receivers of this network as the finder lists them, the Chord Poly among them, which answers only the group:

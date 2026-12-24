@@ -18,6 +18,7 @@
 #include "Common/util/CrashDump.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
+#include "Common/util/ReasonedError.h"
 #include "ControlPoint/FormatText.h"
 #include "ControlPoint/SnapshotForward.h"
 #include "Engine/ImpulseResponse.h"
@@ -42,7 +43,7 @@ class Unreached : public std::runtime_error {
 
 Fault faultOf(const server::CancellationToken& token) {
     const auto fault = [&token](FaultKind kind, const char* detail) {
-        return Fault{token.cancelled() ? FaultKind::Cancelled : kind, detail};
+        return Fault{token.cancelled() ? FaultKind::Cancelled : kind, detail, failureKey({})};
     };
     try {
         throw;
@@ -62,7 +63,13 @@ Fault faultOf(const server::CancellationToken& token) {
         return fault(FaultKind::NotPaired, e.what());
     } catch (const server::VersionMismatch& e) {
         return fault(e.serverOlder ? FaultKind::ServerTooOld : FaultKind::ThisTooOld, e.serverVersion.c_str());
+    } catch (const ReasonedError& e) {
+        if (!token.cancelled() && e.reason != "lost") log::warn("the Server failed: %s", e.what()); // lost: told by its link
+        auto failed = fault(FaultKind::Other, e.what());
+        failed.why = failureKey(e.reason);
+        return failed;
     } catch (const std::exception& e) {
+        if (!token.cancelled()) log::warn("the Server failed: %s", e.what());
         return fault(FaultKind::Other, e.what());
     } catch (...) {
         return fault(FaultKind::Other, "unknown error");
@@ -768,6 +775,11 @@ std::string errorKey(audio::ErrorCode code) {
         break;
     }
     return "Error_Other";
+}
+
+std::string causeKey(server::FileDetails::Cause cause) {
+    using enum server::FileDetails::Cause;
+    return cause == Unsupported ? "Error_UnsupportedStream" : cause == Damaged ? "Error_DecodeFailed" : "Error_FileOpen";
 }
 
 std::string reasonKey(audio::ErrorCode code, const std::string& detail, Backend backend) {

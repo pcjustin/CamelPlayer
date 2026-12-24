@@ -17,6 +17,7 @@
 #include "Common/platform/Paths.h"
 #include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
+#include "OutputBridge/OutputChoices.h"
 #include "Server/Support/Http.h"
 
 namespace camel::server {
@@ -362,7 +363,7 @@ public:
         status.heldFrames = held();
         status.waitingForPlayer = waitingForPlayer();
         if (options_.gapless && !gapless_)
-            status.adjustments.emplace_back("this player cannot follow one track with the next without a gap");
+            status.adjustments.emplace_back(audio::kNotGapless);
         return status;
     }
 

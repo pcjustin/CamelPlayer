@@ -170,6 +170,21 @@ extension Alerts.Bar {
 extension Words {
     func error(_ code: camel.audio.ErrorCode) -> String { self(String(Bridge.errorKey(code))) }
 
+    func why(_ error: any Error) -> String {
+        if case .other(_, let why) = error as? ServerFault { self(why) } else { self("Reason_other") }
+    }
+
+    /// Why the output plays with another value than the one set; a sentence only a newer Server has stays as it is.
+    func adjusted(_ sentence: std.string) -> String {
+        guard let found = camel.audio.adjustmentOf(sentence).value else { return String(sentence) }
+        func value(_ told: std.string) -> String {
+            let key = String(camel.audio.adjustmentValueKey(told))
+            return key.isEmpty ? String(told) : self(key)
+        }
+        let setting = self(String(found.setting))
+        return found.requested.empty() ? setting : self("Adjusted_Line", setting, value(found.requested), value(found.active))
+    }
+
     func reason(_ skip: Server.TrackSkipped) -> String {
         guard skip.code == .FormatNotSupported, let format = skip.format.value, let source = skip.source.value else { return error(skip.code) }
         return self("Error_FormatRefused", String(Bridge.playingFormat(format, source, .init())) + " · \(source.channels) ch")

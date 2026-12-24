@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
 #include <set>
 #include <utility>
 
@@ -45,12 +47,20 @@ int64_t systemNow() {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
+constexpr char kFirstDamage[] = " damaged part(s), the first at ";
+
 FileChecker::Options withClock(FileChecker::Options options) {
     if (!options.now) options.now = systemNow;
     return options;
 }
 
 } // namespace
+
+std::optional<int64_t> firstDamageAt(const std::string& detail) {
+    const auto at = detail.find(kFirstDamage);
+    if (at == std::string::npos) return std::nullopt;
+    return std::strtoll(detail.c_str() + at + std::strlen(kFirstDamage), nullptr, 10);
+}
 
 FileVerdict checkFile(const std::filesystem::path& file, const std::function<bool()>& cancelled) {
     FileVerdict verdict;
@@ -94,7 +104,7 @@ FileVerdict checkFile(const std::filesystem::path& file, const std::function<boo
     } else if (const auto damage = decoder->damage(); !damage.empty()) {
         // The codec set plays damage as silence and reads on.
         verdict.kind = FileProblemKind::Damaged;
-        verdict.detail = std::to_string(damage.size()) + " damaged part(s), the first at " +
+        verdict.detail = std::to_string(damage.size()) + kFirstDamage +
                          std::to_string(damage.front() / std::max(1u, info.sampleRate)) + " s";
     }
     return verdict;

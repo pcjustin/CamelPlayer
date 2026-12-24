@@ -1391,4 +1391,22 @@
   <data name="Control_ControlFound" xml:space="preserve"><value>控制 {0} 上的 CamelPlayer</value></data>
   <data name="Control_NeedsCodeTitle" xml:space="preserve"><value>{0} 上的 CamelPlayer 要求配對碼</value></data>
   <data name="Control_NeedsCodeText" xml:space="preserve"><value>請先在這台電腦播放，再到「設定 › 這台電腦與其他電腦」與它配對，輸入已和它配對的裝置所顯示的配對碼。</value></data>
+  <data name="Reason_network" xml:space="preserve"><value>連不上 GitHub，請檢查網路連線</value></data>
+  <data name="Reason_answer" xml:space="preserve"><value>GitHub 沒有給出需要的回應，請稍後再試</value></data>
+  <data name="Reason_download" xml:space="preserve"><value>下載的檔案不完整或已損毀，請再試一次</value></data>
+  <data name="Reason_write" xml:space="preserve"><value>無法寫入檔案，磁碟可能已滿，或沒有寫入權限</value></data>
+  <data name="Reason_read" xml:space="preserve"><value>無法讀取原來的資料夾</value></data>
+  <data name="Reason_copy" xml:space="preserve"><value>有檔案無法複製，磁碟可能已滿，或檔案無法讀取</value></data>
+  <data name="Reason_differs" xml:space="preserve"><value>有檔案的複本和原檔不同</value></data>
+  <data name="Reason_notEmpty" xml:space="preserve"><value>資料夾裡已有其他檔案</value></data>
+  <data name="Reason_choice" xml:space="preserve"><value>無法保存新的位置</value></data>
+  <data name="Reason_lost" xml:space="preserve"><value>與那台電腦的連線中斷</value></data>
+  <data name="Reason_other" xml:space="preserve"><value>原因記在紀錄檔裡</value></data>
+  <data name="Adjusted_Line" xml:space="preserve"><value>{0}：設定 {1}，實際使用 {2}</value></data>
+  <data name="Adjusted_NotGapless" xml:space="preserve"><value>這台播放器無法無縫銜接下一首</value></data>
+  <data name="Adjusted_PollBuffer" xml:space="preserve"><value>輪詢緩衝</value></data>
+  <data name="Adjusted_AsioBuffer" xml:space="preserve"><value>ASIO 緩衝</value></data>
+  <data name="Adjusted_AsioChannels" xml:space="preserve"><value>ASIO 輸出聲道</value></data>
+  <data name="Adjusted_KsBuffer" xml:space="preserve"><value>KS 緩衝</value></data>
+  <data name="FileCheck_DamagedAt" xml:space="preserve"><value>第一處在 {0}</value></data>
 </root>

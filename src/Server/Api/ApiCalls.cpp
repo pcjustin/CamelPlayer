@@ -10,6 +10,7 @@
 #include <set>
 #include <stdexcept>
 
+#include "Common/util/ReasonedError.h"
 #include "Server/Api/ApiJson.h"
 #include "Server/Api/ApiTypesJson.h"
 
@@ -281,6 +282,10 @@ json errorOf(const std::exception_ptr& error) {
         return as("invalidArgument", e.what());
     } catch (const std::logic_error& e) {
         return as("notAllowed", e.what());
+    } catch (const ReasonedError& e) {
+        auto failed = as("failed", e.what());
+        failed["reason"] = e.reason;
+        return failed;
     } catch (const std::exception& e) {
         return as("failed", e.what());
     } catch (...) {
@@ -297,6 +302,7 @@ void rethrow(const json& error) {
     if (code == "revisionChanged") throw LibraryRevisionChanged();
     if (code == "invalidArgument") throw std::invalid_argument(message);
     if (code == "notAllowed") throw std::logic_error(message);
+    if (const std::string reason = text("reason"); !reason.empty()) throw ReasonedError(reason, message);
     throw std::runtime_error(message);
 }
 

@@ -993,7 +993,8 @@ TEST_F(AirPlayStreamingTest, AReceiverLetInAgainPlaysAtThePlayItsRefusalAsksFor)
     ASSERT_TRUE(waitFor([&] {
         server->submit(refresh);
         server->waitIdle();
-        return server->snapshot().devices.airplay.empty(); // its access setting keeps it from this computer
+        const auto found = server->snapshot().devices.airplay;
+        return !found.empty() && found.front().unsupported == "home"; // its access setting keeps it from this computer
     }));
     server->submit(queue({file}));
     ASSERT_TRUE(waitFor([&] { return server->snapshot().playback.error.has_value(); }));
@@ -1022,8 +1023,9 @@ TEST_F(AirPlayStreamingTest, PlayToAMacThatRefusesThisComputerNamesItsSetting) {
         refresh.kind = CommandKind::RefreshDevices;
         server->submit(refresh);
         server->waitIdle();
-        return server->snapshot().devices.airplay.empty();
-    })) << "a receiver that refuses this computer is not offered";
+        const auto found = server->snapshot().devices.airplay;
+        return !found.empty() && found.front().unsupported == "refused";
+    })) << "the receiver in use says that it refuses this computer";
     const int pairings = rtsp_.count("POST");
     server->submit(queue({file}));
     ASSERT_TRUE(waitFor([&] { return server->snapshot().playback.error.has_value(); }, 20s));

@@ -209,11 +209,6 @@ extension AppModel {
     /// is left to its own computer.
     func updateServer() async {
         let words = words, name = String(settings.controlled.name), close = words("Update_Close")
-        func failed(_ error: any Error) async {
-            var detail = "\(error)"
-            if case .other(let text) = error as? ServerFault { detail = text }
-            await Dialog.tell(words("UpdateServer_FailedTitle", name), words("UpdateServer_Failed", name, detail), close: close)
-        }
         do {
             guard let update = try await link?.read({ bridge, _ in bridge.serverUpdate() }) else { return }
             let version = String(update.release)
@@ -231,7 +226,9 @@ extension AppModel {
                                    cancel: words("Reset_Cancel")) else { return }
             _ = try await link?.read { bridge, _ in bridge.updateServer() }
             await Dialog.tell(words("UpdateServer_Title", name, version), words("UpdateServer_Started", name, version), close: close)
-        } catch { await failed(error) }
+        } catch {
+            await Dialog.tell(words("UpdateServer_FailedTitle", name), words("UpdateServer_Failed", name, words.why(error)), close: close)
+        }
     }
 }
 
@@ -383,9 +380,7 @@ struct ComputersSettings: View {
             digits.sizeToFit()
             await Dialog.tell(words("Pairing_CodeTitle"), words("Pairing_CodeText"), close: words("Pairing_Done"), accessory: digits)
         } catch {
-            var detail = "\(error)"
-            if case .other(let text) = error as? ServerFault { detail = text }
-            await Dialog.tell(words("Pairing_CodeTitle"), words("Pairing_Failed", detail), close: words("Pairing_Done"))
+            await Dialog.tell(words("Pairing_CodeTitle"), words("Pairing_Failed", words.why(error)), close: words("Pairing_Done"))
         }
         await read()
     }

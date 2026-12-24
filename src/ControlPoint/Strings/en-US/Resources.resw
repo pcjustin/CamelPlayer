@@ -1391,4 +1391,22 @@ The next computer to connect claims this CamelPlayer without a code.</value></da
   <data name="Control_ControlFound" xml:space="preserve"><value>Control CamelPlayer on {0}</value></data>
   <data name="Control_NeedsCodeTitle" xml:space="preserve"><value>CamelPlayer on {0} asks for a pairing code</value></data>
   <data name="Control_NeedsCodeText" xml:space="preserve"><value>Play music here, then pair with it in Settings › This computer and others, with the code a device paired with it shows.</value></data>
+  <data name="Reason_network" xml:space="preserve"><value>GitHub cannot be reached; check the network connection</value></data>
+  <data name="Reason_answer" xml:space="preserve"><value>GitHub did not answer as it should; try again later</value></data>
+  <data name="Reason_download" xml:space="preserve"><value>The download is incomplete or damaged; try again</value></data>
+  <data name="Reason_write" xml:space="preserve"><value>A file cannot be written; the disk may be full, or writing there not allowed</value></data>
+  <data name="Reason_read" xml:space="preserve"><value>The folder it is in now cannot be read</value></data>
+  <data name="Reason_copy" xml:space="preserve"><value>A file cannot be copied; the disk may be full, or the file cannot be read</value></data>
+  <data name="Reason_differs" xml:space="preserve"><value>The copy of a file differs from it</value></data>
+  <data name="Reason_notEmpty" xml:space="preserve"><value>The folder holds other files</value></data>
+  <data name="Reason_choice" xml:space="preserve"><value>The new place cannot be saved</value></data>
+  <data name="Reason_lost" xml:space="preserve"><value>The connection to that computer was lost</value></data>
+  <data name="Reason_other" xml:space="preserve"><value>The log has the reason</value></data>
+  <data name="Adjusted_Line" xml:space="preserve"><value>{0}: set to {1}, using {2}</value></data>
+  <data name="Adjusted_NotGapless" xml:space="preserve"><value>This player cannot follow one track with the next without a gap</value></data>
+  <data name="Adjusted_PollBuffer" xml:space="preserve"><value>Polling buffer</value></data>
+  <data name="Adjusted_AsioBuffer" xml:space="preserve"><value>ASIO buffer</value></data>
+  <data name="Adjusted_AsioChannels" xml:space="preserve"><value>ASIO output channels</value></data>
+  <data name="Adjusted_KsBuffer" xml:space="preserve"><value>KS buffer</value></data>
+  <data name="FileCheck_DamagedAt" xml:space="preserve"><value>The first part is at {0}</value></data>
 </root>

@@ -65,6 +65,9 @@ TEST(FileCheck, SoundFilesPassAndDamagedOnesAreFound) {
     EXPECT_FALSE(checkFile(testutil::testFile("trailing"), {}).kind) << "bytes after the last frame are no damage";
     const auto damaged = checkFile(testutil::testFile("damaged"), {});
     EXPECT_EQ(damaged.kind, FileProblemKind::Damaged) << "played with silence for the damage, yet found";
+    EXPECT_TRUE(firstDamageAt(damaged.detail)) << damaged.detail;
+    EXPECT_EQ(firstDamageAt("2 damaged part(s), the first at 83 s"), 83);
+    EXPECT_FALSE(firstDamageAt("100 of 200 frames"));
     const auto truncated = checkFile(testutil::testFile("truncated"), {});
     ASSERT_TRUE(truncated.kind);
     EXPECT_NE(*truncated.kind, FileProblemKind::Unreadable) << "it opens, but does not read to its end";

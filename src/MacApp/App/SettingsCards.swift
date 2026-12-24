@@ -134,7 +134,7 @@ struct LibrarySettings: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(path).lineLimit(1).truncationMode(.middle).tooltip(path)
-                                Text(words(problem.kind.key)).foregroundStyle(look.color(.textFillColorSecondary)).help(String(problem.detail))
+                                Text(words(problem.kind.key)).foregroundStyle(look.color(.textFillColorSecondary)).help(Server.firstDamageAt(problem.detail).value.map { words("FileCheck_DamagedAt", clock($0 * 1000)) } ?? "")
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .combine)
@@ -447,7 +447,7 @@ struct StatusSettings: View {
             InfoBar(title: words("Status_NotConnected"), message: "", closeName: "", kind: .failed, closable: false) {}
         }
         ForEach(Array(playback.outputAdjustments.enumerated()), id: \.offset) { _, adjustment in
-            InfoBar(title: words("Status_Adjusted"), message: String(adjustment), closeName: "", closable: false) {}
+            InfoBar(title: words("Status_Adjusted"), message: words.adjusted(adjustment), closeName: "", closable: false) {}
         }
         if let output = playback.output.value {
             let ms = output.sampleRate > 0 ? 1000 * Double(playback.bufferFrames) / Double(output.sampleRate) : 0

@@ -19,6 +19,7 @@
 #include "ControlPoint/NowPlaying.h"
 #include "ControlPoint/QueueUndo.h"
 #include "MacApp/Bridge/SettingsBridge.h"
+#include "OutputBridge/OutputChoices.h"
 #include "Server/Api/ServerApi.h"
 #include "Server/Playback/Outputs.h"
 #include "Server/Remote/Discovery.h"
@@ -50,7 +51,8 @@ enum class FaultKind : uint8_t {
 
 struct Fault {
     FaultKind kind = FaultKind::None;
-    std::string detail;
+    std::string detail; // in English, for the log
+    std::string why;    // the resource key of what the windows say of Other
 };
 
 template <class T> struct Outcome {
@@ -322,6 +324,7 @@ GroupRows groupRows(const server::Snapshot& snapshot, const server::ZoneSnapshot
 // The resource key of what failed, and of the reason a player or a known device gives for it, empty for none.
 std::string errorKey(audio::ErrorCode code);
 std::string reasonKey(audio::ErrorCode code, const std::string& detail, Backend backend);
+std::string causeKey(server::FileDetails::Cause cause);
 // The accessors below give copies, as Swift takes no reference to what a C++ container holds.
 server::QueueEntry entryAt(const server::QueueEntries& entries, int64_t place);
 inline std::string pathOf(const server::QueueEntry& entry) {
