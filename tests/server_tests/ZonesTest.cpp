@@ -680,6 +680,35 @@ TEST_F(ZonesTest, EachZonesShuffleAndRepeatAreItsOwnAndSurviveARestart) {
     EXPECT_EQ(of(after, 1).queue.repeat, RepeatMode::Off);
 }
 
+TEST_F(ZonesTest, ChoosingAnotherZoneLeavesItsShuffleAndRepeatAlone) {
+    start(2, {}, true);
+    const auto choose = [&](size_t number) {
+        const auto now = server->snapshot();
+        Settings s = nativeSettings(now.settings);
+        selectOutput(s, Backend::Wasapi, device(number), now.devices);
+        Command apply;
+        apply.kind = CommandKind::ApplySettings;
+        apply.settings = settingsDto(s);
+        return send(std::move(apply));
+    };
+    send(shuffle(1, true));
+    send(repeat(1, RepeatMode::One));
+    const auto chosen = choose(2);
+    ASSERT_EQ(chosen.selectedZone, zone(2));
+    const auto settings = nativeSettings(chosen.settings);
+    EXPECT_FALSE(settings.shuffle);
+    EXPECT_EQ(settings.repeat, RepeatMode::Off);
+    EXPECT_FALSE(savedOutput(settings, 2).zone.shuffle);
+    EXPECT_EQ(savedOutput(settings, 2).zone.repeat, RepeatMode::Off);
+    EXPECT_EQ(savedOutput(settings, 1).zone.repeat, RepeatMode::One);
+    restart();
+    const auto after = server->snapshot();
+    EXPECT_FALSE(of(after, 2).queue.shuffle);
+    EXPECT_EQ(of(after, 2).queue.repeat, RepeatMode::Off);
+    EXPECT_TRUE(of(after, 1).queue.shuffle);
+    EXPECT_EQ(of(after, 1).queue.repeat, RepeatMode::One);
+}
+
 TEST_F(ZonesTest, EachZoneCrossfadesByItsOwnSetting) {
     start(2, [](Settings& s) { s.outputs[1].zone.crossfade = {true, 1.0}; });
     const std::vector one{track(2, 2.0), track(2, 2.5)};

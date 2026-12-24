@@ -466,6 +466,23 @@ void keepQueueChoices(Settings& s, Backend backend, const std::string& id, bool 
     saved.zone.repeat = repeat;
 }
 
+void keepEveryQueuesChoices(Settings& s, const Settings& before) {
+    const auto& device = deviceInUse(before);
+    for (auto& output : s.outputs)
+        if (const SavedOutput* was = findOutput(before, output.backend, output.id)) {
+            const bool wasInUse = output.backend == before.backend && output.id == device;
+            output.zone.shuffle = wasInUse ? before.shuffle : was->zone.shuffle;
+            output.zone.repeat = wasInUse ? before.repeat : was->zone.repeat;
+        }
+    if (s.backend == before.backend && deviceInUse(s) == device) {
+        s.shuffle = before.shuffle;
+        s.repeat = before.repeat;
+    } else if (const SavedOutput* now = findOutput(s, s.backend, deviceInUse(s))) {
+        s.shuffle = now->zone.shuffle;
+        s.repeat = now->zone.repeat;
+    }
+}
+
 void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, const std::string& id,
                           const DeviceCatalog& devices) {
     const bool inUse = s.backend == backend && selectedId(s) == id;
