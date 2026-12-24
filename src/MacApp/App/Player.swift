@@ -174,6 +174,11 @@ extension Words {
         if case .other(_, let why) = error as? ServerFault { self(why) } else { self("Reason_other") }
     }
 
+    func unpaired(_ label: String, _ failure: Server.Failure) -> String {
+        failure.code == .AccessDenied ? self("AirPlay_PairWrong")
+            : self("AirPlay_PairFailed", label, failure.code == .DeviceNotFound ? error(failure.code) : self("Reason_other"))
+    }
+
     /// Why the output plays with another value than the one set; a sentence only a newer Server has stays as it is.
     func adjusted(_ sentence: std.string) -> String {
         guard let found = camel.audio.adjustmentOf(sentence).value else { return String(sentence) }

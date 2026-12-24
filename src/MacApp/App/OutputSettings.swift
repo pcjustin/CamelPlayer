@@ -209,13 +209,14 @@ extension AppModel {
         var command = Server.Command()
         (command.kind, command.receiver, command.code) = (.PairAirPlay, std.string(receiver), std.string(code))
         let run = shown.run
-        guard let stamp = await submitted(command) else { return words("AirPlay_PairFailed", label, "") }
+        guard let stamp = await submitted(command) else { return words("AirPlay_PairFailed", label, words("Reason_lost")) }
         while shown.run == run, shown.finished.command < stamp.id {
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return "" }
         }
-        if shown.run != run { return words("AirPlay_PairFailed", label, "") }
+        if shown.run != run { return words("AirPlay_PairFailed", label, words("Reason_lost")) }
         guard shown.finished.command == stamp.id, let failure = shown.finished.failure.value else { return nil }
-        return failure.code == .AccessDenied ? words("AirPlay_PairWrong") : words("AirPlay_PairFailed", label, String(failure.detail))
+        Bridge.logLine(std.string("AirPlay pairing: \(failure.detail)"))
+        return words.unpaired(label, failure)
     }
 }
 

@@ -169,8 +169,8 @@ struct SignalPath: Equatable {
             add(words(playback.backend == .Network ? "SignalPath_Renderer" : "SignalPath_Device"), "\(mode) · \(described)", reached,
                 device: members.first(where: \.clock).map { "\(zones.member($0.id)) · \(words("SignalPath_GroupClock"))" } ?? "")
             for member in members where !member.clock {
-                add(words("SignalPath_Device"), member.lost.value.map(words.error) ?? words("SignalPath_DriftCorrection"), .processed,
-                    device: zones.member(member.id))
+                let lost = member.lost.value.map { words.reason($0, String(member.detail), playback.backend) ?? words.error($0) }
+                add(words("SignalPath_Device"), lost ?? words("SignalPath_DriftCorrection"), .processed, device: zones.member(member.id))
             }
         }
         if playback.backend == .Network, !snapshot.settings.network.gapless { add(words("SignalPath_GaplessOff"), "", .atTrackChanges) }
