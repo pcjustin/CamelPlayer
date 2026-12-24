@@ -817,27 +817,31 @@ winrt::fire_and_forget MainWindow::askAirPlayPairing(camel::server::OutputRow ro
             return;
         }
         cursor_.expect(*stamp);
-        pairing_ =
-            PendingPairing{stamp->id, [label, paired, weakDialog, weakSecret, weakProblem,
-                                       weakProgress](const std::optional<camel::server::Failure>& failure) {
-                               const auto open = weakDialog.get();
-                               if (!open) return;
-                               open.IsPrimaryButtonEnabled(true);
-                               if (const auto bar = weakProgress.get()) bar.Visibility(Visibility::Collapsed);
-                               if (!failure) {
-                                   *paired = true;
-                                   open.Hide();
-                                   return;
-                               }
-                               if (const auto text = weakProblem.get()) {
-                                   text.Visibility(Visibility::Visible);
-                                   setAnnounced(text, failure->code == ErrorCode::AccessDenied
-                                                          ? tr(L"AirPlay_PairWrong")
-                                                          : ui::format(L"AirPlay_PairFailed",
-                                                                       {std::wstring(label), ui::utf8(failure->detail).c_str()}));
-                               }
-                               if (const auto typed = weakSecret.get()) typed.Focus(FocusState::Programmatic);
-                           }};
+        pairing_ = PendingPairing{
+            stamp->id, [label, paired, weakDialog, weakSecret, weakProblem,
+                        weakProgress](const std::optional<camel::server::Failure>& failure) {
+                const auto open = weakDialog.get();
+                if (!open) return;
+                open.IsPrimaryButtonEnabled(true);
+                if (const auto bar = weakProgress.get()) bar.Visibility(Visibility::Collapsed);
+                if (!failure) {
+                    *paired = true;
+                    open.Hide();
+                    return;
+                }
+                camel::log::warn("AirPlay pairing: %s", failure->detail.c_str());
+                if (const auto text = weakProblem.get()) {
+                    text.Visibility(Visibility::Visible);
+                    setAnnounced(text,
+                                 failure->code == ErrorCode::AccessDenied
+                                     ? tr(L"AirPlay_PairWrong")
+                                     : ui::format(L"AirPlay_PairFailed",
+                                                  {std::wstring(label), std::wstring(failure->code == ErrorCode::DeviceNotFound
+                                                                                         ? ui::errorTitle(failure->code)
+                                                                                         : tr(L"Reason_other"))}));
+                }
+                if (const auto typed = weakSecret.get()) typed.Focus(FocusState::Programmatic);
+            }};
     });
     co_await ui::showDialog(dialog);
     pairing_.reset();

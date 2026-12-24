@@ -1500,7 +1500,7 @@ void MainWindow::showStatusNotices(const PlaybackSnapshot& s) {
     std::vector<Notice> notices;
     if (s.error == ErrorCode::DeviceNotFound) notices.push_back({InfoBarSeverity::Error, tr(L"Status_NotConnected"), hstring{}});
     for (const auto& adjustment : s.outputAdjustments)
-        notices.push_back({InfoBarSeverity::Warning, tr(L"Status_Adjusted"), ui::utf8(adjustment)});
+        notices.push_back({InfoBarSeverity::Warning, tr(L"Status_Adjusted"), ui::adjustmentText(adjustment)});
     std::wstring key;
     for (const auto& notice : notices) key += std::wstring(notice.title) + L"\n" + std::wstring(notice.message) + L"\n";
     if (key == shownNotices_) return;

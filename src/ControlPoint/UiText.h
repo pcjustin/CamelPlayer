@@ -26,6 +26,8 @@ winrt::hstring hqplayerErrorTitle(camel::audio::ErrorCode code);
 winrt::hstring deviceErrorTitle(camel::audio::ErrorCode code, std::string_view detail);
 winrt::hstring backendErrorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend);
 winrt::hstring errorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend);
+winrt::hstring failureText(const std::exception& e);
+winrt::hstring adjustmentText(const std::string& told);
 winrt::hstring utf8(const std::string& s);
 std::wstring formatTime(double seconds); // m:ss or h:mm:ss
 std::wstring count(int64_t n);           // 70,715

@@ -691,11 +691,13 @@ winrt::fire_and_forget MainWindow::OnShowPairingCodeClick(Windows::Foundation::I
     const auto pairing = devicePairing();
     if (!pairing) co_return;
     co_await winrt::resume_background();
-    std::string code, failure;
+    std::string code;
+    hstring failure;
     try {
         code = pairing->pairingCode();
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        log::warn("pairing code: %s", e.what());
     }
     co_await foreground;
     ContentDialog dialog;
@@ -712,7 +714,7 @@ winrt::fire_and_forget MainWindow::OnShowPairingCodeClick(Windows::Foundation::I
         content.Children().Append(digits);
     }
     TextBlock text;
-    text.Text(code.empty() ? ui::format(L"Pairing_Failed", {toWide(failure)}) : tr(L"Pairing_CodeText"));
+    text.Text(code.empty() ? ui::format(L"Pairing_Failed", {std::wstring(failure)}) : tr(L"Pairing_CodeText"));
     text.TextWrapping(TextWrapping::Wrap);
     content.Children().Append(text);
     dialog.Content(content);
@@ -819,18 +821,19 @@ winrt::fire_and_forget MainWindow::OnUpdateServerClick(Windows::Foundation::IIns
     UpdateServerButton().IsEnabled(false);
     co_await winrt::resume_background();
     nlohmann::json state;
-    std::string failure;
+    hstring failure;
     try {
         state = remote->serverUpdate();
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        log::warn("update of the Server: %s", e.what());
     }
     co_await foreground;
     UpdateServerButton().IsEnabled(true);
     const auto root = ContentLayout().XamlRoot();
     if (!failure.empty()) {
         co_await ui::showDialog(textDialog(root, ui::format(L"UpdateServer_FailedTitle", {name}),
-                                           ui::format(L"UpdateServer_Failed", {name, toWide(failure)})));
+                                           ui::format(L"UpdateServer_Failed", {name, std::wstring(failure)})));
         co_return;
     }
     const auto current = toWide(state.value("version", std::string()));
@@ -862,13 +865,14 @@ winrt::fire_and_forget MainWindow::OnUpdateServerClick(Windows::Foundation::IIns
     try {
         remote->updateServer();
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        log::warn("update of the Server: %s", e.what());
     }
     co_await foreground;
     UpdateServerButton().IsEnabled(true);
     co_await ui::showDialog(textDialog(root, ui::format(L"UpdateServer_Title", {name, version}),
                                        failure.empty() ? ui::format(L"UpdateServer_Started", {name, version})
-                                                       : ui::format(L"UpdateServer_Failed", {name, toWide(failure)})));
+                                                       : ui::format(L"UpdateServer_Failed", {name, std::wstring(failure)})));
 }
 
 void MainWindow::OnControlAnotherClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {

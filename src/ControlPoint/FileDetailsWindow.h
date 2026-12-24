@@ -53,6 +53,7 @@ private:
     std::shared_ptr<uint64_t> generation_ = std::make_shared<uint64_t>(0);
     winrt::hstring title_;
     std::optional<camel::server::FileDetails> details_;
+    winrt::hstring failure_;
     winrt::hstring folderElsewhere_;
     bool black_ = false;
 };

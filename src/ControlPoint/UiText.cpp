@@ -7,6 +7,8 @@
 #include "UiText.h"
 
 #include "Common/util/Log.h"
+#include "Common/util/ReasonedError.h"
+#include "OutputBridge/OutputChoices.h"
 #include "OutputBridge/PaceCheck.h"
 #include "Server/Network/AirPlay.h"
 #include "Substitute.h"
@@ -139,6 +141,25 @@ winrt::hstring backendErrorTitle(camel::audio::ErrorCode code, std::string_view 
 winrt::hstring errorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend) {
     const auto reason = backendErrorTitle(code, detail, backend);
     return reason.empty() ? errorTitle(code) : reason;
+}
+
+winrt::hstring failureText(const std::exception& e) {
+    const auto* known = dynamic_cast<const camel::ReasonedError*>(&e);
+    return tr(utf8(camel::failureKey(known ? known->reason : std::string())).c_str());
+}
+
+winrt::hstring adjustmentText(const std::string& told) {
+    const auto adjustment = camel::audio::adjustmentOf(told);
+    if (!adjustment) return utf8(told);
+    std::wstring key(utf8(adjustment->setting));
+    std::ranges::replace(key, L'.', L'/');
+    auto setting = tr(key.c_str());
+    if (adjustment->requested.empty()) return setting;
+    const auto value = [](const std::string& text) {
+        const auto word = camel::audio::adjustmentValueKey(text);
+        return std::wstring(word.empty() ? utf8(text) : tr(utf8(word).c_str()));
+    };
+    return format(L"Adjusted_Line", {std::wstring(setting), value(adjustment->requested), value(adjustment->active)});
 }
 
 winrt::hstring utf8(const std::string& s) {
