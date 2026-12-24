@@ -47,6 +47,12 @@ constexpr size_t kHistoryPackets = uint64_t{4} * kSampleRate / kFramesPerPacket;
 constexpr auto kSyncEvery = seconds(1);
 constexpr auto kPollSockets = milliseconds(20);
 constexpr auto kWaitForFrames = milliseconds(5);
+constexpr auto kLevelAgainEvery = milliseconds(200);
+constexpr auto kLevelAgainFor = milliseconds(1500);
+// Both before the first sound, which is heard 1.75 s after a start.
+constexpr auto kFaintAfter = milliseconds(800);
+constexpr auto kFaintFor = milliseconds(600);
+constexpr double kFaintDb = -29.0;
 constexpr auto kUserAnswered = seconds(1); // no one answers a receiver's notification sooner
 constexpr uint64_t kUnixToNtpSeconds = 2208988800ULL;
 constexpr int kStatusOk = 200;
@@ -116,6 +122,10 @@ struct Member {
     std::vector<Destination> destinations;
     uint32_t latency = kDefaultAudioLatency;
     std::optional<double> volumeSent;
+    std::chrono::steady_clock::time_point volumeSetAt, volumeSentAt, startedAt;
+    uint64_t start = 0; // the last its level was sent for
+    bool muteDue = false;
+    std::optional<std::chrono::steady_clock::time_point> faintAt;
     std::optional<std::chrono::steady_clock::time_point> closedAt; // when the receiver closed its connection
 };
 
@@ -514,11 +524,34 @@ private:
         }
     }
 
-    static void tellVolume(Member& member, const std::optional<double>& wanted) {
-        if (!wanted || wanted == member.volumeSent) return;
+    // Within 0.7 s of a start, or of its mute lifted, the KECES puts back its last level over the one just sent
+    // (2026-12-24). So a level is sent again for a moment. A mute, which it passes over while it takes itself as muted, is
+    // sent again after a faint level; AirPlay 2 receivers tell their level back, so they are not sent one.
+    void tellVolume(Member& member, const std::optional<double>& wanted) {
+        if (!wanted) return;
+        const auto now = Clock::now();
+        if (const uint64_t start = starts_.load(); member.start != start) {
+            member.start = start;
+            member.startedAt = now;
+            member.muteDue = !member.airplay2;
+            member.faintAt.reset();
+            member.volumeSent.reset();
+        }
+        double level = *wanted;
+        if (member.muteDue && now - member.startedAt >= kFaintAfter) {
+            if (!member.faintAt) member.faintAt = now;
+            member.muteDue = level == airplay::kMutedDb && now - *member.faintAt < kFaintFor;
+            if (member.muteDue) level = kFaintDb;
+        }
+        if (level != member.volumeSent)
+            member.volumeSetAt = now;
+        else if (level == airplay::kMutedDb || now - member.volumeSetAt >= kLevelAgainFor ||
+                 now - member.volumeSentAt < kLevelAgainEvery)
+            return;
         for (const auto& client : member.sessions)
-            client->request("SET_PARAMETER", client->url(), "text/parameters", std::format("volume: {:.6f}\r\n", *wanted));
-        member.volumeSent = wanted;
+            client->request("SET_PARAMETER", client->url(), "text/parameters", std::format("volume: {:.6f}\r\n", level));
+        member.volumeSent = level;
+        member.volumeSentAt = now;
     }
 
     static void tellTrack(const Member& member, const TrackNotice& notice, const TrackDetails& details) {
