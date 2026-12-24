@@ -102,9 +102,30 @@ final class PlayerTests: XCTestCase {
             (command.kind, command.path) = (.AddLibraryRoot, "/Volumes/Gone")
             asked.submitted(5, command)
             snapshot.finished.command = 5
-            snapshot.finished.failure = .init(Server.Failure(code: .FileOpen, detail: "cannot access library path: /Volumes/Gone"))
+            snapshot.finished.failure = .init(Server.Failure(code: .FileOpen, detail: "cannot access library path: /Volumes/Gone", zone: ""))
             for alerts in [asked, other] { alerts.take(snapshot, words) }
             XCTAssertEqual(asked.error, .init(title: words("ServerFolder_NotAdded"), message: words("ServerFolder_Unreadable", "/Volumes/Gone")))
+            XCTAssertNil(other.error)
+        }
+    }
+
+    func testOnlyTheWindowThatAskedTellsOfACommandRefused() {
+        for words in [words, Words(language: "zh-Hant")] {
+            let asked = Alerts(), other = Alerts()
+            var command = Server.Command(), snapshot = Server.Snapshot(), zone = Server.ZoneSnapshot()
+            command.kind = .Play
+            (zone.id, zone.name) = ("wasapi:dave", "Dave")
+            snapshot.zones.push_back(zone)
+            func refuse(_ id: UInt64, by holder: std.string) {
+                asked.submitted(id, command)
+                snapshot.command.id = id
+                snapshot.commandError = .init(Server.Failure(code: .DeviceInUse, detail: "", zone: holder))
+                for alerts in [asked, other] { alerts.take(snapshot, words) }
+            }
+            refuse(5, by: "")
+            XCTAssertEqual(asked.error?.title, words.error(.DeviceInUse))
+            refuse(6, by: "wasapi:dave")
+            XCTAssertEqual(asked.error?.title, words("Zone_InUseBy", "Dave"))
             XCTAssertNil(other.error)
         }
     }
@@ -117,10 +138,10 @@ final class PlayerTests: XCTestCase {
         XCTAssertEqual(chinese.why(ServerFault.other("HTTP 503", why: "Reason_answer")), chinese("Reason_answer"))
         XCTAssertEqual(chinese.why(ServerFault.other("HTTP 503")), chinese("Reason_other"))
         XCTAssertEqual(chinese.why(ServerFault.changed), chinese("Reason_other"))
-        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .AccessDenied, detail: "not the receiver's")), chinese("AirPlay_PairWrong"))
-        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .DriverError, detail: "the receiver did not pair")),
+        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .AccessDenied, detail: "not the receiver's", zone: "")), chinese("AirPlay_PairWrong"))
+        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .DriverError, detail: "the receiver did not pair", zone: "")),
                        "HomePod 未能配對：" + chinese("Reason_other"))
-        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .DeviceNotFound, detail: "timed out")),
+        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .DeviceNotFound, detail: "timed out", zone: "")),
                        "HomePod 未能配對：" + chinese("Error_DeviceNotFound"))
 
         XCTAssertEqual(chinese.adjusted("Fixed sample rate: requested 96000 Hz, using 44100 Hz (the device refused it)"),

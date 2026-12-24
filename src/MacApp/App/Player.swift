@@ -87,7 +87,7 @@ final class Alerts {
     var skipped: Bar?
     var damaged: Bar?
 
-    /// What this window asked for that ends after its command; another's failure is told by its own.
+    /// What this window asked for; another's failure is told by its own.
     @ObservationIgnored private var own = ui.OwnWork()
     @ObservationIgnored private var zone = ""
     @ObservationIgnored private var revision: UInt64 = 0
@@ -134,7 +134,10 @@ final class Alerts {
         }
         if snapshot.command.id != command {
             command = snapshot.command.id
-            if let failure = snapshot.commandError.value { failed(failure) }
+            if own.asked(command), let failure = snapshot.commandError.value {
+                failed(failure)
+                if !failure.zone.empty() { error?.title = words("Zone_InUseBy", Zones(snapshot, words).holder(failure.zone)) }
+            }
         }
         if snapshot.finished.command != finished {
             finished = snapshot.finished.command
