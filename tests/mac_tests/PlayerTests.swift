@@ -95,6 +95,20 @@ final class PlayerTests: XCTestCase {
         XCTAssertNil(alerts.error)
     }
 
+    func testOnlyTheWindowThatAskedTellsOfAFolderNotAdded() {
+        for words in [words, Words(language: "zh-Hant")] {
+            let asked = Alerts(), other = Alerts()
+            var command = Server.Command(), snapshot = Server.Snapshot()
+            (command.kind, command.path) = (.AddLibraryRoot, "/Volumes/Gone")
+            asked.submitted(5, command)
+            snapshot.finished.command = 5
+            snapshot.finished.failure = .init(Server.Failure(code: .FileOpen, detail: "cannot access library path: /Volumes/Gone"))
+            for alerts in [asked, other] { alerts.take(snapshot, words) }
+            XCTAssertEqual(asked.error, .init(title: words("ServerFolder_NotAdded"), message: words("ServerFolder_Unreadable", "/Volumes/Gone")))
+            XCTAssertNil(other.error)
+        }
+    }
+
     func testWhatFailedAndWhatWasAdjustedIsSaidInTheWindowsLanguage() {
         let chinese = Words(language: "zh-Hant")
         for reason in ["network", "answer", "download", "write", "read", "copy", "differs", "notEmpty", "choice", "lost", "other"] {

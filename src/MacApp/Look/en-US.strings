@@ -6,7 +6,6 @@
 "Lang_System" = "Follow the Mac";
 "Guide_Theme" = "Light, dark, black, or the same as the Mac. The window changes as you choose.";
 "Guide_Output" = "CoreAudio following the Mac’s default output works everywhere. Pick a fixed device for your DAC, or a network player or AirPlay receiver on your network.";
-"Device_Default" = "Mac default output (CoreAudio)";
 "Library_GoToPlaying.AutomationProperties.Name" = "Go to playing (⌘L)";
 "Library_GoToPlaying.ToolTipService.ToolTip" = "Go to playing (⌘L)";
 "Mac_Back" = "Back";
