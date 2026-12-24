@@ -37,9 +37,13 @@ using namespace mainwindow;
 
 namespace {
 
+hstring defaultDeviceLabel(Backend backend) {
+    return tr(backend == Backend::CoreAudio ? L"Mac_DeviceDefault" : L"Device_Default");
+}
+
 hstring outputLabel(const camel::server::OutputRow& row) {
     if (!row.alias.empty()) return ui::utf8(row.alias);
-    if (row.id.empty()) return tr(row.backend == Backend::CoreAudio ? L"Mac_DeviceDefault" : L"Device_Default");
+    if (row.id.empty()) return defaultDeviceLabel(row.backend);
     // An HQPlayer is known by its address, which its name may not tell.
     if (row.backend == Backend::HQPlayer)
         return row.name.empty() || row.name == row.id ? ui::utf8(row.id) : ui::utf8(row.name + " · " + row.id);
@@ -1573,7 +1577,8 @@ winrt::fire_and_forget MainWindow::transferZone(std::string from, std::string to
 
 hstring MainWindow::zoneName(const Snapshot& snapshot, const std::string& id) const {
     const auto found = std::ranges::find(snapshot.zones, id, &ZoneSnapshot::id);
-    return found == snapshot.zones.end() ? ui::utf8(id) : ui::utf8(found->name);
+    if (found == snapshot.zones.end()) return ui::utf8(id);
+    return found->name.empty() ? defaultDeviceLabel(found->backend) : ui::utf8(found->name);
 }
 
 void MainWindow::selectZoneOf(const ZoneSnapshot& zone) {
