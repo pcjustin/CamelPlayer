@@ -183,7 +183,7 @@ final class AppModel {
     func quit() {
         quits = true
         // An open sheet, such as a release's notes on the Settings window, holds the quit back.
-        for window in NSApp.windows { if let sheet = window.attachedSheet { window.endSheet(sheet) } }
+        for window in NSApp.windows { window.preventsApplicationTerminationWhenModal = false }
         // From the run loop: quitting waits for close(), which a task of the main actor would hold up.
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
