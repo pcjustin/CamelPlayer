@@ -110,7 +110,7 @@ struct GuideView: View {
             }
             labelled("Settings_Device.Header") {
                 Picker("", selection: $device) {
-                    if backend == .CoreAudio { Text(words("Device_Default")).tag("") }
+                    if backend == .CoreAudio { Text(words("Mac_DeviceDefault")).tag("") }
                     ForEach(listed, id: \.id) { Text($0.name).tag($0.id) }
                 }
                 .frame(width: 420, alignment: .leading).textTint()

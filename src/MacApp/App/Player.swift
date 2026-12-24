@@ -87,6 +87,8 @@ final class Alerts {
     var skipped: Bar?
     var damaged: Bar?
 
+    /// What this window asked for that ends after its command; another's failure is told by its own.
+    @ObservationIgnored private var own = ui.OwnWork()
     @ObservationIgnored private var zone = ""
     @ObservationIgnored private var revision: UInt64 = 0
     @ObservationIgnored private var command: UInt64 = 0
@@ -102,6 +104,10 @@ final class Alerts {
         guard name != asking else { return }
         asking = name
         if !name.isEmpty { error = ask(words) } else if error?.kind == .told { error = nil }
+    }
+
+    func submitted(_ id: UInt64, _ command: Server.Command) {
+        own.submitted(id, command.kind, command.kind == .AddLibraryRoot ? command.path : "")
     }
 
     /// A line closed stays closed until there is something new.
@@ -132,7 +138,13 @@ final class Alerts {
         }
         if snapshot.finished.command != finished {
             finished = snapshot.finished.command
-            if let failure = snapshot.finished.failure.value { failed(failure) }
+            if let work = own.failed(snapshot.finished).value {
+                failed(work.failure)
+                if !work.folder.empty() {
+                    error?.title = words("ServerFolder_NotAdded")
+                    if work.failure.code == .FileOpen { error?.message = words("ServerFolder_Unreadable", String(work.folder)) }
+                }
+            }
         }
         if let gone = playback.receiverLeft.value, gone.serial != left {
             left = gone.serial

@@ -473,7 +473,10 @@ final class AppModel {
 
     func submit(_ command: Server.Command, taken: @escaping @MainActor (Server.CommandStamp?) -> Void = { _ in }) {
         guard let link else { return taken(nil) }
-        link.submit(command, taken: taken)
+        link.submit(command) { [alerts] stamp in
+            if let stamp { alerts.submitted(stamp.id, command) }
+            taken(stamp)
+        }
     }
 
     func submitted(_ command: Server.Command) async -> Server.CommandStamp? {

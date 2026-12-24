@@ -14,11 +14,7 @@ struct Zones {
 
     init(_ snapshot: Server.Snapshot, _ words: Words) {
         (self.snapshot, self.words) = (snapshot, words)
-        // A Mac's own Server lists Windows' default device too.
-        let mac = snapshot.devices.wasapi.empty()
-        outputs = Bridge.outputRows(snapshot.settings, snapshot.devices).filter {
-            !(mac && $0.backend == .Wasapi && $0.id.empty() && !$0.enabled && !$0.selected)
-        }
+        outputs = Array(Bridge.outputRows(snapshot.settings, snapshot.devices))
     }
 
     /// The zone the window follows first, then the others in the Server's order.
@@ -33,7 +29,7 @@ struct Zones {
 
     func label(_ row: Server.OutputRow) -> String {
         if !row.alias.empty() { return String(row.alias) }
-        if row.id.empty() { return words("Device_Default") }
+        if row.id.empty() { return defaultDevice(row.backend) }
         // An HQPlayer is known by its address, which its name may not tell.
         if row.backend == .HQPlayer {
             return row.name.empty() || row.name == row.id ? String(row.id) : "\(row.name) · \(row.id)"
@@ -79,7 +75,11 @@ struct Zones {
     /// The zone that holds another's device, by its own name; the default output has none.
     func holder(_ id: std.string) -> String {
         guard let zone = snapshot.zones.first(where: { $0.id == id }) else { return String(id) }
-        return zone.name.empty() ? words("Device_Default") : String(zone.name)
+        return zone.name.empty() ? defaultDevice(zone.backend) : String(zone.name)
+    }
+
+    private func defaultDevice(_ backend: camel.Backend) -> String {
+        words(backend == .CoreAudio ? "Mac_DeviceDefault" : "Device_Default")
     }
 
     /// Why the zone cannot play, or its state with its track; nothing for a stopped one.

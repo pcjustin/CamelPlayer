@@ -17,6 +17,7 @@
 #include "ControlPoint/DitherDepth.h"
 #include "ControlPoint/GroupRows.h"
 #include "ControlPoint/NowPlaying.h"
+#include "ControlPoint/OwnWork.h"
 #include "ControlPoint/QueueUndo.h"
 #include "MacApp/Bridge/SettingsBridge.h"
 #include "OutputBridge/OutputChoices.h"
