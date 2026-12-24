@@ -1055,7 +1055,8 @@ PlaylistChange RemoteServer::addToPlaylist(int64_t playlist, std::optional<int64
 }
 
 PlaylistChange RemoteServer::saveQueueAsPlaylist(std::string name, const std::string& zone) {
-    return as<PlaylistChange>(impl_->call("saveQueueAsPlaylist", args(name, zone), {}));
+    return as<PlaylistChange>(
+        impl_->call("saveQueueAsPlaylist", args(name, zone.empty() ? snapshot().selectedZone : zone), {}));
 }
 
 PlaylistChange RemoteServer::editPlaylist(const PlaylistEdit& edit) {
