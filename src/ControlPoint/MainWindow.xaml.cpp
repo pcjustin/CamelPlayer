@@ -1402,8 +1402,11 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
 
     if (snapshot.command.id != shownCommandId_) {
         shownCommandId_ = snapshot.command.id;
-        if (snapshot.commandError)
+        if (ownWork_.asked(snapshot.command.id) && snapshot.commandError) {
             showError(snapshot.commandError->code, snapshot.commandError->detail, snapshot.settings.backend);
+            if (const auto& holder = snapshot.commandError->zone; !holder.empty())
+                ErrorBar().Title(ui::format(L"Zone_InUseBy", {std::wstring(zoneName(snapshot, holder))}));
+        }
     }
     // A pairing, a code shown or a change of the library ends after its command, and says how here.
     if (snapshot.finished.command != shownFinishedId_) {

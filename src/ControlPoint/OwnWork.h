@@ -6,6 +6,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 
 #include "Server/Api/ServerApi.h"
@@ -21,6 +22,7 @@ class OwnWork {
 public:
     void submitted(uint64_t command, camel::server::CommandKind kind, const std::string& folder) {
         using enum camel::server::CommandKind;
+        commands_.insert(command);
         switch (kind) {
         case AddLibraryRoot:
         case RemoveLibraryRoot:
@@ -36,6 +38,12 @@ public:
         }
     }
 
+    bool asked(uint64_t command) {
+        const bool own = commands_.contains(command);
+        commands_.erase(commands_.begin(), commands_.upper_bound(command));
+        return own;
+    }
+
     std::optional<FailedWork> failed(const camel::server::FinishedWork& finished) {
         std::optional<FailedWork> out;
         if (const auto own = folders_.find(finished.command); own != folders_.end() && finished.failure)
@@ -45,6 +53,7 @@ public:
     }
 
 private:
+    std::set<uint64_t> commands_;
     std::map<uint64_t, std::string> folders_;
 };
 
