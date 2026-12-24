@@ -94,6 +94,30 @@ final class AppTests: XCTestCase {
         XCTAssertFalse(yes)
     }
 
+    func testQuittingIsNotHeldBackByASheet() async {
+        final class Asked: NSObject, NSApplicationDelegate {
+            let asked: XCTestExpectation
+            init(_ asked: XCTestExpectation) { self.asked = asked }
+            func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+                asked.fulfill()
+                return .terminateCancel
+            }
+        }
+        let app = NSApplication.shared, before = app.delegate, delegate = Asked(expectation(description: "asked to quit"))
+        app.delegate = delegate
+        let window = NSWindow(contentViewController: NSHostingController(
+            rootView: Color.clear.frame(width: 300, height: 200).sheet(isPresented: .constant(true)) { Text("Stopped").padding() }))
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        for _ in 0..<100 where window.attachedSheet == nil { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotNil(window.attachedSheet)
+        AppModel().quit()
+        await fulfillment(of: [delegate.asked], timeout: 5)
+        app.delegate = before
+        window.attachedSheet.map(window.endSheet)
+        window.close()
+    }
+
     func testARowsMarksSayWhatTheyMean() {
         let model = AppModel(), look = Look(theme: .light, accent: Look.systemAccent), words = model.words
         func tips(_ style: RowStyle, _ change: (inout Row) -> Void) -> [String] {
