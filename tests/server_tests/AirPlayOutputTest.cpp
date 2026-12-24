@@ -412,6 +412,32 @@ TEST_F(AirPlayOutputTest, AnAirPlay2ReceiverIsPairedThoughAirPlay1NeedsNoPairing
     out->close();
 }
 
+// The KECES answers OPTIONS, so nothing said that it wants pairing when it refuses the session (2026-12-24): it is paired
+// and tried once more, and one that does not pair stays refused.
+TEST_F(AirPlayOutputTest, ARefusedSessionIsTriedOnceMorePaired) {
+    rtsp_.demandPairingForASession();
+    CountingSource source(44100);
+    {
+        auto out = output();
+        out->open(kCd, &source);
+        out->start();
+        EXPECT_TRUE(packets(10));
+        out->close();
+    }
+    EXPECT_GT(rtsp_.encryptedRequests(), 0);
+    EXPECT_EQ(rtsp_.count("ANNOUNCE"), 2);
+
+    rtsp_.demandPairingForASession("1234");
+    auto out = output();
+    try {
+        out->open(kCd, &source);
+        FAIL() << "opened though the receiver does not pair";
+    } catch (const audio::Error& e) {
+        EXPECT_EQ(e.code(), audio::ErrorCode::AccessDenied);
+    }
+    EXPECT_EQ(rtsp_.count("ANNOUNCE"), 3);
+}
+
 // A Mac asks its user before it answers the session's SETUP and answers 400 to a refusal; a 400 at once is the request's.
 TEST_F(AirPlayOutputTest, AnAirPlay2RefusalSaysWhetherTheReceiversUserRefused) {
     airplay2_ = true;
