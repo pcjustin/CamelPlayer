@@ -100,7 +100,8 @@ struct RemoteServer::Impl {
     std::optional<Snapshot> current, raw; // as shown, and as the Server sent it
     std::function<void(const Event&)> listener;
     std::function<void(const json&)> noticeListener;
-    json hello;
+    json hello;           // the last greeting, kept while the link is lost
+    bool greeted = false; // on this connection
     api::QueueDecoder decoder;         // the reader's alone
     std::optional<Settings> own;       // a Control point's own settings, with options.ownSettings
     std::optional<SettingsDto> theirs; // the Server's, as it last sent them
@@ -381,6 +382,7 @@ struct RemoteServer::Impl {
         {
             std::lock_guard lock(mutex);
             connected = false;
+            greeted = false;
         }
         changed.notify_all();
     }
@@ -394,6 +396,7 @@ struct RemoteServer::Impl {
             {
                 std::lock_guard lock(mutex);
                 hello = j["hello"];
+                greeted = true;
                 const auto api = hello.value("api", json::object());
                 if (options.apiVersion > api.value("max", 0U))
                     serverOlder = true;
@@ -593,6 +596,7 @@ IServer::Link RemoteServer::link() const {
 
 std::string RemoteServer::serverVersion() const {
     std::lock_guard lock(impl_->mutex);
+    if (!impl_->greeted && !impl_->serverOlder) return {};
     return impl_->hello.contains("server") ? impl_->hello["server"].value("version", std::string()) : std::string();
 }
 
