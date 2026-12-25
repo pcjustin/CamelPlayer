@@ -21,6 +21,7 @@
 #include <thread>
 
 #include "Common/platform/Paths.h"
+#include "Common/util/Log.h"
 #include "Common/util/ReasonedError.h"
 #include "FakeHttp.h"
 #include "OutputBridge/CaptureOutput.h"
@@ -301,6 +302,24 @@ TEST_F(ServerUpdateTest, AControlPointIsToldWhyTheServerFoundNoRelease) {
     } catch (const ReasonedError& e) {
         EXPECT_EQ(e.reason, "answer") << e.what();
     }
+}
+
+// Its computer may be looked at long after the one that asked.
+TEST_F(ServerUpdateTest, AnUpdateAskedForThatFailsIsLoggedByTheServer) {
+    start(dir / "program");
+    auto& asking = connect();
+    publish("0.6.1");
+    github.route("/sums", std::string(64, '0') + "  CamelPlayer-0.6.1-damaged\n");
+    log::init(dir / "logs", "update");
+    EXPECT_THROW(asking.updateServer(), ReasonedError);
+    log::init(testutil::tempDir() / "log-after-tests", "test");
+    std::string text;
+    for (const auto& entry : fs::directory_iterator(dir / "logs")) {
+        std::ifstream file(entry.path());
+        text.append(std::istreambuf_iterator<char>(file), {});
+    }
+    EXPECT_NE(text.find("[warn]"), std::string::npos) << text;
+    EXPECT_NE(text.find("updateServer: the checksum file does not list"), std::string::npos) << text;
 }
 
 // A Server in a folder only an administrator may change is updated at its own computer.
