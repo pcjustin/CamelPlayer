@@ -156,7 +156,9 @@ void validate(const Command& c) {
          c.kind != CommandKind::SetArtistFavorite) ||
         (!c.zone.empty() && !actsOnZone(c.kind) && c.kind != CommandKind::DeleteOutput && c.kind != CommandKind::GroupZones) ||
         ((c.kind == CommandKind::DeleteOutput || c.kind == CommandKind::GroupZones) && c.zone.empty()) ||
-        c.target.empty() == (c.kind == CommandKind::Transfer) || (!c.zones.empty() && c.kind != CommandKind::GroupZones))
+        c.target.empty() == (c.kind == CommandKind::Transfer) || (!c.zones.empty() && c.kind != CommandKind::GroupZones) ||
+        (!c.automatic.empty() && c.kind != CommandKind::QueueAdd) ||
+        std::ranges::any_of(c.automatic, [&](uint64_t at) { return at >= c.sources.size(); }))
         throw std::invalid_argument("invalid Server command payload");
     if (std::ranges::any_of(c.artists, [](const LibraryGroupFilter& a) {
             return (a.field != LibraryGroupField::Artist && a.field != LibraryGroupField::Composer) || a.value.empty() ||
@@ -1560,7 +1562,7 @@ private:
                 reorderQueue(z, c.entryIds);
                 break;
             case CommandKind::QueueAdd:
-                appendQueue(z, c.sources, false);
+                appendQueue(z, c.sources, false, c.automatic);
                 break;
             case CommandKind::QueuePlayNext:
                 appendQueue(z, c.sources, true);
@@ -1837,11 +1839,14 @@ private:
         return tracks;
     }
 
-    // Whole files the library has cut give their tracks; `selected` follows the source it pointed at.
-    std::vector<TrackSource> cutSources(const std::vector<TrackSource>& sources, size_t& selected) {
+    // Whole files the library has cut give their tracks; `selected` follows the source it pointed at, and each track takes
+    // its file's mark in `marks`.
+    std::vector<TrackSource> cutSources(const std::vector<TrackSource>& sources, size_t& selected,
+                                        std::vector<bool>* marks = nullptr) {
         if (!library_) return sources;
         std::vector<TrackSource> out;
         out.reserve(sources.size());
+        std::vector<bool> outMarks;
         size_t chosen = selected;
         try {
             if (!libraryReader_) libraryReader_.emplace(library_->openReader());
@@ -1866,6 +1871,7 @@ private:
                     }
                 }
                 auto tracks = found == cut.end() ? std::vector{sources[i]} : tracksOfCut(found->second);
+                if (marks) outMarks.insert(outMarks.end(), tracks.size(), (*marks)[i]);
                 std::ranges::move(tracks, std::back_inserter(out));
             }
         } catch (const std::exception& e) {
@@ -1873,6 +1879,7 @@ private:
             return sources;
         }
         selected = chosen;
+        if (marks) *marks = std::move(outMarks);
         return out;
     }
 
@@ -1996,7 +2003,8 @@ private:
         }
     }
 
-    void appendQueue(Zone& z, const std::vector<TrackSource>& sources, bool playNext) {
+    void appendQueue(Zone& z, const std::vector<TrackSource>& sources, bool playNext,
+                     const std::vector<uint64_t>& automatic = {}) {
         // The user's tracks play next, so automatic entries that have not started yet go (docs/Plan.md §8.1).
         const auto playing =
             std::find_if(z.q.entries.begin(), z.q.entries.end(), [&](const QueueEntry& e) { return e.id == z.q.entryId; });
@@ -2005,7 +2013,10 @@ private:
             if (it->automatic) pending.push_back(it->id);
         if (!pending.empty()) removeQueue(z, pending);
         size_t none = 0;
-        auto entries = buildQueueEntries(z, cutSources(sources, none));
+        std::vector<bool> marks(sources.size());
+        for (const auto at : automatic) marks[at] = true;
+        auto entries = buildQueueEntries(z, cutSources(sources, none, &marks));
+        for (size_t i = 0; i < entries.size(); ++i) entries[i].automatic = marks[i];
         std::vector<uint64_t> ids;
         ids.reserve(entries.size());
         for (const auto& e : entries) ids.push_back(e.id);

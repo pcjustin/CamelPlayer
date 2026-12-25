@@ -397,6 +397,54 @@ TEST_F(ControlPointsTest, UndoingAClearBringsTheQueueBackAsItWas) {
     EXPECT_NEAR(double(after.playback.position), double(before.playback.position), 4410.0);
 }
 
+TEST_F(ControlPointsTest, UndoingAClearKeepsTheMarksOfAutoplay) {
+    auto& point = connect();
+    const auto file = [](int i) {
+        return TrackSource(utf8Of(testutil::generatedFile({"queue-marks-" + std::to_string(i), 44100, 16, 2, 20.0})));
+    };
+    const auto submit = [&](Command c) {
+        c.zone = zone(1);
+        point.submit(c);
+        point.waitIdle();
+    };
+    const auto marks = [&] {
+        local->waitIdle();
+        std::vector<bool> out;
+        for (const auto& e : of(local->snapshot(), 1).queue.entries) out.push_back(e.automatic);
+        return out;
+    };
+    Command c;
+    c.kind = CommandKind::QueueReplace;
+    c.sources = {file(1), file(2)};
+    c.index = 1;
+    submit(c);
+    c = {};
+    c.kind = CommandKind::Pause;
+    submit(c);
+    c = {};
+    c.kind = CommandKind::QueueAdd;
+    c.sources = {file(3), file(4)};
+    c.automatic = {1};
+    submit(c);
+    ASSERT_EQ(marks(), (std::vector{false, false, false, true}));
+    ASSERT_TRUE(within([&] { return point.snapshot().queue.entries.size() == 4; }));
+    const auto cleared = ui::clearedQueue(point.snapshot());
+    c = {};
+    c.kind = CommandKind::QueueClear;
+    submit(c);
+    ASSERT_EQ(marks(), std::vector{false});
+    for (const auto& command : ui::undoCommands(cleared)) submit(command);
+    if (auto reorder = ui::undoReorder(cleared, point.snapshot())) submit(*reorder);
+    EXPECT_EQ(marks(), (std::vector{false, false, false, true}));
+
+    c = {};
+    c.kind = CommandKind::QueueAdd;
+    c.sources = {file(5)};
+    submit(c);
+    EXPECT_EQ(marks(), (std::vector{false, false, false, false})) << "the user's track takes the place of autoplay's";
+    EXPECT_EQ(of(local->snapshot(), 1).queue.entries.back().source, file(5));
+}
+
 namespace {
 
 // The DAVE through WASAPI, Kernel Streaming and its ASIO driver, and the Cirrus, as the Server lists them.

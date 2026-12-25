@@ -569,7 +569,8 @@ json toJson(const Command& c) {
         {"target", c.target},
         {"zones", c.zones},
         {"reset", c.reset},
-        {"sleep", c.sleep ? json{{"kind", nameOf(c.sleep->kind, kSleepKinds)}, {"minutes", c.sleep->minutes}} : json(nullptr)}};
+        {"sleep", c.sleep ? json{{"kind", nameOf(c.sleep->kind, kSleepKinds)}, {"minutes", c.sleep->minutes}} : json(nullptr)},
+        {"automatic", c.automatic}};
 }
 
 Command commandFromJson(const json& j) {
@@ -621,6 +622,7 @@ Command commandFromJson(const json& j) {
         c.sleep = optional<SleepRequest>(j, "sleep", [](const json& v) {
             return SleepRequest{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<uint32_t>(v, "minutes")};
         });
+    if (j.contains("automatic")) c.automatic = idsFrom(j, "automatic");
     return c;
 }
 
