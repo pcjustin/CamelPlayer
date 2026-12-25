@@ -96,6 +96,10 @@ std::wstring clockTime(int64_t ms) {
     return text;
 }
 
+hstring deviceTag(const nlohmann::json& device) {
+    return hstring(toWide(device.value("id", std::string()) + '\n' + device.value("name", std::string())));
+}
+
 std::wstring dateOf(int64_t ms) {
     const auto seconds = std::time_t(ms / 1000);
     std::tm local{};
@@ -103,6 +107,37 @@ std::wstring dateOf(int64_t ms) {
     wchar_t text[32];
     wcsftime(text, std::size(text), L"%Y-%m-%d", &local);
     return text;
+}
+
+winrt::fire_and_forget tellServerIsBack(std::weak_ptr<RemoteServer> server, ContentDialog told, std::wstring name,
+                                        std::string asked) {
+    constexpr auto kLookAgain = std::chrono::milliseconds(500);
+    winrt::apartment_context foreground;
+    const auto shown = ui::showDialog(told);
+    for (bool lost = false;;) {
+        co_await winrt::resume_after(kLookAgain);
+        co_await foreground;
+        const auto remote = server.lock();
+        if (!remote) co_return;
+        if (remote->link() != IServer::Link::Connected) {
+            lost = true;
+            continue;
+        }
+        const auto running = remote->serverVersion();
+        const bool notGreetedYet = running.empty();
+        if (notGreetedYet) continue;
+        const bool installed = update::parseVersion(running) >= update::parseVersion(asked);
+        if (!lost && !installed) continue;
+        const auto text = installed ? ui::format(L"UpdateServer_Done", {name, toWide(running)})
+                                    : ui::format(L"UpdateServer_Undone", {name, toWide(running), toWide(asked)});
+        if (shown.Status() == Windows::Foundation::AsyncStatus::Started) {
+            const auto body = told.Content().as<ScrollViewer>().Content().as<TextBlock>();
+            Automation::AutomationProperties::SetLiveSetting(body, Automation::Peers::AutomationLiveSetting::Polite);
+            setAnnounced(body, text);
+        } else if (!installed)
+            co_await ui::showDialog(textDialog(told.XamlRoot(), ui::format(L"UpdateServer_FailedTitle", {name}), text));
+        co_return;
+    }
 }
 
 void openSettingsPage(const wchar_t* uri) {
@@ -546,7 +581,12 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         !ownName.empty() && (!root || Input::FocusManager::GetFocusedElement(root) != DeviceNameBox()))
         if (const hstring name(toWide(ownName)); std::exchange(serverName_, name) != name) DeviceNameBox().Text(name);
     auto rows = PairedDeviceRows().Children();
-    rows.Clear();
+    const auto sameDevice = [](UIElement const& row, const nlohmann::json& device) {
+        const auto grid = row.try_as<Grid>();
+        return grid && unbox_value_or<hstring>(grid.Tag(), L"") == deviceTag(device);
+    };
+    const bool sameDevices = !devices.empty() && std::ranges::equal(rows, devices, sameDevice);
+    if (!sameDevices) rows.Clear();
     if (devices.empty()) {
         TextBlock none;
         none.Text(tr(L"Paired_None"));
@@ -555,13 +595,23 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         rows.Append(none);
     }
     const auto snapshot = server_->snapshot();
-    for (const auto& device : devices) {
+    for (uint32_t i = 0; i < devices.size(); ++i) {
+        const auto& device = devices[i];
         const auto id = device.value("id", std::string());
         auto name = toWide(device.value("name", std::string()));
         if (!self.empty() && id == self) name = std::wstring(ui::format(L"Paired_This", {name}));
         const bool connected = device.value("connected", false);
         const auto followed = std::ranges::find(snapshot.zones, device.value("zone", std::string()), &ZoneSnapshot::id);
+        const auto line = !connected ? ui::format(L"Paired_Since", {name, dateOf(device.value("paired", int64_t{0}))})
+                          : followed != snapshot.zones.end()
+                              ? ui::format(L"Paired_ConnectedZone", {name, std::wstring(zoneLabel(snapshot, *followed))})
+                              : ui::format(L"Paired_Connected", {name});
+        if (sameDevices) {
+            rows.GetAt(i).as<Grid>().Children().GetAt(0).as<TextBlock>().Text(line);
+            continue;
+        }
         Grid row;
+        row.Tag(box_value(deviceTag(device)));
         row.ColumnSpacing(12);
         row.ColumnDefinitions().Append(ColumnDefinition());
         ColumnDefinition button;
@@ -570,10 +620,7 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         TextBlock text;
         text.VerticalAlignment(VerticalAlignment::Center);
         text.TextWrapping(TextWrapping::Wrap);
-        text.Text(!connected ? ui::format(L"Paired_Since", {name, dateOf(device.value("paired", int64_t{0}))})
-                  : followed != snapshot.zones.end()
-                      ? ui::format(L"Paired_ConnectedZone", {name, std::wstring(zoneLabel(snapshot, *followed))})
-                      : ui::format(L"Paired_Connected", {name}));
+        text.Text(line);
         row.Children().Append(text);
         Button revoke;
         revoke.Content(box_value(tr(L"Paired_Revoke")));
@@ -873,9 +920,15 @@ winrt::fire_and_forget MainWindow::OnUpdateServerClick(Windows::Foundation::IIns
     }
     co_await foreground;
     UpdateServerButton().IsEnabled(true);
+    if (failure.empty()) {
+        tellServerIsBack(remote,
+                         textDialog(root, ui::format(L"UpdateServer_FailedTitle", {name}),
+                                    ui::format(L"UpdateServer_Started", {name, version})),
+                         name, toUtf8(version));
+        co_return;
+    }
     co_await ui::showDialog(textDialog(root, ui::format(L"UpdateServer_Title", {name, version}),
-                                       failure.empty() ? ui::format(L"UpdateServer_Started", {name, version})
-                                                       : ui::format(L"UpdateServer_Failed", {name, std::wstring(failure)})));
+                                       ui::format(L"UpdateServer_Failed", {name, std::wstring(failure)})));
 }
 
 void MainWindow::OnControlAnotherClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
