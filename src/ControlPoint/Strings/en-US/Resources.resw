@@ -1385,6 +1385,8 @@ The next computer to connect needs no code and becomes the owner.</value></data>
 {0}</value></data>
   <data name="UpdateServer_Button" xml:space="preserve"><value>Update</value></data>
   <data name="UpdateServer_Started" xml:space="preserve"><value>CamelPlayer on {0} is installing {1} and restarts.</value></data>
+  <data name="UpdateServer_Done" xml:space="preserve"><value>CamelPlayer on {0} is back and runs {1}.</value></data>
+  <data name="UpdateServer_Undone" xml:space="preserve"><value>CamelPlayer on {0} is back, but still runs {1}: the update to {2} did not succeed and was undone.</value></data>
   <data name="UpdateServer_FailedTitle" xml:space="preserve"><value>Update CamelPlayer on {0}</value></data>
   <data name="UpdateServer_Failed" xml:space="preserve"><value>CamelPlayer on {0} could not be updated: {1}</value></data>
   <data name="Title_On" xml:space="preserve"><value>CamelPlayer on {0}</value></data>

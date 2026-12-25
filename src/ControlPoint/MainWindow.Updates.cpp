@@ -155,7 +155,9 @@ winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IIn
     const std::wstring version = toWide(release.version);
     updateToken_ = {};
     const auto token = updateToken_;
+    UpdateBar().Severity(InfoBarSeverity::Informational);
     UpdateBar().Title(ui::format(L"Update_Downloading", {version, L""}));
+    UpdateBar().Message(ui::format(L"Update_AvailableText", {L"" CAMEL_VERSION_STRING}));
     UpdateBar().IsClosable(false);
     UpdateInstallButton().Visibility(Visibility::Collapsed);
     UpdateNotesButton().Visibility(Visibility::Collapsed);

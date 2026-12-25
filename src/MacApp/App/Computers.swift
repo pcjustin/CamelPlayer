@@ -226,10 +226,36 @@ extension AppModel {
             guard await Dialog.ask(words("UpdateServer_Title", name, version), text, primary: words("UpdateServer_Button"),
                                    cancel: words("Reset_Cancel")) else { return }
             _ = try await link?.read { bridge, _ in bridge.updateServer() }
-            await Dialog.tell(words("UpdateServer_Title", name, version), words("UpdateServer_Started", name, version), close: close)
+            let told = NSAlert(), title = words("UpdateServer_FailedTitle", name)
+            (told.messageText, told.informativeText) = (title, words("UpdateServer_Started", name, version))
+            told.addButton(withTitle: close)
+            Task {
+                guard let runs = await versionOnceBack() else { return }
+                let undone = runs.compare(version, options: .numeric) == .orderedAscending
+                let text = undone ? words("UpdateServer_Undone", name, runs, version) : words("UpdateServer_Done", name, runs)
+                if told.window.isVisible {
+                    told.informativeText = text
+                    told.layout()
+                } else if undone {
+                    await Dialog.tell(title, text, close: close)
+                }
+            }
+            await Dialog.show(told)
         } catch {
             await Dialog.tell(words("UpdateServer_FailedTitle", name), words("UpdateServer_Failed", name, words.why(error)), close: close)
         }
+    }
+
+    /// The version of the Server controlled, once it has been lost and answers again; nothing when another takes its place.
+    private func versionOnceBack() async -> String? {
+        guard let asked = link else { return nil }
+        var lost = false
+        while link === asked {
+            let version = asked.serverVersion
+            if asked.state != .Connected { lost = true } else if lost, !version.isEmpty { return version }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return nil
     }
 }
 

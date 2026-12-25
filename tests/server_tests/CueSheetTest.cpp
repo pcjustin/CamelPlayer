@@ -357,6 +357,21 @@ TEST_F(CueLibraryTest, ASheetCutsItsFileAndTheWholeFileComesBackWithoutIt) {
     EXPECT_TRUE(parts().empty());
 }
 
+// A new version reads again the files an earlier one refused, which have no track either.
+TEST_F(CueLibraryTest, AFileCutStaysCutInANewVersion) {
+    audio();
+    sheet(kSheet);
+    scan();
+    ASSERT_EQ(tracks(), cut());
+    store
+        ->write([](sqlite::Database& db) {
+            db.exec("UPDATE app_state SET value='0.0.1' WHERE key LIKE 'library_refused_read:%'");
+        })
+        .get();
+    scan();
+    EXPECT_EQ(tracks(), cut());
+}
+
 TEST_F(CueLibraryTest, TracksFollowTheirFileAndGoWithIt) {
     audio();
     sheet(kSheet);

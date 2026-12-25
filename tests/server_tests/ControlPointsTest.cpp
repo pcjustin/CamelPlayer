@@ -89,6 +89,7 @@ protected:
         options.loopbackOnly = true;
         options.serverId = "test-server";
         options.serverName = "Test PC";
+        options.appVersion = "0.7.0";
         options.pairings = dir / "pairings.json";
         api = std::make_unique<ApiServer>(*local, options);
         port = api->port();
@@ -263,13 +264,17 @@ TEST_F(ControlPointsTest, TwoControlPointsEditingOneQueueEachKeepTheirChange) {
 TEST_F(ControlPointsTest, AControlPointConnectsAgainOnceTheServerIsBack) {
     auto& point = connect();
     EXPECT_EQ(point.link(), IServer::Link::Connected);
+    const auto version = point.serverVersion();
+    EXPECT_NE(version, "");
     const auto at = port;
     api.reset();
     EXPECT_TRUE(within([&] { return point.link() == IServer::Link::Lost; }));
+    EXPECT_EQ(point.serverVersion(), "") << "the one that answers next may be another";
     EXPECT_THROW(point.libraryRoots(), std::runtime_error);
     play(*local, 2);
     serve(at);
     EXPECT_TRUE(within([&] { return point.link() == IServer::Link::Connected; }, 15s));
+    EXPECT_TRUE(within([&] { return point.serverVersion() == version; }));
     EXPECT_TRUE(within([&] { return state(point, 2) == PlaybackState::Playing; }));
     EXPECT_TRUE(within([&] {
         const auto devices = api->pairedDevices();

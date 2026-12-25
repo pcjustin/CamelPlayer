@@ -83,6 +83,15 @@ const wchar_t* dspNodeKey(DspNode node) {
     }
 }
 
+winrt::fire_and_forget cleanUpdateFiles() {
+    co_await resume_background();
+    try {
+        update::cleanTemp(camel::dataDirectory());
+    } catch (const std::exception& e) {
+        camel::log::warn("cleaning after an update: %s", e.what());
+    }
+}
+
 // A dialog showing release notes or a changelog section as plain, selectable text.
 ContentDialog textDialog(XamlRoot const& root, hstring const& title, hstring const& text) {
     ContentDialog dialog;
@@ -588,7 +597,10 @@ void MainWindow::InitializeComponent() {
     updateTimer_.Interval(std::chrono::seconds(10)); // the startup check waits until startup work has settled
     updateTimer_.Tick([this](auto&&, auto&&) {
         updateTimer_.Interval(std::chrono::hours(24));
-        if (settings_.checkUpdates) checkForUpdates(false);
+        if (settings_.checkUpdates)
+            checkForUpdates(false);
+        else if (!std::exchange(tempCleaned_, true))
+            cleanUpdateFiles();
     });
     updateTimer_.Start();
     AppWindow().Changed([this](auto&&, auto&&) {

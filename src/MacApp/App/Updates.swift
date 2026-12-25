@@ -47,7 +47,11 @@ final class Updates {
             // Until the start's own work has settled.
             var wait = Duration.seconds(10)
             while (try? await Task.sleep(for: wait)) != nil {
-                if model.settings.checkUpdates { await check(asked: false) }
+                if model.settings.checkUpdates {
+                    await check(asked: false)
+                } else {
+                    _ = try? await ServerLink.answer { _ in Bridge.cleanDownload() }
+                }
                 wait = .seconds(24 * 3600)
             }
         }

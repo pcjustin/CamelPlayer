@@ -1734,7 +1734,8 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     // A newer CamelPlayer may read audio files an earlier one refused, such as ADPCM WAV files, and estimate the length
     // of an MP3 without a header better, so a complete scan reads them again once per version, and files of ten minutes
     // or more, which may carry a CUE sheet that one before 0.7.0 did not look for. An earlier one also
-    // marked the estimated length of an MP3 with a VBRI header as exact; such a file shows by its first frame.
+    // marked the estimated length of an MP3 with a VBRI header as exact; such a file shows by its first frame. A file cut
+    // by a sheet has no track of its own either, and was not refused.
     const auto refusedKey = "library_refused_read:" + std::to_string(root);
     // The scan generation at which this version began reading them, so a scan after an interrupted one leaves out the
     // files this version has read or checked since: each is written with its scan's generation.
@@ -1767,7 +1768,8 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                 .get();
         auto rows = reader.prepare("SELECT path,EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id AND t.format='mp3' AND "
                                    "t.length_estimated=0) FROM files f WHERE root_id=? AND available=1 AND kind='audio' AND "
-                                   "COALESCE(last_seen,0)<? AND (NOT EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id) OR "
+                                   "COALESCE(last_seen,0)<? AND (f.cue_applied IS NULL AND NOT EXISTS(SELECT 1 FROM tracks t "
+                                   "WHERE t.file_id=f.id) OR "
                                    "EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id AND (t.format='mp3' OR "
                                    "t.total_frames>=600*t.sample_rate)))");
         rows.bind(1, root).bind(2, since);

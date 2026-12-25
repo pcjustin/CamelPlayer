@@ -1385,6 +1385,8 @@
 {0}</value></data>
   <data name="UpdateServer_Button" xml:space="preserve"><value>更新</value></data>
   <data name="UpdateServer_Started" xml:space="preserve"><value>{0} 上的 CamelPlayer 正在安裝 {1}，並會重新啟動。</value></data>
+  <data name="UpdateServer_Done" xml:space="preserve"><value>{0} 上的 CamelPlayer 已回來，目前版本是 {1}。</value></data>
+  <data name="UpdateServer_Undone" xml:space="preserve"><value>{0} 上的 CamelPlayer 已回來，但仍是 {1}：更新到 {2} 沒有成功，已還原。</value></data>
   <data name="UpdateServer_FailedTitle" xml:space="preserve"><value>更新 {0} 上的 CamelPlayer</value></data>
   <data name="UpdateServer_Failed" xml:space="preserve"><value>無法更新 {0} 上的 CamelPlayer：{1}</value></data>
   <data name="Title_On" xml:space="preserve"><value>{0} 上的 CamelPlayer</value></data>
