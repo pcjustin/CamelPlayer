@@ -1029,7 +1029,8 @@ private:
         if (state_ != PlayState::Playing) return false;
         const auto& status = snap_.outputStatus;
         const uint32_t buffers = settings_.backend == Backend::CoreAudio ? 2 : buffersHeld();
-        const std::chrono::duration<double> left((double(buffers) * status.bufferFrames + status.latencyFrames) / fmt_.sampleRate);
+        const std::chrono::duration<double> left((double(buffers) * status.bufferFrames + status.latencyFrames) /
+                                                 fmt_.sampleRate);
         return measure::now() - endedAt_.load() >= std::chrono::duration_cast<std::chrono::steady_clock::duration>(left).count();
     }
 

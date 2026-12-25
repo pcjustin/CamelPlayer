@@ -478,8 +478,9 @@ TEST(UpdateBridge, CancellingWhileThePackageIsUnpackedInstallsNothing) {
     const std::string temp = std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "";
     setenv("CAMELPLAYER_UPDATE_URL", github.base().c_str(), 1);
     setenv("TMPDIR", dir.c_str(), 1);
-    github.route("/zip", testutil::makePackage(dir / "source.dmg", {{testutil::packageEntry(updatefiles::kPlayer), "new"},
-                                                                   {testutil::packageEntry(updatefiles::kManifest), "the list"}}));
+    github.route("/zip",
+                 testutil::makePackage(dir / "source.dmg", {{testutil::packageEntry(updatefiles::kPlayer), "new"},
+                                                            {testutil::packageEntry(updatefiles::kManifest), "the list"}}));
     github.route("/sums", server::update::sha256File(dir / "source.dmg") + "  package\n");
     const server::update::Release release{"0.1.1", {}, "package", github.base() + "/zip", github.base() + "/sums"};
     const Download whole;

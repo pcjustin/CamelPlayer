@@ -114,17 +114,24 @@ private:
     void openConverter() {
         if (info_.channels >= std::size(kWaveMasks)) throw Error(ErrorCode::UnsupportedStream, "AudioToolbox: too many channels");
         const UInt32 bytes = sizeof(float) * info_.channels;
-        const AudioStreamBasicDescription in{double(info_.sampleRate), kAudioFormatMPEG4AAC, 0, 0, kPacketFrames, 0,
-                                             info_.channels, 0, 0};
-        const AudioStreamBasicDescription out{double(info_.sampleRate), kAudioFormatLinearPCM,
-                                              kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, bytes, 1, bytes,
-                                              info_.channels, 32, 0};
+        const AudioStreamBasicDescription in{
+            double(info_.sampleRate), kAudioFormatMPEG4AAC, 0, 0, kPacketFrames, 0, info_.channels, 0, 0};
+        const AudioStreamBasicDescription out{double(info_.sampleRate),
+                                              kAudioFormatLinearPCM,
+                                              kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+                                              bytes,
+                                              1,
+                                              bytes,
+                                              info_.channels,
+                                              32,
+                                              0};
         AudioConverterRef converter = nullptr;
         require(AudioConverterNew(&in, &out, &converter), "no AAC decoder");
         converter_.reset(converter);
         const auto cookie = esDescriptor({stream_.config, stream_.config_size});
-        require(AudioConverterSetProperty(converter, kAudioConverterDecompressionMagicCookie, UInt32(cookie.size()), cookie.data()),
-                "unsupported AAC stream");
+        require(
+            AudioConverterSetProperty(converter, kAudioConverterDecompressionMagicCookie, UInt32(cookie.size()), cookie.data()),
+            "unsupported AAC stream");
         if (info_.channels > 2) {
             info_.channelMask = kWaveMasks[info_.channels];
             const AudioChannelLayout layout{kAudioChannelLayoutTag_UseChannelBitmap, info_.channelMask, 0, {}};

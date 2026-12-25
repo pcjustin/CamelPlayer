@@ -752,7 +752,9 @@ TEST(PlayerFinderTest, APlayerThatDisappearsIsForgotten) {
 TEST(PlayerFinderTest, WithoutANetworkNoPlayerIsForgottenAndItsReturnStartsASearch) {
     auto renderer = std::make_unique<FakeRenderer>(RendererKind::UpnpAv);
     std::atomic<bool> up = true;
-    const auto addresses = [&] { return up ? std::vector{camel::platform::kLoopbackAddress} : std::vector<camel::platform::Ipv4>(); };
+    const auto addresses = [&] {
+        return up ? std::vector{camel::platform::kLoopbackAddress} : std::vector<camel::platform::Ipv4>();
+    };
     FinderOptions options = optionsFor(*renderer);
     options.addresses = addresses;
     PlayerFinder finder(options, {});
@@ -772,7 +774,8 @@ TEST(PlayerFinderTest, WithoutANetworkNoPlayerIsForgottenAndItsReturnStartsASear
     options.searchInterval = 60s;
     PlayerFinder rare(options, {});
     char buffer[2048];
-    while (!camel::platform::pollReadable({searched}, 500ms).empty()) camel::platform::receiveSome(searched, buffer, sizeof(buffer));
+    while (!camel::platform::pollReadable({searched}, 500ms).empty())
+        camel::platform::receiveSome(searched, buffer, sizeof(buffer));
     up = true;
     EXPECT_FALSE(camel::platform::pollReadable({searched}, 3s).empty());
     camel::platform::closeSocket(searched);

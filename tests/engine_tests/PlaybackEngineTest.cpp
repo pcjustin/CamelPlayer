@@ -1078,7 +1078,8 @@ ScopeExit<std::function<void()>> failsAfter(const std::filesystem::path& failing
     const auto original = decoderOpener();
     class Source final : public IDecoder {
     public:
-        Source(std::unique_ptr<IDecoder> inner, uint64_t frames) : inner_(std::move(inner)), info_(inner_->info()), left_(frames) {
+        Source(std::unique_ptr<IDecoder> inner, uint64_t frames)
+            : inner_(std::move(inner)), info_(inner_->info()), left_(frames) {
             info_.totalFrames = uint64_t(info_.sampleRate) * 60;
         }
         const SourceInfo& info() const override { return info_; }

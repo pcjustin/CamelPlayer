@@ -17,8 +17,8 @@ public:
     std::string reason;
 };
 
-inline constexpr const char* kFailureReasons[] = {"network",  "answer", "download", "write", "read", "copy",
-                                                  "differs", "notEmpty", "choice", "lost"};
+inline constexpr const char* kFailureReasons[] = {"network", "answer",  "download", "write",  "read",
+                                                  "copy",    "differs", "notEmpty", "choice", "lost"};
 
 inline std::string failureKey(const std::string& reason) {
     return "Reason_" + (std::ranges::find(kFailureReasons, reason) == std::end(kFailureReasons) ? "other" : reason);

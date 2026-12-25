@@ -280,7 +280,8 @@ public:
                 [this] { check(); });
             if (cfg_.shared)
                 streamListener_ = std::make_unique<Listener>(
-                    stream_, std::initializer_list<AudioObjectPropertySelector>{kAudioStreamPropertyVirtualFormat}, [this] { check(); });
+                    stream_, std::initializer_list<AudioObjectPropertySelector>{kAudioStreamPropertyVirtualFormat},
+                    [this] { check(); });
         } catch (...) {
             close();
             throw;
@@ -387,7 +388,8 @@ private:
             if (!raised_.exchange(true)) raiseError(Error(ErrorCode::DeviceLost, "CoreAudio device disconnected"));
         } else if (const pid_t owner = hogOwner(device_); cfg_.shared ? owner != -1 : owner != getpid()) {
             if (!raised_.exchange(true))
-                raiseError(Error(ErrorCode::DeviceInUse, "CoreAudio device taken exclusively by process " + std::to_string(owner)));
+                raiseError(
+                    Error(ErrorCode::DeviceInUse, "CoreAudio device taken exclusively by process " + std::to_string(owner)));
         } else if (get<Float64>(device_, address(kAudioDevicePropertyNominalSampleRate)).value_or(0) != fmt_.sampleRate ||
                    (cfg_.shared && otherChannels())) {
             if (!raised_.exchange(true)) raiseRestart();
@@ -519,15 +521,15 @@ std::string defaultCoreAudioDevice() {
 }
 
 std::unique_ptr<DeviceWatcher> watchDefaultRenderDevice(std::function<void()> onDefaultChanged) {
-    return std::make_unique<Listener>(
-        kAudioObjectSystemObject,
-        std::initializer_list<AudioObjectPropertySelector>{kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices},
-        [last = defaultDevice(), changed = std::move(onDefaultChanged)]() mutable {
-            if (const AudioObjectID now = defaultDevice(); now != last) {
-                last = now;
-                changed();
-            }
-        });
+    return std::make_unique<Listener>(kAudioObjectSystemObject,
+                                      std::initializer_list<AudioObjectPropertySelector>{
+                                          kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices},
+                                      [last = defaultDevice(), changed = std::move(onDefaultChanged)]() mutable {
+                                          if (const AudioObjectID now = defaultDevice(); now != last) {
+                                              last = now;
+                                              changed();
+                                          }
+                                      });
 }
 
 std::unique_ptr<DeviceWatcher> watchAudioDevices(std::function<void()> onChange) {

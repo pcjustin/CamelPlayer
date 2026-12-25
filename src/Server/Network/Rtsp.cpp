@@ -141,8 +141,7 @@ RtspReply RtspClient::request(std::string_view method, std::string_view url, std
     if (platform::sendSome(socket_, message) != int(message.size())) throw RtspClosed();
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs_);
-    const auto restoreTimeout =
-        ScopeExit([&] { platform::setReceiveTimeout(socket_, std::chrono::milliseconds(timeoutMs_)); });
+    const auto restoreTimeout = ScopeExit([&] { platform::setReceiveTimeout(socket_, std::chrono::milliseconds(timeoutMs_)); });
     std::string received, sealed;
     while (received.size() <= kMaxReplyBytes) {
         const size_t headEnd = received.find(kEndOfHeaders);

@@ -988,7 +988,8 @@ TEST(AirPlayServerTest, OnlyReceiversThatCanBePlayedAreOffered) {
     mdns.setRaop("C0FFEE000002", {"am=Other", "cn=1", "et=1,3,5"});
     ASSERT_TRUE(waitFor([&] {
         offered();
-        return std::ranges::any_of(server.snapshot().devices.airplay, [](const DeviceInfo& d) { return d.unsupported == "encrypted"; });
+        return std::ranges::any_of(server.snapshot().devices.airplay,
+                                   [](const DeviceInfo& d) { return d.unsupported == "encrypted"; });
     }));
     const auto snapshot = server.snapshot();
     const auto rows = outputRows(nativeSettings(snapshot.settings), snapshot.devices);

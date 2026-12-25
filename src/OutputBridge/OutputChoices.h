@@ -63,11 +63,13 @@ inline std::optional<Adjustment> adjustmentOf(const std::string& told) {
     constexpr std::string_view kRequested = ": requested ", kUsing = ", using ";
     const auto requested = sentence.find(kRequested), active = sentence.find(kUsing);
     if (requested == std::string_view::npos || active == std::string_view::npos || active < requested) return std::nullopt;
-    const auto* setting = std::ranges::find(kSettings, sentence.substr(0, requested), &std::pair<std::string_view, const char*>::first);
+    const auto* setting =
+        std::ranges::find(kSettings, sentence.substr(0, requested), &std::pair<std::string_view, const char*>::first);
     if (setting == std::end(kSettings)) return std::nullopt;
     const auto from = requested + kRequested.size();
     const auto used = sentence.substr(active + kUsing.size());
-    return Adjustment{setting->second, std::string(sentence.substr(from, active - from)), std::string(used.substr(0, used.find(" (")))};
+    return Adjustment{setting->second, std::string(sentence.substr(from, active - from)),
+                      std::string(used.substr(0, used.find(" (")))};
 }
 
 inline std::string adjustmentValueKey(const std::string& value) {

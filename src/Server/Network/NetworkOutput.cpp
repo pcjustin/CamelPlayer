@@ -361,8 +361,7 @@ public:
         status.detail = player_->detail();
         status.heldFrames = held();
         status.waitingForPlayer = waitingForPlayer();
-        if (options_.gapless && !gapless_)
-            status.adjustments.emplace_back(audio::kNotGapless);
+        if (options_.gapless && !gapless_) status.adjustments.emplace_back(audio::kNotGapless);
         return status;
     }
 
