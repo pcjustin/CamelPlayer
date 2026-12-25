@@ -85,6 +85,7 @@ final class AppModel {
     @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var appearance: NSKeyValueObservation?
     @ObservationIgnored private var accent: NSObjectProtocol?
+    @ObservationIgnored private var sleeping: NSObjectProtocol?
 
     func followTheMac() {
         appearance = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
@@ -93,6 +94,11 @@ final class AppModel {
         accent = NotificationCenter.default.addObserver(
             forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.updateLook() } }
+        sleeping = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { if self?.link?.filesHere == true { self?.submit(.PauseAll) } }
+        }
         settings = Bridge.ownSettings()
         updateWords()
         updateLook()
