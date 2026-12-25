@@ -121,7 +121,7 @@ private struct Timeline: View {
                     .onChanged { (dragged, pointed) = (second($0.location.x), $0.location.x) }
                     .onEnded {
                         model.seek(to: second($0.location.x))
-                        dragged = nil
+                        (dragged, pointed) = (nil, nil)
                     }, isEnabled: enabled)
                 .onChange(of: enabled) { if !enabled { dragged = nil } }
             }

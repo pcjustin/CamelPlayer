@@ -156,7 +156,7 @@ final class CardView: NSView {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-        if hovered, let window { hovered = visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
+        if hovered, let window { hovered = visibleRect.intersection(bounds).contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
     }
 
     override func mouseEntered(with _: NSEvent) { hovered = true }
