@@ -117,7 +117,7 @@ struct MenuButton<Label: View, Style: ButtonStyle>: View {
 @MainActor
 enum Dialog {
     /// The menu bar's icon has a window too, which holds no sheet.
-    private static func show(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+    @discardableResult static func show(_ alert: NSAlert) async -> NSApplication.ModalResponse {
         guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) })
         else { return alert.runModal() }
         return await alert.beginSheetModal(for: window)
