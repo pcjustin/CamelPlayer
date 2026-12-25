@@ -13,9 +13,11 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "Server/Library/LibraryNames.h"
@@ -606,6 +608,75 @@ TEST(LibraryStore, ADatabaseThatCannotBeOpenedIsLeftAsItIs) {
     EXPECT_FALSE(store.report().damaged);
     EXPECT_EQ(store.openReader().scalar("SELECT COUNT(*) FROM tracks WHERE title = 'Kept'"), 1);
 }
+
+#if defined(_WIN32)
+namespace {
+
+class MappedSharedMemoryFile {
+public:
+    explicit MappedSharedMemoryFile(const std::filesystem::path& dir) {
+        const auto path = dir / "library.db-shm";
+        std::ofstream(path, std::ios::binary) << std::string(32768, '\0');
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, 0, nullptr);
+        HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+        view_ = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+        CloseHandle(mapping);
+        CloseHandle(file);
+    }
+    ~MappedSharedMemoryFile() { letGo(); }
+    MappedSharedMemoryFile(const MappedSharedMemoryFile&) = delete;
+    MappedSharedMemoryFile& operator=(const MappedSharedMemoryFile&) = delete;
+
+    bool mapped() const { return view_ != nullptr; }
+    void letGo() {
+        if (view_) UnmapViewOfFile(std::exchange(view_, nullptr));
+    }
+
+private:
+    void* view_ = nullptr;
+};
+
+void makeLibraryNotClosed(const std::filesystem::path& dir) {
+    {
+        LibraryStore store(dir);
+        store.write([](Database& db) { addTrack(db, "C:/music/album/01.flac", "Kept"); }).get();
+    }
+    std::ofstream(dir / "library.db.open").close();
+}
+
+} // namespace
+
+TEST(LibraryStore, OpeningWaitsForAnotherProgramToLetGoOfTheSharedMemoryFile) {
+    const auto dir = freshDir("mapped");
+    makeLibraryNotClosed(dir);
+    MappedSharedMemoryFile held(dir);
+    ASSERT_TRUE(held.mapped());
+    std::thread letGoLater([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        held.letGo();
+    });
+    std::optional<LibraryStore> store;
+    EXPECT_NO_THROW(store.emplace(dir));
+    letGoLater.join();
+    ASSERT_TRUE(store);
+    EXPECT_TRUE(store->report().checked);
+    EXPECT_FALSE(store->report().damaged);
+    EXPECT_EQ(store->openReader().scalar("SELECT COUNT(*) FROM tracks WHERE title = 'Kept'"), 1);
+}
+
+TEST(LibraryStore, OpeningGivesUpOnASharedMemoryFileThatStaysMapped) {
+    const auto dir = freshDir("staysmapped");
+    makeLibraryNotClosed(dir);
+    MappedSharedMemoryFile held(dir);
+    ASSERT_TRUE(held.mapped());
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_THROW(LibraryStore{dir}, LibraryUnavailableError);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+    held.letGo();
+    EXPECT_FALSE(LibraryStore(dir).report().damaged);
+}
+#endif
 
 namespace {
 

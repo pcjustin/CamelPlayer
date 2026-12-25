@@ -45,30 +45,37 @@ bool healthy(sqlite::Database& db) {
 void unlessDamaged(const std::filesystem::path& path, const sqlite::Error& e) {
     const int primary = e.code() & 0xff;
     if (primary != SQLITE_CORRUPT && primary != SQLITE_NOTADB)
-        throw LibraryUnavailableError("library.db cannot be opened, and was left as it is: " + std::string(e.what()));
+        throw LibraryUnavailableError("library.db cannot be opened, and was left as it is: " + std::string(e.what()) + " (" +
+                                      std::to_string(e.code()) + ")");
     log::warn("library: %s is damaged: %s", utf8Of(path).c_str(), e.what());
 }
 
-std::optional<sqlite::Database> openIfHealthy(const std::filesystem::path& path) {
-    try {
-        sqlite::Database db(path);
-        if (healthy(db)) return db;
-    } catch (const sqlite::Error& e) {
-        unlessDamaged(path, e);
-    }
-    return std::nullopt;
+enum class PageCheck : uint8_t { HeaderOnly, EveryPage };
+
+constexpr auto kSharedMemoryFilePatience = std::chrono::seconds(5);
+constexpr auto kSharedMemoryFileRetry = std::chrono::milliseconds(50);
+
+bool sharedMemoryFileIsMappedElsewhere(const sqlite::Error& e) {
+    return e.code() == SQLITE_IOERR_TRUNCATE;
 }
 
-// After a clean close only the header is read: checking every page of a large library takes over a second.
-std::optional<sqlite::Database> openIfReadable(const std::filesystem::path& path) {
-    try {
-        sqlite::Database db(path);
-        db.userVersion();
-        return db;
-    } catch (const sqlite::Error& e) {
-        unlessDamaged(path, e);
+std::optional<sqlite::Database> openUnlessDamaged(const std::filesystem::path& path, PageCheck check) {
+    const auto giveUp = std::chrono::steady_clock::now() + kSharedMemoryFilePatience;
+    for (bool waited = false;; waited = true) {
+        try {
+            sqlite::Database db(path);
+            if (check == PageCheck::EveryPage && !healthy(db)) return std::nullopt;
+            db.userVersion();
+            return db;
+        } catch (const sqlite::Error& e) {
+            if (!sharedMemoryFileIsMappedElsewhere(e) || std::chrono::steady_clock::now() >= giveUp) {
+                unlessDamaged(path, e);
+                return std::nullopt;
+            }
+            if (!waited) log::warn("library: another program still has library.db-shm mapped; opening again until it lets go");
+        }
+        std::this_thread::sleep_for(kSharedMemoryFileRetry);
     }
-    return std::nullopt;
 }
 
 // library.db.v<N>.bak files, newest schema first.
@@ -199,7 +206,7 @@ LibraryStore::LibraryStore(const std::filesystem::path& directory, const std::ve
     if (!std::filesystem::exists(path_, ec)) {
         report_.created = true;
         db_.emplace(path_);
-    } else if (auto db = report_.checked ? openIfHealthy(path_) : openIfReadable(path_)) {
+    } else if (auto db = openUnlessDamaged(path_, report_.checked ? PageCheck::EveryPage : PageCheck::HeaderOnly)) {
         db_.emplace(std::move(*db));
     } else {
         report_.damaged = true;
@@ -211,7 +218,7 @@ LibraryStore::LibraryStore(const std::filesystem::path& directory, const std::ve
         for (const auto& [version, backup] : backups(path_)) candidates.push_back(backup);
         for (const auto& backup : candidates) {
             std::filesystem::copy_file(backup, path_, std::filesystem::copy_options::overwrite_existing, ec);
-            auto restored = ec ? std::nullopt : openIfHealthy(path_);
+            auto restored = ec ? std::nullopt : openUnlessDamaged(path_, PageCheck::EveryPage);
             if (restored) {
                 db_.emplace(std::move(*restored));
                 report_.restoredBackup = true;
