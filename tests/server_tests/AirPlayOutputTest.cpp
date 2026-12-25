@@ -123,7 +123,6 @@ protected:
         return waitFor([&] { return rtsp_.packetCount() >= count; });
     }
 
-    // The levels sent, in order.
     std::vector<std::string> levels() const {
         std::vector<std::string> out;
         for (const auto& request : rtsp_.requestsOf("SET_PARAMETER"))
@@ -421,8 +420,6 @@ TEST_F(AirPlayOutputTest, AnAirPlay2ReceiverIsPairedThoughAirPlay1NeedsNoPairing
     out->close();
 }
 
-// The KECES answers OPTIONS, so nothing said that it wants pairing when it refuses the session (2026-12-24): it is paired
-// and tried once more, and one that does not pair stays refused.
 TEST_F(AirPlayOutputTest, ARefusedSessionIsTriedOnceMorePaired) {
     rtsp_.demandPairingForASession();
     CountingSource source(44100);
@@ -784,7 +781,6 @@ TEST_F(AirPlayOutputTest, TheReceiversVolumeIsSentAtTheStartAndWhenItChanges) {
     out->close();
 }
 
-// The KECES puts back its last level within 0.7 s of a start or of its mute lifted (2026-12-24).
 TEST_F(AirPlayOutputTest, TheLevelIsSentAgainForAMomentAfterItIsSet) {
     std::atomic<double> db = -20.1;
     CountingSource source(44100);
@@ -806,7 +802,6 @@ TEST_F(AirPlayOutputTest, TheLevelIsSentAgainForAMomentAfterItIsSet) {
     out->close();
 }
 
-// It passes over a mute while it takes itself as muted, so after each start a faint level goes before the second one.
 TEST_F(AirPlayOutputTest, AMuteIsSentAgainAfterAFaintLevelAtEachStart) {
     CountingSource source(44100);
     auto out = output([]() -> std::optional<double> { return airplay::kMutedDb; });
@@ -1311,7 +1306,6 @@ TEST_F(AirPlayStreamingTest, OtherFormatsGoThroughTheConversionRule) {
     auto server = serverFor();
     server->submit(queue({file}));
     EXPECT_TRUE(waitFor([&] { return rtsp_.packetCount() > 10; })) << server->snapshot().playback.errorDetail;
-    // The Server publishes the open output a moment after the receiver hears it.
     EXPECT_TRUE(waitFor([&] { return server->snapshot().playback.activeBackend == Backend::AirPlay; }))
         << server->snapshot().playback.errorDetail;
     EXPECT_FALSE(server->snapshot().playback.bitPerfect());

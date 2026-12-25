@@ -49,7 +49,6 @@ constexpr auto kPollSockets = milliseconds(20);
 constexpr auto kWaitForFrames = milliseconds(5);
 constexpr auto kLevelAgainEvery = milliseconds(200);
 constexpr auto kLevelAgainFor = milliseconds(1500);
-// Both before the first sound, which is heard 1.75 s after a start.
 constexpr auto kFaintAfter = milliseconds(800);
 constexpr auto kFaintFor = milliseconds(600);
 constexpr double kFaintDb = -29.0;
@@ -123,7 +122,7 @@ struct Member {
     uint32_t latency = kDefaultAudioLatency;
     std::optional<double> volumeSent;
     std::chrono::steady_clock::time_point volumeSetAt, volumeSentAt, startedAt;
-    uint64_t start = 0; // the last its level was sent for
+    uint64_t start = 0;
     bool muteDue = false;
     std::optional<std::chrono::steady_clock::time_point> faintAt;
     std::optional<std::chrono::steady_clock::time_point> closedAt; // when the receiver closed its connection
@@ -287,9 +286,6 @@ public:
 private:
     // ---- the RTSP session ----
 
-    // Every receiver of the group that is found; the stream opens when one of them takes it, and the others are told
-    // as leaving. With none, the first one's reason is the output's. The output counts as open before the session's
-    // thread can lose a receiver, so that losing the last one is told.
     void startSession() {
         std::scoped_lock lock(rtspMutex_);
         closeAt_ = Clock::time_point::max();
@@ -359,8 +355,6 @@ private:
         if (options_.memberLeft) options_.memberLeft(id, why);
     }
 
-    // The finder asks an enabled receiver only OPTIONS after a start, and the KECES answers that but refuses the session
-    // (2026-12-24): a session refused unpaired is tried once more, paired.
     Connected connectToSpeaker(const Speaker& speaker, const Receiver& receiver) {
         const bool paired = receiver.transient || (options_.pairings && options_.pairings->find(receiver.id));
         try {
@@ -524,9 +518,6 @@ private:
         }
     }
 
-    // Within 0.7 s of a start, or of its mute lifted, the KECES puts back its last level over the one just sent
-    // (2026-12-24). So a level is sent again for a moment. A mute, which it passes over while it takes itself as muted, is
-    // sent again after a faint level; AirPlay 2 receivers tell their level back, so they are not sent one.
     void tellVolume(Member& member, const std::optional<double>& wanted) {
         if (!wanted) return;
         const auto now = Clock::now();

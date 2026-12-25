@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// IMA and Microsoft ADPCM in WAVE files: 16-bit samples, which play unchanged as a lossy source without "convert when
-// unsupported".
 #include <gtest/gtest.h>
 #if defined(_WIN32)
 #include <windows.h>
@@ -80,7 +78,6 @@ TEST_P(Adpcm, EveryDecoderReadsTheSameSamples) {
     EXPECT_EQ(d->info().bitsPerSample, 16u);
     const auto samples = readAll(*d);
     EXPECT_EQ(d->info().totalFrames * 2, samples.size());
-    // libsndfile plays the silence that fills up the last block too; the fact chunk of its IMA files counts it.
     EXPECT_EQ(samples.size(), GetParam() ? size_t(44100) * 2 : reference.size());
     ASSERT_LE(samples.size(), reference.size());
     EXPECT_TRUE(std::equal(samples.begin(), samples.end(), reference.begin())) << "differs from libsndfile";

@@ -19,8 +19,6 @@ namespace camel::audio {
 
 namespace {
 
-// Gives a FLAC file's decoder the STREAMINFO MD5 of our own parser. The stream ends at STREAMINFO's count: bytes after the last
-// frame are not read.
 class WithStreamInfo final : public IDecoder {
 public:
     WithStreamInfo(std::unique_ptr<IDecoder> inner, const SourceInfo& parsed) : inner_(std::move(inner)), info_(inner_->info()) {
@@ -40,7 +38,6 @@ public:
             if (md5_) md5_->update(dst, got * info_.channels);
         } else {
             ended_ = true;
-            // Damage played as silence fails the checksum as the Engine knows; the track still plays on.
             if (md5_ && info_.md5 && md5_->finish() != *info_.md5 && inner_->damage().empty())
                 throw Error(ErrorCode::DecodeFailed, std::string(kFlacMd5Mismatch));
         }
@@ -64,13 +61,11 @@ private:
     std::unique_ptr<FlacMd5> md5_;
 };
 
-// A part of a file as a track of its own: frame 0 is the part's first, and it ends at the part's end. The neighbor it
-// plays on into is told nothing, as the decoder reads the same file past the cut itself.
 class PartOfFile final : public IDecoder {
 public:
     PartOfFile(std::unique_ptr<IDecoder> inner, const TrackPart& part)
         : inner_(std::move(inner)), info_(inner_->info()), first_(part.first) {
-        info_.md5.reset(); // the checksum is the whole file's
+        info_.md5.reset();
         const uint64_t whole = info_.totalFrames;
         if (whole && first_ >= whole) throw Error(ErrorCode::DecodeFailed, "the track starts past the file's end");
         info_.totalFrames = part.end ? (whole ? std::min(*part.end, whole) : *part.end) - first_ : whole ? whole - first_ : 0;
@@ -118,8 +113,6 @@ private:
     uint64_t position_ = 0;
 };
 
-// Removes the encoder delay and padding an MP4 declares, which the system leaves in. The inner decoder must
-// seek exactly.
 class TrimDelay final : public IDecoder {
 public:
     TrimDelay(std::unique_ptr<IDecoder> inner, const EncoderTrim& trim)
@@ -182,7 +175,6 @@ SourceInfo probeAacInfo(const std::filesystem::path& path) {
 
 namespace {
 
-// The decoder with the corrections it needs for `format` (docs/Plan.md §3.1).
 std::unique_ptr<IDecoder> openPlain(const std::filesystem::path& path, AudioFormat format) {
     // A lossy stream has no source depth; it decodes to 24-bit PCM (docs/Plan.md §3.1).
     const uint32_t lossyBits = format == AudioFormat::Dsd ? 0 : 24;
@@ -191,8 +183,6 @@ std::unique_ptr<IDecoder> openPlain(const std::filesystem::path& path, AudioForm
         if (const auto trim = aacTrim(path, d->info())) return std::make_unique<TrimDelay>(std::move(d), *trim);
         return d;
     }
-    // The decoder reads the bitstream as PCM, which the DTS stage decodes and seeks exactly. One sample per word frame
-    // makes the data chunk's length exact.
     if (format == AudioFormat::Dts) {
         const auto words = [lossyBits](const std::filesystem::path& file) {
             return openCamelCodec(file, AudioFormat::Dts, lossyBits);

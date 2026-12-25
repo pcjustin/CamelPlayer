@@ -4,13 +4,10 @@
 
 use super::*;
 
-/// 14-bit little-endian frames, 6 channels, and FFmpeg's decode of them.
 const CD: &[u8] = include_bytes!("../../../../tests/fixtures/dts-cd.wav");
 const CD_DECODE: &[u8] = include_bytes!("../../../../tests/fixtures/dts-cd.f32");
-/// 16-bit big-endian frames of 5.1 at 48 kHz, and FFmpeg's decode of them as 32-bit integers.
 const SURROUND: &[u8] = include_bytes!("../../../../tests/fixtures/dts-51-lfe.bin");
 const SURROUND_DECODE: &[u8] = include_bytes!("../../../../tests/fixtures/dts-51-lfe.s32");
-/// 16-bit big-endian stereo frames.
 const STEREO: &[u8] = include_bytes!("../../../../tests/fixtures/dts-stereo.bin");
 
 fn decode_all(bytes: &[u8]) -> Result<Vec<Decoded>> {
@@ -78,7 +75,6 @@ fn surround_at_48_khz_decodes_as_ffmpeg_does() {
     assert!(worst < 1e-5, "{worst}");
 }
 
-/// `stream`, 16-bit big-endian, in each of the four packings; a 14-bit frame starts on a word.
 fn packings(stream: &[u8]) -> [Vec<u8>; 4] {
     let words14 = |little: bool| {
         let mut out = Vec::new();
@@ -140,7 +136,7 @@ fn a_cut_or_damaged_frame_is_an_error_that_keeps_the_filters() {
         assert!(decoder.decode(&first[..len]).is_err(), "{len} bytes");
     }
     let mut damaged = first.to_vec();
-    damaged[size - 2] ^= 0xff; // in the last DSYNC
+    damaged[size - 2] ^= 0xff;
     assert!(decoder.decode(&damaged).is_err());
     assert_eq!(decoder.decode(second).unwrap().samples, expected);
 }

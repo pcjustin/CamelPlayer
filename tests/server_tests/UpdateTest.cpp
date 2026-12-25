@@ -862,7 +862,6 @@ TEST(Update, TheUpdatersArgumentsArePathsReadAsTheyAreWritten) {
 #if defined(__APPLE__)
 namespace {
 
-// The app installed, the new one and a data folder; the new app starts by signalling unless it is `broken`.
 struct MacInstall {
     fs::path dir, app, files, data;
     camel::updater::Options options;
@@ -939,7 +938,6 @@ TEST(MacUpdate, AnAppThatDoesNotStartGivesWayToTheOldOneAndItsData) {
     f.expectOldVersion(update::Result::Kind::Failed);
 }
 
-// The new app's start may clear the temp folder the copy is in, as a test release of another version did.
 TEST(MacUpdate, ARollBackKeepsTheDataWhenItsCopyIsGone) {
     MacInstall f("mac-update-copy-gone");
     f.broken = true;
@@ -954,7 +952,6 @@ TEST(MacUpdate, ARollBackKeepsTheDataWhenItsCopyIsGone) {
     EXPECT_EQ(readText(f.data / "library.db"), "db-old");
 }
 
-// Opened from the Dock while the new app was being copied.
 TEST(MacUpdate, ThePlayerOpenedAgainEndsBeforeItsDataIsCopied) {
     MacInstall f("mac-update-opened");
     f.broken = true;
@@ -993,7 +990,6 @@ TEST(MacUpdate, AnAppThatCannotBeCopiedLeavesTheOldOne) {
     f.expectOldVersion(update::Result::Kind::Undone);
 }
 
-// The list leaves out the program, which its own signature answers for.
 TEST(MacUpdate, TheCheckFindsAProgramChangedSinceItWasSigned) {
     const auto app = testutil::tempDir() / "mac-check" / "CamelPlayer.app";
     fs::remove_all(app);

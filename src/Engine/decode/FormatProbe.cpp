@@ -235,7 +235,6 @@ uint64_t vbriSamples(const std::filesystem::path& path) {
 
 uint32_t xingFrames(const std::filesystem::path& path) {
     const File f(path);
-    // The tag follows the side information (at most 32 bytes in): flags, then the frames where the first flag is set.
     uint8_t frame[4 + 32 + 12] = {};
     if (!f.readAt(mpegStart(f), frame, sizeof frame) || !frameSync(frame)) return 0;
     for (size_t i = 4; i <= 36; i++)

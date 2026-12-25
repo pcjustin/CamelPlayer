@@ -6,7 +6,6 @@ import AppKit
 import CamelServer
 import SwiftUI
 
-/// How many covers share a row and how wide each is: close to 160, at least 140 points, `extra` beside each.
 struct CoverFit: Equatable {
     let columns: Int
     let cover: CGFloat
@@ -19,13 +18,11 @@ struct CoverFit: Equatable {
     }
 }
 
-/// What every card is drawn with.
 @MainActor
 struct CardContext: Equatable {
     let playing: Playing
     let look: Look
     let words: Words
-    /// Artists: a circle over centered texts.
     let round: Bool
 
     init(_ model: AppModel, round: Bool) { (playing, look, words, self.round) = (model.playing, model.look, model.words, round) }
@@ -40,11 +37,8 @@ struct CardActions {
     var menu: (Row) -> NSMenu?
 }
 
-/// An album's cover over its title and artist, or an artist's picture over their name.
 final class CardView: NSView {
-    /// Around the cover, within the view; the part outside `margin` shows nothing of the pointer.
     nonisolated static let padding: CGFloat = 10, margin: CGFloat = 2
-    /// Beside and between the covers of a wall.
     nonisolated static let extra = 2 * padding
 
     nonisolated static func size(cover: CGFloat, round: Bool) -> NSSize {
@@ -52,7 +46,6 @@ final class CardView: NSView {
     }
 
     var actions: CardActions?
-    /// Whether the keyboard reaches it alone, and not through a wall.
     var alone = false
     var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
     private var row: Row?
@@ -105,8 +98,6 @@ final class CardView: NSView {
         guard let row, let context, !context.round else { return false }
         return row.folder ? context.playing.folders.contains(row.id) : row.id != 0 && row.id == context.playing.album
     }
-
-    // MARK: Drawing
 
     override func draw(_: NSRect) {
         guard let context, let drawing = NSGraphicsContext.current?.cgContext else { return }
@@ -161,20 +152,16 @@ final class CardView: NSView {
         line.draw(x: center.x - line.width / 2, middle: center.y, in: drawing)
     }
 
-    // MARK: The pointer and the keyboard
-
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-        // A card moved or used again gets no exit.
         if hovered, let window { hovered = visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
     }
 
     override func mouseEntered(with _: NSEvent) { hovered = true }
     override func mouseExited(with _: NSEvent) { hovered = false }
 
-    /// A click with ⌘ or ⇧ selects, which the wall does.
     override func mouseDown(with event: NSEvent) {
         if !alone, !event.modifierFlags.intersection([.command, .shift]).isEmpty { super.mouseDown(with: event) }
     }
@@ -207,7 +194,6 @@ final class CardView: NSView {
     }
 }
 
-/// A card by itself, in a row of them.
 private struct Card: NSViewRepresentable {
     let model: AppModel
     let row: Row
@@ -223,7 +209,6 @@ private struct Card: NSViewRepresentable {
     }
 }
 
-/// A title and cards beside each other: scrolled by its arrows, or with `fitted` only as many as the width shows.
 struct CardRow: View {
     let model: AppModel
     let title: String
@@ -270,7 +255,6 @@ struct CardRow: View {
                 }
                 .scrollDisabled(fitted)
                 .frame(height: size.height)
-                // The covers stand under the title, not their cards.
                 .padding(.horizontal, -CardView.padding)
                 .onChange(of: first) { withAnimation { reader.scrollTo(first, anchor: .leading) } }
             }
@@ -292,7 +276,6 @@ struct CardRow: View {
     }
 }
 
-/// A few cards as a wall within something that scrolls.
 struct CardGrid: View {
     let model: AppModel
     let cards: [Row]
@@ -328,7 +311,6 @@ struct CardGrid: View {
     }
 }
 
-/// A long listing as cards.
 struct CoverWall: NSViewRepresentable {
     let model: AppModel
     let rows: RowStore
@@ -434,7 +416,6 @@ struct CoverWall: NSViewRepresentable {
             restore()
         }
 
-        /// After the layout under way, which puts the wall at its top.
         private func restore() {
             guard parent.model.position.restore > 0 else { return }
             Task {
@@ -492,8 +473,6 @@ private final class CardItem: NSCollectionViewItem {
     override var isSelected: Bool { didSet { card.selected = isSelected } }
 }
 
-/// The initials beside a list in a name order, each bringing its first name to the top. A bar too low for all of them
-/// shows letters spread evenly with "•" for those between.
 struct JumpBar: View {
     let model: AppModel
     let offsets: [String: Int]

@@ -575,9 +575,6 @@ INSERT INTO track_tags(track_id,field,position,value,sort_source)
                     "CREATE INDEX file_checks_run ON file_checks(run);");
         },
         [](sqlite::Database& db) { db.exec("CREATE TABLE hidden_duplicates(path TEXT PRIMARY KEY, kept TEXT NOT NULL);"); },
-        // Tracks of a CUE sheet (docs/Plan.md §17.3): each is a file of its own below the one it is a part of, named by
-        // that file and the track's number, so everything kept by file is kept by track; every other file is number 0.
-        // cue_sheet is the text a .cue or a file's tags hold, cue_applied what the file was last cut by.
         [](sqlite::Database& db) {
             db.exec("ALTER TABLE files ADD COLUMN parent_id INTEGER REFERENCES files(id);"
                     "ALTER TABLE files ADD COLUMN subsong INTEGER NOT NULL DEFAULT 0;"

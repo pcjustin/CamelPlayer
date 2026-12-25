@@ -169,7 +169,6 @@ TEST(SharedMode, PlaysDsdOnlyConvertedToPcm) {
     EXPECT_EQ(c.plan->format, (DeviceFormat{48000, 2, SampleType::Float32}));
 }
 
-// An AirPlay or Bluetooth output of the Mac sounds long after its buffer was filled.
 TEST(OutputEnd, TheDeviceStaysOpenUntilItsLatencyHasPassed) {
     Settings settings;
     settings.backend = Backend::CoreAudio;

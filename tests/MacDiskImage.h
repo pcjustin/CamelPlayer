@@ -11,7 +11,6 @@
 
 namespace testutil {
 
-// A volume of its own on a Mac, a disk image mounted at `root`; `format` as hdiutil names it.
 class MacDiskImage {
 public:
     MacDiskImage(const std::filesystem::path& at, const std::string& format) : root(at), image_(at.string() + ".dmg") {

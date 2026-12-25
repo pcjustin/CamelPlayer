@@ -140,7 +140,6 @@ RtspReply RtspClient::request(std::string_view method, std::string_view url, std
     if (channel_) message = channel_->seal(message);
     if (platform::sendSome(socket_, message) != int(message.size())) throw RtspClosed();
 
-    // One limit for the whole reply, however slowly its bytes come.
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs_);
     const auto restoreTimeout =
         ScopeExit([&] { platform::setReceiveTimeout(socket_, std::chrono::milliseconds(timeoutMs_)); });

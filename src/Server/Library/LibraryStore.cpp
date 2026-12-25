@@ -101,7 +101,6 @@ std::filesystem::path dailyBackupName(const std::filesystem::path& db) {
     return withSuffix(db, suffix);
 }
 
-// library.db.daily-YYYYMMDD.bak files, newest first; those dated after today, made while the clock was ahead, last.
 std::vector<std::filesystem::path> dailyBackups(const std::filesystem::path& db) {
     std::vector<std::filesystem::path> out;
     std::error_code ec;

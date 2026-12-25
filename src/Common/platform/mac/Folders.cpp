@@ -33,7 +33,6 @@ CFStringRef cfText(const std::string& text) {
                                    kCFStringEncodingUTF8, false);
 }
 
-// The choice lives in the user's preferences, as on Windows it lives in the user's registry.
 CFStringRef dataFolderDomain() {
     const char* key = std::getenv("CAMELPLAYER_KEY");
     return cfText(key && *key ? key : "CamelPlayer");

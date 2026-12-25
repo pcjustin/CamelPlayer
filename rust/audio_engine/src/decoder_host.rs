@@ -63,8 +63,6 @@ pub type DecoderCloseV1 = unsafe extern "C" fn(context: *mut c_void, decoder: *m
 pub type DecoderLengthV1 =
     unsafe extern "C" fn(context: *mut c_void, decoder: *mut c_void, total_frames: *mut u64) -> i32;
 
-/// Where damaged audio was given as silence so far, the first frame of each stretch, rising: `count` is how many there
-/// are, of which the first `capacity` go to `out`.
 pub type DecoderDamageV1 = unsafe extern "C" fn(
     context: *mut c_void,
     decoder: *mut c_void,
@@ -84,7 +82,6 @@ pub struct CamelDecoderHostV1 {
     pub close: Option<DecoderCloseV1>,
     /// Asked while a source opened without its length plays; None when no decoder learns one later.
     pub length: Option<DecoderLengthV1>,
-    /// Asked after each read; None when no decoder tells where it found damage.
     pub damage: Option<DecoderDamageV1>,
 }
 
@@ -126,7 +123,6 @@ pub(crate) struct DecoderSource {
     end_frame: Option<u64>,
     integrity_status: u32,
     full_coverage_possible: bool,
-    /// Where the decoder gave silence for damage, the first frame of each stretch.
     pub(crate) damage: Vec<u64>,
     /// Set by the engine once the output format is known; turns decoded frames into device bytes.
     pub(crate) converter: Option<crate::convert::Converter>,
@@ -338,10 +334,6 @@ impl DecoderSource {
         Ok(frames_read)
     }
 
-    /// A decoder may open without the source's length and learn it while it plays, as an MP3's without a header does; from
-    /// then on the length bounds reads and seeks like one known at open. A length short of the frames already read is not
-    /// believed.
-    // What the decoder gave as silence for damage; such a source cannot match its MD5.
     fn learn_damage(&mut self) {
         let Some(damage) = self.host.damage else {
             return;

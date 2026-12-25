@@ -37,7 +37,6 @@ using namespace camel::audio;
 namespace {
 
 #if !defined(_WIN32)
-// RegisterHotKey's codes, which the settings keep on every system.
 constexpr uint32_t MOD_ALT = 1, MOD_SHIFT = 4, MOD_WIN = 8, VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_DOWN = 0x28;
 #endif
 
@@ -833,7 +832,6 @@ TEST(SettingsBoundary, DsdOutputDefaultsToNativeOnAsioAndDopOnKs) {
     EXPECT_EQ(unknown.wasapi.dsdOutput, DsdOutput::Dop); // WASAPI has no native DSD
 }
 
-// CoreAudio keeps WASAPI's settings that the Mac uses, under the same names, and is the Mac's new default.
 TEST(SettingsBoundary, CoreAudioSettingsSurvivePersistenceAndDefaultAsWasapis) {
     Backend backend{};
     ASSERT_TRUE(backendFromId("coreaudio", backend));
@@ -885,7 +883,7 @@ TEST(SettingsBoundary, CoreAudioSettingsSurvivePersistenceAndDefaultAsWasapis) {
 
     EXPECT_TRUE(sharedMode(settings));
     EXPECT_EQ(resampleFilter(settings).quality, ResampleQuality::VeryHigh);
-    EXPECT_EQ(fixedRate(settings), 0u); // shared mode plays at the device's rate
+    EXPECT_EQ(fixedRate(settings), 0u);
     settings.coreaudio.shared = false;
     EXPECT_FALSE(sharedMode(settings));
     EXPECT_EQ(fixedRate(settings), 96000u);

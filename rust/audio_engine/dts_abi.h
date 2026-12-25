@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// C ABI of camel_codecs' DTS core decoder (docs/Plan.md §3.1). Keep in sync with rust/audio_engine/src/dts_abi.rs.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

@@ -17,9 +17,9 @@ namespace ui {
 struct ClearedQueue {
     std::string zone;
     std::vector<camel::server::TrackSource> sources;
-    std::vector<bool> automatic; // of each source: autoplay had added it
-    uint64_t index = 0;          // of the entry playing or paused, which clearing keeps
-    bool kept = false;           // there was one
+    std::vector<bool> automatic;
+    uint64_t index = 0; // of the entry playing or paused, which clearing keeps
+    bool kept = false;  // there was one
 };
 
 inline ClearedQueue clearedQueue(const camel::server::Snapshot& snapshot) {

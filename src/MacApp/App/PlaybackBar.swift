@@ -5,7 +5,6 @@
 import CamelServer
 import SwiftUI
 
-/// The bar across the bottom of the window (docs/Plan.md §8.1).
 struct PlaybackBar: View {
     let model: AppModel
     @Binding var queueOpen: Bool
@@ -83,7 +82,6 @@ struct PlaybackBar: View {
     }
 }
 
-/// The waveform or a plain line to seek on, with the time.
 private struct Timeline: View {
     let model: AppModel
     @Environment(\.look) private var look
@@ -168,7 +166,6 @@ private struct Timeline: View {
     }
 }
 
-/// Thin bars about the middle, 2 points wide every 3.
 struct Waveform: Shape {
     let peaks: [UInt8]
 
@@ -213,7 +210,6 @@ private struct SleepMark: View {
     }
 }
 
-/// The cover, which shows Now Playing, and the title over the artists and the album, each opening its page.
 private struct TrackLinks: View {
     let model: AppModel
     @Environment(\.look) private var look
@@ -249,7 +245,6 @@ private struct TrackLinks: View {
     }
 }
 
-/// The artists of the track playing, each opening its page.
 struct Credits: View {
     let model: AppModel
     var paint = Paint.textFillColorSecondary
@@ -269,7 +264,6 @@ struct Credits: View {
     }
 }
 
-/// A text that opens something, brighter under the pointer.
 struct TextLink: View {
     let text: String
     var paint = Paint.textFillColorSecondary
@@ -283,8 +277,6 @@ struct TextLink: View {
     }
 }
 
-/// Alone shows whether it plays: a ring turns around it while a slow source is buffered, and a dot keeps an error whose
-/// line was closed.
 private struct PlayButton: View {
     let model: AppModel
     let errorClosed: Bool
@@ -323,8 +315,6 @@ private struct PlayButton: View {
     }
 }
 
-/// The lamp that opens the signal path, the source's badges and the DSP button. Where they do not fit the lamp's words give
-/// way, then the buttons' sides.
 private struct Status: View {
     let model: AppModel
     @Environment(\.look) private var look
@@ -390,18 +380,14 @@ extension View {
             .overlay { Capsule().strokeBorder(look.color(.controlStrokeColorDefault)) }
     }
 
-    /// What a panel over the bar takes from the window.
     func popped(_ look: Look) -> some View {
         font(TextStyle.body.font).foregroundStyle(look.color(.textFillColorPrimary)).tint(look.color(.accentFillColorDefault))
             .environment(\.look, look)
-            // Wider than the panel, so the arrow has it too.
             .background { look.color(.solidBackgroundFillColorQuarternary).padding(-40) }
-            // The window would focus its first button, which Space then presses instead of playing.
             .onDisappear { Task { NSApp.mainWindow?.makeFirstResponder(nil) } }
     }
 }
 
-/// Names the zone the window follows and opens the others.
 private struct ZoneButton: View {
     let model: AppModel
     @Environment(\.look) private var look
@@ -498,7 +484,6 @@ private struct VolumePanel: View {
                     LevelSlider(level: Double(value), range: 0...100, vertical: true, name: words("Volume_Slider.AutomationProperties.Name"),
                                 said: text) { model.setPlayerVolume(Int($0.rounded())) }
                 }
-                // Each receiver of an AirPlay group, under the group's own.
                 if model.shown.playback.receivers.size() > 1 {
                     ForEach(Array(model.shown.playback.receivers), id: \.id) { receiver in
                         VStack(alignment: .leading, spacing: 0) {
@@ -525,7 +510,6 @@ private struct VolumePanel: View {
     }
 }
 
-/// A slider that stays where it was left until what it moves has settled there.
 private struct LevelSlider: NSViewRepresentable {
     let level: Double
     let range: ClosedRange<Double>

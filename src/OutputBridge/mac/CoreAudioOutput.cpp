@@ -76,17 +76,14 @@ AudioObjectID systemDefault() {
         .value_or(kAudioObjectUnknown);
 }
 
-// Holding the default output exclusively makes macOS name another the default until it is given back. Meanwhile the one
-// held still counts as the default, so playback following it stays there; a default the user chooses is followed.
 class HeldDefault {
 public:
     AudioObjectID device() {
         std::lock_guard lock(mutex_);
         const AudioObjectID now = systemDefault();
-        if (held_ != kAudioObjectUnknown && outputStreams(held_).empty()) held_ = kAudioObjectUnknown; // unplugged
+        if (held_ != kAudioObjectUnknown && outputStreams(held_).empty()) held_ = kAudioObjectUnknown;
         if (held_ == kAudioObjectUnknown) return now;
         if (now == held_ || now == standIn_) return held_;
-        // macOS chose it because of a hold taken or given back, or of the last one unplugged.
         if (std::chrono::steady_clock::now() - hogChanged_ < std::chrono::seconds(1) || outputStreams(standIn_).empty()) {
             standIn_ = now;
             return held_;
@@ -101,7 +98,6 @@ public:
         held_ = device;
         standIn_ = kAudioObjectUnknown;
     }
-    // True when macOS is to name `device` the default again: call returned() once it has.
     bool givingBack(AudioObjectID device) {
         std::lock_guard lock(mutex_);
         hogChanged_ = std::chrono::steady_clock::now();
@@ -157,8 +153,6 @@ bool fits(const AudioStreamBasicDescription& d, SampleType t) {
     }
 }
 
-// Integers reach the IOProc unchanged only through a non-mixable physical format; Float32 is a virtual format the HAL
-// carries to whatever physical format the rate has.
 std::optional<AudioStreamBasicDescription> exclusiveFormat(AudioStreamID stream, const DeviceFormat& f) {
     if (f.type == SampleType::Dsd8) return std::nullopt;
     const bool floating = f.type == SampleType::Float32;
@@ -181,7 +175,6 @@ bool sameFormat(const AudioStreamBasicDescription& a, const AudioStreamBasicDesc
            a.mBytesPerFrame == b.mBytesPerFrame && a.mChannelsPerFrame == b.mChannelsPerFrame;
 }
 
-// A DAC takes a while to lock to a new rate: the DAVE, up to seconds.
 template <class F> bool waitFor(F done, int tries = 500) {
     for (int i = 0; i < tries && !done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     return done();
@@ -198,10 +191,8 @@ pid_t hogOwner(AudioObjectID device) {
     return get<pid_t>(device, address(kAudioDevicePropertyHogMode)).value_or(-1);
 }
 
-// Setting hog mode toggles it, so two outputs of this process must not race.
 std::mutex hogMutex;
 
-// Calls `onChange` on a private queue when any of `selectors` changes; none runs after the destructor returns.
 class Listener final : public DeviceWatcher {
 public:
     Listener(AudioObjectID object, std::initializer_list<AudioObjectPropertySelector> selectors, std::function<void()> onChange,
@@ -308,12 +299,11 @@ public:
         streamListener_.reset();
         listener_.reset();
         if (proc_) {
-            AudioDeviceStop(device_, proc_); // waits for a running IOProc to return
+            AudioDeviceStop(device_, proc_);
             AudioDeviceDestroyIOProcID(device_, proc_);
             proc_ = nullptr;
         }
         if (nonMixable_) {
-            // A device left non-mixable would be hogged by the next process that plays on it.
             AudioStreamBasicDescription mixable = *nonMixable_;
             mixable.mFormatFlags &= ~kAudioFormatFlagIsNonMixable;
             set(stream_, address(kAudioStreamPropertyPhysicalFormat), mixable);
@@ -341,7 +331,6 @@ public:
     }
 
 private:
-    // What the device adds between an IOProc's buffer and what is heard: far more than a buffer for AirPlay and Bluetooth.
     uint32_t latencyOf(AudioStreamID stream) const {
         UInt32 frames = get<UInt32>(stream, address(kAudioStreamPropertyLatency)).value_or(0);
         for (const auto selector : {kAudioDevicePropertyLatency, kAudioDevicePropertySafetyOffset})
@@ -383,7 +372,6 @@ private:
             return virt && sameFormat(*virt, *target) &&
                    get<Float64>(device_, address(kAudioDevicePropertyNominalSampleRate)) == target->mSampleRate;
         };
-        // The DAVE now and then reports a format change done that never lands; it takes the same change again.
         for (int attempt = 0; attempt < 3 && !ready(); ++attempt) {
             set(stream, address(selector), *target);
             waitFor(ready);
@@ -416,7 +404,7 @@ private:
         AudioBuffer& buffer = out->mBuffers[0];
         const size_t bytesPerFrame = self->fmt_.bytesPerFrame(), frames = buffer.mDataByteSize / bytesPerFrame;
         auto* data = static_cast<uint8_t*>(buffer.mData);
-        if (buffer.mNumberChannels != self->fmt_.channels) { // changed while playing: check() starts again
+        if (buffer.mNumberChannels != self->fmt_.channels) {
             memset(data, 0, buffer.mDataByteSize);
             return noErr;
         }
@@ -440,7 +428,6 @@ private:
     OutputStatus status_;
 };
 
-// The main volume macOS shows for the device, which stands for its channels' where it has no main control.
 constexpr auto kMainVolume = kAudioHardwareServiceDeviceProperty_VirtualMainVolume;
 
 AudioObjectPropertyAddress ofOutput(AudioObjectPropertySelector selector) {
@@ -458,7 +445,7 @@ public:
     }
     ~CoreAudioVolume() override {
         dispatch_sync(writes_, ^{
-                      }); // a level given back at the end is written
+                      });
         dispatch_release(writes_);
     }
     CoreAudioVolume(const CoreAudioVolume&) = delete;
@@ -494,7 +481,7 @@ private:
     mutable std::mutex mutex_;
     std::optional<PlayerLevel> level_;
     dispatch_queue_t writes_;
-    Listener listener_; // last, so that it ends first
+    Listener listener_;
 };
 
 } // namespace
@@ -508,7 +495,7 @@ std::unique_ptr<OwnVolume> openCoreAudioVolume(const std::string& deviceId) try 
         return nullptr;
     return std::make_unique<CoreAudioVolume>(device);
 } catch (const Error&) {
-    return nullptr; // not connected
+    return nullptr;
 }
 
 std::unique_ptr<IOutput> createCoreAudioOutput(const CoreAudioSettings& s) {
@@ -530,7 +517,6 @@ std::string defaultCoreAudioDevice() {
 }
 
 std::unique_ptr<DeviceWatcher> watchDefaultRenderDevice(std::function<void()> onDefaultChanged) {
-    // Of the devices too: when one held is unplugged, macOS has named the next default long before.
     return std::make_unique<Listener>(
         kAudioObjectSystemObject,
         std::initializer_list<AudioObjectPropertySelector>{kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices},

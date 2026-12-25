@@ -8,7 +8,6 @@ import Carbon.HIToolbox
 import Observation
 import SwiftUI
 
-/// The hotkeys that work in every app (docs/Plan.md §8.4), and the recording of a new one.
 @MainActor
 @Observable
 final class Hotkeys {
@@ -34,7 +33,6 @@ final class Hotkeys {
         }
     }
 
-    /// Those that macOS or another app holds.
     private(set) var taken: Set<Action> = []
     private(set) var recording: Action?
     @ObservationIgnored private var pressed: ((Action) -> Void)?
@@ -87,23 +85,18 @@ final class Hotkeys {
         registered = []
     }
 
-    /// The combinations of System Settings › Keyboard, which macOS keeps to itself without refusing them.
     private static func systemKeys() -> Set<Combination> {
         var found: Unmanaged<CFArray>?
         guard CopySymbolicHotKeys(&found) == noErr, let list = found?.takeRetainedValue() as? [[String: Any]] else { return [] }
         return Set(list.compactMap { key in
             guard key[kHISymbolicHotKeyEnabled] as? Bool == true, let code = key[kHISymbolicHotKeyCode] as? Int,
                   let modifiers = key[kHISymbolicHotKeyModifiers] as? Int, code != 0xFFFF,
-                  // With the fn key, which the arrows and the function keys always count as held.
                   modifiers & Int(kEventKeyModifierFnMask) == 0 || code >= kVK_F5
             else { return nil }
             return Combination(code: UInt32(code), modifiers: UInt32(modifiers) & UInt32(cmdKey | shiftKey | optionKey | controlKey))
         })
     }
 
-    // MARK: Recording
-
-    /// Takes the next combination pressed. The hotkeys are let go meanwhile, so that pressing one does not carry it out.
     func record(_ action: Action, _ done: @escaping (camel.Hotkey) -> Void) {
         stop()
         release()
@@ -138,7 +131,6 @@ final class Hotkeys {
     }
 }
 
-/// A hotkey as macOS registers it.
 struct Combination: Hashable {
     var code: UInt32
     var modifiers: UInt32
@@ -166,12 +158,10 @@ extension camel.HotkeySettings {
 }
 
 extension camel.Hotkey {
-    /// The settings' modifiers, macOS's of an event and of a hotkey, and their signs, in the order menus write them.
     private static let flags: [(UInt32, NSEvent.ModifierFlags, Int, String)] = [
         (2, .control, controlKey, "⌃"), (1, .option, optionKey, "⌥"), (4, .shift, shiftKey, "⇧"), (8, .command, cmdKey, "⌘"),
     ]
 
-    /// Windows' code of each key, by its place on the keyboard.
     private static let codes: [Int: UInt32] = {
         var codes: [Int: UInt32] = [
             kVK_Delete: 0x08, kVK_Tab: 0x09, kVK_Return: 0x0D, kVK_Space: 0x20, kVK_PageUp: 0x21, kVK_PageDown: 0x22, kVK_End: 0x23,
@@ -195,7 +185,6 @@ extension camel.Hotkey {
         return codes
     }()
 
-    /// Nothing without ⌃, ⌥ or ⌘, as the key could no longer be typed in any app.
     init?(_ event: NSEvent) {
         guard !event.modifierFlags.isDisjoint(with: [.control, .option, .command]), let key = Self.codes[Int(event.keyCode)] else { return nil }
         self.init(modifiers: Self.flags.reduce(0) { event.modifierFlags.contains($1.1) ? $0 | $1.0 : $0 }, key: key)
@@ -206,7 +195,6 @@ extension camel.Hotkey {
         return Combination(code: UInt32(code), modifiers: UInt32(Self.flags.reduce(0) { modifiers & $1.0 != 0 ? $0 | $1.2 : $0 }))
     }
 
-    /// "⌥⌘↓"; empty for no hotkey.
     @MainActor var described: String {
         guard let combination else { return "" }
         return Self.flags.reduce("") { modifiers & $1.0 != 0 ? $0 + $1.3 : $0 } + Self.name(Int(combination.code))
@@ -220,7 +208,6 @@ extension camel.Hotkey {
         ]
         if let sign = signs[code] { return sign }
         if let key = codes[code], (0x70...0x83).contains(key) { return "F\(key - 0x6F)" }
-        // As the keyboard in use has it.
         let keyboard = TISCopyCurrentASCIICapableKeyboardLayoutInputSource().takeRetainedValue()
         guard let layout = TISGetInputSourceProperty(keyboard, kTISPropertyUnicodeKeyLayoutData) else { return "" }
         let data = Unmanaged<CFData>.fromOpaque(layout).takeUnretainedValue() as Data
@@ -233,7 +220,6 @@ extension camel.Hotkey {
     }
 }
 
-/// The hotkeys of every app and the keys of the window.
 struct HotkeySettings: View {
     let model: AppModel
     @Environment(\.look) private var look

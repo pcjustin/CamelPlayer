@@ -26,7 +26,6 @@ bool namesFolderItselfOrParent(const char* name) {
     return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
 }
 
-// Links are never followed, except to tell whether one stands for a folder, as a junction does on Windows.
 FolderEntry entryOf(int folder, const dirent& listed, bool withVersion) {
     FolderEntry entry;
     entry.name = listed.d_name;
@@ -45,7 +44,6 @@ FolderEntry entryOf(int folder, const dirent& listed, bool withVersion) {
     return entry;
 }
 
-// Ends with errno 0 once every entry was read.
 template <typename Take> bool listEntries(DIR* folder, bool withVersions, Take take) {
     for (;;) {
         errno = 0;

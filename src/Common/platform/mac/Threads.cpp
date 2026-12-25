@@ -18,7 +18,6 @@ namespace {
 
 thread_local qos_class_t g_classBeforeBackground = QOS_CLASS_DEFAULT;
 
-// QoS rather than PRIO_DARWIN_BG, which takes the thread out of QoS for good.
 bool beganBackground() {
     const qos_class_t current = qos_class_self();
     if (current == QOS_CLASS_BACKGROUND || pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0) != 0) return false;

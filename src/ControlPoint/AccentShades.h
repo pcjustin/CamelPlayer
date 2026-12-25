@@ -118,8 +118,6 @@ inline Rgb textOnAccent(Rgb accent, bool dark) {
     return dark == winuiReads ? black : white;
 }
 
-// The played part of the position bar beside the rest of it: the shade WinUI fills with, or where that is nearly the
-// rest's own grey (a white accent in the light theme), the first shade further from the page that is not.
 inline Rgb playedBeside(Rgb rest, Rgb accent, bool dark) {
     const auto shades = accentShades(accent);
     for (std::ptrdiff_t i = dark ? 5 : 2; i >= 0 && i < std::ssize(shades); i += dark ? 1 : -1) {

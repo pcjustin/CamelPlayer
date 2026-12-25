@@ -14,7 +14,7 @@ namespace camel::audio {
 namespace {
 
 std::mutex libraryLengthsMutex;
-std::vector<std::pair<std::filesystem::path, LibraryLength>> libraryLengths; // the latest last
+std::vector<std::pair<std::filesystem::path, LibraryLength>> libraryLengths;
 
 std::filesystem::path libraryLengthKey(const std::filesystem::path& path) {
     return path.lexically_normal();

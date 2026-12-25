@@ -6,8 +6,6 @@ import AppKit
 import CamelServer
 import SwiftUI
 
-/// The updates from GitHub and the check of the app's own files (docs/Plan.md §8.6): the line over the page, and what the
-/// About card says.
 @MainActor
 @Observable
 final class Updates {
@@ -15,7 +13,6 @@ final class Updates {
         var kind = InfoBar.Kind.told
         var title: String
         var message = ""
-        /// Of a download; -1 until its size is known.
         var percent: Int?
         var closable = true
         var actions: [(title: String, act: () -> Void)] = []
@@ -38,13 +35,11 @@ final class Updates {
 
     private var words: Words { model.words }
 
-    /// Once the Server has opened the data, which is what the updater waits for after an update.
     func start() {
         guard daily == nil else { return }
         showResult(installedOnly: false)
         daily = Task {
             await inspect(asked: false)
-            // Until the start's own work has settled.
             var wait = Duration.seconds(10)
             while (try? await Task.sleep(for: wait)) != nil {
                 if model.settings.checkUpdates {
@@ -57,16 +52,11 @@ final class Updates {
         }
     }
 
-    /// This version runs, though the computer it controls does not answer; any other result waits for one that does.
     func startedAlone() { showResult(installedOnly: true) }
 
     func close() { line = nil }
 
-    // MARK: Updating
-
-    /// A check not asked for passes over a version skipped, and says nothing of a failure.
     func check(asked: Bool) async {
-        // What a check finds would take the place of the release downloaded.
         if fetching || prepared != nil {
             if asked, let release { checkSaid = words("Update_Found", String(release.version)) }
             return offer()
@@ -125,7 +115,6 @@ final class Updates {
         }
     }
 
-    /// The line as it is, with what went wrong in place of what it says.
     private func fail(_ title: String, _ message: String? = nil) {
         line?.kind = .failed
         line?.title = title
@@ -138,7 +127,6 @@ final class Updates {
         return false
     }
 
-    /// Downloads the release with its progress in the line, then checks and unpacks it.
     private func fetch(_ release: Server.update.Release, kind: InfoBar.Kind = .told,
                        title: @escaping (String) -> String) async throws -> Server.update.Prepared {
         let download = Handed(value: Bridge.Download()), asked = Handed(value: release)
@@ -158,8 +146,6 @@ final class Updates {
         return try await ServerLink.answer { _ in download.value.run(asked.value) }
     }
 
-    /// Hands the files to the updater and quits as usual, so the queue and the position are kept. This version's own files
-    /// repair it.
     private func restart(_ release: Server.update.Release, _ files: Server.update.Prepared) async {
         let version = String(release.version), repair = version == appVersion
         if !model.zonesStopping.isEmpty {
@@ -177,7 +163,6 @@ final class Updates {
         model.quit()
     }
 
-    /// What the updater left to be told after it ran.
     private func showResult(installedOnly: Bool) {
         guard let result = Bridge.updateResult(installedOnly).value else { return }
         let version = String(result.version), repair = version == appVersion
@@ -198,7 +183,6 @@ final class Updates {
                             actions: [(words("Update_Retry"), { [self] in repairApp() })])
                 return
             }
-            // Only a version that did not start is skipped.
             let undone = result.kind == .Undone
             if !undone { model.change { $0.skippedVersion = result.version } }
             line = Line(kind: .warning, title: words("Update_FailedTitle", version),
@@ -206,9 +190,6 @@ final class Updates {
         }
     }
 
-    // MARK: The installation
-
-    /// A version gets one full check at its first start and later ones by size; one asked for is always full.
     func inspect(asked: Bool) async {
         if inspecting { return }
         inspecting = true
@@ -222,7 +203,6 @@ final class Updates {
                     : wrong == 0 ? words("Install_Intact", "\(check!.files)") : words.counted("Install_Problems", wrong)
             }
             damage = wrong == 0 ? nil : check
-            // What a repair came to is left to be read.
             if damage != nil, asked || line == nil { offerRepair() }
         } catch {
             if asked { installSaid = words("Install_CheckFailed", words.why(error)) }
@@ -251,8 +231,6 @@ final class Updates {
             ])
     }
 
-    /// Downloads this version again and installs it as an update. When GitHub no longer has it, a newer one is offered,
-    /// which replaces the files as well.
     private func repairApp() {
         guard mayReplace() else { return }
         line = Line(kind: .warning, title: words("Repair_Finding"), percent: -1, closable: false)
@@ -281,7 +259,6 @@ final class Updates {
     }
 }
 
-/// A release's notes, which are in English alone, with their Markdown applied, after a link to the release.
 func releaseNotes(_ markdown: String, _ version: String, _ words: Words) -> NSAttributedString {
     let size = NSFont.systemFontSize, plain = NSFont.systemFont(ofSize: size), bold = NSFont.boldSystemFont(ofSize: size)
     let release = URL(string: "https://github.com/pcjustin/CamelPlayer/releases/tag/v\(version)")
@@ -296,7 +273,6 @@ func releaseNotes(_ markdown: String, _ version: String, _ words: Words) -> NSAt
     add("\n", plain)
     for line in markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
         let item = line.hasPrefix("- ")
-        // changelogSince leaves the version alone on its line.
         let heading = line.hasPrefix("#") || line.wholeMatch(of: /\d+\.\d+\.\d+/) != nil
         let source = String(item ? line.dropFirst(2) : heading ? line.drop { $0 == "#" || $0 == " " } : line)
         add(item ? "\n•\t" : "\n", plain, item)

@@ -20,7 +20,6 @@ namespace update = server::update;
 
 namespace {
 
-// `call` gives an optional, whose nothing is the outcome's.
 template <class Call> auto found(const char* what, const Call& call) noexcept -> Outcome<typename decltype(call())::value_type> {
     try {
         return {call(), {}};
@@ -31,7 +30,6 @@ template <class Call> auto found(const char* what, const Call& call) noexcept ->
     }
 }
 
-// Before the first download can be there; a later one may be waiting to be installed.
 void cleanTempOnce() {
     static std::once_flag cleaned;
     std::call_once(cleaned, [] { update::cleanTemp(dataDirectory()); });

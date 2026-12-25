@@ -137,7 +137,6 @@ TEST(ApiJson, ASnapshotWithoutASkippedTrackIsRead) {
     EXPECT_EQ(s.playback.pathUtf8, "C:/music/a.dsf");
 }
 
-// Nor does one of 0.6.4 say what the track is.
 TEST(ApiJson, ASkippedTrackWithoutItsFormatIsRead) {
     json j = toJson(fullSnapshot());
     j["playback"]["skipped"].erase("format");
@@ -184,7 +183,6 @@ TEST(ApiJson, ADevicesModelSurvivesTheRoundTrip) {
     EXPECT_EQ(throughText(s, snapshotFromJson).devices.network, s.devices.network);
 }
 
-// A Mac's CoreAudio devices and settings reach a Control point; a Server without CoreAudio is still read.
 TEST(ApiJson, CoreAudioDevicesAndSettingsSurviveTheRoundTrip) {
     Snapshot s = fullSnapshot();
     s.devices.coreaudio = {{"BuiltInSpeakerDevice", "MacBook Speakers"}};

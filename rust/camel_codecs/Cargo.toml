@@ -14,3 +14,6 @@ camel_simd = { path = "../camel_simd" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+
+[lints.clippy]
+excessive_precision = "allow"

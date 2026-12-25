@@ -2,10 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! MPEG-1, MPEG-2 and MPEG-2.5 Layer III, written from the Fraunhofer IIS document "MPEG-Layer3 Bitstream Syntax and
-//! Decoding" (its tables in `tables.rs`) and, for the formulas it lost, K. Lagerström's thesis "Design and
-//! Implementation of an MPEG-1 Layer III Audio Decoder" (Chalmers, 2001).
-
 mod stream;
 mod tables;
 #[cfg(test)]
@@ -42,10 +38,8 @@ pub enum Version {
 pub struct Header {
     pub version: Version,
     pub crc: bool,
-    /// kbit/s; 0 for free format.
     pub bitrate: u32,
     pub sample_rate: u32,
-    /// Into the band tables: 44.1, 48, 32 kHz, then MPEG-2's and MPEG-2.5's.
     rate_index: usize,
     pub padding: bool,
     pub mode: u32,
@@ -61,7 +55,6 @@ const BITRATES: [[u32; 15]; 2] = [
 const RATES: [u32; 9] = [44100, 48000, 32000, 22050, 24000, 16000, 11025, 12000, 8000];
 
 impl Header {
-    /// A Layer III frame header, or `None`.
     pub fn parse(b: [u8; 4]) -> Option<Self> {
         let word = u32::from_be_bytes(b);
         if word >> 21 != 0x7ff || (word >> 17) & 3 != 1 {
@@ -111,12 +104,10 @@ impl Header {
         }
     }
 
-    /// Samples per channel.
     pub fn samples(&self) -> usize {
         self.granules() * 576
     }
 
-    /// The frame's bytes; 0 for free format, whose length only the next frame tells.
     pub fn length(&self) -> usize {
         let slots = if self.version == Version::Mpeg1 {
             144_000
@@ -126,7 +117,6 @@ impl Header {
         (slots * self.bitrate / self.sample_rate) as usize + usize::from(self.padding)
     }
 
-    /// Header, CRC and side information.
     pub fn static_bytes(&self) -> usize {
         let side = match (self.version == Version::Mpeg1, self.channels()) {
             (true, 1) => 17,
@@ -148,7 +138,6 @@ impl Bits<'_> {
         (self.window() >> (64 - count)) as u32
     }
 
-    /// The next 64 bits, of which at least 57 are the stream's.
     #[inline]
     fn window(&self) -> u64 {
         let byte = self.at / 8;
@@ -174,7 +163,6 @@ impl Bits<'_> {
     }
 }
 
-/// The bits ahead kept in a register: after `refill`, at least 56 of them.
 struct Cache<'a> {
     bytes: &'a [u8],
     bits: u64,
@@ -195,7 +183,6 @@ impl<'a> Cache<'a> {
         cache
     }
 
-    /// Tops the register up with whole bytes, without a branch.
     #[inline]
     fn refill(&mut self) {
         let word = match self.bytes.get(self.next..self.next + 8) {
@@ -224,15 +211,10 @@ impl<'a> Cache<'a> {
 
 const FIRST_BITS: u32 = 10;
 
-/// A code book by a table of its next FIRST_BITS bits, the longer codes by a search; built as the program compiles.
 #[derive(Clone, Copy)]
 struct Book {
-    /// (x << 4 | y, code length), or a length of 0 for a longer code.
     first: [(u8, u8); 1 << FIRST_BITS],
-    /// The pair with its signs and the bits it takes, when the next FIRST_BITS bits hold them and no escape; else 0
-    /// bits.
     whole: [([i8; 2], u8); 1 << FIRST_BITS],
-    /// (code, length, value) of the longer codes.
     long: [(u32, u8, u8); 256],
     longs: usize,
 }
@@ -285,7 +267,6 @@ impl Book {
         book
     }
 
-    /// The value whose code starts `window`, and the code's length.
     #[inline]
     fn lookup(&self, window: u64) -> Result<(u8, u32)> {
         let (value, length) = self.first[(window >> (64 - FIRST_BITS)) as usize];
@@ -302,7 +283,6 @@ impl Book {
     }
 }
 
-/// The big_values tables with codes; 16 to 23 and 24 to 31 share theirs, differing in linbits alone.
 const BOOK_TABLES: [usize; 15] = [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 24];
 
 static BOOKS: [Book; 15] = {
@@ -315,7 +295,6 @@ static BOOKS: [Book; 15] = {
     books
 };
 
-/// The book of big_values table `table`, if it has codes.
 fn pair_book(table: usize) -> Option<&'static Book> {
     let n = match table {
         16..24 => 13,
@@ -325,7 +304,6 @@ fn pair_book(table: usize) -> Option<&'static Book> {
     BOOKS.get(n)
 }
 
-/// The count1 books by their next 10 bits, which hold a code and its signs: the quad and the bits it takes.
 static QUADS: [[([i8; 4], u8); 1024]; 2] = [quads(&QUADS_A), quads(&QUADS_B)];
 
 const fn quads(codes: &[(u8, u8, u32); 16]) -> [([i8; 4], u8); 1024] {
@@ -355,7 +333,6 @@ const fn quads(codes: &[(u8, u8, u32); 16]) -> [([i8; 4], u8); 1024] {
     out
 }
 
-/// i^(4/3) for the values a code gives without an escape, and somewhat beyond.
 fn power43() -> &'static [f64; 256] {
     static TABLE: OnceLock<[f64; 256]> = OnceLock::new();
     TABLE.get_or_init(|| std::array::from_fn(|i| (i as f64).powf(4.0 / 3.0)))
@@ -451,8 +428,6 @@ fn side_info(b: &mut Bits, h: &Header) -> Result<Side> {
     Ok(side)
 }
 
-/// A granule/channel's scale factors: long bands, then short bands by window; and, for MPEG-2's intensity stereo,
-/// the largest value each could take.
 #[derive(Clone, Copy)]
 struct Scales {
     long: [i32; 22],
@@ -493,7 +468,6 @@ const SLEN: [(u32, u32); 16] = [
     (4, 3),
 ];
 
-/// MPEG-1's scale factors; `previous` holds granule 0's for the bands scfsi shares.
 fn scales_mpeg1(
     b: &mut Bits,
     g: &Granule,
@@ -539,7 +513,6 @@ const PARTITIONS: [[[usize; 4]; 3]; 6] = [
     [[8, 8, 5, 0], [15, 12, 9, 0], [6, 18, 9, 0]],
 ];
 
-/// MPEG-2's scale factors, in four partitions; returns them and preflag.
 fn scales_mpeg2(b: &mut Bits, g: &Granule, intensity_channel: bool) -> (Scales, bool) {
     let c = g.scalefac_compress;
     let (case, slen, preflag, intensity_scale) = if !intensity_channel {
@@ -608,8 +581,6 @@ fn scales_mpeg2(b: &mut Bits, g: &Granule, intensity_channel: bool) -> (Scales, 
     (s, preflag)
 }
 
-/// The Huffman-coded values of a granule/channel up to `end`; returns the lines after the last one coded.
-/// The pair whose code starts `window`, escapes and signs read, and the bits it takes.
 #[inline(always)]
 fn pair(book: &Book, window: u64, linbits: u32) -> Result<([i32; 2], u32)> {
     let (pair, used) = book.whole[(window >> (64 - FIRST_BITS)) as usize];
@@ -667,7 +638,6 @@ fn huffman(
             Some(book) => book,
         };
         while i < stop && linbits == 0 {
-            // Two codes of up to 19 bits and their signs: within one refill.
             cache.refill();
             for _ in 0..2 {
                 let (pair, used) = pair(book, cache.bits, 0)?;
@@ -680,7 +650,6 @@ fn huffman(
             }
         }
         while i < stop {
-            // A code of up to 19 bits, then escapes and signs of up to 2 × 14: within one refill.
             cache.refill();
             let (pair, used) = pair(book, cache.bits, linbits)?;
             is[i..i + 2].copy_from_slice(&pair);
@@ -691,10 +660,8 @@ fn huffman(
     if cache.position() > end {
         return Err(DAMAGED);
     }
-    // A quad that runs past the end is stuffing.
     let quads = &QUADS[g.count1_table];
     'quads: while cache.position() < end && i + 4 <= 576 {
-        // Five quads of up to 10 bits: within one refill.
         cache.refill();
         for _ in 0..5 {
             let (quad, used) = quads[(cache.bits >> 54) as usize];
@@ -715,14 +682,12 @@ fn huffman(
     Ok(i)
 }
 
-/// Lines `start..end` of the spectrum are in short window `w` of band `sfb`, or a long band.
 #[derive(Clone, Copy)]
 enum Band {
     Long(usize),
     Short(usize, usize),
 }
 
-/// The bands of a granule in the order of its lines before reordering, with their lines.
 fn bands(g: &Granule, rate_index: usize) -> impl Iterator<Item = (Band, usize, usize)> {
     let long = &LONG_BANDS[rate_index];
     let short = &SHORT_BANDS[rate_index];
@@ -764,7 +729,6 @@ fn requantize(
     xr: &mut [f64; 576],
 ) {
     let pow43 = power43();
-    // Gains in quarter powers of two: 2^(q/4).
     let step = if g.scalefac_scale { 4 } else { 2 };
     for (band, start, end) in bands(g, rate_index) {
         if start >= coded {
@@ -804,7 +768,6 @@ fn requantize(
     xr[coded..].fill(0.0);
 }
 
-/// Intensity stereo's (left, right) factors for a band's position, `None` where the position is illegal.
 fn intensity(h: &Header, position: i32, max: i32, intensity_scale: bool) -> Option<(f64, f64)> {
     if h.version == Version::Mpeg1 {
         if position == 7 {
@@ -852,8 +815,7 @@ fn stereo(h: &Header, g: &Granule, right: &Scales, xr: &mut [[f64; 576]; 2]) {
         }
         let all = &all[..count];
         let nonzero = |b: &(Band, usize, usize)| xr[1][b.1..b.2].iter().any(|&v| v != 0.0);
-        // A band is intensity coded above the last band of its window, or of the long part, that has a value.
-        let mut above = [true; 4]; // the long part, then each window
+        let mut above = [true; 4];
         let mut is_band = [false; 39];
         for (n, band) in all.iter().enumerate().rev() {
             let slot = match band.0 {
@@ -939,7 +901,6 @@ fn alias(g: &Granule, rate_index: usize, xr: &mut [f64; 576]) {
     }
 }
 
-/// Granule `gr`'s spectrum, read from the main data `b`, stereo processed.
 fn spectrum(
     h: &Header,
     side: &Side,
@@ -985,13 +946,9 @@ struct Transforms {
     short: [[f64; 6]; 12],
     windows: [[f64; 36]; 4],
     short_window: [f64; 12],
-    /// The fast transforms' tables, in 32-bit float: the windows,
     windows32: [[f32; 36]; 4],
-    /// cos(π/72 (2n+1)(2k+1)) by k, then n,
     dct4: [[f32; 20]; 18],
-    /// 1 / (2 cos((2k+1)π/2N)) for N = 32, 16, 8, 4, 2, one after another,
     lee: [f32; 62],
-    /// and the synthesis window.
     synthesis: [f32; 512],
 }
 
@@ -1049,12 +1006,8 @@ fn transforms() -> &'static Transforms {
     })
 }
 
-/// A subband's 18 samples of a granule, oldest first.
-/// A subband's 18 samples, and two more that pad it to whole vectors.
 type Slots = [f32; 20];
 
-/// X_n = Σ x_k cos(π n (2k+1) / 2N) for each of the 18 time slots at once, by B. G. Lee's halving into two DCTs of
-/// N/2; `lee` holds its factors for N and then for every half.
 #[inline(always)]
 fn dct2<const N: usize, const H: usize>(
     x: &mut [Slots; N],
@@ -1076,7 +1029,6 @@ fn dct2<const N: usize, const H: usize>(
 }
 
 fn dct2_4(x: &mut [Slots; 4], lee: &[f32]) {
-    // Lee's halving written out: the 2-point DCTs of the sums and of the weighted differences.
     let [x0, x1, x2, x3] = x;
     for (((x0, x1), x2), x3) in x0.iter_mut().zip(x1).zip(x2).zip(x3) {
         let (even0, even1) = (*x0 + *x3, *x1 + *x2);
@@ -1098,7 +1050,6 @@ fn dct2_32(x: &mut [Slots; 32], lee: &[f32]) {
     dct2(x, lee, dct2_16);
 }
 
-/// How many of a granule's subbands are long blocks.
 fn long_subbands(g: &Granule, rate_index: usize) -> usize {
     match (g.short(), g.mixed) {
         (false, _) => 32,
@@ -1109,7 +1060,6 @@ fn long_subbands(g: &Granule, rate_index: usize) -> usize {
     }
 }
 
-/// The three short IMDCTs of a subband, windowed and overlapped within its 36 samples.
 fn short_imdct(x: &[f64], y: &mut [f64; 36]) {
     let t = transforms();
     for w in 0..3 {
@@ -1120,11 +1070,9 @@ fn short_imdct(x: &[f64], y: &mut [f64; 36]) {
     }
 }
 
-/// One channel's state from granule to granule: the fast transforms', in 32-bit float, or the reference decode's.
 #[derive(Clone)]
 struct Channel {
     overlap: [[f32; 18]; 32],
-    /// V as a ring: V_n is `v[(at + n) % 1024]`.
     v: [f32; 1024],
     at: usize,
     reference: Option<Box<Reference>>,
@@ -1142,7 +1090,6 @@ impl Default for Channel {
 }
 
 impl Channel {
-    /// A granule's 18 × 32 samples from its spectrum.
     fn granule(
         &mut self,
         g: &Granule,
@@ -1159,13 +1106,10 @@ impl Channel {
         self.synthesize(&mut subbands, out);
     }
 
-    /// The IMDCT, windowing and overlap of one granule; `out` gets 18 samples of each subband.
     fn imdct(&mut self, g: &Granule, rate_index: usize, xr: &[f64; 576], out: &mut [Slots; 32]) {
         let t = transforms();
         let long_subbands = long_subbands(g, rate_index);
         let coded = xr.iter().rposition(|&v| v != 0.0).map_or(0, |n| n / 18 + 1);
-        // The 36-point IMDCT is an 18-point DCT-IV, Z, read from its 9th value on with its symmetries; four subbands
-        // at a time share the reads of its matrix, whose rows are padded to whole vectors.
         for sb in (0..long_subbands.min(coded)).step_by(4) {
             let x = &xr[18 * sb..][..72];
             let z: &mut [[f32; 20]; 4] = (&mut out[sb..sb + 4])
@@ -1185,7 +1129,6 @@ impl Channel {
             let mut y = [0.0f32; 36];
             if sb >= coded {
             } else if sb < long_subbands {
-                // y_i = Z_(i+9), where Z_(35-n) = -Z_n and Z_(36+n) = -Z_n.
                 let z = *out;
                 let (head, rest) = y.split_at_mut(9);
                 let (middle, tail) = rest.split_at_mut(18);
@@ -1217,7 +1160,6 @@ impl Channel {
         }
     }
 
-    /// A granule's 18 × 32 samples from its 18 samples of each subband.
     fn synthesize(&mut self, subbands: &mut [Slots; 32], out: &mut [[f32; 32]; 18]) {
         let t = transforms();
         dct2_32(subbands, &t.lee);
@@ -1225,7 +1167,6 @@ impl Channel {
             std::array::from_fn(|slot| std::array::from_fn(|sb| subbands[sb][slot]));
         for (x, out) in by_slot.iter().zip(out) {
             self.at = (self.at + 1024 - 64) % 1024;
-            // V_i = X_(16+i) of the 32-point DCT-II, where X_32 = 0, X_(64-n) = -X_n and X_(64+n) = -X_n.
             let new = &mut self.v[self.at..self.at + 64];
             new[..16].copy_from_slice(&x[16..]);
             new[16] = 0.0;
@@ -1235,7 +1176,6 @@ impl Channel {
             for (v, &x) in new[48..].iter_mut().zip(&x[..16]) {
                 *v = -x;
             }
-            // U_(64i+j) = V_(128i+j) and U_(64i+32+j) = V_(128i+96+j); out_j = Σ U_(32i+j) D_(32i+j).
             let mut sum = [0.0f32; 32];
             for i in 0..8 {
                 let a: &[f32; 32] = self.v[(self.at + 128 * i) % 1024..][..32]
@@ -1254,7 +1194,6 @@ impl Channel {
     }
 }
 
-/// The long IMDCT's and the synthesis matrixing's cosines, which the reference decode alone reads.
 struct Formulas {
     long: [[f64; 18]; 36],
     matrix: [[f64; 32]; 64],
@@ -1281,7 +1220,6 @@ fn formulas() -> &'static Formulas {
     })
 }
 
-/// The reference decode's state: every transform by its formula in 64-bit float.
 #[derive(Clone)]
 struct Reference {
     overlap: [[f64; 18]; 32],
@@ -1352,17 +1290,14 @@ impl Reference {
     }
 }
 
-/// One stream's decoding state: the bit reservoir, the overlap and the synthesis filter.
 #[derive(Default)]
 pub struct Decoder {
     reservoir: Vec<u8>,
     channels: [Channel; 2],
     scratch: Scratch,
-    /// The last frame decoded did so in part or not at all, and plays as silence where it did not.
     pub damaged: bool,
 }
 
-/// A frame's work space, kept so it need not be allocated or cleared.
 struct Scratch {
     main: Vec<u8>,
     xr: [[f64; 576]; 2],
@@ -1381,7 +1316,6 @@ impl Default for Scratch {
     }
 }
 
-/// The most main data a frame can point back to.
 const RESERVOIR: usize = 511;
 
 impl Decoder {
@@ -1390,8 +1324,6 @@ impl Decoder {
         Self::default()
     }
 
-    /// The reference decode: every transform by its formula in 64-bit float, against which decoders' accuracy is
-    /// measured (RC-R03).
     #[must_use]
     pub fn reference() -> Self {
         let mut decoder = Self::default();
@@ -1409,8 +1341,6 @@ impl Decoder {
         };
     }
 
-    /// Takes a frame's main data into the reservoir without decoding it, as before the first frame decoded after a
-    /// seek.
     pub fn prime(&mut self, frame: &[u8]) {
         if let Some(h) = frame.first_chunk().and_then(|&b| Header::parse(b)) {
             let at = h.static_bytes().min(frame.len());
@@ -1428,8 +1358,6 @@ impl Decoder {
         self.reservoir.drain(..over);
     }
 
-    /// Decodes the frame `frame` holds exactly and appends its interleaved samples, full scale ±1. A frame whose main
-    /// data begins before the reservoir plays as silence.
     pub fn decode(&mut self, frame: &[u8], out: &mut Vec<f32>) -> Result<Header> {
         let h = frame
             .first_chunk()
@@ -1439,8 +1367,6 @@ impl Decoder {
         if frame.len() < at {
             return Err(DAMAGED);
         }
-        // A frame whose side information or main data does not decode plays as silence, as one whose main data
-        // begins before the reservoir does, and the filters run on.
         let side = side_info(
             &mut Bits {
                 bytes: &frame[4 + if h.crc { 2 } else { 0 }..at],

@@ -71,7 +71,6 @@ TEST_F(PlatformFolderWatch, ChangesAnywhereBelowAreNamedWithTheirKind) {
 TEST_F(PlatformFolderWatch, MoreChangesThanAreKeptNameNothingAndTheWatchGoesOn) {
     platform::FolderWatch watch(folder());
     ASSERT_TRUE(watch.start());
-    // On a busy computer an overflow can take a new file with it unnamed, so another one is written then.
     const auto namesANewFile = [&](const std::string& name) {
         for (int i = 0; i < 5; i++) {
             const auto file = name + std::to_string(i);

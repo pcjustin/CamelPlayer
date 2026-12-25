@@ -21,8 +21,6 @@ impl Source for Bytes {
 
 type File = (&'static [u8], u32, u64, u64);
 
-// Written by libsndfile; its samples, dr_wav's and macOS's are the same, but for `ima4`, where macOS differs. With the
-// channels, the frames and a hash of the samples.
 const FILES: [File; 5] = [
     (
         include_bytes!("../../fuzz/seeds/adpcm/ima1.wav"),
@@ -82,7 +80,6 @@ fn at(bytes: &[u8], name: &[u8]) -> usize {
     bytes.windows(4).position(|here| here == name).unwrap()
 }
 
-/// `file` with `value` at so many bytes into the chunk `name`.
 fn with(file: &[u8], name: &[u8], offset: usize, value: &[u8]) -> Vec<u8> {
     let mut bytes = file.to_vec();
     let start = at(file, name) + 8 + offset;

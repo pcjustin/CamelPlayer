@@ -2,9 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// AAC-LC by the system and MP3 by the codec set (docs/Plan.md §3.1, §12): lossy, so the encoded source PCM is the
-// reference with declared tolerances. Files that declare encoder delay and padding must decode to exactly the source
-// frames at lag 0; files without trim metadata are only required to decode consistently.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -134,7 +131,6 @@ std::filesystem::path writeFile(const std::string& name, const std::string& byte
     return path;
 }
 
-// Two minutes of LAME's VBR of noise that turns loud and quiet every second, so its frames differ in size.
 std::filesystem::path vbrMp3(bool lameTag) {
     static std::once_flag once;
     const auto tagged = testutil::tempDir() / "lossy-vbr.mp3";
@@ -172,7 +168,6 @@ std::string id3(size_t size) {
            char(size & 0x7f) + std::string(size, '\0');
 }
 
-// The Xing VBR file behind a tag as large as cover art makes one.
 std::filesystem::path taggedVbrMp3() {
     return writeFile("tagged-vbr.mp3", id3(300000) + readFile(vbrMp3(true)));
 }
@@ -330,9 +325,6 @@ TEST(LossyDecoderPolicy, PlaysThroughTheEngineUnchanged) {
     }
 }
 
-// An edit list that counts more edits than its box holds has only those the box holds: what follows the box is not
-// read for edits, so the file's own edit still gives its length, and a count of billions is not read to the end of the
-// file.
 TEST(LossyDecoderPolicy, AnEditListCountingPastItsBoxHasOnlyTheEditsItHolds) {
     reference();
     const auto original = path(kFixtures[0]);
@@ -549,7 +541,6 @@ TEST(LossyDecoderPolicy, AnMp3DeclaringTooManyFramesEndsWhereItsAudioDoes) {
     EXPECT_NEAR(double(played), 92160.0, 1152.0) << "what mpg123 played";
 }
 
-// The Engine shows the LAME frame's length first and the exact one once the decoder knows it; the track plays in full.
 TEST(LossyDecoderPolicy, TheEngineLearnsAnMp3sLengthWhileItPlays) {
     const auto file = shortDeclaredMp3();
     const auto expected = decodeAll(*openDecoder(file));
@@ -576,8 +567,6 @@ TEST(LossyDecoderPolicy, TheEngineLearnsAnMp3sLengthWhileItPlays) {
     std::filesystem::remove(out);
 }
 
-// A VBRI frame (Fraunhofer encoders) holds no sound: what follows it plays, and its frame count, which includes
-// itself, gives the estimate.
 TEST(LossyDecoderPolicy, AVbriFrameIsNotPlayed) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
@@ -592,8 +581,6 @@ TEST(LossyDecoderPolicy, AVbriFrameIsNotPlayed) {
     EXPECT_EQ(decodeAll(*decoder), expected);
 }
 
-// A last frame cut short, here by an ID3v1 tag written over the end of the file, ends the stream without an error,
-// and the length is what played.
 TEST(LossyDecoderPolicy, AnMp3EndsAtALastFrameCutShort) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
@@ -617,8 +604,6 @@ TEST(LossyDecoderPolicy, AnMp3EndsAtALastFrameCutShort) {
     std::filesystem::remove(out);
 }
 
-// A seek in a VBR file lands exactly, with a Xing or VBRI table or none, also behind a large tag; the lengths are what
-// mpg123 played.
 TEST(LossyDecoderPolicy, AVbrMp3PlaysWholeAndSeeksExactly) {
     const std::pair<std::filesystem::path, uint64_t> files[] = {
         {vbrMp3(true), 5292000}, {taggedVbrMp3(), 5292000}, {vbrMp3(false), 5293440}, {vbriMp3(), 5293440}};
@@ -630,20 +615,16 @@ TEST(LossyDecoderPolicy, AVbrMp3PlaysWholeAndSeeksExactly) {
     }
 }
 
-// A VBR stream without a header declares no length: the estimate comes from frames read across the file,
-// not the first frame's bitrate, which is seconds off where the bitrate varies.
 TEST(LossyDecoderPolicy, AHeaderlessVbrLengthIsEstimatedAcrossTheFile) {
     const auto file = vbrMp3(false);
     const uint64_t total = decodeAll(*openDecoder(file)).size() / kChannels;
     const auto decoder = openDecoder(file);
-    ASSERT_EQ(decoder->info().totalFrames, 0u); // not known before it has played
+    ASSERT_EQ(decoder->info().totalFrames, 0u);
     const auto off = std::abs(double(decoder->estimatedFrames()) - double(total)) / kRate;
     std::printf("headerless VBR estimate: %.2f s off of %.1f s\n", off, double(total) / kRate);
     EXPECT_LT(off, 1.0);
 }
 
-// A cover kept in an APEv2 tag at the end, before an ID3v1 tag, is no sound: a CBR stream without a header is estimated
-// from its sound alone.
 TEST(LossyDecoderPolicy, AnApeTagIsLeftOutOfAnMp3sEstimate) {
     reference();
     const auto plain = readFile(path(kFixtures[3]));
@@ -662,12 +643,10 @@ TEST(LossyDecoderPolicy, AnApeTagIsLeftOutOfAnMp3sEstimate) {
     EXPECT_EQ(decodeAll(*openDecoder(file)).size() / kChannels, total);
 }
 
-// The length the library knows, even one it estimated, shows at once; the length measured as the file plays still
-// replaces it, so an estimate is not taken as exact.
 TEST(LossyDecoderPolicy, AnMp3ShowsTheLibrarysLength) {
     const auto& source = reference();
     const auto file = writeFile("library-length.mp3", readFile(path(kFixtures[3])));
-    const uint64_t known = source.size() / kChannels + 5000; // not the estimate of the file itself
+    const uint64_t known = source.size() / kChannels + 5000;
     rememberLibraryLength(file, known, true);
     auto decoder = openDecoder(file);
     EXPECT_EQ(decoder->info().totalFrames, 0U);
@@ -719,7 +698,6 @@ TEST(LossyDecoderPolicy, AnMp3FrameThatDoesNotDecodePlaysToItsEnd) {
     std::filesystem::remove(out);
 }
 
-// A packet that does not decode does not end the track, nor does a container that declares it hours long make up sound.
 TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
     reference();
     auto m4a = readFile(path(kFixtures[0]));
@@ -759,7 +737,7 @@ TEST(LossyDecoderPolicy, AnUndecodableAacPacketDoesNotEndTheTrack) {
     size_t played = 0;
     try {
         played = decodeAll(*openDecoder(file)).size();
-    } catch (const Error&) { // a refusal is as good
+    } catch (const Error&) {
     }
     EXPECT_LE(played, reference().size() + 3 * kPacketSamples);
 }
@@ -811,7 +789,6 @@ TEST(LossyDecoderPolicy, AnAacFileWithoutAWholePacketAtItsStartOpensAndPlaysFrom
     }
 }
 
-// Some taggers store the iTunes genre as one byte of text; a decoder that read it as a number refused the whole file.
 TEST(LossyDecoderPolicy, AMalformedMp4TagStopsNoDecoder) {
     reference();
     const auto original = path(kFixtures[0]);

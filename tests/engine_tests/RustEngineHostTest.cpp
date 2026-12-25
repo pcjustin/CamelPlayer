@@ -71,7 +71,6 @@ CamelFlacIntegrityV1 flacIntegrity(CamelEngine* engine) {
     return integrity;
 }
 
-// The codec set plays a damaged frame as silence and goes on; a file cut short still ends in an error.
 int32_t expectedEnd(std::string_view file) {
     return file == "damaged" ? CAMEL_ENGINE_END : CAMEL_ENGINE_E_DECODE;
 }

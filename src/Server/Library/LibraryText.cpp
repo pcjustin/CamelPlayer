@@ -30,7 +30,6 @@ std::string converterConfig() {
     if (program.empty()) throw std::runtime_error("cannot locate OpenCC dictionaries");
     const auto folder = program.parent_path();
     const auto beside = folder / L"opencc" / L"t2s.json";
-    // A Mac app keeps its data apart from its program.
     return utf8Of(std::filesystem::exists(beside) ? beside : folder.parent_path() / L"Resources" / L"opencc" / L"t2s.json");
 }
 
@@ -296,8 +295,6 @@ void LibraryTextIndex::run(std::stop_token stop) {
         };
         try {
             const auto version = version_(locale);
-            // The "tags" part rebuilds the keys once when they gain a source: sort tags garbled into question marks (3),
-            // the album artists' keys (4), the file names of tracks without a title (5).
             std::string signature = locale + ":tags5:";
             constexpr char hex[] = "0123456789abcdef";
             for (auto byte : version) {

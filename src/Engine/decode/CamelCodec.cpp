@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// CamelPlayer's own decoders (rust/camel_codecs, docs/Plan.md §3.1, Rust codec set), which seek exactly, trim encoder
-// delay and give exact lengths themselves.
 #include "Engine/decode/DecoderImpl.h"
 
 #include <algorithm>
@@ -67,9 +65,6 @@ public:
         info_.totalFrames = found.total_frames == UINT64_MAX ? 0 : found.total_frames;
         info_.channelMask = found.channel_mask;
         if (found.has_md5) info_.md5 = std::to_array(found.md5);
-        // An MP3 whose length is not exact is measured as it plays: estimated until then by the length the library knows,
-        // its Xing or VBRI header, read with its start, or windows read across it. The library's own scan (`scanning`) does
-        // not take the length it knew.
         if (!info_.totalFrames && format == AudioFormat::Mp3) {
             const auto known = scanning ? std::nullopt : libraryLength(path);
             const auto xing = known ? 0 : xingFrames(path);
@@ -131,7 +126,7 @@ private:
         return got;
     }
 
-    platform::FileHandle file_; // the stream reads it until it closes
+    platform::FileHandle file_;
     std::unique_ptr<CodecStream, CloseCodec> stream_;
     SourceInfo info_;
     bool float_ = false;

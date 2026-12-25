@@ -54,7 +54,6 @@ struct MainView: View {
                 }
             }
             .onGeometryChange(for: Bool.self) { $0.size.width < 1200 } action: { narrow = $0 }
-            // The page keeps its room beside the queue.
             .onChange(of: queueOpen && narrow, initial: true) { was, compact in if was != compact || compact { model.paneOpen = !compact } }
             PlaybackBar(model: model, queueOpen: $queueOpen)
         }
@@ -73,7 +72,6 @@ struct MainView: View {
             if model.look.theme == .black {
                 Color.black
             } else {
-                // Mica keeps close to the theme's own ground, with a hint of what lies behind.
                 Backdrop().overlay(model.look.color(.solidBackgroundFillColorBase).opacity(0.8))
             }
         }
@@ -91,11 +89,9 @@ struct MainView: View {
             after?()
         } content: { GuideView(model: model).environment(\.look, model.look) }
         .pairs(model, Bindable(model).pairing)
-        // What is connected, beside the outputs remembered.
         .onChange(of: model.opening, initial: true) { if model.opening == .open { model.submit(.RefreshDevices) } }
         .sheet(item: Bindable(model).grouping) { GroupSheet(model: model, zone: $0.id).environment(\.look, model.look) }
         .sheet(item: Bindable(model).merging) { MergeSheet(model: model, merging: $0).environment(\.look, model.look) }
-        // Not an alert, which shows three buttons at most and keeps the words it came up with.
         .sheet(isPresented: .constant(failure.shown)) { stopped.environment(\.look, model.look) }
     }
 
@@ -182,14 +178,14 @@ private struct TitleBar: View {
                     button(.arrowLeft, model.words("Mac_Back")) { model.goBack() }
                 }
                 button(.textAlignJustify, model.words("Mac_Sidebar")) { model.paneOpen.toggle() }
-                if width >= 1000 { // a narrower window's search field would lie over the name
+                if width >= 1000 {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 20, height: 20)
                         .padding(.horizontal, 8).accessibilityHidden(true)
                     Text(verbatim: model.title).font(TextStyle.caption.font).lineLimit(1)
                 }
-                Spacer(minLength: (width + MainWindowSize.SearchBox.width) / 2 + 8) // clear of the search field
+                Spacer(minLength: (width + MainWindowSize.SearchBox.width) / 2 + 8)
             }
-            .padding(.leading, 80) // the window's own buttons
+            .padding(.leading, 80)
             HStack(spacing: 0) {
                 SearchField(model: model, chosen: $chosen)
                 Icon.search.text(size: 14).foregroundStyle(look.color(.textFillColorSecondary)).accessibilityHidden(true)
@@ -236,7 +232,7 @@ private struct NavigationPane: View {
                 }
                 .padding(.vertical, 4)
             }
-            .scrollIndicators(model.paneOpen ? .automatic : .never) // an always shown bar would push the icons aside
+            .scrollIndicators(model.paneOpen ? .automatic : .never)
             row(.settings, "Settings_Title.Text") { openSettings() }
                 .padding(.bottom, 4)
         }
@@ -255,7 +251,6 @@ private struct NavigationPane: View {
                      arrowEdge: .trailing) { RenameBox(model: model, playlist: id, name: name) }
     }
 
-    /// `title` is a text's key, or a playlist's own name.
     private func row(_ icon: Icon, _ title: String, selected: Bool = false, indent: CGFloat = 0, chevron: Bool = false,
                      _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -281,7 +276,6 @@ private struct NavigationPane: View {
     }
 }
 
-/// A playlist just created by one click, named after what is in it until another name is typed.
 private struct RenameBox: View {
     let model: AppModel
     let playlist: Int64
@@ -306,13 +300,10 @@ private struct RenameBox: View {
         }
         .padding(16)
         .onAppear { focused = true }
-        // The window would focus its first button, which Space then presses instead of playing.
         .onDisappear { Task { NSApp.mainWindow?.makeFirstResponder(nil) } }
     }
 }
 
-/// Frame intervals on the main thread while CAMELPLAYER_MEASURE is set, summarized every two seconds as on Windows
-/// (docs/Plan.md §12.1 album-wall scrolling).
 private struct FrameMeter: NSViewRepresentable {
     final class Meter: NSView {
         private var link: CADisplayLink?

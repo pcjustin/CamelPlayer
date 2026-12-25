@@ -749,7 +749,6 @@ TEST(PlayerFinderTest, APlayerThatDisappearsIsForgotten) {
     EXPECT_TRUE(waitFor([&] { return finder.players().empty(); }));
 }
 
-// As a computer woken from sleep, whose Wi-Fi comes back a moment later.
 TEST(PlayerFinderTest, WithoutANetworkNoPlayerIsForgottenAndItsReturnStartsASearch) {
     auto renderer = std::make_unique<FakeRenderer>(RendererKind::UpnpAv);
     std::atomic<bool> up = true;
@@ -759,7 +758,7 @@ TEST(PlayerFinderTest, WithoutANetworkNoPlayerIsForgottenAndItsReturnStartsASear
     PlayerFinder finder(options, {});
     ASSERT_TRUE(waitFor([&] { return finder.players().size() == 1; }));
     up = false;
-    std::this_thread::sleep_for(1100ms); // until it has looked
+    std::this_thread::sleep_for(1100ms);
     renderer.reset();
     std::this_thread::sleep_for(600ms);
     EXPECT_EQ(finder.players().size(), 1U);

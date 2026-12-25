@@ -894,10 +894,6 @@ TEST_F(RemoteServerTest, AnImportedPlaylistsUploadIsRemoved) {
         ADD_FAILURE() << "left in the uploads: " << left.path().filename().string();
 }
 
-// Connections that never send a request are few at a time: those past the limit close at once, rather than each
-// holding a thread for ten seconds, and paired devices still connect (CR3-R02-02).
-// The next connection does not wait for a call whose own connection is gone: waiting for it under the lock such a call
-// may need stopped the Server API for good.
 TEST_F(RemoteServerTest, ACallThatOutlivesItsConnectionHoldsUpNoOther) {
     std::promise<void> asked, go;
     ApiServer::Options options;
@@ -1006,7 +1002,6 @@ TEST_F(RemoteServerTest, APairingNoticeToAControlPointThatStoppedReadingHoldsUpN
     EXPECT_TRUE(done) << "a command waited on the notice";
 }
 
-// The same with calls it goes on sending, more than run at once: the answer that says so holds up no one either.
 TEST_F(RemoteServerTest, CallsWithoutEndFromAControlPointThatStoppedReadingHoldUpNoCommand) {
     const camel::platform::Socket stalled = connectTo(api->port(), 1024);
     remote::sendAll(stalled, "GET /api HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
@@ -1052,7 +1047,6 @@ TEST_F(RemoteServerTest, AMessageNestedWithoutEndClosesItsConnectionOnly) {
     EXPECT_NO_THROW(remote->playlists());
 }
 
-// 0.6 cannot read a Mac's snapshots, and says that it needs an update when no API version fits.
 TEST_F(RemoteServerTest, AControlPointThatDoesNotKnowCoreAudioIsToldItNeedsAnUpdate) {
     const auto hello = json::parse(rawConnection(api->port(), token)->read(1 << 26).value()).at("hello");
 #if defined(_WIN32)
@@ -1063,7 +1057,6 @@ TEST_F(RemoteServerTest, AControlPointThatDoesNotKnowCoreAudioIsToldItNeedsAnUpd
     EXPECT_EQ(remote->hello()["api"]["min"], kApiOldest);
 }
 
-// Revoked between the check of its token and its connection's start.
 TEST_F(RemoteServerTest, ADeviceRevokedWhileItConnectsIsCutOffToo) {
     for (int i = 0; i < 200; ++i) {
         const auto laptop = RemoteServer::pair("127.0.0.1", api->port(), "Laptop", api->pairingCode());
@@ -1072,12 +1065,10 @@ TEST_F(RemoteServerTest, ADeviceRevokedWhileItConnectsIsCutOffToo) {
                            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
                            "Authorization: Bearer " +
                                laptop.token + "\r\n\r\n");
-        // At another moment of the connecting each time.
         const auto then = std::chrono::steady_clock::now() + std::chrono::microseconds(i * 2);
         while (std::chrono::steady_clock::now() < then) {
         }
         EXPECT_TRUE(api->revoke(laptop.device));
-        // A client that hears nothing of it: only the Server ends the connection.
         std::string rest;
         const auto head = remote::readHead(s, rest, 16384, std::chrono::seconds(2));
         if (head && head->starts_with("HTTP/1.1 101")) {
@@ -1110,7 +1101,6 @@ TEST_F(RemoteServerTest, AnUploadThatCannotBeKeptIsRefused) {
     std::filesystem::permissions(uploads, std::filesystem::perms::owner_all);
 }
 
-// What answers at the Server's address may be another program: no try leaves its connection open.
 TEST_F(RemoteServerTest, AnAnswerThatIsNoServersLeavesNoConnectionOpen) {
     const auto listener = camel::platform::openTcp();
     ASSERT_FALSE(camel::platform::bindTo(listener, {camel::platform::kLoopbackAddress, 0}));
@@ -1125,7 +1115,6 @@ TEST_F(RemoteServerTest, AnAnswerThatIsNoServersLeavesNoConnectionOpen) {
             camel::platform::closeSocket(client);
         }
     });
-    // Sockets only: this test's own Server opens its library and the folders it watches meanwhile.
     const auto open = [] {
         int count = 0;
         struct stat info{};
@@ -1146,7 +1135,6 @@ TEST_F(RemoteServerTest, AnAnswerThatIsNoServersLeavesNoConnectionOpen) {
     stranger.join();
 }
 
-// A greeting whose parts are of another kind ended the program once the Server was looked for by its ID.
 TEST_F(RemoteServerTest, AGreetingThatCannotBeReadIsNotKept) {
     const auto port = api->port();
     const auto greeting = remote->hello();

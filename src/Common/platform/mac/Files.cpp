@@ -82,7 +82,6 @@ std::optional<SystemError> replaceFile(const std::filesystem::path& from, const 
     return std::nullopt;
 }
 
-// The rename itself reaches the disk once the folder now naming the file does.
 std::optional<SystemError> replaceFileOnDisk(const std::filesystem::path& from, const std::filesystem::path& to) {
     if (const auto error = replaceFile(from, to)) return error;
     const int folder = openFile(to.parent_path().empty() ? "." : to.parent_path(), O_RDONLY);
@@ -132,7 +131,6 @@ int64_t positionIn(std::FILE* file) {
     return ftello(file);
 }
 
-// Every piece is asked of the disk before the first is waited for, so their reads can overlap as on Windows.
 void readPiecesAtOnce(const std::filesystem::path& file, std::span<FilePiece> pieces) {
     const int opened = openFile(file, O_RDONLY);
     if (opened < 0) return;

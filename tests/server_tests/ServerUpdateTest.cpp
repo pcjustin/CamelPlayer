@@ -182,7 +182,6 @@ protected:
         return *points.back();
     }
 
-    // A release `version` on the fake GitHub, its package and sums checking out.
     void publish(const std::string& version) {
         const auto base = github.base();
         github.route("/repos/pcjustin/CamelPlayer/releases/latest",

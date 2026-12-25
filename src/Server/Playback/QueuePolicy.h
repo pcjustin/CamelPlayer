@@ -117,7 +117,6 @@ public:
         return revision_;
     }
 
-    // New entries take the place of one, in the queue's order and in the shuffled one; a current one becomes `current`.
     void expand(uint64_t entryId, const std::vector<uint64_t>& into, uint64_t current) {
         validateUnique(into);
         for (auto* list : {&entries_, &order_})

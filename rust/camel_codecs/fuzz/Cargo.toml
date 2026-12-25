@@ -2,7 +2,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Outside the workspace: libFuzzer is a test tool and stays out of the program's lock file and notices.
 [package]
 name = "camel_codecs_fuzz"
 version = "0.0.0"

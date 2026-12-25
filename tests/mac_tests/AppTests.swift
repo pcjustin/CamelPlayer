@@ -212,7 +212,6 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(rows[0]?.favorite, false)
     }
 
-    /// A list ordered by plays changes its order without the library's revision, and a scan changes both.
     func testAnActionIsForTheRowsShownWhenItWasOffered() async throws {
         actor Library {
             var revision: UInt64 = 1, first: Int64 = 0

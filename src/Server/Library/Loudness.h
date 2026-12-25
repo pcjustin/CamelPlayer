@@ -46,9 +46,6 @@ class AlbumMeasure {
 public:
     explicit AlbumMeasure(std::vector<std::filesystem::path> files, bool waveforms = false);
 
-    // Decodes the files not yet done on up to `threads` threads; `cancelled` stops
-    // the reading between chunks. `measured(i, loudness)` is called for each file as it finishes, one at a time, with no
-    // value when it could not be read. Returns whether every file is done.
     bool run(unsigned threads, const std::function<bool()>& cancelled = {},
              const std::function<void(size_t, const std::optional<Loudness>&)>& measured = {});
 

@@ -38,10 +38,6 @@ public:
         uint32_t modulation = 0; // 5 or 7: every source modulated to the DSD stream by that order
     };
 
-    // Loads `path` for output `format`, positioned at `startFrame`. `dsd` makes the stream native DSD or
-    // DoP. The Engine predecodes up to `predecodeSeconds` (within its memory limit). `gainDb` is the track's ReplayGain.
-    // `opened`, a decoder opened on `path` and not read, is used rather than opening the file again.
-    // Throws Error on failure.
     RustSession(const std::filesystem::path& path, const DeviceFormat& format, uint64_t startFrame, Conversion conversion,
                 DsdPath dsd = DsdPath::None, uint32_t predecodeSeconds = 10, double gainDb = 0.0,
                 std::unique_ptr<IDecoder> opened = nullptr);
@@ -104,7 +100,6 @@ public:
 
     // For the audible track, even while the decoder already reads the queued one.
     Md5State md5State() const noexcept;
-    // Where the audible track gave silence for damage: the first source frame of each stretch.
     std::vector<uint64_t> damage() const;
     // The audible track's length in source frames, 0 while unknown; a decoder may learn it while the track plays.
     uint64_t totalFrames() const noexcept;

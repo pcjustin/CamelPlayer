@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// bench-decoders / bench-one: measurements for docs/Decoder-comparison.md (docs/Plan.md §16.5).
-// Every file runs in its own child process so peak memory is not shared.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -55,8 +53,6 @@ bool recognized(const std::filesystem::path& path) {
 
 } // namespace
 
-// How long a file outside the file cache, as one on a NAS, takes to give its first quarter second, and then the one at its
-// middle.
 json coldTimes(const std::filesystem::path& file) {
     json r{{"file", utf8Of(file.filename())}, {"format", formatName(probeFormat(file))}};
     platform::dropFromCache(file);
@@ -82,7 +78,6 @@ json coldTimes(const std::filesystem::path& file) {
     return r;
 }
 
-// bench-one <file> [--cold]: prints one JSON object.
 int cmdBenchOne(const Args& args) {
     auto pos = positional(args);
     if (pos.empty()) return 2;
@@ -115,7 +110,7 @@ int cmdBenchOne(const Args& args) {
     const AudioFormat format = probeFormat(file);
     std::vector<int32_t> buf(4096 * size_t(in.channels));
     uint64_t frames = 0;
-    std::vector<double> readMs; // each read's CPU time, for how even the load is
+    std::vector<double> readMs;
     double c0 = platform::threadCpuMilliseconds();
     t0 = nowMs();
     try {
@@ -229,7 +224,6 @@ int cmdBenchOne(const Args& args) {
     return 0;
 }
 
-// bench-decoders <dir|files...> [--runs N] [--out results.json] [--cold]
 int cmdBenchDecoders(const Args& args) {
     std::vector<std::filesystem::path> files;
     for (const auto& name : positional(args)) {
@@ -269,8 +263,6 @@ int cmdBenchDecoders(const Args& args) {
             }
             results.push_back(j);
         }
-        // Keep the run with the median decode or start time, or the first crash: a crash sorts first, with no decode time,
-        // and the median would hide it.
         const auto crashes = std::ranges::count_if(results, [](const json& j) { return j.contains("crash"); });
         std::sort(results.begin(), results.end(),
                   [&](const json& a, const json& b) { return a.value(measure, 0.0) < b.value(measure, 0.0); });

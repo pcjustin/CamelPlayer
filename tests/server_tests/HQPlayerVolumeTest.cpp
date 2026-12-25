@@ -53,7 +53,6 @@ void enable(testutil::FakeHQPlayer& fake, double volume = -30.0) {
     });
 }
 
-// A Server that plays to `fake`, muted with its own volume.
 std::unique_ptr<LocalServer> mutedServer(testutil::FakeHQPlayer& fake) {
     Settings settings;
     settings.autoplay = false;
@@ -61,7 +60,7 @@ std::unique_ptr<LocalServer> mutedServer(testutil::FakeHQPlayer& fake) {
     settings.hqplayer.address = fake.address();
     settings.volume.mode = VolumeMode::Player;
     auto server = std::make_unique<LocalServer>(fromJson(toJson(settings)));
-    hqplayer::FinderOptions none; // the network's HQPlayers stay out of it
+    hqplayer::FinderOptions none;
     none.group = "127.0.0.1";
     none.port = 9;
     none.localPort = 0;
@@ -79,7 +78,6 @@ std::unique_ptr<LocalServer> mutedServer(testutil::FakeHQPlayer& fake) {
     return server;
 }
 
-// Whether HQPlayer played when the level it was muted at came back.
 std::shared_ptr<std::atomic<bool>> heardWhenGivenBack(testutil::FakeHQPlayer& fake) {
     auto heard = std::make_shared<std::atomic<bool>>(false);
     fake.onCommand([heard](const std::string& name, const upnp::XmlNode& element, testutil::FakeHQPlayer::State& s) {
@@ -126,7 +124,6 @@ TEST(HQPlayerVolumeTest, ALevelSetIsSentInDecibels) {
     EXPECT_EQ(volume.current()->level, 25U);
 }
 
-// As a sleep timer's fade gives the user's level back when CamelPlayer quits in it.
 TEST(HQPlayerVolumeTest, ALevelSetJustBeforeTheEndIsStillSent) {
     testutil::FakeHQPlayer fake;
     enable(fake);

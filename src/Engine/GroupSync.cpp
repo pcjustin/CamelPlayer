@@ -25,8 +25,8 @@ constexpr double kIntegralGain = 0.01;
 constexpr double kMaxCorrection = 1e-3; // the ratio stays within 1000 ppm of 1
 constexpr double kIgnoreBeyond = 5.0;   // seconds apart: not the same moment of the track, as a repeat starting
 constexpr int64_t kStaleClockNs = 500'000'000;
-constexpr size_t kChunk = 512;        // input frames pulled from the follower's Engine at a time
-constexpr size_t kOutFrames = 32768;  // resampled frames held, which a larger request is served from in pieces
+constexpr size_t kChunk = 512; // input frames pulled from the follower's Engine at a time
+constexpr size_t kOutFrames = 32768;
 constexpr size_t kMostSkipped = 8192; // frames of a jump ahead dropped in one render, so a jump spans several
 
 int64_t steadyNow() {

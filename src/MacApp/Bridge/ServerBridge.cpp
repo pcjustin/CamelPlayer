@@ -64,7 +64,7 @@ Fault faultOf(const server::CancellationToken& token) {
     } catch (const server::VersionMismatch& e) {
         return fault(e.serverOlder ? FaultKind::ServerTooOld : FaultKind::ThisTooOld, e.serverVersion.c_str());
     } catch (const ReasonedError& e) {
-        if (!token.cancelled() && e.reason != "lost") log::warn("the Server failed: %s", e.what()); // lost: told by its link
+        if (!token.cancelled() && e.reason != "lost") log::warn("the Server failed: %s", e.what());
         auto failed = fault(FaultKind::Other, e.what());
         failed.why = failureKey(e.reason);
         return failed;
@@ -94,7 +94,6 @@ template <class Call> DoneOutcome done(const Call& call) noexcept {
 
 } // namespace
 
-// The Server may still be telling a listener it was asked to drop, so the mutex is what makes listen() wait for it.
 struct ServerBridge::Listener {
     std::mutex mutex;
     void* context = nullptr;
@@ -462,7 +461,6 @@ DoneOutcome ServerBridge::writeDiagnostics(const std::string& file, bool include
         const auto zip = pathFromUtf8(file);
         server_->writeDiagnosticBundle(zip, includePaths, version);
         if (filesHere()) return;
-        // That was the Server's; this Mac's own logs and settings go beside it.
         server::DiagnosticInput input;
         input.dataDirectory = dataDirectory();
         input.programDirectory = server::update::programDirectory();
@@ -596,7 +594,6 @@ server::RemoteServer::Options optionsFor(const ControlledServer& target) {
     return options;
 }
 
-// Looked for by its ID when it no longer answers at its address.
 std::shared_ptr<server::IServer> reachControlled(Settings& own) {
     auto options = optionsFor(own.controlled);
     options.token = server::ServerTokens(tokensPath()).token(own.controlled.id).value_or("");
@@ -632,7 +629,6 @@ std::shared_ptr<server::IServer> reachControlled(Settings& own) {
 
 BridgeOutcome openServer() noexcept {
     return guarded({}, [] {
-        // A Control point runs no library, output or background work of its own.
         if (auto own = readSettingsForTool(settingsPath()); own.role == Role::Control && !own.controlled.id.empty())
             return ServerBridge(reachControlled(own));
         auto server = server::createLocalServer();
@@ -869,7 +865,7 @@ void startLogs() noexcept {
         installCrashDumps(dataDirectory() / "crashdumps");
         log::init(dataDirectory() / "logs", "CamelPlayer");
         log::info("CamelPlayer starting");
-    } catch (...) { // it plays without them
+    } catch (...) {
     }
 }
 

@@ -14,9 +14,6 @@
 
 namespace camel::audio {
 
-// A decoder already open on `path`, which the host's first open of `path` takes rather than opening the file again; and
-// the track the host opened last and has not closed, which a track opened after it plays on from without a gap, unless a
-// crossfade opens it.
 struct OpenedDecoder {
     std::unique_ptr<IDecoder> decoder;
     std::filesystem::path path;

@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// WASAPI, ASIO and Kernel Streaming are Windows'; the Mac plays through CoreAudio (CoreAudioOutput.cpp).
-
 #include "OutputBridge/AsioOutput.h"
 #include "OutputBridge/IOutput.h"
 #include "OutputBridge/KsOutput.h"

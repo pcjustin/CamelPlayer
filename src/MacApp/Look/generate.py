@@ -2,13 +2,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Turns the Windows app's look into the Mac's: python3 generate.py <repository> <output folder>
-
-Tokens.swift: WinUI's brushes and type ramp (third_party/winui), the window's own brushes, the sizes of its styles and
-named elements (src/ControlPoint/*.xaml), and the icons (icons.txt). <language>.lproj: the texts of the .resw files, with
-the Mac's own words (<language>.strings) in place of those that speak of Windows.
-"""
-
 import pathlib
 import re
 import sys
@@ -45,7 +38,6 @@ def number(value):
     return f"{float(value):g}"
 
 
-# Brushes: theme dictionary -> brush -> Swift expression of its paint
 def brushes(path):
     found = {}
     for theme in ET.parse(path).iter():
@@ -98,7 +90,6 @@ def paints():
     return lines
 
 
-# Styles and named elements
 SIZES = ("Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", "Spacing", "RowSpacing", "ColumnSpacing",
          "FontSize", "Opacity", "OpenPaneLength")
 INSETS = ("Padding", "Margin", "BorderThickness")
@@ -174,13 +165,13 @@ def icons():
         missing |= {a or b for a, b in names} - symbols
         assert not missing, f"{path.name} uses icons that icons.txt does not list: {', '.join(sorted(missing))}"
     lines = {}
-    for segoe, name, font, code, _ in table:
+    for _, name, font, code, _ in table:
         swift = re.sub(r"_(\w)", lambda m: m[1].upper(), name) + ("Filled" if font == "Filled" else "")
-        lines.setdefault(swift, [font, name, code, []])[3].append(segoe)
+        lines.setdefault(swift, (font, name, code))
     every = ", ".join(swift_name(swift) for swift in lines)
-    return [f"    static let all = [{every}]"] + [f'    /// Segoe {", ".join(segoe)}\n    static let {swift_name(swift)} = '
+    return [f"    static let all = [{every}]"] + [f'    static let {swift_name(swift)} = '
             f'Icon(character: "\\u{{{code}}}", font: .{font.lower()}, name: "{name}")'
-            for swift, (font, name, code, segoe) in lines.items()]
+            for swift, (font, name, code) in lines.items()]
 
 
 def corners():
@@ -205,7 +196,7 @@ def texts(language, folder):
 out.mkdir(parents=True, exist_ok=True)
 texts("en-US", "en.lproj")
 texts("zh-TW", "zh-Hant.lproj")
-swift = ["// Generated from the Windows app by src/MacApp/Look/generate.py.", "", "import SwiftUI", "", "extension Paint {", *paints(), "}", "",
+swift = ["import SwiftUI", "", "extension Paint {", *paints(), "}", "",
          "extension TextStyle {", *type_ramp(), "}", "",
          "enum Corner {", *corners(), "}", "",
          "extension Icon {", *icons(), "}", "", *metrics()]

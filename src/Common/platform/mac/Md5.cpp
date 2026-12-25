@@ -15,7 +15,6 @@ namespace camel::platform {
 
 namespace {
 
-// A finished hash has no context left, and refuses more, as BCrypt does.
 CC_MD5_CTX& contextOf(void* hash) {
     if (!hash) throw std::runtime_error("MD5 already finished");
     return *static_cast<CC_MD5_CTX*>(hash);

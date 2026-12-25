@@ -236,7 +236,6 @@ public:
         pin_ = std::move(pin);
         demandPairing_ = true;
     }
-    // As demandPairing, but answers OPTIONS unpaired, as the KECES does (2026-12-24).
     void demandPairingForASession(std::string pin = "3939") {
         demandPairing(std::move(pin));
         answersOptions_ = true;
@@ -643,8 +642,6 @@ public:
         port_ = camel::platform::boundTo(udp_).value_or(camel::platform::Endpoint{}).port;
         thread_ = std::thread([this] { serve(); });
     }
-    // A responder in `group` on `port` over the interface `local`, as the Chord Poly: it answers only a query from the
-    // group's port, and only to the group.
     FakeMdns(const std::string& group, uint16_t port, camel::platform::Ipv4 local = camel::platform::kLoopbackAddress)
         : group_(group), port_(port) {
         udp_ = camel::platform::openUdp();

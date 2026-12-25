@@ -6,7 +6,6 @@ import AppKit
 import CamelServer
 import UniformTypeIdentifiers
 
-/// A line over the page about what was just done, which closes by itself.
 struct Notice {
     enum Kind { case done, warning, failed }
 
@@ -19,13 +18,11 @@ struct Notice {
     let id = UUID()
 }
 
-/// An album and the question which others are the same one.
 struct Merging: Identifiable {
     let id: Int64
     let title: String
 }
 
-/// Rows of a listing an action is for: those shown as it was offered, whatever the list shows once it runs.
 @MainActor
 struct Selection {
     let store: RowStore
@@ -37,12 +34,10 @@ struct Selection {
         (self.store, self.indexes, revision, held) = (store, indexes, store.revision, store.held(indexes))
     }
 
-    /// The whole list as the Server has it now.
     init(all store: RowStore) {
         (self.store, indexes, revision, held) = (store, IndexSet(0..<store.total), store.revision, nil)
     }
 
-    /// Those not all here are read, which a library changed since refuses.
     func rows() async throws -> [Row] {
         if let held { return held }
         return try await store.rows(at: indexes, revision)
@@ -56,7 +51,6 @@ extension Server.PlaylistSource {
     }
 }
 
-// What the pages' lists and menus do.
 extension AppModel {
     var columns: Columns {
         dragged ?? Columns(title: settings.trackColumns.title, artist: settings.trackColumns.artist, album: settings.trackColumns.album)
@@ -67,8 +61,6 @@ extension AppModel {
         dragged = nil
     }
 
-    // MARK: The queue
-
     func queue(_ kind: Server.CommandKind, _ paths: [String], from index: Int = 0) {
         guard !paths.isEmpty else { return }
         var command = Server.Command()
@@ -78,14 +70,12 @@ extension AppModel {
         submit(command)
     }
 
-    /// What the rows hold, once read.
     func with(_ selection: Selection, _ act: ([Row]) async -> Void) async {
         do { await act(try await selection.rows()) } catch ServerFault.changed {
             show(Notice(kind: .warning, title: words("Library_SelectionChangedTitle"), message: words("Library_SelectionChangedText")))
         } catch { NSLog("CamelPlayer: the selection was not read: \(error)") }
     }
 
-    /// The tracks of the rows; a folder stands for those in it and below it.
     func queue(_ kind: Server.CommandKind, _ selection: Selection) {
         Task {
             await with(selection) { rows in
@@ -95,8 +85,6 @@ extension AppModel {
             }
         }
     }
-
-    // MARK: Favorites and statistics
 
     func setFavorite(_ favorite: Bool, files: [Int64], refused: @escaping @MainActor () -> Void = {}) {
         guard !files.isEmpty else { return }
@@ -142,8 +130,6 @@ extension AppModel {
         submit(command)
     }
 
-    // MARK: Context menus
-
     func queueEntries(_ selection: Selection) -> [MenuEntry] {
         [MenuEntry(title: words("Library_MenuPlayNext"), icon: .next) { self.queue(.QueuePlayNext, selection) },
          MenuEntry(title: words("Library_MenuAddQueue"), icon: .add) { self.queue(.QueueAdd, selection) }]
@@ -167,7 +153,6 @@ extension AppModel {
         }
     }
 
-    /// A list's tracks, opened on `row`.
     func trackMenu(_ row: Row, _ selection: Selection, resets: Bool = true) -> [MenuEntry] {
         queueEntries(selection) + [.separator] + playlistEntries(selection, \.trackSource) + [.separator] + trackMarks(selection)
             + (resets ? [MenuEntry(title: words("Library_MenuResetStatistics"), icon: .arrowClockwise) { [self] in
@@ -175,7 +160,6 @@ extension AppModel {
             }] : []) + detailsEntries(row)
     }
 
-    /// An album page's tracks, which may also go to another album or disc.
     func albumTrackMenu(_ row: Row, _ selection: Selection, title: String) -> [MenuEntry] {
         trackMenu(row, selection) + [
             .separator,
@@ -196,7 +180,6 @@ extension AppModel {
             } + [.separator] + albumEntries(row.id, row.title)
     }
 
-    /// What is put right by hand about an album.
     func albumEntries(_ album: Int64, _ title: String) -> [MenuEntry] {
         let fixes = Task { try? await link?.read { bridge, _ in bridge.albumFixes(album) } }
         return [
@@ -222,14 +205,10 @@ extension AppModel {
             }
     }
 
-    /// A genre or a year.
     func groupMenu(_ store: RowStore, _ indexes: IndexSet, years: Bool) -> [MenuEntry] {
         playlistEntries(Selection(store: store, indexes: indexes), years ? \.yearSource : \.genreSource)
     }
 
-    // MARK: Smart lists
-
-    /// Replaces the queue with the whole list: its tracks, or those of its albums in album order.
     func play(all rows: RowStore, albums: Bool, shuffled: Bool) {
         Task {
             await with(Selection(all: rows)) { rows in
@@ -244,7 +223,6 @@ extension AppModel {
         }
     }
 
-    /// A playlist named after the list, holding what it lists now.
     func save(all rows: RowStore, albums: Bool, named name: String) {
         Task {
             await with(Selection(all: rows)) {
@@ -253,9 +231,6 @@ extension AppModel {
         }
     }
 
-    // MARK: Albums put right by hand
-
-    /// Runs a change of the library's albums and has the page read itself again.
     func fix(_ done: String, _ change: @escaping @Sendable (Bridge.ServerBridge) -> Bridge.DoneOutcome, _ name: String = "") async {
         do {
             _ = try await link?.read { bridge, _ in change(bridge) }
@@ -268,7 +243,6 @@ extension AppModel {
     }
 
     private func split(_ selection: Selection, from title: String) async {
-        // The album's own title would join the tracks to it again.
         let name = await Dialog.text(
             words("Library_SplitTitle"), words("Library_SplitNote"), label: words("Library_SplitName"), value: title,
             primary: words("Library_SplitPrimary"), cancel: words("Reset_Cancel")
@@ -295,8 +269,6 @@ extension AppModel {
         }
     }
 
-    // MARK: Playlists
-
     func show(_ notice: Notice) {
         self.notice = notice
         Task {
@@ -305,7 +277,6 @@ extension AppModel {
         }
     }
 
-    /// Entries that make a playlist of the rows or add them to one. `source` says which kind of thing a row is.
     func playlistEntries(_ selection: Selection, _ source: @escaping (Row) -> Server.PlaylistSource?) -> [MenuEntry] {
         func save(to playlist: Int64?, named name: String = "") async {
             await with(selection) { rows in
@@ -405,7 +376,6 @@ extension AppModel {
     func exportPlaylist(_ playlist: Int64, named name: String) async {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "m3u8")].compactMap(\.self)
-        // M3U and M3U8 are one type, whose own extension is m3u.
         panel.nameFieldStringValue = name.replacing("/", with: "-") + ".m3u8"
         panel.isExtensionHidden = false
         guard panel.runModal() == .OK, let file = panel.url?.path(percentEncoded: false), let link else { return }
@@ -415,9 +385,6 @@ extension AppModel {
         } catch { show(Notice(kind: .failed, title: words("Playlist_ExportFailed"), message: file)) }
     }
 
-    // MARK: Go to playing
-
-    /// The playing track where a list shows it, otherwise on its album's page.
     func goToPlaying() {
         guard let link, playing.file != 0 else { return }
         let playing = playing, order = settings.libraryOrder, page = trail.page
@@ -473,7 +440,6 @@ extension Person {
 }
 
 extension Page {
-    /// What the whole list behind a View all is of.
     var filter: Handed<Bridge.GroupFilter> {
         switch self {
         case .tracks(let person): Handed(value: .init(person.filter))

@@ -131,7 +131,6 @@ struct Analysis {
     }
 };
 
-// A decoder whose file cannot be read on after its first frames, as when its share is lost.
 class LostDecoder final : public camel::audio::IDecoder {
 public:
     explicit LostDecoder(std::unique_ptr<IDecoder> inner) : inner_(std::move(inner)) {}

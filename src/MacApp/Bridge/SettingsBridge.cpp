@@ -112,14 +112,13 @@ bool dspOrderIsDefault(const server::SettingsDto& settings) {
 
 DspSummary dspSummary(const server::SettingsDto& settings, uint32_t rate) {
     const bool convolves = settings.convolution.enabled && !settings.convolution.file.empty();
-    // The software volume and ReplayGain change the level whatever the chain does.
     const bool levelled = volumeDb(settings.volume) != 0.0 || settings.replayGain.mode != ReplayGainMode::Off;
     if (!settings.eq.enabled && !settings.crossfeed.enabled && !settings.mono && !convolves)
         return {levelled ? "Dsp_OffLevelled" : "Dsp_Off"};
     audio::Impulse impulse;
     if (convolves) try {
             impulse = audio::loadImpulse(pathFromUtf8(settings.convolution.file), rate).impulse;
-        } catch (const std::exception&) { // the chain goes without it, as the Engine's does
+        } catch (const std::exception&) {
         }
     auto chain = audio::dspChain(settings.eq, settings.crossfeed, settings.convolution, settings.dspOrder, impulse);
     chain.mono = settings.mono;
@@ -215,7 +214,7 @@ std::string moveLeft(const std::string& data) {
 MoveDone moveData(const std::string& data, const std::string& to) {
     const auto from = pathFromUtf8(data), folder = pathFromUtf8(to);
     std::error_code error;
-    std::filesystem::remove(from / kMovePending, error); // tried once: a move ended by a power cut leaves the data where it was
+    std::filesystem::remove(from / kMovePending, error);
     constexpr char kNotKept[] = "the choice cannot be written to the preferences";
     if (camel::holdsData(folder)) {
         if (chooseDataFolder(folder)) return {{}, "data folder: using the data in " + to + ", " + data + " left as it was"};

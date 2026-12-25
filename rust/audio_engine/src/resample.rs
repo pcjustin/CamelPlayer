@@ -10,8 +10,6 @@ use std::sync::{PoisonError, RwLock};
 
 use crate::{ENGINE_E_INVALID_ARGUMENT, ENGINE_E_PANIC, ENGINE_E_UNSUPPORTED_FORMAT, ENGINE_OK};
 
-// soxr's resamplers share one table for their transforms, which making a resampler may move to a longer one; soxr
-// guards it only when built with OpenMP. Making one excludes the others, and running them does not.
 static TRANSFORM_TABLE: RwLock<()> = RwLock::new(());
 
 #[repr(C)]
@@ -217,11 +215,6 @@ impl Drop for Resampler {
     }
 }
 
-/// Resamples a whole signal of `frames` interleaved frames at the very high quality into `output`, which holds
-/// `capacity` frames; what does not fit is left out. `produced` receives the frames written.
-///
-/// # Safety
-/// `input` holds `frames` and `output` `capacity` frames of `channels` values.
 #[no_mangle]
 pub unsafe extern "C" fn camel_resample_v1(
     input: *const f64,
@@ -358,7 +351,6 @@ mod tests {
         assert!(worst < 1e-12, "differs by {worst}");
     }
 
-    // soxr keeps one table for the transforms of every resampler, and a longer transform moves it.
     #[test]
     fn resamplers_are_made_while_others_run() {
         let input: Vec<f64> = (0..20_000).map(|i| (f64::from(i) * 0.05).sin()).collect();

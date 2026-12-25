@@ -197,7 +197,6 @@ TEST(LyricsTest, ALrcInUtf16IsReadInEitherByteOrder) {
     }
 }
 
-// Read alike on every platform, whatever its language.
 TEST(LyricsTest, ALegacyLrcIsReadInTheEncodingItLooksLike) {
     const auto dir = freshDir("legacy");
     const auto file = flacIn(dir);

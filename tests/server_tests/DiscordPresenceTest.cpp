@@ -637,7 +637,6 @@ TEST(CoverTunnel, CloudflaredHoldsNoneOfTheProgramsSockets) {
 #endif
 
 #if !defined(_WIN32)
-// An address asked for before Cloudflare's DNS has it is "not found" for a minute, for Discord too.
 TEST(CoverTunnel, TheAddressIsGivenOutOnceItHasSettled) {
     CoverTunnel::Options options;
     options.executable = "/bin/sh";
@@ -656,7 +655,6 @@ TEST(CoverTunnel, TheAddressIsGivenOutOnceItHasSettled) {
     EXPECT_EQ(tunnel.status().state, CoverTunnel::State::Ready);
 }
 
-// Discord keeps a failed fetch of a new tunnel's address for about half a minute, so the cover gets another address once.
 TEST(CoverTunnel, ACoverNobodyFetchedIsOfferedAgainOnce) {
     for (const bool fetched : {false, true}) {
         std::atomic<uint16_t> port{0};
@@ -687,7 +685,6 @@ TEST(CoverTunnel, ACoverNobodyFetchedIsOfferedAgainOnce) {
     }
 }
 
-// Cloudflare named a tunnel its DNS never had, while cloudflared stayed connected and Discord got 502 for every cover.
 TEST(CoverTunnel, OneWhoseAddressNeverAnswersIsReplaced) {
     std::atomic<int> starts{0};
     CoverTunnel::Options options;
@@ -712,7 +709,6 @@ TEST(CoverTunnel, OneWhoseAddressNeverAnswersIsReplaced) {
     EXPECT_EQ(starts, 2);
 }
 
-// As when Cloudflare refuses another tunnel for now, which asking again every few seconds would only prolong.
 TEST(CoverTunnel, OneThatEndsWithoutAnAddressIsNotStartedAgainAtOnce) {
     std::atomic<int> starts{0};
     CoverTunnel::Options options;
@@ -731,9 +727,8 @@ TEST(CoverTunnel, OneThatEndsWithoutAnAddressIsNotStartedAgainAtOnce) {
     EXPECT_EQ(starts, 1);
 }
 
-// cloudflared for the Mac comes in a .tgz: checked before it is unpacked, and again as the program that runs.
 TEST(CoverTunnel, TheMacsArchiveIsCheckedUnpackedAndRun) {
-    const auto folder = testutil::tempDir() / "cover tunnel archive"; // a space, as in Application Support
+    const auto folder = testutil::tempDir() / "cover tunnel archive";
     std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
     const auto program = folder / "cloudflared", archive = folder / "cloudflared.tgz";
@@ -767,7 +762,6 @@ TEST(CoverTunnel, TheMacsArchiveIsCheckedUnpackedAndRun) {
     EXPECT_EQ(stateWith(wrong, update::sha256File(program)), CoverTunnel::State::Failed);
     EXPECT_FALSE(std::filesystem::exists(cloudflaredIn(folder / "data")));
     EXPECT_EQ(stateWith(update::sha256File(archive), wrong), CoverTunnel::State::Failed);
-    // The one unpacked is kept, not downloaded again.
     EXPECT_EQ(stateWith(wrong, update::sha256File(program)), CoverTunnel::State::Ready);
     EXPECT_EQ(web.requests().size(), 2U);
 }

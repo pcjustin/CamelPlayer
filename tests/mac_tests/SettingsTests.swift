@@ -34,7 +34,7 @@ final class SettingsTests: XCTestCase {
         }
         var changes = Changes(), told = Server.Snapshot()
         (told.selectedZone, told.zones) = ("a", .init([zone("a", 3, "paused", by: "study"), zone("b", 0, "", by: "")]))
-        XCTAssertNil(changes.take(told, own: "me")) // before the window opened
+        XCTAssertNil(changes.take(told, own: "me"))
         told.zones = .init([zone("a", 4, "stopped", by: "study"), zone("b", 0, "", by: "")])
         XCTAssertEqual(changes.take(told, own: "me")?.key, "Change_stopped")
         XCTAssertNil(changes.take(told, own: "me"))

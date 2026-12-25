@@ -129,7 +129,6 @@ TEST(PlatformChildProcess, EndingAHelperEndsItsChildrenAndItsOutput) {
 }
 
 #if !defined(_WIN32)
-// As Windows' job object ends it: a cloudflared left behind would keep its tunnel open.
 TEST(PlatformChildProcess, AHelperEndsWithAProgramThatIsKilled) {
     int ends[2];
     ASSERT_EQ(pipe(ends), 0);

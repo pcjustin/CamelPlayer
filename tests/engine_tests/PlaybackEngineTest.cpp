@@ -848,7 +848,7 @@ TEST_F(EngineStateTest, UnsupportedFormatFailsWithoutSubstitutingADecoder) {
     engine->waitIdle();
     const auto snapshot = engine->snapshot();
     EXPECT_EQ(snapshot.state, PlayState::Stopped);
-    EXPECT_EQ(snapshot.error, ErrorCode::DecodeFailed); // the header is cut short
+    EXPECT_EQ(snapshot.error, ErrorCode::DecodeFailed);
     EXPECT_EQ(snapshot.format, AudioFormat::Wav);
     EXPECT_FALSE(snapshot.source);
     EXPECT_FALSE(snapshot.output);
@@ -1074,7 +1074,6 @@ TEST_F(EngineStateTest, LostSourcePausesWithoutEndingTheTrackAndRetriesAtTheSave
     engine->waitIdle();
 }
 
-// Silence for `frames` frames, then a read error, wherever `failing` is opened.
 ScopeExit<std::function<void()>> failsAfter(const std::filesystem::path& failing, uint64_t frames) {
     const auto original = decoderOpener();
     class Source final : public IDecoder {
@@ -1169,7 +1168,6 @@ TEST_F(EngineStateTest, AFileAlreadyDecodingIsNotWithdrawnFromTheQueue) {
     EXPECT_FALSE(engine->clearNext());
 }
 
-// A manual crossfade while a queued track is on its way to the device, and the next one queued at once.
 TEST_F(EngineStateTest, WhatIsQueuedBehindAManualCrossfadeKeepsItsPlaceAndItsKey) {
     settings.crossfade = {true, 0.2};
     engine->applySettings(settings);

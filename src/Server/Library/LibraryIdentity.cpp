@@ -32,7 +32,6 @@ bool sourceGone(const std::string& source, const std::string& destination, const
     const auto resolved = rootFolder.finalPath();
     if (!resolved || !sameIgnoringAsciiCase(rootPath, *resolved) || !platform::isFolderItself(rootFolder)) return false;
     if (source == destination) return true;
-    // Renamed only in case or composition: the old spelling still opens the file, but the scan listed the new one alone.
     if (!listed && foldedFileName(source) == foldedFileName(destination)) return true;
     const auto sourcePath = pathFromUtf8(source);
     const platform::FileHandle sourceFile(sourcePath, platform::OpenFor::Attributes, platform::Links::OpenedThemselves);

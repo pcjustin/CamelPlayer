@@ -120,9 +120,6 @@ void writeCache(const std::filesystem::path& file, const Wav& wav, uint32_t sour
     std::filesystem::rename(temporary, file, error);
 }
 
-// `wav` at `rate` through libsoxr. Silence around the response gives the resampler's ringing room before the first tap
-// and after the last, and is trimmed back to where the result reaches -140 dB of its peak, so a response that starts
-// at once keeps its level. An impulse response keeps its gain, so its taps scale with the rate change.
 Wav resample(const Wav& wav, uint32_t rate) {
     constexpr size_t kPad = 4096;
     const double ratio = double(rate) / wav.rate;

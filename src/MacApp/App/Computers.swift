@@ -7,20 +7,17 @@ import CamelServer
 import ServiceManagement
 import SwiftUI
 
-/// What another device did to the music the window follows, or to all of it; what was done before is passed over.
 struct Changes {
     private var known = false
     private var zone = std.string()
     private var change: UInt64 = 0, transfer: UInt64 = 0, notice: UInt64 = 0
 
-    /// The key of what to say, the change, and the zone or output it names.
     mutating func take(_ told: Server.Snapshot, own: String) -> (key: String, change: Server.ZoneChange, name: String)? {
         func find(_ id: std.string) -> Server.ZoneSnapshot? { told.zones.first { $0.id == id } }
         let followed = find(told.selectedZone), latest = followed?.change.serial ?? 0, own = std.string(own)
         var said: (key: String, change: Server.ZoneChange, name: String)?
         if known {
             if told.selectedZone != zone {
-                // The queue followed went to another zone, and the window with it.
                 if told.transfer.serial != transfer, told.transfer.from == zone, told.transfer.to == told.selectedZone,
                    let from = find(zone), from.change.device != own {
                     said = ("Change_moved", from.change, followed.map { String($0.name) } ?? "")
@@ -37,14 +34,12 @@ struct Changes {
     }
 }
 
-/// The other CamelPlayers on the network, and the one this Mac controls (docs/Plan.md §17.8).
 @MainActor
 @Observable
 final class Computers {
     private(set) var link = Bridge.LinkState.Connected
     var said: String?
     private(set) var others: [Server.FoundServer] = []
-    /// The CamelPlayer a start did not reach.
     var sought = ""
 
     @ObservationIgnored private unowned let model: AppModel
@@ -69,7 +64,6 @@ final class Computers {
         guard link == .Connected else { return }
         let name = now.serverName
         if !name.isEmpty, name != String(model.settings.controlled.name) { model.change { $0.controlled.name = std.string(name) } }
-        // A Control point older than its Server offers to update itself.
         if !offered, now.serverVersion.compare(appVersion, options: .numeric) == .orderedDescending {
             offered = true
             Task { await model.updates.check(asked: true) }
@@ -104,7 +98,6 @@ extension Server.FoundServer {
     }
 }
 
-/// "host" or "host:port", as typed.
 func typedAddress(_ text: String) -> camel.ControlledServer? {
     var target = camel.ControlledServer()
     var host = text.trimmed
@@ -117,7 +110,6 @@ func typedAddress(_ text: String) -> camel.ControlledServer? {
     return host.isEmpty ? nil : target
 }
 
-/// One level up, of a Windows computer's path or a Mac's: a drive goes to the drives, a share to its computer's shares.
 func folderAbove(_ path: String) -> String {
     var path = path
     while path.count > 3, path.hasSuffix("\\") || path.hasSuffix("/") { path.removeLast() }
@@ -127,22 +119,18 @@ func folderAbove(_ path: String) -> String {
     return above.count == 2 && above.hasSuffix(":") ? above + "\\" : above
 }
 
-/// A CamelPlayer to control being chosen, `preferred` already.
 struct PairAsk: Identifiable {
     var preferred = ""
     let id = UUID()
 }
 
 extension AppModel {
-    /// Another computer's CamelPlayer is controlled: its music, library and outputs are there.
     var elsewhere: Bool { opening == .open && link?.filesHere == false }
     var answers: Bool { computers.link == .Connected }
     var title: String { elsewhere ? words("Title_On", String(settings.controlled.name)) : "CamelPlayer" }
 
-    /// Whether the Server does what a later version of it added.
     func serves(_ feature: String) -> Bool { link?.serves(feature) ?? true }
 
-    /// What stops as CamelPlayer quits: nothing of the Server it controls.
     var zonesStopping: [String] { elsewhere ? [] : zonesPlaying }
 
     private func control(_ role: camel.Role, _ target: camel.ControlledServer) async {
@@ -151,9 +139,7 @@ extension AppModel {
         restart()
     }
 
-    /// CamelPlayer starts again as a Control point, its own queues kept.
     func control(_ target: camel.ControlledServer) async {
-        // Paired again with the one it lost.
         if elsewhere, target.id == settings.controlled.id { return answers ? () : restart() }
         var text = words("Pair_SwitchText")
         let playing = zonesStopping, connected = link?.connected ?? []
@@ -168,7 +154,6 @@ extension AppModel {
                             primary: words("PlayHere_Button"), cancel: words("Reset_Cancel")) { await control(.Play, settings.controlled) }
     }
 
-    /// In place of a CamelPlayer that a start did not reach: this Mac's own, or another found, which must need no code.
     func startOver(_ found: Server.FoundServer? = nil) async {
         guard let found else {
             _ = Bridge.saveRole(.Play, settings.controlled)
@@ -184,7 +169,6 @@ extension AppModel {
         await open()
     }
 
-    /// Asks once to open at login, as CamelPlayer is controlled only while it runs.
     func allowControl() async {
         change { $0.allowControl = true }
         guard !elsewhere, SMAppService.mainApp.status != .enabled, !settings.startWithWindowsAsked else { return }
@@ -196,7 +180,6 @@ extension AppModel {
         change { $0.startWithWindowsAsked = true }
     }
 
-    /// Names the devices it cuts off, this one among them.
     func stopControl() async {
         let cut = ((try? await link?.read { bridge, _ in bridge.pairedDevices() }) ?? []).filter(\.connected).map(words.device)
         let text = cut.isEmpty ? words("Control_StopNone") : words("Control_StopCut", cut.joined(separator: "\n"))
@@ -206,8 +189,6 @@ extension AppModel {
         }
     }
 
-    /// The Server finds the release itself; what stops there is said first, and one that only an administrator may update
-    /// is left to its own computer.
     func updateServer() async {
         let words = words, name = String(settings.controlled.name), close = words("Update_Close")
         do {
@@ -262,9 +243,6 @@ extension Words {
     func device(_ device: Bridge.PairedDevice) -> String { device.own ? self("Paired_This", String(device.name)) : String(device.name) }
 }
 
-// MARK: Settings
-
-/// This computer and others: its role, who may control it and who does.
 struct ComputersSettings: View {
     let model: AppModel
     @Environment(\.look) private var look
@@ -368,7 +346,6 @@ struct ComputersSettings: View {
         return words("Paired_ConnectedZone", name, Zones(model.shown, words).name(zone))
     }
 
-    /// The paired devices, read again while the card is shown.
     private func follow() async {
         (reach, devices) = (nil, nil)
         guard model.settings.allowControl, let link = model.link else { return }
@@ -379,7 +356,6 @@ struct ComputersSettings: View {
         }
     }
 
-    /// One that cannot be read, as while the Server is out of reach, leaves the list shown.
     private func read() async {
         if let found = try? await model.link?.read({ bridge, _ in bridge.pairedDevices() }) { devices = found }
     }
@@ -428,10 +404,7 @@ struct ComputersSettings: View {
     }
 }
 
-// MARK: Pairing
-
 extension View {
-    /// The pairing sheet, then the question of what controlling the one chosen stops.
     func pairs(_ model: AppModel, _ asked: Binding<PairAsk?>) -> some View { modifier(Pairs(model: model, asked: asked)) }
 }
 
@@ -449,8 +422,6 @@ private struct Pairs: ViewModifier {
     }
 }
 
-/// The CamelPlayers on the network, or a typed address. A code is asked for once the other needs one, and another name when
-/// a device paired with it has this Mac's.
 private struct PairSheet: View {
     let model: AppModel
     let preferred: String
@@ -516,7 +487,6 @@ private struct PairSheet: View {
             let own = model.settings.ownName
             name = String(own.empty() ? Bridge.computerName() : own)
             show(model.computers.others)
-            // One chosen in the zone picker is tried at once.
             if !preferred.isEmpty, selected == preferred { await pair() }
             await look()
         }
@@ -593,9 +563,6 @@ private struct PairSheet: View {
     }
 }
 
-// MARK: Folders
-
-/// Adds music folders: this Mac's by its own panel, another computer's chosen among those its CamelPlayer reaches.
 struct AddFolderButton: View {
     let model: AppModel
     @State private var choosing = false

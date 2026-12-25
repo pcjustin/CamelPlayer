@@ -33,8 +33,6 @@ std::string lowercased(std::string text) {
     return text;
 }
 
-// What a network mount names its share by: //user@server/share (SMB, AFP), server:/export (NFS), https://server/path
-// (WebDAV); without the user and in lower case.
 std::string shareOf(const struct statfs& mount) {
     std::string_view text = mount.f_mntfromname;
     if (const auto scheme = text.find("://"); scheme != std::string_view::npos) text.remove_prefix(scheme + 3);
@@ -76,7 +74,6 @@ bool isOnNetwork(const std::filesystem::path& path) {
     return mount && !isLocal(*mount);
 }
 
-// A path on the Mac does not spell its storage, so this asks where it is mounted.
 bool isSpelledOnNetwork(const std::filesystem::path& path) {
     return isOnNetwork(path);
 }

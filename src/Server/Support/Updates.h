@@ -25,7 +25,6 @@ struct Version {
 // "1.2.3" or "v1.2.3"; nothing else is a release version.
 std::optional<Version> parseVersion(std::string_view text);
 
-// The package and the SHA-256 sums among a release's assets, after "CamelPlayer-<version>".
 #if defined(__APPLE__)
 inline constexpr char kPackage[] = "-macos-arm64.dmg";
 inline constexpr char kSums[] = "-macos-arm64-SHA256SUMS.txt";
@@ -70,7 +69,6 @@ std::optional<Release> exactRelease(const std::string& json, std::string_view ve
 // The published release of `version`, to repair an installation with; nothing when GitHub no longer has it (404).
 std::optional<Release> releaseOf(std::string_view version);
 
-// Where the program is installed: its folder, and on the Mac CamelPlayer.app.
 std::filesystem::path programDirectory();
 
 // The installation check (docs/Plan.md §8.6): the program folder against the package's install-manifest.txt.

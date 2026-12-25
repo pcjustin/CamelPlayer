@@ -35,7 +35,7 @@ struct EngineSnapshot {
     std::optional<DeviceFormat> output; // set while a stream is open
     std::optional<OutputPlan> plan;     // how the source reaches `output`, and what that means for the indicator
     std::optional<Md5State> md5;        // FLAC only; kept after the track ends until another file starts
-    std::vector<uint64_t> damage;       // where the file gave silence for damage, in source frames; kept as md5 is
+    std::vector<uint64_t> damage;
     Backend backend = Backend::Wasapi;
     OutputStatus outputStatus;
     uint64_t underruns = 0;

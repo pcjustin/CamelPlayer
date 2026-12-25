@@ -21,7 +21,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// A failed download, or a tunnel without an address, is tried again this much later, or at once when the setting changes.
 constexpr auto kDownloadRetry = std::chrono::minutes(1);
 
 std::string randomKey() {
@@ -36,7 +35,6 @@ std::string randomKey() {
     return key;
 }
 
-// `file` out of the .tgz `archive`, into the archive's folder.
 void unpack(const std::filesystem::path& archive, const std::string& file) {
     const auto finished = platform::runForItsOutput("/usr/bin/tar -xzf \"" + utf8Of(archive) + "\" -C \"" +
                                                     utf8Of(archive.parent_path()) + "\" " + file);
@@ -71,7 +69,7 @@ CoverTunnel::CoverTunnel(Options options) : options_(std::move(options)) {
             CancellationToken cancel;
             const std::stop_callback onStop(stop, [&] { cancel.cancel(); });
             try {
-                return http::get(address, "*/*", cancel, size_t{1} << 20).status < 500; // serveHttp's 404
+                return http::get(address, "*/*", cancel, size_t{1} << 20).status < 500;
             } catch (const std::exception&) {
                 return false;
             }

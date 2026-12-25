@@ -5,11 +5,9 @@
 import CamelServer
 import SwiftUI
 
-/// The settings window's cards, in the Windows page's order.
 enum SettingsSection: String, CaseIterable {
     case library, outputs, playback, volume, crossfade, dsp, status, interface, hotkeys, computers, reset, about
 
-    /// The links over the cards; the one for DSP opens the three cards from the volume's on.
     static let linked: [SettingsSection] = [.library, .outputs, .playback, .volume, .status, .interface, .hotkeys, .computers, .reset, .about]
 
     var icon: Icon {
@@ -48,14 +46,12 @@ enum SettingsSection: String, CaseIterable {
 
     var link: String { self == .volume ? "Settings_Dsp.Text" : title }
 
-    /// The link over the card, which stands out while the card is the one read.
     var group: SettingsSection { self == .crossfade || self == .dsp ? .volume : self }
 }
 
 struct SettingsView: View {
     let model: AppModel
     @State private var shown: SettingsSection?
-    /// The cards whose top has reached the upper third of the view.
     @State private var reached: Set<SettingsSection> = []
     @State private var atEnd = false
     @State private var progress = SettingsProgress()
@@ -116,14 +112,12 @@ struct SettingsView: View {
         .task(id: model.opening) { await progress.follow(model) }
     }
 
-    /// Cleared first, as scrolling within a card leaves it the one shown; and once the cards are laid out.
     private func show(_ section: SettingsSection) {
         shown = nil
         Task { shown = section }
     }
 }
 
-/// What the Server does beside playing, read each second while the settings are open.
 @MainActor
 @Observable
 final class SettingsProgress {
@@ -143,7 +137,6 @@ final class SettingsProgress {
     func read(_ model: AppModel) async {
         guard let link = model.link else { return }
         if let scan = try? await link.read({ bridge, _ in bridge.scanProgress() }) {
-            // The folders are scanned once they are added, and one scanned may come online.
             if scan.scans != self.scan.scans { await model.readRoots() }
             self.scan = scan
         }
@@ -202,9 +195,6 @@ private struct SettingsCard: View {
     }
 }
 
-// MARK: Controls
-
-/// Side by side, in as many lines as it takes.
 struct Flow: Layout {
     var spacing: CGFloat = 0
 
@@ -230,7 +220,6 @@ struct Flow: Layout {
     }
 }
 
-/// A control under its name.
 struct Labelled<Control: View>: View {
     let name: String
     var note = ""
@@ -249,7 +238,6 @@ struct Labelled<Control: View>: View {
     }
 }
 
-/// One of several, as WinUI's combo box.
 struct Choice<Value: Hashable>: View {
     let name: String
     var note = ""
@@ -268,7 +256,6 @@ struct Choice<Value: Hashable>: View {
 }
 
 extension View {
-    /// A pop-up button writes its choice in the tint, and a white accent's fill reads as switched off in the light theme.
     func textTint() -> some View { modifier(TextTint()) }
 }
 
@@ -278,7 +265,6 @@ private struct TextTint: ViewModifier {
     func body(content: Content) -> some View { content.tint(look.color(.textFillColorPrimary)) }
 }
 
-/// A switch with what it does beside it.
 struct Switch: View {
     var name = ""
     let text: String
@@ -295,7 +281,6 @@ struct Switch: View {
     }
 }
 
-/// A number typed or stepped, kept within its range and on its step.
 struct NumberField: View {
     let name: String
     var note = ""
@@ -317,7 +302,6 @@ struct NumberField: View {
     }
 }
 
-/// A note; folded, it shows its first sentence until the rest is asked for.
 struct Note: View {
     let text: String
     let words: Words?
@@ -346,14 +330,12 @@ struct Note: View {
     }
 }
 
-/// A heading within a card.
 struct GroupHeader: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View { Text(text).font(TextStyle.bodyStrong.font).padding(.top, 4).accessibilityAddTraits(.isHeader) }
 }
 
-/// A part that opens under its name, as WinUI's expander.
 struct Folding<Content: View>: View {
     let title: String
     @Binding var open: Bool
@@ -384,7 +366,6 @@ struct Folding<Content: View>: View {
 }
 
 extension AppModel {
-    /// A setting as a control shows and changes it.
     func setting<Value>(_ read: @escaping (Server.SettingsDto) -> Value,
                         _ write: @escaping (inout Server.SettingsDto, Value) -> Void) -> Binding<Value> {
         Binding { read(self.settings) } set: { value in self.change { write(&$0, value) } }

@@ -1357,7 +1357,6 @@ private:
             settings_.adoptQueueChoices = false;
     }
 
-    // After a write that failed the next save writes it all, an empty queue too: no entry has the id 0.
     static void writeWhole(Zone& z) {
         z.saved = {};
         z.saved.entries = z.saved.order = {0};
@@ -1807,7 +1806,6 @@ private:
             for (auto& zone : zones_) waitForEngine(*zone);
     }
 
-    // Returns the entry of the source at `selected`.
     uint64_t replaceQueue(Zone& z, const std::vector<TrackSource>& sources, size_t selected = 0) {
         z.q.libraryEntries.clear();
         auto entries = buildQueueEntries(z, cutSources(sources, selected));
@@ -1830,7 +1828,6 @@ private:
         return ids[selected];
     }
 
-    // The tracks a CUE sheet cuts `file` into, in order; nothing for any other file.
     std::vector<TrackSource> tracksOfCut(int64_t file) {
         std::vector<TrackSource> tracks;
         auto rows = libraryReader_.value().prepare("SELECT path FROM files WHERE parent_id=? AND available=1 ORDER BY subsong");
@@ -1839,8 +1836,6 @@ private:
         return tracks;
     }
 
-    // Whole files the library has cut give their tracks; `selected` follows the source it pointed at, and each track takes
-    // its file's mark in `marks`.
     std::vector<TrackSource> cutSources(const std::vector<TrackSource>& sources, size_t& selected,
                                         std::vector<bool>* marks = nullptr) {
         if (!library_) return sources;
@@ -1883,8 +1878,6 @@ private:
         return out;
     }
 
-    // Entries of files a CUE sheet has cut since they were queued become their tracks. The one being played stays whole
-    // until another is current; one only restored goes on in the track it was left in.
     void expandCut(Zone& z) {
         std::unordered_set<int64_t> cut;
         auto parents =
@@ -1895,7 +1888,7 @@ private:
             !z.q.restored && current != z.q.libraryEntries.end() && cut.contains(current->second.file))
             if (const auto playback = z.engine->snapshot();
                 playback.state == audio::PlayState::Stopped && playback.trackEnds == z.seenTrackEnds)
-                z.q.restored = currentTrack(z, playback); // stopped, it starts as one just restored does
+                z.q.restored = currentTrack(z, playback);
         std::vector<std::pair<uint64_t, int64_t>> whole;
         for (const auto& [id, binding] : z.q.libraryEntries)
             if (binding.file && cut.contains(binding.file) && (id != z.q.entryId || z.q.restored))
@@ -2151,7 +2144,6 @@ private:
         return *std::find_if(z.q.entries.begin(), z.q.entries.end(), [&](const QueueEntry& e) { return e.id == id; });
     }
 
-    // Its storage is away, as a NAS not connected: said as of any file that cannot be opened, with where it is.
     audio::Error unreachable(const Zone& z, uint64_t id) const {
         return {audio::ErrorCode::FileOpen, entry(z, id).source.pathUtf8()};
     }
@@ -2222,7 +2214,6 @@ private:
         persistSoon();
     }
 
-    // An MP3 that declares no length is measured as it plays; once known, its length replaces a scan-time estimate.
     void recordPlaybackLength(Zone& z) {
         if (!library_ || !z.q.entryId) return;
         const auto binding = z.q.libraryEntries.find(z.q.entryId);
@@ -2422,9 +2413,6 @@ private:
         return replayGainDb(z.settings.replayGain, loudness, album);
     }
 
-    // What the audio analysis reads from another thread: the ReplayGain and waveform settings, the files of
-    // the current and next queue entries, which it analyzes first, and the playing track and the next for their waveforms.
-    // Every zone's, the selected zone's first.
     void shareLoudnessInputs() {
         std::vector<int64_t> files;
         std::vector<LoudnessAnalyzer::PlayingTrack> playing;
@@ -2676,8 +2664,6 @@ private:
             if (state_.command.generation != issued_.generation || state_.command.queueRevision != issued_.queueRevision) return;
             state_.revision = published_.revision + 1;
             published_ = state_;
-            // A receiver CamelPlayer cannot play is not offered; the Server still knows it, to take it out of use. One that
-            // asks for a password or a code is, to be paired, and a saved one is, to say why it cannot be used.
             std::erase_if(published_.devices.airplay, [this](const DeviceInfo& d) {
                 return !d.unsupported.empty() && d.unsupported != "password" && d.unsupported != "code" &&
                        std::ranges::none_of(settings_.outputs, [&d](const SavedOutput& saved) {
@@ -3319,7 +3305,6 @@ private:
             const bool own = z.settings.volume.mode == VolumeMode::Player;
             const std::string hqplayer = own && z.backend == Backend::HQPlayer ? z.output : "";
             if (hqplayer != z.volumeHQPlayer) {
-                // HQPlayer gets the level it was muted at back once it no longer plays.
                 if (const auto level = z.volumeHQPlayer.empty() ? std::nullopt : z.volume->current(); level && level->muted) {
                     if (z.backend == Backend::HQPlayer && z.output == z.volumeHQPlayer) z.engine->pause();
                     z.engine->waitIdle();
@@ -3334,7 +3319,6 @@ private:
             const std::string device = !own || z.backend != Backend::CoreAudio ? ""
                                        : z.output.empty()                      ? state_.devices.defaultCoreAudio
                                                                                : z.output;
-            // A device plugged in again is another object to CoreAudio.
             if (device != z.volumeCoreAudio || (!device.empty() && state_.devices.revision != z.volumeDevices)) {
                 z.volumeCoreAudio = device;
                 z.volumeDevices = state_.devices.revision;
@@ -3436,7 +3420,6 @@ private:
     // lists are read again once the events stop, so a device switched on after the start can be chosen.
     void refreshDevicesAfterChange() {
         using Clock = std::chrono::steady_clock;
-        // Without the wait: the new default already opens, with the old one's level and DSP.
         if (defaultOutputChanged_.exchange(false)) return refreshDevices();
         const int64_t changed = devicesChangedAt_.load(std::memory_order_acquire);
         if (!changed || Clock::now() - Clock::time_point(Clock::duration(changed)) < kDevicesSettle) return;
@@ -3590,7 +3573,6 @@ private:
         deferredWorker_.join();
         deviceWatcher.reset();
         for (auto& zone : zones_) {
-            // Paused first, as a level given back would be heard.
             if (zone->volume) {
                 zone->engine->pause();
                 zone->engine->waitIdle();
@@ -3712,7 +3694,7 @@ private:
         std::optional<GroupBaseline> groupBaseline;                    // the levels a moving group slider scales from
         std::unique_ptr<OwnVolume> volume;                             // its player's own, while followed
         std::string volumeHQPlayer;                                    // the address whose volume `volume` follows
-        std::string volumeCoreAudio;                                   // the device UID whose volume `volume` follows
+        std::string volumeCoreAudio;
         std::optional<upnp::PlayerDescription> volumePlayer;
         std::string volumeUdn;
         uint64_t volumeDevices = 0;

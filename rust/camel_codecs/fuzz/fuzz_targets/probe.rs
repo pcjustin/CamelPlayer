@@ -23,7 +23,6 @@ impl Source for Bytes {
     }
 }
 
-// The format probe, which reads every file before any decoder does.
 fuzz_target!(|data: &[u8]| {
     let _ = probe(Box::new(Bytes(data.to_vec())));
 });

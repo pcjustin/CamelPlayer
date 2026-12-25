@@ -6,7 +6,6 @@ import AppKit
 import CamelServer
 import SwiftUI
 
-/// The zones as the picker and the bar name them.
 struct Zones {
     let snapshot: Server.Snapshot
     let words: Words
@@ -17,7 +16,6 @@ struct Zones {
         outputs = Array(Bridge.outputRows(snapshot.settings, snapshot.devices))
     }
 
-    /// The zone the window follows first, then the others in the Server's order.
     var all: [Server.ZoneSnapshot] {
         let zones = Array(snapshot.zones)
         return zones.filter { $0.id == snapshot.selectedZone } + zones.filter { $0.id != snapshot.selectedZone }
@@ -30,14 +28,12 @@ struct Zones {
     func label(_ row: Server.OutputRow) -> String {
         if !row.alias.empty() { return String(row.alias) }
         if row.id.empty() { return defaultDevice(row.backend) }
-        // An HQPlayer is known by its address, which its name may not tell.
         if row.backend == .HQPlayer {
             return row.name.empty() || row.name == row.id ? String(row.id) : "\(row.name) · \(row.id)"
         }
         return row.name.empty() ? words("Device_NotConnected") : String(row.name)
     }
 
-    /// With its kind, as one DAC may be reached in several ways.
     func menuLabel(_ row: Server.OutputRow) -> String {
         let label = label(row)
         return !row.alias.empty() || row.id.empty() ? label : "\(label) (\(Bridge.backendText(row.backend)))"
@@ -50,7 +46,6 @@ struct Zones {
         return refuses.isEmpty ? label : words("Output_Unsupported", label)
     }
 
-    /// A zone's name and, of a group, how many play with it, shown whole however much of the name is cut.
     func parts(_ zone: Server.ZoneSnapshot) -> (name: String, others: String) {
         guard let output = output(of: zone) else { return (String(zone.name), "") }
         if zone.playback.receivers.size() > 1 {
@@ -72,7 +67,6 @@ struct Zones {
         outputs.first { Server.zoneId($0.backend, $0.id) == id }.map(menuLabel) ?? String(id)
     }
 
-    /// The zone that holds another's device, by its own name; the default output has none.
     func holder(_ id: std.string) -> String {
         guard let zone = snapshot.zones.first(where: { $0.id == id }) else { return String(id) }
         return zone.name.empty() ? defaultDevice(zone.backend) : String(zone.name)
@@ -82,7 +76,6 @@ struct Zones {
         words(backend == .CoreAudio ? "Mac_DeviceDefault" : "Device_Default")
     }
 
-    /// Why the zone cannot play, or its state with its track; nothing for a stopped one.
     func detail(_ zone: Server.ZoneSnapshot) -> String {
         let playback = zone.playback
         var state: String, told: String?
@@ -110,7 +103,6 @@ struct Zones {
 }
 
 extension camel.Backend {
-    /// The kind of device a zone plays to.
     var icon: Icon {
         switch self {
         case .Network: .router
@@ -121,7 +113,6 @@ extension camel.Backend {
     }
 }
 
-/// The zone whose group is being chosen.
 struct Grouping: Identifiable { let id: String }
 
 extension AppModel {
@@ -136,12 +127,10 @@ extension AppModel {
 
     func pause(zone: String) { submit(.Pause, zone: zone) }
 
-    /// Every zone keeps its queue and goes on playing.
     func select(zone: Server.ZoneSnapshot) {
         if zone.id != shown.selectedZone { chooseOutput(zone.backend, String(zone.output)) }
     }
 
-    /// Each other zone takes the queue; one whose device another zone holds is greyed and says which.
     func transferEntries(from: String) -> [MenuEntry] {
         let zones = Zones(shown, words), source = std.string(from)
         return shown.zones.filter { $0.id != source }.map { zone in
@@ -152,7 +141,6 @@ extension AppModel {
         }
     }
 
-    /// The queue goes to the other zone, in place of its own once asked, and the window follows it there.
     func transfer(from: String, to: String) async {
         guard let target = zone(to) else { return }
         let name = Zones(shown, words).name(target)
@@ -162,7 +150,6 @@ extension AppModel {
             guard await Dialog.ask(words("Zone_TransferReplaceTitle", name), words("Zone_TransferReplaceText"),
                                    primary: words("Zone_TransferReplace"), cancel: words("Reset_Cancel"), safe: true, accessory: keep)
             else { return }
-            // Its queue is not replaced unsaved.
             if keep.state == .on, await !saveQueue(named: words("Output_DeletedQueueName", name), zone: to) { return }
         }
         let follow = std.string(from) == shown.selectedZone
@@ -215,7 +202,6 @@ extension AppModel {
             close()
             self.grouping = Grouping(id: id)
         })
-        // The member whose clock the others keep to.
         if zone.playback.members.size() > 1 {
             entries.append(MenuEntry(title: words("Zone_Clock"), icon: .timer, children: zone.playback.members.map { member in
                 MenuEntry(title: zones.member(member.id), checked: member.clock) {
@@ -227,7 +213,6 @@ extension AppModel {
     }
 }
 
-/// Every zone with what it plays; a click has the window follow it.
 struct ZonePicker: View {
     let model: AppModel
     @Binding var shown: Bool
@@ -269,7 +254,6 @@ struct ZonePicker: View {
         .task { await model.computers.find() }
     }
 
-    /// The other CamelPlayers to control and, on a Control point, playing here again.
     @ViewBuilder private var others: some View {
         let words = model.words, found = model.computers.others.map { (id: String($0.announced.id), name: String($0.announced.name)) }
         if !found.isEmpty || model.elsewhere {
@@ -350,10 +334,8 @@ private struct ZoneLine: View {
         .disabled(!connected)
         .help(detail.isEmpty ? name : "\(name)\n\(detail)")
         .accessibilityLabel(words(selected ? "Zone_RowSelectedName" : "Zone_RowName", name, detail.isEmpty ? words("State_Stopped") : detail))
-        // The button is there under the pointer alone.
         .accessibilityActions { if pauses { Button(words("Tip_Pause")) { model.pause(zone: String(zone.id)) } } }
         .overlay(alignment: .trailing) {
-            // For a zone playing that the window does not follow.
             if pauses {
                 Button { model.pause(zone: String(zone.id)) } label: { Icon.pause.text(size: 14) }
                     .buttonStyle(RoundButtonStyle(size: 32)).padding(.trailing, 4).opacity(hovered ? 1 : 0)
@@ -367,7 +349,6 @@ private struct ZoneLine: View {
     private var pauses: Bool { !selected && zone.playback.state == .Playing }
 }
 
-/// Which other outputs of its kind play with a zone, which keeps the queue.
 struct GroupSheet: View {
     let model: AppModel
     let zone: String

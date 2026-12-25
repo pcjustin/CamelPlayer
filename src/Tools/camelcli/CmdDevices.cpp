@@ -34,7 +34,6 @@ void printList(const char* title, const std::vector<DeviceEntry>& list) {
         std::printf("  [%zu] %s\n      id: %s\n", i, list[i].name.c_str(), list[i].id.c_str());
 }
 
-// Applies --backend/--device/--ks-mode/--format/--buffer options on top of the saved settings.
 Settings settingsFromArgs(const Args& args) {
     Settings s = readSettingsForTool(settingsPath());
     if (auto v = option(args, "--backend")) {
@@ -47,7 +46,7 @@ Settings settingsFromArgs(const Args& args) {
                                         : s.backend == Backend::Asio      ? listAsioDrivers()
                                         : s.backend == Backend::CoreAudio ? listCoreAudioDevices()
                                                                           : listKsPins();
-        std::string id = *v == "default" ? "" : *v; // "default": follow the system default (WASAPI, CoreAudio)
+        std::string id = *v == "default" ? "" : *v;
         const auto digit = [](unsigned char c) { return std::isdigit(c) != 0; };
         if (!id.empty() && std::all_of(id.begin(), id.end(), digit) && std::stoul(id) < list.size()) id = list[std::stoul(id)].id;
         if (s.backend == Backend::Wasapi)
@@ -240,8 +239,6 @@ int cmdPlayQueue(const Args& args) {
     return snap.playback.error ? 1 : 0;
 }
 
-// capture <file> <out.raw> [--accept 16,24,24in32,32]: runs the engine into CaptureOutput and
-// compares the captured bytes with the libFLAC reference decode.
 int cmdCapture(const Args& args) {
     auto pos = positional(args);
     if (pos.size() < 2) {

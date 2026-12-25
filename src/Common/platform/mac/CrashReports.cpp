@@ -21,14 +21,11 @@
 
 namespace camel::platform {
 
-// No minidumps on the Mac: a report is text, the stack of every thread with each address as module + offset,
-// written under the name Windows gives its dump so the shared pruning keeps finding it.
-
 namespace {
 
 constexpr int kFatalSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP, SIGSYS, SIGABRT};
 constexpr size_t kDeepestStack = 128;
-constexpr uintptr_t kAddressBits = (uintptr_t(1) << 47) - 1; // strips pointer authentication from return addresses
+constexpr uintptr_t kAddressBits = (uintptr_t(1) << 47) - 1;
 
 char g_folder[PATH_MAX];
 unsigned g_fatalReportLimitSeconds = 20;
@@ -58,7 +55,6 @@ bool readAddress(uintptr_t at, uintptr_t& value) {
            copied == sizeof value;
 }
 
-// Only Mach calls while the thread is held: a lock it holds (malloc's, dyld's) would otherwise stop the report.
 size_t heldStackOf(thread_act_t thread, uintptr_t (&frames)[kDeepestStack]) {
     if (thread_suspend(thread) != KERN_SUCCESS) return 0;
     size_t depth = 0;

@@ -60,7 +60,6 @@ public:
     void seek(uint64_t frame);
     // The zone's own output's settings.
     void applySettings(const Settings& settings);
-    // `db` on top of every member's software volume, until it is 0 again.
     void fade(double db);
     bool showControlPanel();
     bool queueNext(const std::filesystem::path& file, double gainDb = 0.0, uint32_t crossfadeMs = 0);
@@ -83,8 +82,8 @@ private:
         std::optional<ErrorCode> lost;
         std::string detail;
         std::chrono::steady_clock::time_point resynced;
-        std::filesystem::path refused; // a queued file it could not take
-        bool soughtAhead = false;      // to where the clock will be once it has buffered
+        std::filesystem::path refused;
+        bool soughtAhead = false;
     };
     struct Queued {
         std::filesystem::path file;
@@ -112,9 +111,8 @@ private:
     mutable std::shared_mutex mutex_; // sessions_ and leader_: shared for commands, exclusive to change them
     std::vector<Session> sessions_;   // the zone's own first
     size_t leader_ = 0;
-    // What a new clock's own counts lack of those reported before it.
     uint64_t trackEnds_ = 0, transitions_ = 0;
-    std::deque<Queued> queued_; // behind the clock's file, for a follower that joined since
+    std::deque<Queued> queued_;
     double fadeDb_ = 0.0;
     std::function<void()> listener_;
     std::deque<std::pair<std::filesystem::path, double>> gains_; // recent files' ReplayGain, for a follower starting afresh

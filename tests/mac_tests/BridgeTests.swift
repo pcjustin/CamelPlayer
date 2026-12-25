@@ -72,7 +72,6 @@ final class ServerLinkTests: XCTestCase {
     }
 }
 
-/// A library of `total` rows, each its own index, that counts what is asked of it.
 private actor FakeLibrary {
     var revision: UInt64 = 1, total = 250, asked: [Int] = [], failures = 0
 
@@ -122,7 +121,7 @@ final class PagedRowsTests: XCTestCase {
         await library.change(total: 120)
         var resets = 0
         rows.arrived = { if $0 == nil { resets += 1 } }
-        XCTAssertNil(rows[150]) // asked for under the old revision, which the library refuses
+        XCTAssertNil(rows[150])
         try await eventually("the new revision") { rows.revision == 2 }
         XCTAssertEqual(rows.total, 120)
         XCTAssertEqual(resets, 1)

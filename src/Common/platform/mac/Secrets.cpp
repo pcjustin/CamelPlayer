@@ -22,9 +22,6 @@ namespace camel::platform {
 
 namespace {
 
-// One random key in a file only this user may read (0600) seals every secret (AES-256-CBC, then HMAC-SHA-256 over IV
-// and ciphertext): the protection DPAPI gives on Windows. The Keychain would ask the user again after every update of an
-// app signed without a Developer ID.
 constexpr size_t kCipherKeyBytes = kCCKeySizeAES256;
 constexpr size_t kMacKeyBytes = 32;
 constexpr size_t kIvBytes = kCCBlockSizeAES128;
@@ -35,7 +32,6 @@ using Key = std::array<uint8_t, kCipherKeyBytes + kMacKeyBytes>;
     throw std::runtime_error(std::string("secret ") + what);
 }
 
-// Beside the data folder, whose files may be moved elsewhere and leave it empty.
 std::filesystem::path keyFile() {
     const auto folder = defaultDataFolder();
     if (folder.empty()) fail("key has no folder");
@@ -51,8 +47,6 @@ bool readKey(const std::filesystem::path& file, Key& key) {
     return true;
 }
 
-// Written whole under another name and linked into place, so a program reading at the same time never sees half of it
-// and two making one at once keep the first.
 void makeKey(const std::filesystem::path& file) {
     std::error_code error;
     std::filesystem::create_directories(file.parent_path(), error);

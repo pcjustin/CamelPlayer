@@ -1143,7 +1143,7 @@ Lyrics RemoteServer::lyrics(const std::string& pathUtf8) const {
 
 FileDetails RemoteServer::fileDetails(const std::string& pathUtf8) const {
     auto told = impl_->call("fileDetails", args(pathUtf8), {});
-    if (told.is_object() && !told.contains("cause")) told["cause"] = "unopened"; // a Server before 0.7.0
+    if (told.is_object() && !told.contains("cause")) told["cause"] = "unopened";
     return as<FileDetails>(told);
 }
 

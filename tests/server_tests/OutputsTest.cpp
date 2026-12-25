@@ -1005,7 +1005,6 @@ TEST(CoreAudioOutputsTest, EachDeviceKeepsItsParametersThroughTheFile) {
     EXPECT_EQ(read.coreaudio.dsdOutput, DsdOutput::Dop);
 }
 
-// Windows lists no CoreAudio device, and so no CoreAudio row.
 TEST(CoreAudioOutputsTest, ARowForTheDefaultOnlyWhereThereIsOne) {
     EXPECT_TRUE(
         std::ranges::none_of(outputRows(fresh(), catalog()), [](const OutputRow& r) { return r.backend == Backend::CoreAudio; }));

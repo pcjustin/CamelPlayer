@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// CamelUpdater on the Mac (docs/Plan.md §8.6), run from the temp folder with the player's process and the folders.
-
 #include <libproc.h>
 #include <signal.h>
 #include <unistd.h>
@@ -72,7 +70,6 @@ int main(int argc, char** argv) {
         for (const char* name : {"CAMELPLAYER_DATA", "CAMELPLAYER_UPDATE_URL"})
             if (const char* value = getenv(name)) command += "--env " + quoted(std::string(name) + "=" + value) + " ";
         command += quoted(options.app.string());
-        // The Mac may still be noting that the old app has quit.
         for (int attempt = 0; attempt < 5; ++attempt) {
             const auto opened = camel::platform::runForItsOutput(command);
             if (opened && opened->exitCode == 0) return;
@@ -89,6 +86,6 @@ int main(int argc, char** argv) {
     };
 
     host.log(L"updating to " + options.version);
-    waitFor(pid_t(std::stoi(args["--pid"]))); // however long the player takes to end
+    waitFor(pid_t(std::stoi(args["--pid"])));
     return camel::updater::install(options, host) == camel::updater::Outcome::Installed ? 0 : 1;
 }

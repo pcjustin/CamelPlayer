@@ -59,7 +59,7 @@ std::optional<SampleType> fixedSampleType(const Settings& s) {
     case Backend::AirPlay:
     case Backend::HQPlayer:
     case Backend::CoreAudio:
-        return std::nullopt; // the driver, the player or the output dictates the type
+        return std::nullopt;
     }
     return std::nullopt;
 }
@@ -1028,7 +1028,6 @@ private:
         if (isStreamed(settings_.backend) || !fmt_.sampleRate) return true;
         if (state_ != PlayState::Playing) return false;
         const auto& status = snap_.outputStatus;
-        // An IOProc fills the buffer after the one playing.
         const uint32_t buffers = settings_.backend == Backend::CoreAudio ? 2 : buffersHeld();
         const std::chrono::duration<double> left((double(buffers) * status.bufferFrames + status.latencyFrames) / fmt_.sampleRate);
         return measure::now() - endedAt_.load() >= std::chrono::duration_cast<std::chrono::steady_clock::duration>(left).count();
@@ -1525,7 +1524,6 @@ private:
 
         // A kept device would play silence until the buffer is ready; it opens again when playback starts.
         if (buffering_ && switching_) closeOutput();
-        // The handlers report for the stream they were set for, which outlives a session on a kept device.
         const bool kept = switching_;
         if (!kept) {
             const uint64_t stream = ++outputStream_;
@@ -1753,7 +1751,7 @@ private:
         if (audible == handledTransitions_) return;
         while (handledTransitions_ < audible) {
             ++handledTransitions_;
-            if (handledTransitions_ < manualTransition_) continue; // a track it took off the queue, already on its way
+            if (handledTransitions_ < manualTransition_) continue;
             // A manual crossfade made its file current when it was asked for; its seam is now past.
             if (handledTransitions_ == manualTransition_) {
                 std::lock_guard lock(streamMutex_);
@@ -2048,8 +2046,6 @@ private:
 
 PlaybackEngine::PlaybackEngine(const Settings& s, OutputFactory f, DeviceWatcherFactory w)
     : impl_(std::make_unique<Impl>(s, std::move(f), std::move(w))) {}
-// The Impl's destructor runs the commands still queued, whose listener may call back through this object, so impl_ stays
-// set until it ends: std::unique_ptr's own destructor may clear it first, as libc++'s does.
 PlaybackEngine::~PlaybackEngine() {
     impl_.get_deleter()(impl_.get());
     [[maybe_unused]] const Impl* const deleted = impl_.release();

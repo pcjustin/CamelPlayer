@@ -2,22 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! IMA and Microsoft ADPCM: 4-bit codes that decode to 16-bit samples, in WAVE files and as AIFF-C's `ima4`. Every block
-//! starts afresh, so a seek decodes from its block on.
-
 use crate::pcm::{chunk, number, pass, sound_bytes, ENDS_EARLY};
 use crate::{Encoding, Error, Input, Result, Source, Stream, StreamInfo};
 
 enum Code {
-    /// With its pairs of coefficients.
     Microsoft(Vec<[i32; 2]>),
     Ima,
-    /// Apple's, of 34 bytes and 64 frames a channel.
     Ima4,
 }
 
 impl Code {
-    /// The frames in so many bytes of a block.
     fn frames(&self, bytes: usize, channels: usize) -> usize {
         match self {
             Self::Microsoft(_) if bytes < 7 * channels => 0,
@@ -29,7 +23,6 @@ impl Code {
         }
     }
 
-    /// Decodes a block into `out`, which holds its frames.
     fn decode(&self, block: &[u8], channels: usize, out: &mut [i32]) {
         match self {
             Self::Microsoft(pairs) => microsoft(pairs, block, channels, out),
@@ -43,7 +36,7 @@ impl Code {
                         .skip(channel)
                         .step_by(channels)
                         .flatten();
-                    let first = out.len().min(channels + channel); // a block may be its head alone
+                    let first = out.len().min(channels + channel);
                     ima.decode(codes, &mut out[first..], channels);
                 }
             }
@@ -73,7 +66,6 @@ impl Ima {
         8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086,
         29794, 32767,
     ];
-    /// What each code adds to the sample at each step, and the step that follows.
     const MOVES: [[(i32, u8); 16]; 89] = {
         let mut moves = [[(0, 0); 16]; 89];
         let mut index = 0;
@@ -148,7 +140,6 @@ fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32])
         let channel = channel.min(channels - 1);
         let field = |nth: usize| value(channels + 2 * (nth * channels + channel));
         Channel {
-            // One that the file does not define is taken for the first, so that the rest of a damaged file plays.
             pair: *pairs.get(usize::from(block[channel])).unwrap_or(&pairs[0]),
             delta: field(0),
             last: field(1),
@@ -164,7 +155,6 @@ fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32])
         let predicted = (state.last * first).wrapping_add(state.before * second) >> 8;
         let signed = i32::from((code << 4) as i8 >> 4);
         let sample = (predicted + signed * state.delta).clamp(-32768, 32767);
-        // Only damaged data gets near the upper bound, which keeps the next step from overflowing.
         state.delta =
             ((ADAPTATION[usize::from(code)] * state.delta) >> 8).clamp(16, i32::MAX / 768);
         state.before = std::mem::replace(&mut state.last, sample);
@@ -197,7 +187,6 @@ pub struct Adpcm {
     layout: Layout,
     info: StreamInfo,
     position: u64,
-    /// The block decoded last, and its frames.
     decoded: Option<(u64, usize)>,
     samples: Vec<i32>,
 }
@@ -209,7 +198,6 @@ impl Adpcm {
         Ok(Self::new(input, layout))
     }
 
-    /// AIFF-C's `ima4`, of so many packets.
     pub fn ima4(input: Input, rate: u32, channels: u32, start: u64, packets: u64) -> Result<Self> {
         let channels = most_two(channels)?;
         let layout = Layout {
@@ -244,7 +232,6 @@ impl Adpcm {
         }
     }
 
-    /// The frames of a block, decoded unless it is the last one that was.
     fn block(&mut self, index: u64) -> Result<usize> {
         if let Some((held, frames)) = self.decoded {
             if held == index {
@@ -346,8 +333,6 @@ fn wave(input: &mut Input) -> Result<Layout> {
                 let whole = bytes / block * frames(block);
                 let held = whole + frames(bytes % block);
                 layout.start = start;
-                // The encoder fills up the last block, and the fact chunk tells where the sound ends in it. One that
-                // points elsewhere is wrong, as some writers count otherwise.
                 layout.frames = told
                     .filter(|&told| told < held && held - told < frames(block))
                     .unwrap_or(held);

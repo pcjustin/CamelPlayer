@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Streams written here use what an encoder seldom does; tests/engine_tests decodes libFLAC's.
-
 use super::*;
 
 struct Bytes(Vec<u8>);
@@ -63,10 +61,8 @@ enum Kind {
     Linear(Vec<i32>, u32),
 }
 
-/// How residuals are written.
 #[derive(Clone, Copy, Debug)]
 enum Coding {
-    /// Rice, its parameter less than the best by so much, in so many partitions (as a power of two).
     Rice(u32, u32),
     Escape,
 }
@@ -169,12 +165,10 @@ fn coded(number: u64) -> Vec<u8> {
     bytes
 }
 
-/// A file being written: channels of `samples`, frame by frame.
 struct File {
     bytes: Vec<u8>,
     depth: u32,
     samples: Vec<Vec<i32>>,
-    /// Where each frame begins: its sample and its offset behind the metadata.
     frames: Vec<(usize, usize)>,
     variable: bool,
     first_number: u64,
@@ -257,7 +251,6 @@ impl File {
         self.bytes.extend(out.bytes);
     }
 
-    /// The whole file; `points` are the seek table's samples and offsets.
     fn finish(&self, total: u64, blocks: [u16; 2], points: &[(u64, u64)]) -> Vec<u8> {
         let mut out = Writer::default();
         b"fLaC".iter().for_each(|&b| out.put(b as u64, 8));
@@ -289,7 +282,6 @@ impl File {
     }
 }
 
-/// Tones and noise; every value a multiple of 2 to the `wasted`.
 fn signal(channels: usize, frames: usize, depth: u32, wasted: u32) -> Vec<Vec<i32>> {
     let mut next = numbers(7 + depth);
     let full = ((1u32 << (depth - 1)) - 1) as f64;
@@ -310,7 +302,6 @@ fn signal(channels: usize, frames: usize, depth: u32, wasted: u32) -> Vec<Vec<i3
         .collect()
 }
 
-/// What a decode gives, `step` frames a read, and how it ends.
 fn decode(flac: &mut Flac, step: usize) -> (Vec<i32>, Option<Error>) {
     let channels = flac.info().channels as usize;
     let mut out = vec![0; step * channels];
@@ -351,7 +342,6 @@ fn every_subframe_coding_and_depth_decodes() {
             .into_iter()
             .enumerate()
             {
-                // The sum of two channels loses a wasted bit when halved.
                 let wasted = if stereo == Stereo::MidSide { 0 } else { wasted };
                 file.frame(
                     at * 240,
@@ -447,7 +437,7 @@ fn a_seek_gives_what_a_decode_from_the_start_has_there() {
             plain,
             file.finish(60_000, blocks, &right),
             file.finish(60_000, blocks, &wrong),
-            file.finish(0, blocks, &[]), // of unknown length
+            file.finish(0, blocks, &[]),
             file.finish(0, blocks, &right),
         ];
         for (index, bytes) in files.iter().enumerate() {
@@ -524,7 +514,6 @@ fn tags_before_and_bytes_between_and_behind_the_frames_are_passed_over() {
     let mut out = [0; 40];
     assert_eq!(flac.read(&mut out), Ok(20));
     assert_eq!(out, file.interleaved()[(50 * 576 - 10) * 2..][..40]);
-    // Of unknown length it ends with the last frame.
     let mut open_end = file.finish(0, [576, 576], &[]);
     open_end.extend(&junk);
     assert_eq!(
@@ -603,7 +592,7 @@ fn what_is_not_played_is_refused() {
         refused(32),
         Some(Error::Unsupported(c"FLAC of more than 24 bits"))
     );
-    assert_eq!(refused(16), Some(ENDS_EARLY)); // no frame
+    assert_eq!(refused(16), Some(ENDS_EARLY));
     assert_eq!(open(b"fLaC").err(), Some(ENDS_EARLY));
     assert_eq!(
         open(b"RIFF....").err(),
@@ -678,7 +667,8 @@ impl Source for Counted {
     }
     fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize> {
         let count = self.0.read_at(offset, out)?;
-        self.1.fetch_add(count, std::sync::atomic::Ordering::Relaxed);
+        self.1
+            .fetch_add(count, std::sync::atomic::Ordering::Relaxed);
         Ok(count)
     }
 }
@@ -715,7 +705,6 @@ fn damage_that_runs_past_the_end_leaves_the_frame_behind_it() {
     file.frame(3 * 576, 576, Stereo::Independent, &Kind::Constant, 0, RICE);
     let mut bytes = file.finish(4 * 576, [576, 576], &[]);
     let at = bytes.len() - file.bytes.len() + file.frames[2].1;
-    // Verbatim, with more bits a sample than the file has left.
     let subframe = at + 4 + 1 + 2 + 1;
     bytes[subframe] = 1 << 1;
     let mut flac = open(&bytes).unwrap();

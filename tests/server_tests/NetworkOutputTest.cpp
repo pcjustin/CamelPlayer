@@ -470,7 +470,6 @@ TEST(NetworkOutputTest, AConnectionResetBeforeItIsServedLeavesTheStreamServed) {
 }
 
 #if !defined(_WIN32)
-// A connection that cannot be taken, here for want of a descriptor, is not the end of the listener.
 TEST(NetworkOutputTest, AConnectionThatCannotBeTakenLeavesTheStreamServed) {
     FakeRenderer renderer(RendererKind::UpnpAv);
     CountingSource source(k16.bytesPerFrame(), 30000);

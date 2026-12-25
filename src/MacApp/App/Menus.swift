@@ -5,17 +5,14 @@
 import AppKit
 import SwiftUI
 
-/// An entry of a context menu or of a button's.
 struct MenuEntry {
     var title = ""
     var icon: Icon?
     var checked = false
     var enabled = true
     var children: [MenuEntry]?
-    /// Shown beside it, with ⌘; what has the keyboard takes the key itself.
     var key = ""
     var action: (@MainActor () -> Void)?
-    /// Asked as the menu opens; the entry shows once it holds.
     private(set) var condition: (@MainActor () async -> Bool)?
 
     init(title: String = "", icon: Icon? = nil, checked: Bool = false, enabled: Bool = true, children: [MenuEntry]? = nil,
@@ -33,7 +30,6 @@ struct MenuEntry {
     static var separator: MenuEntry { MenuEntry() }
 }
 
-/// A menu item that does its own work.
 @MainActor
 private final class ActingItem: NSMenuItem {
     private let act: @MainActor () -> Void
@@ -75,7 +71,6 @@ extension NSMenu {
 }
 
 extension Icon {
-    /// For a menu, which tints it.
     var image: NSImage {
         let icon = self
         let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { rect in
@@ -89,7 +84,6 @@ extension Icon {
     }
 }
 
-/// A button whose menu opens beneath it, or above.
 struct MenuButton<Label: View, Style: ButtonStyle>: View {
     let style: Style
     var above = false
@@ -113,17 +107,14 @@ struct MenuButton<Label: View, Style: ButtonStyle>: View {
     }
 }
 
-/// A question over the window.
 @MainActor
 enum Dialog {
-    /// The menu bar's icon has a window too, which holds no sheet.
     @discardableResult static func show(_ alert: NSAlert) async -> NSApplication.ModalResponse {
         guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) })
         else { return alert.runModal() }
         return await alert.beginSheetModal(for: window)
     }
 
-    /// `safe` makes Cancel the answer to Return.
     static func ask(_ title: String, _ text: String = "", primary: String, cancel: String, safe: Bool = false,
                     accessory: NSView? = nil, set: ((NSButton) -> Void)? = nil) async -> Bool {
         let alert = NSAlert()
@@ -133,7 +124,6 @@ enum Dialog {
         no.keyEquivalent = safe ? "\r" : "\u{1b}"
         if safe {
             yes.keyEquivalent = ""
-            // A button has one key, and Escape cancels too.
             let escape = NSButton(title: "", target: no, action: #selector(NSButton.performClick))
             (escape.keyEquivalent, escape.isBordered, escape.frame) = ("\u{1b}", false, .zero)
             escape.setAccessibilityElement(false)
@@ -152,7 +142,6 @@ enum Dialog {
         _ = await show(alert)
     }
 
-    /// A text of any length, such as a release's notes.
     static func read(_ title: String, _ text: NSAttributedString, close: String) async {
         let scroll = NSTextView.scrollableTextView(), alert = NSAlert()
         scroll.frame = NSRect(x: 0, y: 0, width: 460, height: 300)
@@ -166,8 +155,6 @@ enum Dialog {
         _ = await show(alert)
     }
 
-    /// A line of text, or nothing when it was cancelled. `usable` says whether the primary button takes what is typed,
-    /// and `refused` why it does not.
     static func text(_ title: String, _ text: String = "", label: String, value: String = "", placeholder: String = "",
                      primary: String, cancel: String, refused: String = "",
                      usable: @escaping @Sendable (String) -> Bool = { _ in true }) async -> String? {
@@ -199,7 +186,6 @@ enum Dialog {
     }
 }
 
-/// Tells a screen reader that something is done.
 @MainActor
 func announce(_ text: String) {
     guard let window = NSApp.mainWindow else { return }

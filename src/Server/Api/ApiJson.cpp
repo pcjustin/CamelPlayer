@@ -163,8 +163,6 @@ Backend backendFrom(const json& v) {
     return b;
 }
 
-// 0.6 refuses a playback state whose decoder it does not know, and names its own, so until kApiOldest passes 2 one of its
-// ids stands for the decoder that replaced them all.
 constexpr const char* kDecoderOf06 = "symphonia";
 
 AudioFormat formatFrom(const json& v) {
@@ -423,7 +421,6 @@ PlaybackSnapshot playbackFrom(const json& j) {
                                  value<std::string>(v, "detail"),
                                  {},
                                  {}};
-            // Absent from a Server of 0.6.4.
             if (v.contains("format")) skipped.format = optional<AudioFormat>(v, "format", formatFrom);
             if (v.contains("source")) skipped.source = optional<SourceInfo>(v, "source", sourceFrom);
             return skipped;

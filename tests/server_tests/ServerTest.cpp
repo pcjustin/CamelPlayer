@@ -970,7 +970,7 @@ TEST_P(LibraryPlaybackTest, ALibraryTrackPlaysUnderItsOnDiskSpelling) {
 #if defined(_WIN32)
     ASSERT_NE(rows.tracks[0].path.find("mixed case.flac"), std::string::npos); // the lowercase index key
 #else
-    ASSERT_NE(rows.tracks[0].path.find("Mixed Case.flac"), std::string::npos); // keyed as spelled on disk
+    ASSERT_NE(rows.tracks[0].path.find("Mixed Case.flac"), std::string::npos);
 #endif
     send(queueReplace({TrackSource(rows.tracks[0].path)}));
     const auto path = api().snapshot().playback.pathUtf8;
@@ -1634,7 +1634,6 @@ TEST_P(ServerTest, PlaybackReplacesAnEstimatedMp3LengthWithTheExactOne) {
         return store.openReader().scalar("SELECT COUNT(*) FROM tracks WHERE length_estimated=0 AND total_frames=" +
                                          std::to_string(exact)) == 1;
     };
-    // The decoder learns the length while the file plays, so the device keeps taking audio.
     while (!corrected() && std::chrono::steady_clock::now() < end) {
         {
             std::lock_guard lock(probe.renderMutex);

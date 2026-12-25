@@ -75,13 +75,6 @@ uint32_t limitedRate(uint32_t rate, uint32_t maxRate);
 // limitedRate of the source, so a source above it is converted down, its own family first.
 std::vector<uint32_t> upsamplingRates(Upsampling mode, uint32_t multiple, uint32_t source, uint32_t maxRate);
 
-// Raw DSD (`src` from the DSD decoder: byte frames, 1 bit per sample), docs/Plan.md §5.3 item 4: native DSD
-// when `native` is requested and the device takes it, else DoP at DSD rate / 16 in a 24-bit, 24-in-32 or 32-bit
-// carrier (`fixedType` restricts it). Never PCM; mono is duplicated, more channels are refused. A carrier above
-// 768 kHz (DSD512 DoP needs 1411.2 kHz) is used only if the device reports it. A source above a nonzero
-// `maxByteRate` (the output's highest DSD rate, in byte frames per second) is sent at that rate, and while the DoP
-// carrier of the rate tried is above a nonzero `maxPcmRate` the rate steps down to DSD64; a rate below the source's
-// is modulated again (`remodulate`) and Processed.
 std::optional<OutputPlan> negotiateDsd(const SourceInfo& src, bool native, std::optional<SampleType> fixedType,
                                        const std::function<bool(const DeviceFormat&)>& deviceSupports, uint32_t maxByteRate = 0,
                                        uint32_t maxPcmRate = 0);

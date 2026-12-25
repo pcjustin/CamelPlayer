@@ -136,7 +136,6 @@ void loadParameters(Settings& s, Backend backend, const std::string& device, std
     }
 }
 
-// "Windows default device", and CoreAudio's default, keeps its parameters under the device it stands for now.
 std::string parameterDevice(const DeviceCatalog& devices, Backend backend, const std::string& id) {
     return followsDefault(backend, id) ? defaultDevice(devices, backend) : id;
 }
@@ -293,7 +292,6 @@ std::vector<OutputRow> outputRows(const Settings& s, const DeviceCatalog& device
     };
     for (const Backend backend : {Backend::Wasapi, Backend::Asio, Backend::Ks, Backend::Network, Backend::AirPlay,
                                   Backend::HQPlayer, Backend::CoreAudio}) {
-        // CoreAudio's default is shown only where it has one or is in use, so that Windows shows no CoreAudio row.
         const bool mac = devices.wasapi.empty() && !devices.coreaudio.empty();
         const SavedOutput* windowsDefault = findOutput(s, Backend::Wasapi, {});
         const bool windowsDefaultUsed =

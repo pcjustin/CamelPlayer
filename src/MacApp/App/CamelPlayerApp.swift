@@ -29,10 +29,8 @@ final class Program: NSObject, NSApplicationDelegate {
     private var confirmed = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Two copies in different folders would share one library, so the one already running comes forward instead.
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
         if let other = running.first(where: { $0 != .current }) {
-            // Opened rather than activated, so that it shows a window closed to the menu bar.
             if let app = other.bundleURL { try? Process.run(URL(filePath: "/usr/bin/open"), arguments: [app.path]).waitUntilExit() }
             exit(0)
         }
@@ -47,14 +45,13 @@ final class Program: NSObject, NSApplicationDelegate {
         model.media = MediaControls(model)
         model.hotkeys.start { [model] in model.submit($0.command) }
         Task {
-            Bridge.signalStarting() // before the data is opened, and perhaps migrated
+            Bridge.signalStarting()
             await model.settleData()
             await model.open()
             if case .failed = model.opening { menuBar.show() }
         }
     }
 
-    /// A data folder moved to a drive not connected is waited for rather than made again empty.
     private func waitForTheData() {
         while String(Bridge.dataFolder()).isEmpty {
             let words = model.words, chosen = String(Bridge.dataFolderChosen())
@@ -78,9 +75,7 @@ final class Program: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // Half a copy of the data would be left otherwise.
         if !model.movingTo.isEmpty { return .terminateCancel }
-        // The Mac logging out or shutting down says why it quits the app, and is not held up.
         let loggingOut = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason) != nil
         if !confirmed, !loggingOut, !model.quits, !model.zonesStopping.isEmpty || model.link?.connected.isEmpty == false {
             if !asking { Task { await askToQuit() } }
@@ -95,12 +90,10 @@ final class Program: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    /// Names the zones playing and the Control points cut off, and quits once confirmed.
     private func askToQuit() async {
         asking = true
         defer { asking = false }
         menuBar?.show()
-        // The window comes forward from the main queue.
         await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
         let words = model.words
         let text = [("Exit_ZonesPlaying", model.zonesStopping), ("Exit_ControlPoints", model.link?.connected ?? [])]
@@ -110,7 +103,6 @@ final class Program: NSObject, NSApplicationDelegate {
         if confirmed { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }
     }
 
-    /// Opens the app once this one has quit, as two would share the data.
     private func startAgain() {
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
@@ -130,10 +122,8 @@ private struct PlayerCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
-        // The commands are there before any window is.
         let _ = model.openWindow = { openWindow(id: CamelPlayerWindow.id) }
         let words = model.words
-        // Not while the guide is open, nor before there is a Server.
         let ready = model.opening == .open && !model.guideShown
         CommandGroup(replacing: .newItem) {}
         CommandGroup(replacing: .help) { Link(words("Settings_AboutGitHub.Content"), destination: projectPage) }

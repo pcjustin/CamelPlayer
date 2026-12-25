@@ -17,3 +17,6 @@ camel_codecs = { path = "../camel_codecs" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+
+[lints.clippy]
+missing_safety_doc = "allow"

@@ -10,16 +10,12 @@ struct RowPage<Row: Sendable>: Sendable {
     var rows: [Row]
 }
 
-/// A listing of the library for a long list: any row may be asked for, and the pages missing are fetched once the pass
-/// that asked is over. All come from one library revision; one from a newer revision replaces them.
-/// The Windows window's PagedListing and LibraryCollection, with rows ready to show.
 @MainActor
 final class PagedRows<Row: Sendable> {
     typealias Fetch = @Sendable (_ offset: Int, _ limit: Int, _ revision: UInt64?) async throws -> RowPage<Row>
 
     private(set) var total = 0
     private(set) var revision: UInt64?
-    /// The rows that arrived, or nothing when the whole listing is another: its size and every row are to be read again.
     var arrived: ((Range<Int>?) -> Void)?
 
     private let pageSize: Int
@@ -27,7 +23,7 @@ final class PagedRows<Row: Sendable> {
     private let retryDelay: Duration
     private let fetch: Fetch
     private var pages: [Int: [Row]] = [:]
-    private var order: [Int] = [] // most recently read last
+    private var order: [Int] = []
     private var wanted: Set<Int> = []
     private var inFlight: [Int: Task<Void, Never>] = [:]
     private var attempts: [Int: Int] = [:]
@@ -46,7 +42,6 @@ final class PagedRows<Row: Sendable> {
         for task in inFlight.values { task.cancel() }
     }
 
-    /// The row, or nothing with its page on the way.
     subscript(index: Int) -> Row? {
         guard index >= 0, index < total else { return nil }
         let page = index / pageSize
@@ -62,13 +57,11 @@ final class PagedRows<Row: Sendable> {
         return nil
     }
 
-    /// The row where its page is here.
     func held(_ index: Int) -> Row? {
         guard let rows = pages[index / pageSize], rows.indices.contains(index % pageSize) else { return nil }
         return rows[index % pageSize]
     }
 
-    /// Reads the first page at whatever revision the library has now: the start, and after the library changed.
     func refresh() {
         guard refreshing == nil else { return }
         refreshing = Task { [weak self, fetch, pageSize] in
@@ -78,7 +71,7 @@ final class PagedRows<Row: Sendable> {
             if let answer {
                 if answer.revision != self.revision {
                     self.take(0, answer)
-                } else if !self.attempts.isEmpty { // it answers again: the pages given up on are asked for once more
+                } else if !self.attempts.isEmpty {
                     self.attempts.removeAll()
                     self.arrived?(0..<self.total)
                 }
@@ -134,8 +127,6 @@ final class PagedRows<Row: Sendable> {
         arrived?(another ? nil : page * pageSize..<min(total, (page + 1) * pageSize))
     }
 
-    /// The list does not ask for a row it was refused, so it is told the rows arrived and asks again; a few times for one
-    /// revision.
     private func retry(_ page: Int) async {
         attempts[page, default: 0] += 1
         let revision = revision

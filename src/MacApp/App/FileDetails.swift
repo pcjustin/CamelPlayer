@@ -6,11 +6,9 @@ import AppKit
 import CamelServer
 import SwiftUI
 
-/// A file's tags as they are written in it, beside what the library shows, and what its sound is.
 struct DetailSection: Equatable {
     struct Line: Equatable {
         let name, value: String
-        /// What the library shows instead.
         var library: String?
     }
 
@@ -50,7 +48,6 @@ final class FileDetailsWindow {
         made.isRestorable = false
         made.contentViewController = NSHostingController(rootView: FileDetailsView(model: model, window: self))
         made.setContentSize(NSSize(width: 680, height: 780))
-        // Beside the main window where there is room, else over its right side; the screen's edges are kept by AppKit.
         if let main = model.window, let screen = main.screen?.visibleFrame {
             let right = main.frame.maxX + made.frame.width <= screen.maxX ? main.frame.maxX : min(main.frame.maxX, screen.maxX) - made.frame.width - 16
             made.setFrameTopLeftPoint(NSPoint(x: max(screen.minX, right), y: main.frame.maxY - 48))
@@ -130,7 +127,6 @@ private struct SectionCard: View {
                             }
                         }
                     }
-                    // Combined, texts that can be selected have no words.
                     .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
                     .accessibilityLabel([line.name, line.value, line.library.map { words("FileDetails_InLibrary", $0) } ?? ""]
                         .filter { !$0.isEmpty }.joined(separator: ", "))
@@ -143,7 +139,6 @@ private struct SectionCard: View {
         }
     }
 
-    /// A name and its value, two to three.
     private struct Halves: Layout {
         private static let gap: CGFloat = 16
 
@@ -169,7 +164,6 @@ private struct SectionCard: View {
 }
 
 extension Words {
-    /// The field's name with the tag's own key, or the key alone when the field has no name.
     func fieldName(_ field: String, _ key: String, withKey: Bool = true) -> String {
         let parts = field.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
         let resource = "FileField_" + (parts.first ?? "")
@@ -235,7 +229,6 @@ extension Words {
 }
 
 extension AppModel {
-    /// Of the row a menu was opened on.
     func detailsEntries(_ row: Row) -> [MenuEntry] {
         [.separator, MenuEntry(title: words("Library_MenuFileDetails"), icon: .info, key: "i") { self.showDetails(row) }]
     }

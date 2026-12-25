@@ -6,14 +6,12 @@ import AppKit
 import CamelServer
 import SwiftUI
 
-/// The queue of the zone the window follows, whose rows are made as they are shown.
 @MainActor
 @Observable
 final class PlayQueue {
     let rows = RowStore()
     private(set) var ids: [UInt64] = []
     @ObservationIgnored private var entries = Server.QueueEntries()
-    /// The entries' places as the rows have them; nothing while they are in the Server's order.
     @ObservationIgnored private var order: [Int]?
     @ObservationIgnored private var taken: (zone: String, revision: UInt64, marks: UInt64, current: UInt64)?
 
@@ -34,7 +32,6 @@ final class PlayQueue {
         }
     }
 
-    /// Moves the rows before the one now at `target`, ahead of the Server.
     func move(_ indexes: IndexSet, to target: Int) {
         let places = order ?? Array(ids.indices)
         order = PlaylistStore.moved(places, indexes, to: target).0
@@ -85,7 +82,6 @@ extension AppModel {
         submit(command)
     }
 
-    /// Can be undone, as a playlist's changes can: the entries come back, and the one playing plays on where it was.
     func clearQueue() {
         guard let link else { return }
         let cleared = ui.clearedQueue(link.snapshot)
@@ -96,7 +92,6 @@ extension AppModel {
     func undoClear(_ cleared: Handed<ui.ClearedQueue>) {
         notice = nil
         for command in ui.undoCommands(cleared.value) { submit(command) }
-        // Once the Server shows them, they take their places around the entry clearing kept.
         Task {
             await link?.waitIdle()
             if let link, let reorder = ui.undoReorder(cleared.value, link.now).value { submit(reorder) }
@@ -110,7 +105,6 @@ extension AppModel {
         _ = await saveQueue(named: "\(words("Queue_DefaultName")) \(date)")
     }
 
-    /// Whether the zone's queue, or the selected one's, is a playlist now.
     func saveQueue(named name: String, zone: String = "") async -> Bool {
         do {
             guard let change = try await link?.read({ bridge, _ in bridge.saveQueue(std.string(name), std.string(zone)) }) else { return false }
@@ -138,7 +132,6 @@ extension AppModel {
     func entryMenu(_ row: Row, _ indexes: IndexSet) -> [MenuEntry] {
         let selection = Selection(store: queue.rows, indexes: indexes), total = queue.ids.count
         let ids = queue.ids
-        // Another device may change the queue while the menu is open.
         func step(_ by: Int) {
             if queue.ids == ids, let target = steppedTarget(indexes, by, of: total) { moveEntries(indexes, to: target) }
         }

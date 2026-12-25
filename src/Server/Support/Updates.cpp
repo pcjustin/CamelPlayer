@@ -128,7 +128,7 @@ bool flagOf(const nlohmann::json& j, const char* key) {
 // The stable release `json` describes when `wanted` accepts its version and it has the zip and the sums.
 std::optional<Release> releaseFrom(const std::string& json, bool allowHttp, const std::function<bool(const Version&)>& wanted) {
     const auto j = nlohmann::json::parse(json, nullptr, false);
-    if (j.is_discarded()) throw ReasonedError("answer", "the answer is not GitHub's"); // as a hotel's sign-in page is
+    if (j.is_discarded()) throw ReasonedError("answer", "the answer is not GitHub's");
     if (flagOf(j, "draft") || flagOf(j, "prerelease")) return std::nullopt;
     const auto tagged = parseVersion(textOf(j, "tag_name"));
     if (!tagged || !wanted(*tagged)) return std::nullopt;
@@ -289,7 +289,6 @@ std::filesystem::path tempDirectory() {
 #if defined(__APPLE__)
 namespace {
 
-// Copies the app out of the disk image to `app`.
 void unpackImage(const std::filesystem::path& image, const std::filesystem::path& app) {
     const auto disk = app.parent_path() / "disk";
     const auto hdiutil = [](const std::string& arguments) {
@@ -298,7 +297,7 @@ void unpackImage(const std::filesystem::path& image, const std::filesystem::path
     };
     const std::string quotedDisk = "\"" + utf8Of(disk) + "\"";
     std::filesystem::create_directories(disk);
-    hdiutil("detach -quiet -force " + quotedDisk); // left by one that was ended midway
+    hdiutil("detach -quiet -force " + quotedDisk);
     if (!hdiutil("attach -quiet -nobrowse -readonly -noautoopen -mountpoint " + quotedDisk + " \"" + utf8Of(image) + "\""))
         throw std::runtime_error("the disk image cannot be opened");
     const bool copied =
@@ -307,7 +306,6 @@ void unpackImage(const std::filesystem::path& image, const std::filesystem::path
     if (!copied) throw ReasonedError("write", "CamelPlayer.app cannot be copied from the disk image");
 }
 
-// Whether the program is as it was signed; the manifest covers the other files.
 bool signatureHolds(const std::filesystem::path& app) {
     const std::string path = utf8Of(app);
     const CFURLRef url =
@@ -359,7 +357,7 @@ Prepared prepare(const Release& release, const Progress& progress, const Cancell
 } catch (const std::filesystem::filesystem_error& e) {
     throw ReasonedError("write", e.what());
 } catch (const std::exception& e) {
-    throw ReasonedError("download", e.what()); // not what was published, or not a package
+    throw ReasonedError("download", e.what());
 }
 
 void startUpdater(const std::filesystem::path& programDirectory, const Prepared& prepared,
@@ -381,7 +379,6 @@ void startUpdater(const std::filesystem::path& programDirectory, const Prepared&
 void cleanTemp(const std::filesystem::path& dataDirectory) {
     std::error_code error;
     if (std::filesystem::exists(dataDirectory / files::kResult, error)) return;
-    // The only whole copy of data that a roll-back could not put back.
     if (std::filesystem::exists(tempDirectory() / files::kDataBackup, error)) return;
     std::filesystem::remove_all(tempDirectory(), error);
 }

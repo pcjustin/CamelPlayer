@@ -253,7 +253,6 @@ impl Adts {
         Ok(())
     }
 
-    /// How many packets the bytes from `next` to `at` were, by the length of those before them; none if they are tags.
     fn lost(&self, input: &mut Input, at: u64) -> Result<usize> {
         input.seek(self.next);
         let bytes = input.peek(8)?;

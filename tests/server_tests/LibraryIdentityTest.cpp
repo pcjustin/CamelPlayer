@@ -99,7 +99,6 @@ TEST_F(LibraryIdentityTest, LocalRenamePreservesTracksStatsPlaylistAndQueue) {
 }
 
 #if !defined(_WIN32)
-// The old spelling still opens the file on a Mac's disk.
 TEST_F(LibraryIdentityTest, ARenameOnlyInCaseOrCompositionKeepsTheRecord) {
     const auto keeps = [&](const fs::path& from, const fs::path& to, const char* data) {
         std::error_code error;
