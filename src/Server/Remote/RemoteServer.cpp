@@ -100,8 +100,8 @@ struct RemoteServer::Impl {
     std::optional<Snapshot> current, raw; // as shown, and as the Server sent it
     std::function<void(const Event&)> listener;
     std::function<void(const json&)> noticeListener;
-    json hello;           // the last greeting, kept while the link is lost
-    bool greeted = false; // on this connection
+    json hello;
+    bool greeted = false;
     api::QueueDecoder decoder;         // the reader's alone
     std::optional<Settings> own;       // a Control point's own settings, with options.ownSettings
     std::optional<SettingsDto> theirs; // the Server's, as it last sent them
