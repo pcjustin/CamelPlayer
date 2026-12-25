@@ -304,7 +304,6 @@ TEST_F(ServerUpdateTest, AControlPointIsToldWhyTheServerFoundNoRelease) {
     }
 }
 
-// Its computer may be looked at long after the one that asked.
 TEST_F(ServerUpdateTest, AnUpdateAskedForThatFailsIsLoggedByTheServer) {
     start(dir / "program");
     auto& asking = connect();

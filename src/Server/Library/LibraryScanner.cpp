@@ -1734,8 +1734,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     // A newer CamelPlayer may read audio files an earlier one refused, such as ADPCM WAV files, and estimate the length
     // of an MP3 without a header better, so a complete scan reads them again once per version, and files of ten minutes
     // or more, which may carry a CUE sheet that one before 0.7.0 did not look for. An earlier one also
-    // marked the estimated length of an MP3 with a VBRI header as exact; such a file shows by its first frame. A file cut
-    // by a sheet has no track of its own either, and was not refused.
+    // marked the estimated length of an MP3 with a VBRI header as exact; such a file shows by its first frame.
     const auto refusedKey = "library_refused_read:" + std::to_string(root);
     // The scan generation at which this version began reading them, so a scan after an interrupted one leaves out the
     // files this version has read or checked since: each is written with its scan's generation.
@@ -1940,7 +1939,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                     const auto& sheet = entry.metadata ? entry.metadata->cueSheet : *entry.cueSheet;
                     auto keep = db.prepare("UPDATE files SET cue_sheet=?1 WHERE id=?2 AND cue_sheet IS NOT ?1");
                     (sheet.empty() ? keep.bindNull(1) : keep.bind(1, sheet)).bind(2, file).run();
-                    if (db.changes()) derivedChanged = true; // the file is cut, or whole again, when the scan ends
+                    if (db.changes()) derivedChanged = true;
                 }
                 if (entry.rejected) db.prepare("DELETE FROM tracks WHERE file_id=?").bind(1, file).run();
                 if (entry.rejected || entry.metadata) trackFolders.insert(folderId);

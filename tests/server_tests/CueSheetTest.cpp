@@ -358,27 +358,23 @@ TEST_F(CueLibraryTest, ASheetCutsItsFileAndTheWholeFileComesBackWithoutIt) {
     EXPECT_TRUE(parts().empty());
 }
 
-// A new version reads again the files an earlier one refused, which have no track either.
 TEST_F(CueLibraryTest, AFileCutStaysCutInANewVersion) {
     audio();
     sheet(kSheet);
     scan();
     ASSERT_EQ(tracks(), cut());
     store
-        ->write([](sqlite::Database& db) {
-            db.exec("UPDATE app_state SET value='0.0.1' WHERE key LIKE 'library_refused_read:%'");
-        })
+        ->write(
+            [](sqlite::Database& db) { db.exec("UPDATE app_state SET value='0.0.1' WHERE key LIKE 'library_refused_read:%'"); })
         .get();
     scan();
     EXPECT_EQ(tracks(), cut());
 }
 
-// As a version before 0.7.0 left it: one track of ten minutes or more, its own sheet not looked for.
 TEST_F(CueLibraryTest, AFileWithASheetOfItsOwnIsCutByTheFirstScanOfANewVersion) {
     TagLib::PropertyMap tags;
-    tags.insert("CUESHEET",
-                TagLib::StringList("FILE \"one.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Own one\"\nINDEX 01 00:00:00\n"
-                                   "TRACK 02 AUDIO\nTITLE \"Own two\"\nINDEX 01 00:01:00\n"));
+    tags.insert("CUESHEET", TagLib::StringList("FILE \"one.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Own one\"\nINDEX 01 00:00:00\n"
+                                               "TRACK 02 AUDIO\nTITLE \"Own two\"\nINDEX 01 00:01:00\n"));
     tags.insert("ALBUM", TagLib::StringList("Tagged album"));
     tags.insert("ARTIST", TagLib::StringList("Tagged artist"));
     const std::vector<std::string> own{"1 Own one | Tagged artist | Tagged album | 44100",
@@ -514,7 +510,8 @@ TEST_F(CueLibraryTest, ASheetOfSeveralFilesCutsEachThatHoldsSeveral) {
 TEST_F(CueLibraryTest, ASheetNamesItsFilesWhateverTheirComposition) {
     audio("cafe\xCC\x81 1.flac");
     audio("cafe\xCC\x81 2.flac");
-    const std::string tracks = "TRACK 01 AUDIO\nTITLE \"One\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Two\"\nINDEX 01 00:01:00\n";
+    const std::string tracks =
+        "TRACK 01 AUDIO\nTITLE \"One\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Two\"\nINDEX 01 00:01:00\n";
     sheet("FILE \"caf\xC3\xA9 1.flac\" WAVE\n" + tracks + "FILE \"caf\xC3\xA9 2.flac\" WAVE\n" + tracks);
     scan();
     EXPECT_EQ(parts().size(), 4u);

@@ -246,7 +246,6 @@ extension AppModel {
         }
     }
 
-    /// The version of the Server controlled, once it has been lost and answers again; nothing when another takes its place.
     private func versionOnceBack() async -> String? {
         guard let asked = link else { return nil }
         var lost = false
