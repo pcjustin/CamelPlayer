@@ -22,6 +22,7 @@
 #include "Server/Library/CueSheet.h"
 #include "Server/Library/FileDetails.h"
 #include "Server/Library/LegacyText.h"
+#include "Server/Library/LibraryIdentity.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
 #include "Server/Library/PlayStatistics.h"
@@ -370,6 +371,34 @@ TEST_F(CueLibraryTest, AFileCutStaysCutInANewVersion) {
         .get();
     scan();
     EXPECT_EQ(tracks(), cut());
+}
+
+// As a version before 0.7.0 left it: one track of ten minutes or more, its own sheet not looked for.
+TEST_F(CueLibraryTest, AFileWithASheetOfItsOwnIsCutByTheFirstScanOfANewVersion) {
+    TagLib::PropertyMap tags;
+    tags.insert("CUESHEET",
+                TagLib::StringList("FILE \"one.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Own one\"\nINDEX 01 00:00:00\n"
+                                   "TRACK 02 AUDIO\nTITLE \"Own two\"\nINDEX 01 00:01:00\n"));
+    tags.insert("ALBUM", TagLib::StringList("Tagged album"));
+    tags.insert("ARTIST", TagLib::StringList("Tagged artist"));
+    const std::vector<std::string> own{"1 Own one | Tagged artist | Tagged album | 44100",
+                                       "2 Own two | Tagged artist | Tagged album | 44100"};
+    const auto file = audio();
+    scan();
+    ASSERT_EQ(tracks().size(), 1u);
+    const auto written = fs::last_write_time(file);
+    audio("one.flac", tags);
+    fs::last_write_time(file, written);
+    const auto version = library::fileVersion(file);
+    store
+        ->write([&](sqlite::Database& db) {
+            db.prepare("UPDATE files SET size=?,mtime=? WHERE kind='audio'").bind(1, version.size).bind(2, version.mtime).run();
+            db.exec("UPDATE tracks SET total_frames=600*sample_rate");
+            db.exec("UPDATE app_state SET value='0.0.1' WHERE key LIKE 'library_refused_read:%'");
+        })
+        .get();
+    scan();
+    EXPECT_EQ(tracks(), own);
 }
 
 TEST_F(CueLibraryTest, TracksFollowTheirFileAndGoWithIt) {
