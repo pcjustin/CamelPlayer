@@ -195,6 +195,7 @@ struct Command {
     std::string device, deviceName;
     bool reset = false; // ApplySettings: Settings › Reset playback and output, which the other devices are told of
     std::optional<SleepRequest> sleep;
+    std::vector<uint64_t> automatic; // QueueAdd: the positions in `sources` of entries autoplay had added, for Undo of a clear
     bool operator==(const Command&) const = default;
 };
 

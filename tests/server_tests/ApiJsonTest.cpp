@@ -43,6 +43,7 @@ Command fullCommand() {
     c.rootId = 42;
     c.shuffle = true;
     c.repeat = RepeatMode::One;
+    c.automatic = {1};
     return c;
 }
 
