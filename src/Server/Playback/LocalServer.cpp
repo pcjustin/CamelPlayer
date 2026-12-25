@@ -927,9 +927,9 @@ private:
         const Zone* holder = nullptr;
         for (const auto& zone : zones_) {
             if (zone.get() == &z || !zone->holdingSince || !sharesDevice(z, *zone)) continue;
-            if (!holder || *zone->holdingSince < *holder->holdingSince) holder = zone.get();
+            if (!holder || zone->holdingSince.value() < holder->holdingSince.value()) holder = zone.get();
         }
-        if (holder && z.holdingSince && *z.holdingSince <= *holder->holdingSince) return nullptr;
+        if (holder && z.holdingSince && *z.holdingSince <= holder->holdingSince.value()) return nullptr;
         if (!holder)
             for (const auto& zone : zones_)
                 if (zone.get() != &z && sharesDevice(z, *zone) && holdsDevice(*zone)) return zone.get();
@@ -1651,13 +1651,13 @@ private:
                 break;
             case CommandKind::SetPlayerVolume:
                 if (z.volume)
-                    z.volume->setLevel(*c.playerVolume);
+                    z.volume->setLevel(c.playerVolume.value());
                 else if (receiverVolumeWanted(z))
                     changeReceiverLevel(z, [&](AirPlayLevel& level) { level.level = *c.playerVolume; });
                 break;
             case CommandKind::SetPlayerMute:
                 if (z.volume)
-                    z.volume->setMuted(*c.playerMute);
+                    z.volume->setMuted(c.playerMute.value());
                 else if (receiverVolumeWanted(z))
                     changeReceiverLevel(z, [&](AirPlayLevel& level) { level.muted = *c.playerMute; });
                 break;
@@ -3170,7 +3170,7 @@ private:
             }
             for (const auto& [id, why] : left) {
                 if (std::ranges::find(group, id) == group.end() || group.size() < 2) continue;
-                z.receiverLeft = ReceiverLeft{z.receiverLeft ? z.receiverLeft->serial + 1 : 1, receiverName(id, found),
+                z.receiverLeft = ReceiverLeft{z.receiverLeft ? z.receiverLeft.value().serial + 1 : 1, receiverName(id, found),
                                               why.code(), why.what()};
                 if (&z == selected_) {
                     setInAirPlayGroup(settings_, id, false, state_.devices);

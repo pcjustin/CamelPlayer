@@ -6,6 +6,8 @@
 
 #include <curl/curl.h>
 
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <exception>
 #include <memory>
@@ -95,7 +97,7 @@ int whileNotCancelled(void* cancelled, curl_off_t, curl_off_t, curl_off_t, curl_
 }
 
 bool equalsIgnoringCase(std::string_view text, std::string_view lower) {
-    return text.size() == lower.size() && curl_strnequal(text.data(), lower.data(), lower.size());
+    return std::ranges::equal(text, lower, [](unsigned char a, unsigned char b) { return std::tolower(a) == b; });
 }
 
 } // namespace

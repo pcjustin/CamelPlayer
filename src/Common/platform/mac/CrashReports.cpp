@@ -63,7 +63,7 @@ size_t heldStackOf(thread_act_t thread, uintptr_t (&frames)[kDeepestStack]) {
     if (thread_get_state(thread, ARM_THREAD_STATE64, reinterpret_cast<thread_state_t>(&state), &count) == KERN_SUCCESS) {
         frames[depth++] = uintptr_t(arm_thread_state64_get_pc(state));
         frames[depth++] = uintptr_t(arm_thread_state64_get_lr(state));
-        uintptr_t frame = uintptr_t(arm_thread_state64_get_fp(state));
+        auto frame = uintptr_t(arm_thread_state64_get_fp(state));
         while (frame && frame % 16 == 0 && depth < kDeepestStack) {
             uintptr_t next = 0, returnAddress = 0;
             if (!readAddress(frame, next) || !readAddress(frame + sizeof frame, returnAddress) || !returnAddress) break;

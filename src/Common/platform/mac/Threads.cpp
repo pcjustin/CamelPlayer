@@ -49,7 +49,7 @@ BackgroundMode::~BackgroundMode() {
     if (ends_ && qos_class_self() == QOS_CLASS_BACKGROUND) pthread_set_qos_class_self_np(g_classBeforeBackground, 0);
 }
 
-SystemComponents::SystemComponents() : ready_(false) {}
+SystemComponents::SystemComponents() = default;
 
 SystemComponents::~SystemComponents() = default;
 

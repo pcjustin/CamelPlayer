@@ -148,7 +148,7 @@ struct RemoteServer::Impl {
     // The settings shown: the Server's, with what belongs to this computer from its own.
     SettingsDto shown(const SettingsDto& server) const {
         auto settings = nativeSettings(server);
-        copyComputerSettings(*own, settings);
+        copyComputerSettings(own.value(), settings);
         return settingsDto(settings);
     }
 

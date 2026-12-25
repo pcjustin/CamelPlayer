@@ -311,7 +311,7 @@ private:
     }
 
     Member connectMember(const AirPlayMember& wanted) {
-        const Receiver& receiver = *wanted.receiver;
+        const Receiver& receiver = wanted.receiver.value();
         Member member{wanted.id, receiver.name, receiver.others.empty() ? wanted.channels : AirPlayChannels::Stereo,
                       receiver.airplay2};
         std::vector<Speaker> speakers{{receiver.address, receiver.port}};
@@ -655,7 +655,7 @@ private:
                 else if (!member.closedAt) {
                     member.closedAt = now;
                     if (options_.lookAgain) options_.lookAgain();
-                } else if (now - *member.closedAt >= options_.closedVerdictAfter)
+                } else if (now - member.closedAt.value() >= options_.closedVerdictAfter)
                     lost.emplace_back(member.id, ErrorCode::DeviceInUse);
             } catch (const std::exception& e) {
                 log::info("AirPlay receiver %s: %s", member.name.c_str(), e.what());

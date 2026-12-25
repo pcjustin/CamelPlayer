@@ -9,6 +9,7 @@
 #include <pwd.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <cstdlib>
 #include <string>
@@ -40,7 +41,10 @@ CFStringRef dataFolderDomain() {
 
 std::filesystem::path homeFolder() {
     if (const char* home = std::getenv("HOME"); home && *home) return home;
-    const passwd* user = getpwuid(getuid());
+    passwd entry{};
+    passwd* user = nullptr;
+    std::array<char, 4096> text;
+    getpwuid_r(getuid(), &entry, text.data(), text.size(), &user);
     return user && user->pw_dir ? std::filesystem::path(user->pw_dir) : std::filesystem::path();
 }
 

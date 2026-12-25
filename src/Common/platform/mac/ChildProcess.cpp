@@ -6,12 +6,12 @@
 
 #include <crt_externs.h>
 #include <fcntl.h>
-#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <csignal>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -73,6 +73,7 @@ Spawned spawn(const char* program, const std::string& commandLine, int output, i
     const std::vector<std::string> arguments = argumentsOf(commandLine);
     if (arguments.empty()) return {-1, ENOENT};
     std::vector<char*> argv;
+    argv.reserve(arguments.size() + 1);
     for (const std::string& argument : arguments) argv.push_back(const_cast<char*>(argument.c_str()));
     argv.push_back(nullptr);
     posix_spawn_file_actions_t actions;

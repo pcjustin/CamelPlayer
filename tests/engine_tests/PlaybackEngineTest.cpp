@@ -1139,7 +1139,7 @@ TEST_F(EngineStateTest, APausedFileThatCannotBeReadOnStaysPausedUntilItPlays) {
     const auto ends = engine->snapshot().trackEnds;
     {
         std::lock_guard lock(probe.renderMutex);
-        std::vector<uint8_t> silence(4096 * probe.format.bytesPerFrame());
+        std::vector<uint8_t> silence(size_t{4096} * probe.format.bytesPerFrame());
         for (int i = 0; i < 5; ++i) probe.source->render(silence.data(), 4096);
     }
     std::this_thread::sleep_for(200ms);

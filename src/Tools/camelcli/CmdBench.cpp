@@ -240,7 +240,7 @@ int cmdBenchDecoders(const Args& args) {
         std::puts("usage: bench-decoders <dir|files...> [--runs N] [--out results.json] [--cold]");
         return 2;
     }
-    const int runs = option(args, "--runs") ? std::stoi(*option(args, "--runs")) : 3;
+    const int runs = option(args, "--runs") ? std::stoi(option(args, "--runs").value()) : 3;
     if (runs < 1) {
         std::puts("bench-decoders: --runs must be 1 or more");
         return 2;

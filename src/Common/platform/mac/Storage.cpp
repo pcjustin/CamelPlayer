@@ -26,7 +26,7 @@ namespace camel::platform {
 namespace {
 
 constexpr uint64_t kMultipleOfEverySectorSize = uint64_t{64} * 1024;
-constexpr size_t kReadAtOnce = 1024 * 1024;
+constexpr size_t kReadAtOnce = size_t{1024} * 1024;
 
 std::string lowercased(std::string text) {
     std::ranges::transform(text, text.begin(), [](unsigned char c) { return char(std::tolower(c)); });

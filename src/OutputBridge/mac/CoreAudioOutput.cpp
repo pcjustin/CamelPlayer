@@ -33,8 +33,8 @@ AudioObjectPropertyAddress address(AudioObjectPropertySelector selector,
 
 template <class T> std::optional<T> get(AudioObjectID object, AudioObjectPropertyAddress a) {
     T value{};
-    UInt32 size = sizeof value;
-    if (AudioObjectGetPropertyData(object, &a, 0, nullptr, &size, &value) != noErr) return std::nullopt;
+    UInt32 size = sizeof(T);
+    if (AudioObjectGetPropertyData(object, &a, 0, nullptr, &size, static_cast<void*>(&value)) != noErr) return std::nullopt;
     return value;
 }
 
@@ -78,6 +78,8 @@ AudioObjectID systemDefault() {
 
 class HeldDefault {
 public:
+    constexpr HeldDefault() noexcept = default;
+
     AudioObjectID device() {
         std::lock_guard lock(mutex_);
         const AudioObjectID now = systemDefault();
@@ -113,7 +115,7 @@ private:
     AudioObjectID held_ = kAudioObjectUnknown, standIn_ = kAudioObjectUnknown;
     std::chrono::steady_clock::time_point hogChanged_;
 };
-HeldDefault heldDefault;
+constinit HeldDefault heldDefault;
 
 AudioObjectID defaultDevice() {
     return heldDefault.device();

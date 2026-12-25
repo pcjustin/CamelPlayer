@@ -72,7 +72,7 @@ public:
             leaving.size())
             throw std::invalid_argument("cannot remove an unknown queue entry");
         if (current_ && (contains(*current_) ? leaving.contains(*current_) : before_ && leaving.contains(*before_))) {
-            const auto at = std::find(entries_.begin(), entries_.end(), contains(*current_) ? *current_ : *before_);
+            const auto at = std::find(entries_.begin(), entries_.end(), contains(*current_) ? *current_ : before_.value());
             const auto staying =
                 std::find_if(std::make_reverse_iterator(at), entries_.rend(), [&](uint64_t id) { return !leaving.contains(id); });
             before_ = staying == entries_.rend() ? std::nullopt : std::optional(*staying);

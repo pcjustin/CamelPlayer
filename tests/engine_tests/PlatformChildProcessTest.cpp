@@ -5,12 +5,12 @@
 #include <gtest/gtest.h>
 
 #if !defined(_WIN32)
-#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
 
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -145,7 +145,7 @@ TEST(PlatformChildProcess, AHelperEndsWithAProgramThatIsKilled) {
     ASSERT_GT(read(ends[0], line, sizeof(line) - 1), 0);
     close(ends[0]);
     waitpid(program, nullptr, 0);
-    const pid_t helper = std::atoi(line);
+    const pid_t helper = std::stoi(line);
     ASSERT_GT(helper, 1);
     const bool ended = within(std::chrono::seconds(5), [&] { return kill(helper, 0) != 0; });
     if (!ended) kill(helper, SIGKILL);

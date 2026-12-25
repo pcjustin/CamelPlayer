@@ -418,7 +418,7 @@ bool signalStarted(const std::filesystem::path& dataDirectory) {
 }
 
 std::filesystem::path programDirectory() {
-    const auto folder = platform::programPath().parent_path();
+    auto folder = platform::programPath().parent_path();
 #if defined(__APPLE__)
     if (const auto app = folder.parent_path().parent_path(); app.extension() == ".app") return app;
 #endif

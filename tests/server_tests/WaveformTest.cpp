@@ -76,12 +76,12 @@ void addTracks(LibraryStore& store, const std::vector<fs::path>& files) {
                     "INSERT INTO folders(id,root_id,path) VALUES(1,1,'C:/music');");
             for (size_t i = 0; i < files.size(); ++i) {
                 db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(?,1,1,?,'audio',1,1,1)")
-                    .bind(1, int64_t(i + 1))
+                    .bind(1, int64_t(i) + 1)
                     .bind(2, utf8Of(files[i]))
                     .run();
                 db.prepare("INSERT INTO tracks(id,file_id,title,format) VALUES(?,?,'t','FLAC')")
-                    .bind(1, int64_t(i + 1))
-                    .bind(2, int64_t(i + 1))
+                    .bind(1, int64_t(i) + 1)
+                    .bind(2, int64_t(i) + 1)
                     .run();
             }
         })

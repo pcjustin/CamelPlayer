@@ -3,15 +3,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include <libproc.h>
-#include <signal.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "Common/platform/ChildProcess.h"
@@ -57,7 +59,8 @@ int main(int argc, char** argv) {
     const auto stamp = [](const char* format) {
         char text[64];
         const time_t now = time(nullptr);
-        strftime(text, sizeof text, format, localtime(&now));
+        tm local{};
+        strftime(text, sizeof text, format, localtime_r(&now, &local));
         return std::string(text);
     };
     const auto logFile = data / "logs" / stamp("updater-%Y%m%d.log");
@@ -73,7 +76,7 @@ int main(int argc, char** argv) {
         for (int attempt = 0; attempt < 5; ++attempt) {
             const auto opened = camel::platform::runForItsOutput(command);
             if (opened && opened->exitCode == 0) return;
-            sleep(1);
+            std::this_thread::sleep_for(std::chrono::seconds(1));
         }
         host.log(L"CamelPlayer could not be opened");
     };

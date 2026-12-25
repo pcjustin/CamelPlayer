@@ -2318,7 +2318,7 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
             if (!results[at].error.empty())
                 report.diagnostics.push_back(pending[first + at].path + ": " + results[at].error);
             else if (results[at].digest)
-                digests.emplace_back(&pending[first + at], std::move(*results[at].digest));
+                digests.emplace_back(&pending[first + at], std::move(results[at].digest.value()));
             else
                 stopped = true; // cancelled, or playback or covers need the storage
         }

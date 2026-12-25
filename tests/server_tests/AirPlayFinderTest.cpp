@@ -166,7 +166,12 @@ TEST(AirPlayFinderGroup, AFloodOfNamesDoesNotEndTheSearch) {
             const auto name = std::to_string(100000000000 + made % 1000) + "@made-up-receiver";
             const std::string owner("\x05_raop\x04_tcp\x05local\0", 18), pointer("\xC0\x0C", 2);
             const std::string head("\0\x0C\0\x01\0\0\0\x78\0", 9);
-            flood += (i ? pointer : owner) + head + char(name.size() + 3) + char(name.size()) + name + pointer;
+            flood += i ? pointer : owner;
+            flood += head;
+            flood += char(name.size() + 3);
+            flood += char(name.size());
+            flood += name;
+            flood += pointer;
         }
         camel::platform::sendTo(udp, flood, asker);
         const bool settled = std::chrono::steady_clock::now() - start > 1s;

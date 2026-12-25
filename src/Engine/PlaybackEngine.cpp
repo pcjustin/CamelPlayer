@@ -1206,7 +1206,7 @@ private:
                   : streamed ? "; buffering before it plays, then reading it slower while it streams"
                              : "; buffering before it plays");
         if (wait <= 0) return configured;
-        readRate_ = *read;
+        readRate_ = read;
         streamRate_ = streamed ? *read * kStreamReadShare : 0.0;
         streamPace_ = streamRate_ / needed;
         neededRate_ = needed;

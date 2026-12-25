@@ -44,7 +44,7 @@ FolderEntry entryOf(int folder, const dirent& listed, bool withVersion) {
     return entry;
 }
 
-template <typename Take> bool listEntries(DIR* folder, bool withVersions, Take take) {
+template <typename Take> bool listEntries(DIR* folder, bool withVersions, const Take& take) {
     for (;;) {
         errno = 0;
         const dirent* listed = readdir(folder);

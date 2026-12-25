@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
+#include <utility>
 
 #include "Common/platform/Folders.h"
 
@@ -43,7 +44,7 @@ bool readKey(const std::filesystem::path& file, Key& key) {
     if (fd < 0) return false;
     const ssize_t read = ::read(fd, key.data(), key.size());
     close(fd);
-    if (read != ssize_t(key.size())) fail("key is damaged");
+    if (std::cmp_not_equal(read, key.size())) fail("key is damaged");
     return true;
 }
 

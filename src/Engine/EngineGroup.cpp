@@ -190,7 +190,7 @@ void EngineGroup::catchUp(Session& s, const EngineSnapshot& leader, const Engine
     if (follower.bufferingSeconds) {
         s.resynced = std::chrono::steady_clock::now();
         if (!leader.source || leader.position >= leader.total || std::exchange(s.soughtAhead, true)) return;
-        const double left = double(leader.total - leader.position);
+        const auto left = double(leader.total - leader.position);
         const double wait = double(*follower.bufferingSeconds) * leader.source->sampleRate;
         s.engine->seek(leader.position + uint64_t(wait * left / (left + wait)));
     } else if (follower.nextSlotFree && follower.queuedFiles < queued_.size()) {

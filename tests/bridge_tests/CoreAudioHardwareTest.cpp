@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <thread>
+#include <utility>
 
 #include "Common/platform/Paths.h"
 #include "DsdFixture.h"
@@ -41,7 +42,7 @@ AudioObjectID deviceOf(const std::string& uid) {
     UInt32 size = sizeof device;
     const AudioObjectPropertyAddress a{kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal,
                                        kAudioObjectPropertyElementMain};
-    AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof cf, &cf, &size, &device);
+    AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof(CFStringRef), static_cast<const void*>(&cf), &size, &device);
     CFRelease(cf);
     return device;
 }
@@ -271,7 +272,7 @@ TEST(CoreAudioHardware, DISABLED_GaplessSeekAndPauseOnTheDave) {
     EXPECT_EQ(snap.underruns, 0u);
     EXPECT_FALSE(snap.error) << snap.errorDetail;
 
-    engine.seek(96000 * 2);
+    engine.seek(uint64_t{96000} * 2);
     engine.waitIdle();
     snap = engine.snapshot();
     EXPECT_GE(snap.position, 96000u * 2);
@@ -397,12 +398,12 @@ TEST(CoreAudioHardware, DISABLED_ADevicesOwnVolumeIsReadFollowedAndSet) {
         EXPECT_TRUE(volume->current()->db);
         EXPECT_EQ(kept.scalar(), kept.level) << "reading it changed it";
 
-        const uint32_t lower = uint32_t(kept.level * 50);
+        const auto lower = uint32_t(kept.level * 50);
         volume->setLevel(lower);
         EXPECT_TRUE(eventually([&] { return volume->current() && volume->current()->level <= lower + 1; }));
         EXPECT_NEAR(kept.scalar(), lower / 100.0f, 0.02f);
         kept.moveElsewhere(kept.level);
-        EXPECT_TRUE(eventually([&] { return volume->current()->level == uint32_t(std::lround(kept.level * 100)); }));
+        EXPECT_TRUE(eventually([&] { return std::cmp_equal(volume->current()->level, std::lround(kept.level * 100)); }));
 
         const bool muted = volume->current()->muted;
         volume->setMuted(!muted);

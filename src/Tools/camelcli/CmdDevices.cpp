@@ -149,7 +149,7 @@ int cmdPlay(const Args& args) {
         auto snap = engine.snapshot();
         if (snap.source) engine.seek(secondsToFrames(std::stod(*v), snap.source->sampleRate));
     }
-    double limit = option(args, "--seconds") ? std::stod(*option(args, "--seconds")) : 1e9;
+    double limit = option(args, "--seconds") ? std::stod(option(args, "--seconds").value()) : 1e9;
     const auto started = std::chrono::steady_clock::now();
     EngineSnapshot snap;
     for (;;) {
@@ -316,7 +316,7 @@ int cmdGenTestAudio(const Args& args) {
     }
     auto pos = positional(args);
     std::filesystem::path dir = pos.empty() ? std::filesystem::path(L"build\\testaudio") : pathFromUtf8(pos[0]);
-    double seconds = option(args, "--seconds") ? std::stod(*option(args, "--seconds")) : 10.0;
+    double seconds = option(args, "--seconds") ? std::stod(option(args, "--seconds").value()) : 10.0;
     for (auto& p : testaudio::generateAll(dir, seconds))
         std::printf("%s  %llu bytes\n", utf8Of(p).c_str(), (unsigned long long)std::filesystem::file_size(p));
     return 0;
