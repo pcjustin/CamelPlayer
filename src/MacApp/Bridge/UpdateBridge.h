@@ -22,6 +22,8 @@ using ReleaseOutcome = Outcome<server::update::Release>;
 using PreparedOutcome = Outcome<server::update::Prepared>;
 using CheckOutcome = Outcome<server::update::InstallCheck>;
 
+// The first of the three clears what an earlier update left in the temp folder.
+DoneOutcome cleanDownload() noexcept;
 ReleaseOutcome newerRelease() noexcept;
 ReleaseOutcome sameRelease() noexcept;
 

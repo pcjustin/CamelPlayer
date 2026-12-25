@@ -39,6 +39,13 @@ void cleanTempOnce() {
 
 } // namespace
 
+DoneOutcome cleanDownload() noexcept {
+    return found("update", [] {
+        cleanTempOnce();
+        return std::optional(true);
+    });
+}
+
 ReleaseOutcome newerRelease() noexcept {
     return found("update check", [] {
         cleanTempOnce();

@@ -82,7 +82,14 @@ struct RemoteAccess::Impl {
         served.serverId = id;
         served.serverName = name;
         served.appVersion = options.appVersion;
-        served.calls = [this](const std::string& call, const nlohmann::json&) { return updateCall(call); };
+        served.calls = [this](const std::string& call, const nlohmann::json&) {
+            try {
+                return updateCall(call);
+            } catch (const std::exception& e) {
+                log::warn("%s: %s", call.c_str(), e.what());
+                throw;
+            }
+        };
         served.trusts = [this](const std::string& computer, const std::string& challenge, const std::string& answer) {
             return trusts(computer, challenge, answer);
         };
