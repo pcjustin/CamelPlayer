@@ -14,7 +14,6 @@ namespace camel::platform {
 
 namespace {
 
-// macOS has no ANSI code page; the user's first language picks the one Windows would use for it.
 CFStringEncoding windowsEncodingOfTheUsersLanguage() {
     static const CFStringEncoding encoding = [] {
         std::string language;

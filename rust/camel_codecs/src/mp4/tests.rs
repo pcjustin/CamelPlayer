@@ -19,16 +19,11 @@ impl Source for Bytes {
     }
 }
 
-/// How a file made here is laid out.
 pub struct Movie {
-    /// The movie box behind the sound.
     pub sound_first: bool,
-    /// 64-bit forms of the boxes that have one.
     pub wide: bool,
-    /// The configuration in QuickTime's `wave` box, behind the fields of version 1.
     pub wave: bool,
     pub per_chunk: usize,
-    /// Durations in 1/600 of a second, and starts in frames.
     pub edits: Vec<(u32, i32)>,
 }
 
@@ -69,7 +64,6 @@ fn scale(kind: &[u8; 4], wide: bool, scale: u32) -> Vec<u8> {
     )
 }
 
-/// An MP4 file of one `alac` track behind one of another kind.
 pub fn movie_of(
     shape: &Movie,
     config: &[u8],
@@ -97,7 +91,7 @@ pub fn movie_of(
     }
     let mut description = vec![0, 0, 0, 0, 0, 0, 0, 1];
     description.extend(boxed(b"alac", &entry));
-    let gap = [0xAA; 7]; // between chunks
+    let gap = [0xAA; 7];
     let sound: Vec<u8> = packets
         .chunks(shape.per_chunk)
         .flat_map(|chunk| [chunk.concat(), gap.to_vec()].concat())
@@ -205,7 +199,6 @@ fn tables_that_do_not_agree_play_what_all_know() {
     );
 
     let place = |file: &[u8], kind: &[u8; 4]| file.windows(4).rposition(|at| at == kind).unwrap();
-    // More entries than the box holds, and runs of chunks out of order.
     for (kind, at, value) in [
         (b"stsz", 12, 1),
         (b"stco", 8, 1),

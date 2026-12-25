@@ -848,7 +848,7 @@ TEST_F(EngineStateTest, UnsupportedFormatFailsWithoutSubstitutingADecoder) {
     engine->waitIdle();
     const auto snapshot = engine->snapshot();
     EXPECT_EQ(snapshot.state, PlayState::Stopped);
-    EXPECT_EQ(snapshot.error, ErrorCode::DecodeFailed); // the header is cut short
+    EXPECT_EQ(snapshot.error, ErrorCode::DecodeFailed);
     EXPECT_EQ(snapshot.format, AudioFormat::Wav);
     EXPECT_FALSE(snapshot.source);
     EXPECT_FALSE(snapshot.output);
@@ -1074,12 +1074,12 @@ TEST_F(EngineStateTest, LostSourcePausesWithoutEndingTheTrackAndRetriesAtTheSave
     engine->waitIdle();
 }
 
-// Silence for `frames` frames, then a read error, wherever `failing` is opened.
 ScopeExit<std::function<void()>> failsAfter(const std::filesystem::path& failing, uint64_t frames) {
     const auto original = decoderOpener();
     class Source final : public IDecoder {
     public:
-        Source(std::unique_ptr<IDecoder> inner, uint64_t frames) : inner_(std::move(inner)), info_(inner_->info()), left_(frames) {
+        Source(std::unique_ptr<IDecoder> inner, uint64_t frames)
+            : inner_(std::move(inner)), info_(inner_->info()), left_(frames) {
             info_.totalFrames = uint64_t(info_.sampleRate) * 60;
         }
         const SourceInfo& info() const override { return info_; }
@@ -1140,7 +1140,7 @@ TEST_F(EngineStateTest, APausedFileThatCannotBeReadOnStaysPausedUntilItPlays) {
     const auto ends = engine->snapshot().trackEnds;
     {
         std::lock_guard lock(probe.renderMutex);
-        std::vector<uint8_t> silence(4096 * probe.format.bytesPerFrame());
+        std::vector<uint8_t> silence(size_t{4096} * probe.format.bytesPerFrame());
         for (int i = 0; i < 5; ++i) probe.source->render(silence.data(), 4096);
     }
     std::this_thread::sleep_for(200ms);
@@ -1169,7 +1169,6 @@ TEST_F(EngineStateTest, AFileAlreadyDecodingIsNotWithdrawnFromTheQueue) {
     EXPECT_FALSE(engine->clearNext());
 }
 
-// A manual crossfade while a queued track is on its way to the device, and the next one queued at once.
 TEST_F(EngineStateTest, WhatIsQueuedBehindAManualCrossfadeKeepsItsPlaceAndItsKey) {
     settings.crossfade = {true, 0.2};
     engine->applySettings(settings);

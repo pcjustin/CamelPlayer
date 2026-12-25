@@ -330,7 +330,6 @@ public:
             std::scoped_lock lock(mutex_);
             if (!acceptor_.joinable()) return;
             closing_ = true;
-            // Each is closed by its own thread, which may be about to use it.
             for (const platform::Socket client : clients_) platform::endBothWays(client);
             moved_.notify_all();
         }
@@ -362,8 +361,7 @@ public:
         status.detail = player_->detail();
         status.heldFrames = held();
         status.waitingForPlayer = waitingForPlayer();
-        if (options_.gapless && !gapless_)
-            status.adjustments.emplace_back(audio::kNotGapless);
+        if (options_.gapless && !gapless_) status.adjustments.emplace_back(audio::kNotGapless);
         return status;
     }
 
@@ -633,7 +631,7 @@ private:
                     std::scoped_lock lock(mutex_);
                     if (closing_) return;
                 }
-                std::this_thread::sleep_for(kAcceptAgain); // that connection failed, not the listener
+                std::this_thread::sleep_for(kAcceptAgain);
                 continue;
             }
             if (!fromPlayer(peer.address)) {

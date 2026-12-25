@@ -5,7 +5,6 @@
 import CamelServer
 import Foundation
 
-/// The navigation pane's pages, under the Windows app's tags.
 enum PageTag: String, CaseIterable {
     case home, albums, artists, composers, genres, years, tracks, folders, playlists
     case added = "smart:added"
@@ -17,7 +16,6 @@ enum PageTag: String, CaseIterable {
     case neverPlayed = "smart:neverPlayed"
     case health = "smart:health"
 
-    /// The server's list of tracks behind it.
     var smart: Server.SmartList? {
         switch self {
         case .added: .RecentlyAdded
@@ -34,7 +32,6 @@ enum PageTag: String, CaseIterable {
         .added, .mostPlayed, .recentlyPlayed, .favorites, .favoriteAlbums, .favoriteArtists, .neverPlayed, .health,
     ]
 
-    /// The .resw key of its name.
     var title: String {
         let name = rawValue.replacingOccurrences(of: "smart:", with: "")
         return "Nav_" + (Self.smart.contains(self) ? "Smart" : "") + name.prefix(1).uppercased() + name.dropFirst() + ".Content"
@@ -63,7 +60,6 @@ enum PageTag: String, CaseIterable {
     }
 }
 
-/// An artist or a composer by name.
 struct Person: Equatable {
     var name: String
     var composer = false
@@ -75,7 +71,6 @@ enum Page: Equatable {
     case person(Person)
     case search(String)
     case playlist(Int64)
-    /// The whole lists behind a page's View all.
     case tracks(of: Person)
     case albums(of: Person, guest: Bool)
     case genre(String), year(String)
@@ -87,8 +82,6 @@ enum Page: Equatable {
     var album: Int64? { if case .album(let id, _) = self { id } else { nil } }
 }
 
-/// The page shown and those Back returns to: choosing a page in the navigation pane starts afresh, opening an album, an
-/// artist or a search goes over the page it was opened from.
 struct Trail: Equatable {
     private struct Covered: Equatable {
         let page: Page
@@ -100,8 +93,6 @@ struct Trail: Equatable {
 
     var canGoBack: Bool { !covered.isEmpty }
 
-    /// The page marked in the navigation pane; none while another lies over it, but Listening is part of Home and a folder
-    /// of Folders.
     var selected: PageTag? {
         switch page {
         case .tag(let tag): tag
@@ -116,14 +107,12 @@ struct Trail: Equatable {
         covered = []
     }
 
-    /// `offset` is how far the page left is scrolled.
     mutating func open(_ next: Page, leaving offset: CGFloat = 0) {
         guard next != page else { return }
         covered.append(Covered(page: page, offset: offset))
         page = next
     }
 
-    /// Gives how far the page returned to was scrolled.
     @discardableResult
     mutating func goBack() -> CGFloat {
         guard let last = covered.popLast() else { return 0 }
@@ -133,7 +122,6 @@ struct Trail: Equatable {
 
     var albums: [Int64] { (covered.map(\.page) + [page]).compactMap(\.album) }
 
-    /// Leaves out the pages of albums that are no more, and gives how far the page returned to was scrolled.
     @discardableResult
     mutating func forget(_ gone: [Int64]) -> CGFloat? {
         func lost(_ page: Page) -> Bool { page.album.map(gone.contains) == true }

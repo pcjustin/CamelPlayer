@@ -160,8 +160,6 @@ typedef int32_t (*CamelDecoderSeekV1)(void* context, void* decoder, uint64_t fra
 typedef void (*CamelDecoderCloseV1)(void* context, void* decoder);
 // The source's length in frames as the decoder knows it now, 0 while it does not.
 typedef int32_t (*CamelDecoderLengthV1)(void* context, void* decoder, uint64_t* total_frames);
-// Where damaged audio was given as silence so far, the first frame of each stretch, rising: `*count` is how many there
-// are, of which the first `capacity` go to `out`.
 typedef int32_t (*CamelDecoderDamageV1)(void* context, void* decoder, uint64_t* out, uint64_t capacity, uint64_t* count);
 
 typedef struct CamelDecoderHostV1 {
@@ -174,7 +172,6 @@ typedef struct CamelDecoderHostV1 {
     CamelDecoderCloseV1 close;
     // Asked while a source opened without its length plays; NULL when no decoder learns one later.
     CamelDecoderLengthV1 length;
-    // Asked after each read; NULL when no decoder tells where it found damage.
     CamelDecoderDamageV1 damage;
 } CamelDecoderHostV1;
 
@@ -363,8 +360,6 @@ uint32_t camel_dsd_to_pcm_rate_v1(void);
 CamelEngineStatus camel_dsd_to_pcm_process_v1(CamelDsdToPcm* converter, const uint8_t* input, size_t frames, float* output,
                                               size_t capacity, size_t* produced);
 void camel_dsd_to_pcm_destroy_v1(CamelDsdToPcm* converter);
-// A whole signal of `frames` interleaved frames resampled at the very high quality into `output`, which holds `capacity`
-// frames.
 CamelEngineStatus camel_resample_v1(const double* input, size_t frames, uint32_t channels, uint32_t input_rate,
                                     uint32_t output_rate, double* output, size_t capacity, size_t* produced);
 // A group follower's resampler (docs/Plan.md §5.12): interleaved doubles at a ratio of input to output frames that may
@@ -383,7 +378,6 @@ CamelEngineStatus camel_engine_set_output_format_v1(CamelEngine* engine, const C
                                                     const CamelAudioFormatV1* format);
 CamelEngineStatus camel_engine_get_state_v1(CamelEngine* engine, CamelEngineStateV1* state);
 CamelEngineStatus camel_engine_get_flac_integrity_v1(CamelEngine* engine, CamelFlacIntegrityV1* integrity);
-// Where the track heard gave silence for damage, as the host's damage callback tells.
 CamelEngineStatus camel_engine_get_damage_v1(CamelEngine* engine, uint64_t* out, uint64_t capacity, uint64_t* count);
 CamelEngineStatus camel_engine_copy_last_error_v1(CamelEngine* engine, uint8_t* output, uint64_t output_capacity_bytes,
                                                   uint64_t* required_bytes);

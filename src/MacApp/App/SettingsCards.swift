@@ -6,10 +6,7 @@ import CamelServer
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A whole number as the app writes it, as 12,345.
 private func count(_ number: Int64) -> String { number.formatted(.number.locale(Locale(identifier: "en_US"))) }
-
-// MARK: Library
 
 struct LibrarySettings: View {
     let model: AppModel
@@ -179,7 +176,6 @@ extension Server.FileProblemKind {
 }
 
 extension AppModel {
-    /// Its tracks go with their plays, favorites and playlist entries, which is asked first.
     func askRemove(_ root: Server.LibraryRootInfo) async {
         let id = root.id
         guard let held = try? await link?.read({ bridge, _ in bridge.rootContents(id) }),
@@ -198,9 +194,6 @@ extension AppModel {
     }
 }
 
-// MARK: Playback and the sound
-
-/// Whose settings these are, as each zone and output keeps its own.
 private struct ForOutput: View {
     let model: AppModel
     let key: String
@@ -273,7 +266,6 @@ struct VolumeSettings: View {
         case .Network, .AirPlay: return [fixed, (.Player, words("Volume_ModePlayer"))]
         case .HQPlayer: return [fixed, software, (.Player, words("Volume_ModeHQPlayerItem.Content"))]
         default:
-            // A device without a level of its own has none to offer.
             let own = model.shown.playback.playerVolume.value != nil || settings.volume.mode == .Player
             return [fixed, software] + (own ? [(.Player, words("Volume_ModeDevice"))] : [])
         }
@@ -304,7 +296,6 @@ struct CrossfadeSettings: View {
     }
 }
 
-/// The chain: its order and each of its parts.
 struct DspSettings: View {
     let model: AppModel
     @State private var summary = ""
@@ -342,7 +333,6 @@ struct DspSettings: View {
         let custom = settings.crossfeed.preset == .Custom, crossfeed = camel.crossfeedValues(settings.crossfeed)
         Flow(spacing: 8) {
             Choice(name: words("Settings_CrossfeedPreset.Header"), width: 240, value: model.setting(\.crossfeed.preset) { s, preset in
-                // Custom starts from the preset it replaces.
                 if preset == .Custom { (s.crossfeed.cutoffHz, s.crossfeed.feedDb) = (crossfeed.first, crossfeed.second) }
                 s.crossfeed.preset = preset
             }, choices: [(camel.CrossfeedPreset.Default, words("Settings_CrossfeedDefault.Content")), (.ChuMoy, "Chu Moy"), (.JanMeier, "Jan Meier"),
@@ -435,8 +425,6 @@ extension camel.audio.DspNode {
     }
 }
 
-// MARK: Status
-
 struct StatusSettings: View {
     let model: AppModel
     @Environment(\.look) private var look
@@ -468,8 +456,6 @@ struct StatusSettings: View {
         }
     }
 }
-
-// MARK: Interface
 
 struct InterfaceSettings: View {
     let model: AppModel
@@ -511,7 +497,6 @@ struct InterfaceSettings: View {
         .buttonStyle(FilledButtonStyle())
     }
 
-    /// The Mac's accent, a preset or a color of one's own, taken as it is.
     private var accent: some View {
         let words = model.words, chosen = Bridge.chosenAccent(model.settings).value
         let own = chosen.map { String(ui.accentText($0)) }
@@ -549,7 +534,6 @@ struct InterfaceSettings: View {
         return Color(.sRGB, red: Double(rgb.r) / 255, green: Double(rgb.g) / 255, blue: Double(rgb.b) / 255)
     }
 
-    /// Why nothing shows on Discord, or that it does.
     private var discord: String {
         let words = model.words, status = progress.discord
         var parts: [String] = []
@@ -566,8 +550,6 @@ struct InterfaceSettings: View {
     }
 }
 
-// MARK: Reset and data
-
 struct ResetSettings: View {
     let model: AppModel
     @State private var sizes = Bridge.DataSizes()
@@ -581,7 +563,6 @@ struct ResetSettings: View {
             .task(id: asked) { sizes = await Task.detached { Handed(value: Bridge.dataSizes()) }.value.value }
         HStack(spacing: 8) {
             Button(words("Reset_OpenFolder.Content")) { NSWorkspace.shared.open(URL(filePath: folder, directoryHint: .isDirectory)) }
-            // A test keeps the folder it names.
             if ProcessInfo.processInfo.environment["CAMELPLAYER_DATA"] == nil {
                 Button(words("Reset_MoveFolder.Content")) { Task { await model.askMoveData() } }
             }
@@ -609,7 +590,6 @@ struct ResetSettings: View {
     private func size(_ bytes: UInt64) -> String { dataSize(bytes) }
 }
 
-/// As Windows writes it.
 func dataSize(_ bytes: UInt64) -> String {
     let kb = Double(bytes) / 1024
     return kb >= 1_048_576 ? String(format: "%.1f GB", kb / 1_048_576) : kb >= 1024 ? String(format: "%.1f MB", kb / 1024)
@@ -641,7 +621,6 @@ enum Reset: CaseIterable {
 }
 
 extension AppModel {
-    /// Says what it changes and asks first; everything also asks to be told that the play statistics and playlists go.
     func ask(_ reset: Reset) async {
         let box = reset == .all ? NSButton(checkboxWithTitle: words("Reset_AllAcknowledge"), target: nil, action: nil) : nil
         box?.sizeToFit()
@@ -668,7 +647,6 @@ extension AppModel {
         }
     }
 
-    /// The folder is checked, then the move is offered; the next start carries it out before the Server opens the data.
     func askMoveData() async {
         let panel = NSOpenPanel()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
@@ -699,7 +677,6 @@ extension AppModel {
         restart()
     }
 
-    /// Whether it was written, and where; nothing when no file was chosen.
     func saveDiagnostics(paths: Bool) async -> (done: Bool, file: String)? {
         let format = DateFormatter(), panel = NSSavePanel()
         (format.locale, format.dateFormat) = (Locale(identifier: "en_US_POSIX"), "yyyyMMdd-HHmmss")
@@ -716,7 +693,6 @@ extension AppModel {
     }
 }
 
-/// Keeps a button off until a box is checked.
 @MainActor
 private final class Enabler: NSObject {
     private let button: NSButton
@@ -732,8 +708,6 @@ private final class Enabler: NSObject {
 }
 
 let projectPage = URL(string: "https://github.com/pcjustin/CamelPlayer")!
-
-// MARK: About
 
 var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 

@@ -34,7 +34,6 @@ TEST(PlatformMemory, MemoryInUseCountsWhatTheProcessTakes) {
     EXPECT_GE(with.privateBytes, before.privateBytes + kBytes / 2);
     EXPECT_EQ(taken.back(), std::byte{1});
 #else
-    // The Mac's malloc keeps freed large blocks, still counted, and hands them out again: fresh pages are mapped instead.
     void* const taken = mmap(nullptr, kBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     ASSERT_NE(taken, MAP_FAILED);
     std::memset(taken, 1, kBytes);

@@ -17,7 +17,6 @@ namespace platform {
 std::filesystem::path pathOfAnyLength(const std::filesystem::path& path);
 std::filesystem::path extendedSpelling(const std::filesystem::path& path);
 std::filesystem::path usualSpelling(const std::filesystem::path& path);
-// Each name in the case its folder lists it, which an SMB share does not give the path it was opened by.
 std::filesystem::path spellingOnDisk(const std::filesystem::path& path);
 
 } // namespace platform

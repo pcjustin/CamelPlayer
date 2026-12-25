@@ -7,7 +7,6 @@ import CamelServer
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The equalizer's presets, its curve with a point to drag for each band, and a line of controls for each.
 struct EqEditor: View {
     let model: AppModel
     let rate: UInt32
@@ -61,14 +60,11 @@ struct EqEditor: View {
     }
 }
 
-/// Where a frequency and a level stand in the curve's picture.
 struct EqScale {
     static let low = 20.0, high = 20000.0, handle = 18.0
     let size: CGSize
-    /// The level at the picture's top and bottom.
     var range = 12.0
 
-    /// What takes in the highest of the bands' gains.
     static func range(for bands: [camel.EqBand]) -> Double {
         let largest = bands.filter { $0.enabled && $0.kind.hasGain }.map { abs($0.gainDb) }.max() ?? 0
         return min(max(((largest + 3) / 3).rounded(.up) * 3, 12), 60)
@@ -85,7 +81,6 @@ private struct EqCurve: View {
     let model: AppModel
     let rate: UInt32
     let bands: [camel.EqBand]
-    /// The point being dragged, and the scale it began with: were that to change, the point would leave the pointer.
     @State private var dragged: (band: Int, range: Double)?
     @Environment(\.look) private var look
 
@@ -124,7 +119,6 @@ private struct EqCurve: View {
 
     private static let space = "EqCurve"
 
-    /// A point without a gain of its own sits on the curve.
     private func level(_ band: camel.EqBand, _ curve: [Double]) -> Double {
         guard !band.kind.hasGain, !curve.isEmpty else { return band.gainDb }
         return curve[Int((EqScale(size: CGSize(width: 1, height: 0)).x(band.frequencyHz) * Double(curve.count - 1)).rounded())]
@@ -250,7 +244,6 @@ extension AppModel {
         change { $0 = Bridge.withEqPreset($0, std.string(name), $0.eq.bands) }
     }
 
-    /// The filters become a preset named after the file, and the equalizer turns on.
     fileprivate func importEq() async {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.plainText]

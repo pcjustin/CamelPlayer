@@ -22,7 +22,6 @@ using namespace camel::server;
 
 namespace {
 
-// The tests' Windows paths, stored as this system spells them.
 void spelledHere([[maybe_unused]] sqlite::Database& db) {
 #if !defined(_WIN32)
     for (const char* table : {"roots", "folders", "files"})

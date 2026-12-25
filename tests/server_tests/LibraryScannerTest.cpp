@@ -173,8 +173,6 @@ TEST_F(LibraryScannerTest, ASpelledPathMatchesTheStoredKey) {
 }
 
 #ifndef _WIN32
-// A share may not find a name spelled in another case, so the Mac keys each path as it is spelled on disk, whatever
-// spelling the folder was added or a file was asked for by.
 TEST_F(LibraryScannerTest, KeysKeepTheSpellingOnDisk) {
     const auto folder = dir / "music" / "Mixed Case";
     fs::create_directories(folder);
@@ -1158,7 +1156,6 @@ TEST_F(LibraryScannerTest, SlowFileDoesNotBlockPublishingOtherFilesInTheSameDire
     writeWav(folder / "slow.wav", makeSignal({"short", 44100, 16, 2, 0.1}), 44100, 16, 2);
     for (int i = 0; i < 600; ++i) std::ofstream(folder / (std::to_string(i) + ".lrc")) << "lyrics";
     LibraryStore store(dir / "db");
-    // Several workers: Low's one would wait on the slow file wherever the folder lists it.
     store.setScanSpeed(camel::ScanSpeed::High);
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(dir / "music");
@@ -1478,7 +1475,6 @@ TEST_F(LibraryScannerTest, MonitorScansChangesAndReconnectsAnOfflineRoot) {
     EXPECT_EQ(count(store), 1);
 }
 
-// Gone and back between two checks of the storage, and seen away only by a scan.
 TEST_F(LibraryScannerTest, AStorageBackBeforeTheNextCheckIsWatchedAgain) {
     audio();
     LibraryStore store(dir / "db");
@@ -1505,7 +1501,6 @@ TEST_F(LibraryScannerTest, AStorageBackBeforeTheNextCheckIsWatchedAgain) {
     EXPECT_TRUE(waitFor([&] { return count(store) == 2; }, std::chrono::seconds(10)));
 }
 
-// Away for less than the wait before a scan, so no scan and no check sees it gone.
 TEST_F(LibraryScannerTest, AStorageAwayForAMomentIsStillWatched) {
     audio();
     LibraryStore store(dir / "db");
@@ -1524,7 +1519,6 @@ TEST_F(LibraryScannerTest, AStorageAwayForAMomentIsStillWatched) {
     EXPECT_TRUE(waitFor([&] { return count(store) == 2; }, std::chrono::seconds(10)));
 }
 
-// A Mac numbers a volume anew each time it is mounted.
 TEST_F(LibraryScannerTest, AnotherMountOfItsStorageKeepsEveryRecord) {
     audio();
     LibraryStore store(dir / "db");
@@ -1565,7 +1559,7 @@ TEST_F(LibraryScannerTest, AnEmptyFolderWhereTheStorageWasLosesNoFile) {
     EXPECT_EQ(report.diagnostics.size(), 1u);
     EXPECT_EQ(count(store), 1);
     keep(storage);
-    EXPECT_TRUE(scanner.scan(root).complete); // emptied on the storage it was scanned on
+    EXPECT_TRUE(scanner.scan(root).complete);
     EXPECT_EQ(count(store), 0);
 }
 
@@ -1583,7 +1577,7 @@ TEST_F(LibraryScannerTest, AStorageUnmountedAndMountedAgainKeepsItsFiles) {
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto file = count(store, "SELECT id FROM files WHERE kind='audio' AND available=1");
     ASSERT_TRUE(disk.detach());
-    EXPECT_FALSE(scanner.scan(root).complete); // the empty folder it was mounted at
+    EXPECT_FALSE(scanner.scan(root).complete);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE kind='audio' AND available=1"), 1);
     ASSERT_TRUE(other.detach());
     ASSERT_TRUE(disk.attach());
@@ -1594,7 +1588,6 @@ TEST_F(LibraryScannerTest, AStorageUnmountedAndMountedAgainKeepsItsFiles) {
     EXPECT_EQ(count(store, "SELECT id FROM files WHERE kind='audio'"), file);
 }
 
-// The notifications name both spellings, and the old one still opens the folder.
 TEST_F(LibraryScannerTest, AFolderRenamedOnlyInCaseIsListedOnce) {
     audio();
     LibraryStore store(dir / "db");
@@ -1910,7 +1903,6 @@ TEST_F(LibraryScannerTest, AnAlbumIsAddedWhenAScanFirstFindsIt) {
         ASSERT_TRUE(SetFileTime(file.get(), &old, nullptr, &old));
     }
 #else
-    // A modification time before the birth time moves the birth time back with it.
     fs::last_write_time(later, fs::last_write_time(later) - std::chrono::hours(24 * 365 * 25));
 #endif
     ASSERT_TRUE(scanner.scan(root).complete);
@@ -2011,7 +2003,6 @@ private:
 #else
 constexpr fs::perms FILE_LIST_DIRECTORY = fs::perms::owner_read;
 
-// Takes `access` from the owner's permissions on `path` until it goes out of scope.
 class Denied {
 public:
     Denied(fs::path path, fs::perms access) : path_(std::move(path)), kept_(fs::status(path_).permissions()) {

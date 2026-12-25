@@ -93,7 +93,6 @@ struct PlayerFinder::Impl {
 
     void sendSearch() {
         const auto address = searchAddress();
-        // An interface may have come since the last search; one joined already refuses, which does no harm.
         if (options.notifyPort != 0)
             for (const auto local : options.addresses()) platform::joinGroup(listener, address, local);
         const auto searchOn = [&](uint16_t port) {
@@ -212,8 +211,6 @@ struct PlayerFinder::Impl {
         auto nextSearch = Clock::now(), nextLook = nextSearch;
         std::vector<platform::Ipv4> addresses;
         while (!stopping) {
-            // Woken from sleep, the computer may have no network yet: the players are searched for once it is back, and
-            // none is forgotten before.
             if (Clock::now() >= nextLook) {
                 nextLook = Clock::now() + kLookForAddresses;
                 if (auto now = options.addresses(); now != addresses) {

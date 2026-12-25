@@ -9,6 +9,7 @@
 #include <pwd.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <cstdlib>
 #include <string>
@@ -33,7 +34,6 @@ CFStringRef cfText(const std::string& text) {
                                    kCFStringEncodingUTF8, false);
 }
 
-// The choice lives in the user's preferences, as on Windows it lives in the user's registry.
 CFStringRef dataFolderDomain() {
     const char* key = std::getenv("CAMELPLAYER_KEY");
     return cfText(key && *key ? key : "CamelPlayer");
@@ -41,7 +41,10 @@ CFStringRef dataFolderDomain() {
 
 std::filesystem::path homeFolder() {
     if (const char* home = std::getenv("HOME"); home && *home) return home;
-    const passwd* user = getpwuid(getuid());
+    passwd entry{};
+    passwd* user = nullptr;
+    std::array<char, 4096> text;
+    getpwuid_r(getuid(), &entry, text.data(), text.size(), &user);
     return user && user->pw_dir ? std::filesystem::path(user->pw_dir) : std::filesystem::path();
 }
 

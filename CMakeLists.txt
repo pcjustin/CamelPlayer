@@ -19,7 +19,6 @@ set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT ProgramDatabase)
 
 include_directories(src)
 if(APPLE)
-    # CMake gives Swift no deployment target, and it would build for this Mac's macOS.
     set(CMAKE_Swift_COMPILER_TARGET "arm64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET}")
     enable_language(Swift)
     set(CMAKE_Swift_LANGUAGE_VERSION 6)
@@ -183,7 +182,6 @@ if(APPLE)
 
     execute_process(COMMAND xcode-select -p OUTPUT_VARIABLE xcode OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
     set(xctest "${xcode}/Platforms/MacOSX.platform/Developer")
-    # Compiled into what uses it: as a module of its own, Swift 6.4 leaves the members of the Snapshot type out.
     file(GLOB mac_swift CONFIGURE_DEPENDS src/MacApp/Bridge/*.swift src/MacApp/Look/*.swift)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     file(GLOB look_sources CONFIGURE_DEPENDS src/ControlPoint/*.xaml src/ControlPoint/*.cpp src/ControlPoint/*.h
@@ -240,8 +238,6 @@ endif()
 
 file(GLOB_RECURSE tests_sources CONFIGURE_DEPENDS tests/*.cpp tests/*.c)
 if(APPLE)
-    # Of Windows alone: ASIO, WASAPI and Kernel Streaming devices, the taskbar, start-up at sign-in, the WinUI window,
-    # and PE hardening.
     list(APPEND tests_sources src/Updater/mac/Install.cpp)
     list(FILTER tests_sources EXCLUDE REGEX "/(AsioCallbacks|OutputBoundary|HardwarePlayback|TaskbarIcon|StartWithWindows|BuildHardening|WindowPlace|ZoneHardware)Test\\.cpp$")
 else()

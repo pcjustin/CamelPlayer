@@ -5,7 +5,6 @@
 import CamelServer
 import SwiftUI
 
-/// The page shown.
 struct PageView: View {
     let model: AppModel
 
@@ -24,7 +23,6 @@ struct PageView: View {
         .padding(EdgeInsets(top: 24, leading: 32, bottom: 16, trailing: 32))
     }
 
-    /// A page of its own for each place, whatever its title.
     private var key: String {
         if case .album(let id, _) = model.trail.page { "album \(id)" } else { "\(model.trail.page)" }
     }
@@ -59,7 +57,6 @@ struct PageTitle: View {
     }
 }
 
-/// WinUI's hyperlink button.
 struct LinkButton: View {
     let text: String
     let act: () -> Void
@@ -75,7 +72,6 @@ struct LinkButton: View {
     }
 }
 
-/// An icon and words, as the pages' buttons have them.
 struct IconLabel: View {
     let icon: Icon
     let text: String
@@ -118,7 +114,6 @@ private struct FavoriteButton: View {
     }
 }
 
-/// An artist credit, every known name in it opening its artist.
 private struct CreditText: View {
     let model: AppModel
     let parts: [CreditPart]
@@ -126,7 +121,6 @@ private struct CreditText: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        // Links within one text wrap as a sentence does.
         var text = AttributedString()
         for (index, part) in parts.enumerated() {
             var run = AttributedString(part.text)
@@ -146,7 +140,6 @@ private struct CreditText: View {
 }
 
 extension View {
-    /// Reads at once, again every three seconds while the page shows, and whenever the library was changed here.
     func rereading(_ model: AppModel, _ read: @escaping @MainActor () async -> Void) -> some View {
         task(id: model.reloads) {
             while !Task.isCancelled {
@@ -158,7 +151,6 @@ extension View {
 }
 
 extension AppModel {
-    /// Each credit split into the names that open an artist and the text between.
     func creditParts(_ credits: [String]) async -> [String: [CreditPart]] {
         guard let link, !credits.isEmpty else { return [:] }
         let found = (try? await link.read { $0.creditParts(Bridge.Texts(credits.map { std.string($0) }), $1) }) ?? []
@@ -167,9 +159,6 @@ extension AppModel {
     }
 }
 
-// MARK: - Whole lists
-
-/// A whole list of the library: albums, artists, composers or tracks, as rows or as cards.
 private struct ListPage: View {
     enum Kind { case albums, tracks, artists, composers, genres, years }
 
@@ -193,13 +182,11 @@ private struct ListPage: View {
     }
     private var people: Bool { kind == .artists || kind == .composers }
     private var played: Bool { if case .played = page { true } else { false } }
-    /// The smart lists and those behind Home's and Listening's View all keep their own order.
     private var own: Bool {
         if case .tag(let tag) = page { return PageTag.smart.contains(tag) }
         return played || page == .recentlyPlayed || page == .recentlyAdded
     }
     private var sortable: Bool { !own && (kind == .albums || kind == .tracks) }
-    /// Has Play all, Shuffle and Save as playlist.
     private var smart: Bool { if case .tag(let tag) = page { tag.smart != nil || tag == .favoriteAlbums } else { false } }
     private var grid: Bool {
         kind == .albums || !own && (kind == .artists && model.settings.artistGrid || kind == .composers && model.settings.composerGrid)
@@ -360,7 +347,6 @@ private struct ListPage: View {
 
     private func orderWords(_ key: String, _ down: Bool, albums: Bool) -> String {
         switch key {
-        // Albums run from the newest, tracks from the oldest.
         case "Year", "Added": down == albums ? "Library_OrderOldest" : "Library_OrderNewest"
         case "Duration": down ? "Library_OrderLongest" : "Library_OrderShortest"
         default: down ? "Library_OrderZA" : "Library_OrderAZ"
@@ -380,7 +366,6 @@ private struct ListPage: View {
                 people && row.value.isEmpty ? nil : NSMenu(people ? model.personMenu(row, rows, indexes) : model.cardMenu(row, rows, indexes))
             }
             .id(people)
-            // The covers stand under the title, not their cards.
             .padding(.leading, -CardView.padding)
         } else {
             RowTable(model: model, rows: rows, style: people ? .groups : played ? .played : .tracks, name: title, reveal: model.reveal, actions: RowActions(
@@ -404,7 +389,6 @@ private struct ListPage: View {
         }
     }
 
-    /// Whole lists in a name order have the jump bar.
     private func readInitials() async {
         let order = order
         guard let link = model.link, !favoritesOnly, !own, case .tag = page,
@@ -421,7 +405,6 @@ private struct ListPage: View {
 }
 
 extension AppModel {
-    /// The rows of a whole list, read as they are shown.
     func listing(_ page: Page, order: camel.LibraryOrder, favoritesOnly: Bool) -> RowStore? {
         guard let link else { return nil }
         let words = words, filter = page.filter
@@ -477,14 +460,11 @@ extension AppModel {
     }
 }
 
-/// The names over a list's columns, which sort it where `sort` is given; dragging the line between two sizes them in every
-/// track list.
 struct ColumnHeader: View {
     let model: AppModel
     var style = RowStyle.tracks
     var marks = true
     var names = ["Library_SortTitle", "Library_SortArtist", "Library_SortAlbum", "Library_SortDuration"]
-    /// Server.TrackSort's numbers: title, artist, album, duration.
     var keys: [UInt8] = [0, 1, 2, 4]
     var album = true
     var sorted: UInt8?
@@ -566,8 +546,6 @@ struct ColumnHeader: View {
     }
 }
 
-// MARK: - Home
-
 private struct HomePage: View {
     let model: AppModel
     @State private var counts = ""
@@ -635,8 +613,6 @@ private struct HomePage: View {
         } catch {}
     }
 }
-
-// MARK: - An album
 
 private struct AlbumPage: View {
     let model: AppModel
@@ -767,15 +743,12 @@ private struct AlbumPage: View {
         seek()
     }
 
-    /// Brings the playing track asked for into view.
     private func seek() {
         guard model.sought != 0, let index = rows.all.firstIndex(where: { $0.file == model.sought }) else { return }
         model.sought = 0
         model.show(index, select: true)
     }
 }
-
-// MARK: - An artist or a composer
 
 private struct PersonPage: View {
     let model: AppModel
@@ -876,8 +849,6 @@ private struct PersonPage: View {
                        ]) { refused = true }
     }
 
-    // MARK: The picture
-
     private var pictureButton: some View {
         let words = model.words, rgb = Avatar.color(person.name)
         return MenuButton(style: PlainPressStyle(), entries: pictureMenu) {
@@ -958,7 +929,6 @@ private struct PersonPage: View {
     }
 }
 
-/// Who made a Wikimedia Commons picture and its license, with their pages.
 func pictureCredit(_ about: Server.ArtistPicture, _ words: Words) -> AttributedString? {
     guard !about.chosen, about.found, about.source == "commons" else { return nil }
     func linked(_ text: String, _ to: String) -> AttributedString {
@@ -972,12 +942,9 @@ func pictureCredit(_ about: Server.ArtistPicture, _ words: Words) -> AttributedS
     return text + linked("Wikimedia Commons", String(about.page))
 }
 
-/// Only dims as it is pressed.
 struct PlainPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.8 : 1) }
 }
-
-// MARK: - Search
 
 private struct SearchPage: View {
     let model: AppModel

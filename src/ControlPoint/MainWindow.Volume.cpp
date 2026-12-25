@@ -46,7 +46,6 @@ void MainWindow::showVolume() {
         item.Content(box_value(text));
     };
     rename(VolumeModeOwnItem(), tr(network ? L"Volume_ModePlayer" : L"Volume_ModeSoftware"));
-    // A Mac controlled from here may move its device's own level.
     const bool device = settings_.backend == Backend::CoreAudio;
     rename(VolumeModeHQPlayerItem(), tr(device ? L"Volume_ModeDevice" : L"Volume_ModeHQPlayerItem/Content"));
     VolumeModeHQPlayerItem().Visibility(hqplayer || device ? Visibility::Visible : Visibility::Collapsed);
@@ -144,7 +143,7 @@ void MainWindow::showLoudnessProgress() {
 
 camel::VolumeMode MainWindow::chosenVolumeMode() {
     const int chosen = VolumeModeCombo().SelectedIndex();
-    if (chosen == 2) return camel::VolumeMode::Player; // HQPlayer's, or a Mac's device's
+    if (chosen == 2) return camel::VolumeMode::Player;
     if (chosen != 1) return camel::VolumeMode::Fixed;
     return camel::isNetworkPlayer(settings_.backend) ? camel::VolumeMode::Player : camel::VolumeMode::Software;
 }

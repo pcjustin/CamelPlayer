@@ -29,7 +29,7 @@ constexpr auto kPollSockets = std::chrono::milliseconds(100);
 constexpr int kQueriesInASearch = 3;
 constexpr int kSilentSearches = 2; // a service that answered no query for this many searches has gone
 constexpr uint8_t kMulticastHops = 255;
-constexpr size_t kMostNames = 256; // services and hosts kept, far more than a network has
+constexpr size_t kMostNames = 256;
 constexpr size_t kMostQuestions = 50;
 constexpr std::string_view kRaopService = "_raop._tcp";
 constexpr std::string_view kAirPlayService = "_airplay._tcp";
@@ -100,7 +100,6 @@ std::optional<Answer> ask(const Receiver& receiver, bool session, Waits waits, A
             const auto plain = askOn(client, receiver, session, waits);
             if (plain != Support::Refused) return plain ? std::optional(Answer{*plain}) : std::nullopt;
         }
-        // One that refuses OPTIONS, or a session, may take one once paired.
         RtspClient paired(receiver.address, receiver.port, waits.request);
         if (paired.pairTransiently() != PairOutcome::Paired) return Answer{pairingWanted(receiver)};
         const auto after = askOn(paired, receiver, session, waits);
@@ -197,7 +196,7 @@ struct AirPlayFinder::Impl {
     std::vector<DnsQuestion> questions() const {
         std::vector<DnsQuestion> list = {{raopService, DnsType::Ptr}, {airplayService, DnsType::Ptr}};
         for (const auto& [key, service] : services) {
-            if (list.size() >= kMostQuestions) break; // all in one datagram
+            if (list.size() >= kMostQuestions) break;
             if (service.host.empty()) list.push_back({service.name, DnsType::Srv});
             if (service.txt.empty()) list.push_back({service.name, DnsType::Txt});
         }
@@ -210,7 +209,6 @@ struct AirPlayFinder::Impl {
         return interfaces;
     }
 
-    // Listens for answers and announcements sent to the group.
     void openGroup() {
         group = platform::openUdp();
         platform::sharePort(group);
@@ -229,7 +227,6 @@ struct AirPlayFinder::Impl {
         const std::string message = queryMessage(questions(), false);
         const platform::Endpoint target{platform::ipv4FromText(options.groupHost).value_or(platform::Ipv4{}), options.groupPort};
         for (const auto local : interfacesWithLoopback()) {
-            // An interface may have come since the last search; one joined already refuses, which does no harm.
             platform::joinGroup(group, target.address, local);
             platform::multicastThrough(group, local);
             platform::sendTo(group, message, target);
@@ -260,7 +257,6 @@ struct AirPlayFinder::Impl {
         return &service;
     }
 
-    // The host `name`, or none when a flood of made-up ones leaves it no place.
     Host* hostFor(const std::string& name) {
         if (hosts.size() >= kMostNames && !hosts.contains(name)) {
             std::set<std::string> named;

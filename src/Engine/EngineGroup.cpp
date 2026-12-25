@@ -13,7 +13,7 @@ namespace camel::audio {
 namespace {
 
 constexpr auto kResyncEvery = std::chrono::seconds(2);
-constexpr double kApartSeconds = 5.0; // more than a follower's resampler makes up for (GroupSync.cpp)
+constexpr double kApartSeconds = 5.0;
 constexpr size_t kGains = 16;
 
 bool isLocal(Backend backend) {
@@ -127,7 +127,6 @@ void EngineGroup::setMembers(std::vector<Member> members, size_t clock) {
         if (i != leader_) resync(sessions_[i], before);
 }
 
-// The session made the clock goes on where the one before it was, as in its own counts, which the zone compares.
 void EngineGroup::takeOver(const EngineSnapshot& before) {
     Session& s = sessions_[leader_];
     if (s.engine->snapshot().file != before.file) {
@@ -135,13 +134,11 @@ void EngineGroup::takeOver(const EngineSnapshot& before) {
         s.engine->waitIdle();
     }
     const auto now = s.engine->snapshot();
-    // A follower may have come to the track's end a moment before the clock.
     const bool ended = now.state == PlayState::Stopped && !now.error && before.state != PlayState::Stopped;
     trackEnds_ = before.trackEnds - now.trackEnds + ended;
     transitions_ = before.transitions - now.transitions;
 }
 
-// Another track starts, on the members lost too: their devices may be back.
 void EngineGroup::takeBack() {
     std::unique_lock lock(mutex_);
     for (Session& s : sessions_) {
@@ -189,14 +186,11 @@ void EngineGroup::resync(Session& s, const EngineSnapshot& leader) {
     if (leader.state == PlayState::Playing) s.engine->play();
 }
 
-// A follower that has to buffer is taken to where the clock will be by then, and left alone until it plays; one in step
-// is given the files queued before it joined.
 void EngineGroup::catchUp(Session& s, const EngineSnapshot& leader, const EngineSnapshot& follower) {
     if (follower.bufferingSeconds) {
-        s.resynced = std::chrono::steady_clock::now(); // once it has buffered, it takes a moment to play
+        s.resynced = std::chrono::steady_clock::now();
         if (!leader.source || leader.position >= leader.total || std::exchange(s.soughtAhead, true)) return;
-        // The less is left to play, the shorter the wait.
-        const double left = double(leader.total - leader.position);
+        const auto left = double(leader.total - leader.position);
         const double wait = double(*follower.bufferingSeconds) * leader.source->sampleRate;
         s.engine->seek(leader.position + uint64_t(wait * left / (left + wait)));
     } else if (follower.nextSlotFree && follower.queuedFiles < queued_.size()) {

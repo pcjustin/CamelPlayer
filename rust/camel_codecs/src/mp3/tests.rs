@@ -33,7 +33,6 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-/// Every frame of `file`, header frames too, decoded on their own.
 fn frames(file: &[u8], mut decoder: Decoder) -> Vec<f32> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -73,7 +72,6 @@ fn read_all(stream: &mut dyn Stream) -> Vec<f32> {
     }
 }
 
-// LAME's joint stereo with every window shape, and MPEG-2 mono at 22.05 kHz, against mpg123's float decode.
 #[test]
 fn lame_files_decode_as_mpg123_does() {
     for (file, decode) in [(JOINT, JOINT_DECODE), (MPEG2, MPEG2_DECODE)] {
@@ -115,7 +113,6 @@ fn the_stream_trims_as_lame_declares_and_seeks_exactly() {
     assert!(worst(&read_all(stream.as_mut()), &floats(MPEG2_DECODE)) < 1e-5);
 }
 
-// What is cut off or appended after encoding leaves the header's count wrong: the file plays to its end, behind tags.
 #[test]
 fn a_file_cut_short_or_appended_to_plays_what_it_holds() {
     let cut = [&JOINT[..JOINT.len() - 700], b"TAG", &[0; 125]].concat();
@@ -128,12 +125,9 @@ fn a_file_cut_short_or_appended_to_plays_what_it_holds() {
     let mut stream = open(Box::new(Bytes(longer))).unwrap();
     assert_eq!(stream.info().frames, None);
     let all = read_all(stream.as_mut());
-    // The second file's Info frame plays as the silence it holds; the MPEG-2 frames are not this stream's.
     assert_eq!(all.len(), (14976 + 1152 + 14976 - 1105) * 2);
 }
 
-// A LAME tag named in another case or by another encoder whose CRC holds, and a header whose byte count is off but
-// whose frames are all there, still trim as mpg123 does.
 #[test]
 fn the_padding_goes_when_the_counted_frames_are_all_there() {
     let info = JOINT.windows(4).position(|w| w == b"Info").unwrap();
@@ -302,8 +296,6 @@ fn joint_stereo_frames_coded_left_and_right_may_differ_in_windows() {
     assert_eq!(decode(1), stereo);
 }
 
-/// A stereo frame whose first granule has one pair of lines on its left, `quads` its table of quads and `stuffing` ones
-/// behind them.
 fn frame_with_a_pair(gain: u32, big_values: u32, quads: u32, stuffing: u32) -> Vec<u8> {
     let mut out = Writer::default();
     out.put(0, 9 + 3 + 8);

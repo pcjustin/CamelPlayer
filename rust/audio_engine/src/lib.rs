@@ -713,7 +713,6 @@ struct Stage {
     segments: std::collections::VecDeque<Segment>,
     // Decoding reached the end of the last track with nothing queued.
     stream_ended: bool,
-    // It ended at a read error, so no track follows in this stream.
     read_failed: bool,
     // Global for the device: its nodes keep their state across tracks, so gapless playback stays seamless.
     dsp: dsp::Dsp,
@@ -2188,12 +2187,11 @@ pub unsafe extern "C" fn camel_engine_prefill_v1(
                         let _ = source.seek(start_position);
                         return ENGINE_E_NOT_READY;
                     }
-                    // What was decoded before it still plays, and then the stream ends.
                     let mut stage = engine.stage.lock().unwrap();
                     if let Some(segment) = stage.segments.back_mut() {
                         segment.ended = true;
                         if segment.frames == 0 {
-                            segment.fade_in = 0; // the track before it does not fade into nothing
+                            segment.fade_in = 0;
                         }
                     }
                     stage.stream_ended = true;
@@ -2539,11 +2537,6 @@ pub unsafe extern "C" fn camel_engine_get_flac_integrity_v1(
     }
 }
 
-/// # Safety
-/// `engine` must reference a live handle, `count` a writable place, and `out` `capacity` of them, or be null with none.
-///
-/// Where the track heard gave silence for damage: the first frame of each stretch, rising. `count` gets how many there
-/// are, of which the first `capacity` go to `out`.
 #[no_mangle]
 pub unsafe extern "C" fn camel_engine_get_damage_v1(
     engine: *mut CamelEngine,
@@ -4126,8 +4119,6 @@ mod tests {
         fails: bool,
     }
 
-    // A track named "level:frames:rate": `frames` stereo 16-bit frames of the constant `level` at `rate` Hz; with
-    // ":dsd" after it, DSD byte frames of the byte `level` at the byte rate `rate`; with ":fails", a read error follows.
     unsafe extern "C" fn tone_open(
         _: *mut c_void,
         path: *const u8,
@@ -5721,8 +5712,6 @@ mod tests {
         assert_eq!(unsafe { camel_engine_destroy_v1(engine) }, ENGINE_OK);
     }
 
-    // The mock's four frames, told once a read has passed `LATE_LENGTH_AFTER` frames, as an MP3's without a
-    // header is; `LATE_LENGTH_TOLD` is what it tells.
     static LATE_LENGTH_AFTER: AtomicU64 = AtomicU64::new(0);
     static LATE_LENGTH_TOLD: AtomicU64 = AtomicU64::new(0);
 

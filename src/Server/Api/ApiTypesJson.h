@@ -136,7 +136,6 @@ inline void to_json(nlohmann::json& j, const LibraryTrack& t) {
     j = {{"id", t.id},     {"title", t.title}, {"artist", t.artist},        {"album", t.album},
          {"path", t.path}, {"file", t.file},   {"durationMs", t.durationMs}};
 }
-// A Server before 0.7.0 sends no durationMs.
 inline void from_json(const nlohmann::json& j, LibraryTrack& t) {
     j.at("id").get_to(t.id);
     j.at("title").get_to(t.title);

@@ -4,8 +4,6 @@
 
 import AppKit
 
-/// The window's keys that a text field or an input method must be asked about first, as Windows does before its controls
-/// see a key: Space, and the playback keys with ⌘, which in a text move the insertion point.
 enum WindowKey: Equatable {
     case pass, toText, playPause, back, escape
 
@@ -15,7 +13,6 @@ enum WindowKey: Equatable {
         let arrow = event.specialKey == .leftArrow || event.specialKey == .rightArrow
         if editing { return arrow && modifiers.contains(.command) ? .toText : .pass }
         if event.keyCode == 53 && modifiers.isEmpty { return .escape }
-        // A control reached by the keyboard takes Space as its own press.
         return event.keyCode == 49 && modifiers.isEmpty && !controlFocused ? .playPause : .pass
     }
 }

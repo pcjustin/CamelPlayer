@@ -32,8 +32,8 @@ struct AirPlayFinderOptions {
     std::chrono::milliseconds retryInterval{1000}; // between the queries of a search, as answers get lost
     int sessionTimeoutMs = 3000;
     int userTimeoutMs = airplay::kUserAnswerTimeoutMs; // for ANNOUNCE, which a Mac holds until its user accepts CamelPlayer
-    std::function<std::vector<platform::Ipv4>()> addresses = platform::localAddresses; // this computer's, now
-    std::shared_ptr<AirPlayPairings> pairings;         // what a receiver that asks for a password or a code was paired with
+    std::function<std::vector<platform::Ipv4>()> addresses = platform::localAddresses;
+    std::shared_ptr<AirPlayPairings> pairings; // what a receiver that asks for a password or a code was paired with
 };
 
 class AirPlayFinder {

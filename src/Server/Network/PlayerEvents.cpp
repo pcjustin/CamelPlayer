@@ -185,7 +185,7 @@ struct PlayerEvents::Impl {
             const platform::Socket client = platform::acceptFrom(listener, &peer);
             if (client == platform::kNoSocket) {
                 if (stoppingListener) return;
-                std::this_thread::sleep_for(kAcceptAgain); // that connection failed, not the listener
+                std::this_thread::sleep_for(kAcceptAgain);
                 continue;
             }
             // Another host on the network may have seen the SID; only the player's own address is believed.

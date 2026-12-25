@@ -2,9 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The Mac's program folder is CamelPlayer.app, which nothing but the package is in, so the new one takes its place whole,
-// in one exchange of names: an update ended at any moment leaves the old app or the new one, never a mixture.
-
 #include "Updater/Install.h"
 
 #include <copyfile.h>
@@ -36,9 +33,6 @@ void snapshotData(const Options& o) {
         if (fs::exists(o.data / name)) fs::copy_file(o.data / name, o.dataBackup / name);
 }
 
-// A file without a copy was made by the new version and goes; without the folder of copies nothing is known, and the
-// data stays as it is.
-// False when a file could not be put back; it is then as the new version left it, and its copy is kept.
 bool restoreData(const Options& o, const Host& host) {
     std::error_code error;
     if (!fs::is_directory(o.dataBackup, error)) {
@@ -52,7 +46,6 @@ bool restoreData(const Options& o, const Host& host) {
             fs::remove(file, error);
             continue;
         }
-        // Moved, which needs no room on a full disk; from another volume, copied whole before it takes the file's place.
         fs::rename(copy, file, error);
         if (!error) continue;
         auto beside = file;
@@ -68,7 +61,6 @@ bool restoreData(const Options& o, const Host& host) {
     return restored;
 }
 
-// The player opened again meanwhile keeps the data open: it ends first, however long that takes.
 void waitForPlayer(const Host& host) {
     while (host.playerRunning()) std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
@@ -79,7 +71,6 @@ void removeSignals(const Options& o) {
     fs::remove(o.data / files::kStarting, error);
 }
 
-// A player that said it is starting may open and migrate the data for as long as it needs, while it runs.
 bool started(const Options& o, const Host& host) {
     using namespace std::chrono;
     const auto start = steady_clock::now();
@@ -97,7 +88,6 @@ bool started(const Options& o, const Host& host) {
 } // namespace
 
 Outcome install(const Options& o, const Host& host) {
-    // Beside the app, as names are exchanged only within a volume.
     const auto other = o.app.parent_path() / ".CamelPlayer-update.app";
     const auto exchange = [&] { return renamex_np(other.c_str(), o.app.c_str(), RENAME_SWAP) == 0; };
     const auto log = [&](const std::string& text) {
@@ -114,7 +104,7 @@ Outcome install(const Options& o, const Host& host) {
     };
     std::error_code error;
     try {
-        fs::remove_all(other); // left by an update that was ended midway
+        fs::remove_all(other);
         if (copyfile(o.files.c_str(), other.c_str(), nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE) != 0)
             fail("the new app cannot be copied");
         removeSignals(o);
@@ -147,7 +137,7 @@ Outcome install(const Options& o, const Host& host) {
 }
 
 void writeResult(const fs::path& data, const wchar_t* kind, const std::wstring& version, const std::wstring& previous) {
-    const auto narrow = [](const std::wstring& text) { return std::string(text.begin(), text.end()); }; // words and digits
+    const auto narrow = [](const std::wstring& text) { return std::string(text.begin(), text.end()); };
     std::ofstream(data / files::kResult, std::ios::binary | std::ios::trunc)
         << narrow(kind) << ' ' << narrow(version) << (previous.empty() ? "" : " ") << narrow(previous) << '\n';
 }

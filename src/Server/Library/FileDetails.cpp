@@ -392,7 +392,7 @@ std::vector<FileTag> libraryFields(const LibraryRow& row) {
 
 FileDetails readFileDetails(const std::string& pathUtf8, sqlite::Database* db) {
     FileDetails details;
-    const bool part = trackPart(pathFromUtf8(pathUtf8)).has_value(); // a track of a CUE sheet: what is read is its file
+    const bool part = trackPart(pathFromUtf8(pathUtf8)).has_value();
     const std::filesystem::path path = audioFileOf(pathFromUtf8(pathUtf8));
     std::optional<LibraryRow> row;
     if (db)

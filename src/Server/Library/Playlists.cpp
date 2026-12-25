@@ -257,8 +257,6 @@ std::u16string playlistText(std::string bytes, bool utf8) {
     return platform::utf16FromUtf8(utf8 || platform::isUtf8(bytes) ? bytes : platform::utf8FromSystemEncoding(bytes));
 }
 
-// `path` relative to `folder` when both are on one drive or share; Windows compares the parts without case. A Mac's path
-// does not name its drive: `storage` is the folder's.
 std::filesystem::path relativeTo(const std::filesystem::path& path, const std::filesystem::path& folder,
                                  [[maybe_unused]] const std::string& storage) {
     const auto same = [](const std::filesystem::path& a, const std::filesystem::path& b) {
@@ -510,7 +508,6 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
         };
         auto path = pathOf(line);
         auto found = fileOf(path);
-        // A list written on Windows. A Mac's file name may hold a backslash, so the line is first taken as it is.
         if (!found && std::filesystem::path::preferred_separator == '/' && line.find(u'\\') != std::u16string_view::npos) {
             std::u16string slashes(line);
             std::ranges::replace(slashes, u'\\', u'/');
@@ -518,7 +515,6 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
             found = fileOf(other);
             if (found) path = other;
         }
-        // A file a CUE sheet has cut is listed as its tracks.
         cut.reset();
         bool tracks = false;
         for (cut.bind(1, found.value_or(0)); cut.step(); tracks = true)

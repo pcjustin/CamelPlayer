@@ -32,7 +32,6 @@ bool sourceGone(const std::string& source, const std::string& destination, const
     const auto resolved = rootFolder.finalPath();
     if (!resolved || !sameIgnoringAsciiCase(rootPath, *resolved) || !platform::isFolderItself(rootFolder)) return false;
     if (source == destination) return true;
-    // Renamed only in case or composition: the old spelling still opens the file, but the scan listed the new one alone.
     if (!listed && foldedFileName(source) == foldedFileName(destination)) return true;
     const auto sourcePath = pathFromUtf8(source);
     const platform::FileHandle sourceFile(sourcePath, platform::OpenFor::Attributes, platform::Links::OpenedThemselves);
@@ -226,8 +225,9 @@ size_t reconcileMoves(sqlite::Database& db, const std::vector<int64_t>& added) {
         }
         if (candidates.size() != 1) continue;
         const int64_t prior = candidates.front();
-        auto old = db.prepare("SELECT files.path,roots.path,files.size,files.mtime,volume_serial,file_index,created,volume_key,"
-                              "files.available FROM files JOIN roots ON roots.id=files.root_id WHERE files.id=? AND roots.removed IS NULL");
+        auto old = db.prepare(
+            "SELECT files.path,roots.path,files.size,files.mtime,volume_serial,file_index,created,volume_key,"
+            "files.available FROM files JOIN roots ON roots.id=files.root_id WHERE files.id=? AND roots.removed IS NULL");
         if (!old.bind(1, prior).step()) continue;
         try {
             if (fileVersion(pathFromUtf8(destination)) != currentVersion ||

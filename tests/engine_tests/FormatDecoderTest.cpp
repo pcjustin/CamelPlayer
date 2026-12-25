@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// ALAC, WAV and AIFF (docs/Plan.md §3.1): lossless, so the generated PCM is the
-// independent reference for full decodes and exact seeks.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -426,7 +424,6 @@ TEST(FormatDecoderPolicy, AReadFailureWhilePlayingIsReportedNotFinished) {
 }
 #endif
 
-// Local real-world samples (testdata/, not in Git): each plays to the length it declares.
 TEST(FormatDecoderPolicy, RealSamplesPlayToTheirLength) {
     std::filesystem::path testdata;
     for (auto d = std::filesystem::current_path(); !d.empty() && d != d.root_path(); d = d.parent_path())
@@ -510,7 +507,6 @@ std::vector<uint8_t> id3Tag(uint32_t size, bool footer) {
 
 } // namespace
 
-// Behind two ID3v2 tags, or one with a footer, a FLAC keeps its MD5 check and still opens without reading its cover.
 TEST(FormatDecoderPolicy, AFlacBehindId3TagsKeepsItsMd5AndLeavesItsCoverUnread) {
     const testaudio::GenSpec spec{"tagged", 44100, 16, 2, 1.0};
     const auto plain = testutil::tempDir() / "tagged-plain.flac";

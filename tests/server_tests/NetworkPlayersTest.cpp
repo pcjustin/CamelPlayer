@@ -749,17 +749,18 @@ TEST(PlayerFinderTest, APlayerThatDisappearsIsForgotten) {
     EXPECT_TRUE(waitFor([&] { return finder.players().empty(); }));
 }
 
-// As a computer woken from sleep, whose Wi-Fi comes back a moment later.
 TEST(PlayerFinderTest, WithoutANetworkNoPlayerIsForgottenAndItsReturnStartsASearch) {
     auto renderer = std::make_unique<FakeRenderer>(RendererKind::UpnpAv);
     std::atomic<bool> up = true;
-    const auto addresses = [&] { return up ? std::vector{camel::platform::kLoopbackAddress} : std::vector<camel::platform::Ipv4>(); };
+    const auto addresses = [&] {
+        return up ? std::vector{camel::platform::kLoopbackAddress} : std::vector<camel::platform::Ipv4>();
+    };
     FinderOptions options = optionsFor(*renderer);
     options.addresses = addresses;
     PlayerFinder finder(options, {});
     ASSERT_TRUE(waitFor([&] { return finder.players().size() == 1; }));
     up = false;
-    std::this_thread::sleep_for(1100ms); // until it has looked
+    std::this_thread::sleep_for(1100ms);
     renderer.reset();
     std::this_thread::sleep_for(600ms);
     EXPECT_EQ(finder.players().size(), 1U);
@@ -773,7 +774,8 @@ TEST(PlayerFinderTest, WithoutANetworkNoPlayerIsForgottenAndItsReturnStartsASear
     options.searchInterval = 60s;
     PlayerFinder rare(options, {});
     char buffer[2048];
-    while (!camel::platform::pollReadable({searched}, 500ms).empty()) camel::platform::receiveSome(searched, buffer, sizeof(buffer));
+    while (!camel::platform::pollReadable({searched}, 500ms).empty())
+        camel::platform::receiveSome(searched, buffer, sizeof(buffer));
     up = true;
     EXPECT_FALSE(camel::platform::pollReadable({searched}, 3s).empty());
     camel::platform::closeSocket(searched);

@@ -4,7 +4,6 @@
 
 import SwiftUI
 
-/// The window's material, where Windows 11 shows Mica.
 struct Backdrop: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -16,8 +15,6 @@ struct Backdrop: NSViewRepresentable {
     func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
-/// Makes the window's title bar as high as the app's own, its buttons in the middle. AppKit lays it out again as the window
-/// changes, so each time it is put back.
 struct TitleBarHeight: NSViewRepresentable {
     let height: CGFloat
 
@@ -46,7 +43,6 @@ struct TitleBarHeight: NSViewRepresentable {
                 })
             }
             place()
-            // No button holds the keyboard until Tab gives it one, so Space plays and pauses.
             DispatchQueue.main.async { [weak window] in window?.makeFirstResponder(nil) }
         }
 
@@ -66,10 +62,8 @@ struct TitleBarHeight: NSViewRepresentable {
 }
 
 extension View {
-    /// In place of SwiftUI's own, whose tooltips never come up in the title bar and the playback bar.
     func help(_ text: String) -> some View { tooltip(text).accessibilityHint(text) }
 
-    /// Of a text cut short, which a screen reader reads whole already.
     func tooltip(_ text: String) -> some View { background(Tooltip(text: text)) }
 }
 
@@ -79,13 +73,11 @@ private struct Tooltip: NSViewRepresentable {
     func makeNSView(context: Context) -> Area { Area() }
     func updateNSView(_ view: Area, context: Context) { view.toolTip = text.isEmpty ? nil : text }
 
-    /// Leaves the clicks to what it lies behind.
     final class Area: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
-/// A button without a frame until the pointer is on it, as WinUI's subtle buttons.
 struct SubtleButtonStyle: ButtonStyle {
     var selected = false
     @Environment(\.look) private var look
@@ -101,7 +93,6 @@ struct SubtleButtonStyle: ButtonStyle {
     }
 }
 
-/// WinUI's standard button, or with `accent` its accent one.
 struct FilledButtonStyle: ButtonStyle {
     var accent = false
     @Environment(\.look) private var look
@@ -130,7 +121,6 @@ struct FilledButtonStyle: ButtonStyle {
     }
 }
 
-/// The playback bar's round button; `on` marks a switch that is on, and `accent` the one that plays.
 struct RoundButtonStyle: ButtonStyle {
     var size: CGFloat = 40
     var on = false
@@ -159,8 +149,6 @@ struct RoundButtonStyle: ButtonStyle {
     }
 }
 
-/// As wide as what it holds, up to `width`, and less where there is no room; left out where only
-/// an ellipsis would fit.
 struct Capped: Layout {
     let width: CGFloat
 
@@ -175,7 +163,6 @@ struct Capped: Layout {
 }
 
 extension View {
-    /// The menu of a right click, which a screen reader and Full Keyboard Access open too.
     @ViewBuilder func rightClickMenu(_ menu: (() -> [MenuEntry])?) -> some View {
         if let menu {
             overlay(PointerCatcher(menu: menu)).accessibilityAction(.showMenu) {
@@ -185,10 +172,8 @@ extension View {
     }
 }
 
-/// Over a view, takes the wheel and the menu clicks that SwiftUI gives no say in, and leaves every other click to it.
 struct PointerCatcher: NSViewRepresentable {
     var menu: (() -> [MenuEntry])?
-    /// Turned up, by so many notches.
     var wheel: ((Int) -> Void)?
 
     func makeNSView(context: Context) -> Catcher { Catcher() }
@@ -213,7 +198,6 @@ struct PointerCatcher: NSViewRepresentable {
         override func menu(for event: NSEvent) -> NSMenu? { entries.map { NSMenu($0()) } }
 
         override func scrollWheel(with event: NSEvent) {
-            // The fingers going up turn it up, whichever way the Mac scrolls; a trackpad's ten points are a notch.
             let up = event.scrollingDeltaY * (event.isDirectionInvertedFromDevice ? -1 : 1)
             turned += event.hasPreciseScrollingDeltas ? up / 10 : up
             let notches = turned.rounded(.towardZero)
@@ -223,13 +207,11 @@ struct PointerCatcher: NSViewRepresentable {
     }
 }
 
-/// A line over the page with something to know, as WinUI's InfoBar.
 struct InfoBar: View {
     let title: String
     let message: String
     let closeName: String
     var kind = Kind.warning
-    /// Of something under way; negative while it cannot be told.
     var percent: Int?
     var actions: [(title: String, act: () -> Void)] = []
     var closable = true

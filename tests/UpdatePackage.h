@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// A release's package as the updater downloads it: the zip, or the Mac's disk image.
 #pragma once
 
 #include <filesystem>
@@ -22,7 +21,6 @@ inline std::string packageEntry(const wchar_t* path) {
     return camel::utf8Of(std::filesystem::path(path));
 }
 
-// The package's bytes; `file` is where it is made.
 inline std::string makePackage(const std::filesystem::path& file, const std::map<std::string, std::string>& entries) {
 #if defined(__APPLE__)
     const auto folder = file.parent_path() / (file.stem().string() + "-image");

@@ -6,7 +6,6 @@ import AppKit
 import CamelServer
 import SwiftUI
 
-/// One folder at a time, or every library folder as one tree (Settings › Interface).
 struct FoldersPage: View {
     let model: AppModel
     let folder: Int64?
@@ -15,8 +14,6 @@ struct FoldersPage: View {
         if model.settings.folderTree { TreePage(model: model) } else { FolderPage(model: model, folder: folder) }
     }
 }
-
-// MARK: - One folder
 
 private struct FolderPage: View {
     let model: AppModel
@@ -70,7 +67,6 @@ private struct FolderPage: View {
             }
             .padding(.leading, -CardView.padding)
         } else {
-            // ponytail: the tiles over a folder's own tracks are all made at once; few folders hold both.
             RowTable(model: model, rows: rows, style: .folders, name: title, reveal: model.reveal, actions: RowActions(
                 open: { index, row in
                     if row.folder { open(row) } else { model.playFolder(shown.tracks, from: index - (tiles ? 0 : shown.folders.count)) }
@@ -80,7 +76,6 @@ private struct FolderPage: View {
                     NSMenu(model.folderMenu(row, Selection(store: RowStore([row]), indexes: [0])))
                 }.padding(.bottom, 12)) : nil)
                 .id(tiles)
-                // Once the list is there to be scrolled.
                 .task(id: shown.revision) { seek() }
         }
     }
@@ -143,8 +138,6 @@ private struct FolderPage: View {
     }
 }
 
-// MARK: - The tree
-
 private struct TreePage: View {
     let model: AppModel
     @State private var tree = FolderTree()
@@ -188,12 +181,10 @@ private struct TreePage: View {
     }
 }
 
-/// The library folders, the folders opened below them and their tracks, line by line.
 @MainActor
 final class FolderTree {
     let rows = RowStore()
     private var revision: UInt64?
-    /// Those opened, also inside a closed one; kept in the data folder, so the tree opens as it was left.
     private var opened: Set<Int64>
     private let file: URL
 
@@ -207,12 +198,10 @@ final class FolderTree {
         try? opened.sorted().map { "\($0)\n" }.joined().write(to: file, atomically: true, encoding: .utf8)
     }
 
-    /// Reads the whole tree again when the library changed.
     func read(_ model: AppModel) async {
         while let root = await model.browse(nil), root.revision != revision, !Task.isCancelled {
             let before = opened
             let lines = await lines(root, depth: 0, model)
-            // Opened or closed while it was read.
             guard before == opened else { continue }
             revision = root.revision
             rows.all = lines
@@ -253,7 +242,6 @@ final class FolderTree {
             Task {
                 guard let found = await model.browse(row.id) else { return }
                 let below = await lines(found, depth: row.depth + 1, model)
-                // Closed again, or read by another, while this was.
                 guard let at = rows.all.firstIndex(where: { $0.folder && $0.id == row.id }), rows.all[at].expanded,
                       Self.below(at, in: rows.all).isEmpty
                 else { return }
@@ -266,7 +254,6 @@ final class FolderTree {
         save()
     }
 
-    /// The lines of what the folder at `index` holds.
     nonisolated static func below(_ index: Int, in rows: [Row]) -> Range<Int> {
         let end = rows[(index + 1)...].firstIndex { $0.depth <= rows[index].depth } ?? rows.count
         return index + 1..<end
@@ -274,8 +261,6 @@ final class FolderTree {
 
     nonisolated static func parent(_ index: Int, in rows: [Row]) -> Int? { rows[..<index].lastIndex { $0.depth < rows[index].depth } }
 
-    /// What → and ← do: they open and close a folder, and ← goes from a closed one or a track to the folder it is in.
-    /// Gives the line to go to; none when the key did nothing.
     func fold(_ index: Int, open: Bool, _ model: AppModel) -> Int? {
         guard let row = rows[index] else { return nil }
         if row.folder, row.expanded != open {
@@ -285,7 +270,6 @@ final class FolderTree {
         return open ? nil : Self.parent(index, in: rows.all)
     }
 
-    /// The tracks of the folder the track at `index` is in, and its place among them.
     func siblings(_ index: Int) -> ([Row], Int)? {
         let all = rows.all
         guard let parent = Self.parent(index, in: all) else { return nil }
@@ -294,19 +278,14 @@ final class FolderTree {
     }
 }
 
-// MARK: - What it does
-
 extension AppModel {
-    /// Without `folder`, the library folders.
     func browse(_ folder: Int64?) async -> Server.LibraryFolderListing? {
         try? await link?.read { $0.browseFolder(.init(from: folder), $1) }
     }
 
-    /// Plays the tracks of a folder from one on and, as Settings › Playback has it, on to the end of its library folder.
     func playFolder(_ tracks: [Row], from index: Int) {
         guard tracks.indices.contains(index) else { return }
         guard settings.folderPlaysOn, let link else { return queue(.QueueReplace, tracks.map(\.value), from: index) }
-        // The folder plays at once; a library folder of tens of thousands of tracks takes seconds to read, so they follow.
         let own = Array(tracks[index...])
         queue(.QueueReplace, own.map(\.value))
         folderPlay += 1
@@ -317,7 +296,6 @@ extension AppModel {
                   zip(found, own).allSatisfy({ $0.id == $1.id })
             else { return }
             let rest = found[own.count...].map { String($0.path) }
-            // Only onto the queue this made, once the Server holds it: a sleeping NAS may take 15 s to open the track.
             let files = Bridge.Ids(own.map(\.file))
             for _ in 0..<150 {
                 guard play == folderPlay else { return }
@@ -331,7 +309,6 @@ extension AppModel {
         Task { playFolder(await tracks(below: folder), from: 0) }
     }
 
-    /// Every track in a folder and below it, as far as playing them needs.
     func tracks(below folder: Int64) async -> [Row] {
         let found = try? await link?.read { $0.folderTracks(folder, $1) }
         return (found ?? []).map { Row(id: $0.id, value: String($0.path), file: $0.track.file) }
@@ -347,7 +324,6 @@ extension AppModel {
             }]
     }
 
-    /// Scans a folder, or without one all, and says so when what it is on is offline.
     func scan(_ folder: Int64? = nil) async {
         guard let started = try? await link?.read({ bridge, _ in bridge.scanNow(.init(from: folder)) }), started == .Offline else { return }
         await Dialog.tell(words("Library_ScanOfflineTitle"), words(folder == nil ? "Library_ScanAllOffline" : "Library_ScanFolderOffline"),
@@ -360,7 +336,6 @@ extension Words {
         Row(id: folder.id, title: String(folder.name), subtitle: String(folder.location), folder: true)
     }
 
-    /// A folder's tracks with their places on their albums, of several discs with the disc's too, and their file names.
     func folderRows(_ tracks: [Server.LibraryTrackRow]) -> [Row] {
         let discs = tracks.contains { $0.disc > 1 }
         return tracks.map { track in

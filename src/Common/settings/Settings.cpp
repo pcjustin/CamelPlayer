@@ -392,8 +392,6 @@ static json timingJson(const PlaybackTiming& t) {
             {"releaseAfterPauseSeconds", t.releaseAfterPauseSeconds}};
 }
 
-// What `read` takes from the backend in use's own settings; `otherwise` with AirPlay and HQPlayer, which have none of
-// them, and with WASAPI or CoreAudio in shared mode, whose format the system decides.
 template <class Read, class T> static T fromDevice(const Settings& s, Read read, T otherwise) {
     switch (s.backend) {
     case Backend::Wasapi:
@@ -486,7 +484,6 @@ template <class T, size_t N> static T fromIds(const json& o, const char* k, cons
     return found == std::end(ids) ? T{} : T(found - std::begin(ids));
 }
 
-// An output's sample-rate choice, limits and filter, as WASAPI, ASIO, KS, CoreAudio and network players keep them.
 template <class T> static json rateJson(const T& t) {
     return {{"fixedRate", t.fixedRate},
             {"maxSampleRate", t.maxSampleRate},

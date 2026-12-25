@@ -2,26 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Raw DSD: Sony's DSF (1.01) and Philips' DSDIFF (1.5), whose DST compression is refused.
-
 use crate::{Encoding, Error, Input, Result, Source, Stream, StreamInfo};
 
 const ENDS_EARLY: Error = Error::Corrupt(c"the file ends early");
 const MOST_CHANNELS: u32 = 64;
-/// DSF's block of one channel.
 const BLOCK: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Layout {
-    /// DSF: a block of each channel in turn, the oldest bit at the bottom of a byte.
     Blocks,
-    /// The same with the oldest bit on top.
     TopFirstBlocks,
-    /// DSDIFF: a byte of each channel in turn, the oldest bit on top.
     Bytes,
 }
 
-/// What a header tells; a frame is a byte of each channel.
 #[derive(Debug, Clone, Copy)]
 struct Sound {
     bit_rate: u32,
@@ -84,7 +77,6 @@ impl Dsd {
         })
     }
 
-    /// Frames of one block of each channel, which the input stays at until its last is given.
     fn read_blocks(&mut self, out: &mut [i32], wanted: usize) -> Result<usize> {
         let channels = self.sound.channels as usize;
         let from = (self.position % BLOCK as u64) as usize;
@@ -169,7 +161,7 @@ impl Stream for Dsd {
                     done += frames;
                     self.position += frames as u64;
                 }
-                Err(error) if done > 0 && error == ENDS_EARLY => break, // told by the next read
+                Err(error) if done > 0 && error == ENDS_EARLY => break,
                 Err(error) => return Err(error),
             }
         }
@@ -198,7 +190,6 @@ fn number<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
     std::array::from_fn(|byte| bytes[at + byte])
 }
 
-/// The DSD, fmt and data chunks, which stand in this order. Their sizes count their own 12-byte heads.
 fn dsf(input: &mut Input) -> Result<Sound> {
     const DSD_CHUNK: u64 = 28;
     let mut format = [0; 52];
@@ -227,7 +218,6 @@ fn dsf(input: &mut Input) -> Result<Sound> {
     let (true, Some(bytes)) = (head.starts_with(b"data"), bytes) else {
         return Err(Error::Corrupt(c"no data chunk"));
     };
-    // Past the count of bits the last blocks hold padding.
     let groups = bytes / (u64::from(channels.max(1)) * BLOCK as u64);
     let counted = u64::from_le_bytes(number(&format, 36)) / 8;
     Ok(Sound {
@@ -236,7 +226,6 @@ fn dsf(input: &mut Input) -> Result<Sound> {
         layout,
         start: start + 12,
         frames: counted.min(groups * BLOCK as u64),
-        // Type 5 is left, right, centre and LFE; four channels are otherwise taken for quadraphonic.
         channel_mask: if (field(20), channels) == (5, 4) {
             0xF
         } else {
@@ -245,14 +234,12 @@ fn dsf(input: &mut Input) -> Result<Sound> {
     })
 }
 
-/// The chunk at the input's position: its name and the length of its contents, which the input moves to.
 fn chunk(input: &mut Input) -> Result<Option<([u8; 4], u64)>> {
     let mut head = [0; 12];
     let found = input.read(&mut head)? == head.len();
     Ok(found.then(|| (number(&head, 0), u64::from_be_bytes(number(&head, 4)))))
 }
 
-/// Moves from the start of a chunk's contents to the next chunk.
 fn pass(input: &mut Input, start: u64, length: u64) {
     input.seek(start.saturating_add(length).saturating_add(length & 1));
 }
@@ -280,7 +267,6 @@ fn dsdiff(input: &mut Input) -> Result<Sound> {
                     channels,
                     layout: Layout::Bytes,
                     start,
-                    // No file is longer, and a seek in one cannot overflow.
                     frames: length.min(i64::MAX as u64) / u64::from(channels.max(1)),
                     channel_mask: 0,
                 });
@@ -293,7 +279,6 @@ fn dsdiff(input: &mut Input) -> Result<Sound> {
     Err(Error::Corrupt(c"no sound chunk"))
 }
 
-/// The bit rate and the channels of a PROP chunk that ends at `end`.
 fn dsdiff_properties(input: &mut Input, end: u64) -> Result<(u32, u32)> {
     let mut kind = [0; 4];
     input.read_exact(&mut kind)?;

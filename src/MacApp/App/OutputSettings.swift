@@ -10,7 +10,6 @@ struct EditedOutput: Identifiable, Equatable {
     let id: String
 }
 
-/// An AirPlay receiver being paired, and whether it goes on once it is.
 struct Pairing: Identifiable {
     let id: String
     let label: String
@@ -20,14 +19,11 @@ struct Pairing: Identifiable {
 
 private extension Server.OutputRow {
     var key: String { String(Server.zoneId(backend, id)) }
-    /// One that asks for a password or code, and can be used once it has it.
     var pairable: Bool { unsupported == "password" || unsupported == "code" }
 }
 
-/// Every output by its kind, each with its settings, its menu and whether it is a zone.
 struct OutputsSettings: View {
     let model: AppModel
-    /// As the user opened or closed them; a kind in use is open until then.
     @State private var opened: [camel.Backend: Bool] = [:]
     @State private var pairing: Pairing?
     @State private var adding = false
@@ -79,7 +75,6 @@ struct OutputsSettings: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-            // A stereo pair has nothing to set.
             if !row.pair {
                 Button { model.outputAsked = EditedOutput(backend: row.backend, id: String(row.id)) } label: { icon(.settings) }
                     .buttonStyle(SubtleButtonStyle()).help(words("Output_Settings"))
@@ -91,7 +86,6 @@ struct OutputsSettings: View {
                 if on, row.pairable { pair(row, label, enable: true) } else { Task { await model.turn(row, label, on: on) } }
             })
             .toggleStyle(.switch).labelsHidden().help(words("Output_Enabled"))
-            // The output in use stays in the picker.
             .disabled(row.selected || !row.unsupported.empty() && !row.pairable)
         }
         .padding(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 4))
@@ -132,7 +126,6 @@ struct OutputsSettings: View {
 }
 
 extension AppModel {
-    /// The Server's snapshot with the window's own settings, so that a change shows at once.
     var outputsShown: Server.Snapshot {
         var snapshot = shown
         snapshot.settings = settings
@@ -141,7 +134,6 @@ extension AppModel {
 
     private var rows: [Server.OutputRow] { Zones(outputsShown, words).outputs }
 
-    /// Two outputs on may not show one name, and one that plays is turned off only once asked.
     func turn(_ row: Server.OutputRow, _ label: String, on: Bool) async {
         if !on, zone(row.key)?.playback.state == .Playing,
            await !Dialog.ask(words("Output_TurnOffTitle", label), words("Output_TurnOffText"), primary: words("Output_TurnOff"),
@@ -152,7 +144,6 @@ extension AppModel {
         change { $0 = Bridge.withOutputEnabled($0, row, on, devices) }
     }
 
-    /// Names apart two outputs that show one name, as a player renamed on itself may come to.
     func askSameNames() async {
         let on = rows.filter(\.enabled)
         for (index, row) in on.enumerated() where on[..<index].contains(where: { Server.showOneName($0, row) }) {
@@ -185,7 +176,6 @@ extension AppModel {
         await askSameNames()
     }
 
-    /// Its queue goes with it, kept as a playlist first when asked to.
     func askDelete(_ row: Server.OutputRow, _ label: String) async {
         let id = row.key, queued = zone(id).map { !$0.queue.entries.empty() } ?? false
         let keep = NSButton(checkboxWithTitle: words("Output_DeleteKeepQueue"), target: nil, action: nil)
@@ -204,7 +194,6 @@ extension AppModel {
         submit(.RefreshDevices)
     }
 
-    /// Nothing once the receiver took the password or code, else what to tell.
     func pair(_ receiver: String, _ label: String, with code: String) async -> String? {
         var command = Server.Command()
         (command.kind, command.receiver, command.code) = (.PairAirPlay, std.string(receiver), std.string(code))
@@ -220,7 +209,6 @@ extension AppModel {
     }
 }
 
-/// A sheet's title, what it holds and its buttons.
 struct Sheet<Content: View, Buttons: View>: View {
     let title: String
     var width: CGFloat = 460
@@ -243,7 +231,6 @@ struct Sheet<Content: View, Buttons: View>: View {
     }
 }
 
-/// The receiver is sent what the user types, and the sheet stays until it has answered.
 private struct PairingSheet: View {
     let model: AppModel
     let pairing: Pairing
@@ -322,7 +309,6 @@ private struct HQPlayerSheet: View {
             Text(words("Output_HQPlayerNote")).font(TextStyle.caption.font).fixedSize(horizontal: false, vertical: true)
         } buttons: {
             Button(words("Output_HQPlayerAdd")) {
-                // Read here, as Return may press the button of an earlier keystroke.
                 model.addHQPlayer(address)
                 dismiss()
             }
@@ -336,9 +322,6 @@ private struct HQPlayerSheet: View {
     private func wrong(_ key: String) -> some View { Text(model.words(key)).foregroundStyle(look.color(.systemFillColorCritical)) }
 }
 
-// MARK: One output's settings
-
-/// The rates, filter and DSD of the outputs that have them, with one meaning in each.
 protocol RateSettings {
     var fixedRate: UInt32 { get set }
     var upsampling: camel.Upsampling { get set }
@@ -357,7 +340,6 @@ extension camel.AsioSettings: RateSettings {}
 extension camel.KsSettings: RateSettings {}
 extension camel.NetworkSettings: RateSettings {}
 
-/// What can be changed, as each choice leaves the others a meaning or none.
 struct RateRules {
     let rate, multiple, filter, shape, dsdUpsampling, upsamples, dsdMultiple, pcmDsdRate, pcmDsdRateFree, dspOnDsd, dspOnDsdShown, dsdPcmRate: Bool
 
@@ -372,7 +354,6 @@ struct RateRules {
         dsdMultiple = upsamples && mode == .Multiple
         pcmDsdRate = upsamples && settings.dsdUpsampling.pcm
         pcmDsdRateFree = pcmDsdRate && mode == .Multiple
-        // DSD upsampling always takes DSD sources through the DSP, as mono does.
         dspOnDsd = dsd && !upsamples && !mono
         dspOnDsdShown = settings.dspOnDsd || mode != .Off || mono
         dsdPcmRate = !enabled || settings.fixedRate == 0 && settings.upsampling == .Off
@@ -415,7 +396,6 @@ struct OutputSheet: View {
         }
     }
 
-    /// The settings as they would be with this output in use.
     private var edited: Server.SettingsDto {
         Bridge.outputSettings(model.settings, output.backend, std.string(output.id), model.devices)
     }
@@ -429,8 +409,6 @@ struct OutputSheet: View {
     private func bind<Value>(_ path: WritableKeyPath<Server.SettingsDto, Value>) -> Binding<Value> {
         Binding { edited[keyPath: path] } set: { value in edit { $0[keyPath: path] = value } }
     }
-
-    // MARK: Kinds
 
     @ViewBuilder private var coreaudio: some View {
         let words = model.words, settings = edited.coreaudio, enabled = !settings.shared
@@ -446,7 +424,6 @@ struct OutputSheet: View {
         timing(\.coreaudio.timing)
     }
 
-    // Those of a Windows Server.
     @ViewBuilder private var wasapi: some View {
         let words = model.words, settings = edited.wasapi, enabled = !settings.shared
         Choice(name: words("Settings_WasapiShare.Header"), value: bind(\.wasapi.shared),
@@ -473,7 +450,6 @@ struct OutputSheet: View {
 
     @ViewBuilder private func asio(inUse: Bool) -> some View {
         let words = model.words
-        // The driver's panel opens for the driver in use.
         Button(words("Settings_AsioPanel.Content")) { model.submit(.ShowControlPanel) }.buttonStyle(FilledButtonStyle()).disabled(!inUse)
         NumberField(name: words("Settings_AsioLeft.Header"), value: channel(\.asio.outLeft), range: 1...64)
         NumberField(name: words("Settings_AsioRight.Header"), value: channel(\.asio.outRight), range: 1...64)
@@ -558,8 +534,6 @@ struct OutputSheet: View {
         Note(words("Settings_AirPlayChannelsNote.Text"))
     }
 
-    // MARK: Shared parts
-
     @ViewBuilder private func rates<S: RateSettings>(_ path: WritableKeyPath<Server.SettingsDto, S>, enabled: Bool) -> some View {
         let words = model.words, settings = edited[keyPath: path], rules = RateRules(settings, enabled: enabled, mono: model.settings.mono)
         Choice(name: words("Settings_FixedRate.Header"), note: words("Settings_FixedRate.Description"), value: Binding {
@@ -595,7 +569,6 @@ struct OutputSheet: View {
 
     @ViewBuilder private func dsdUpsampling<S: RateSettings>(_ path: WritableKeyPath<Server.SettingsDto, S>, _ rules: RateRules) -> some View {
         let words = model.words, upsampling = edited[keyPath: path].dsdUpsampling
-        // A set rate is the one both lists show.
         Choice(name: words("Settings_DsdUpsampling.Header"), value: Binding {
             upsampling.mode == .Set ? Int(upsampling.rate) : -Int(upsampling.mode.rawValue)
         } set: { chosen in
@@ -626,7 +599,6 @@ struct OutputSheet: View {
     }
 
     private func dsdOutput(_ path: WritableKeyPath<Server.SettingsDto, camel.DsdOutput>, _ choices: [(camel.DsdOutput, String)]) -> some View {
-        // Where only DoP is, native DSD is read as it.
         let kept = bind(path)
         return Choice(name: model.words("Settings_DsdOutput.Header"), value: Binding {
             choices.contains { $0.0 == kept.wrappedValue } ? kept.wrappedValue : choices[0].0
@@ -707,7 +679,6 @@ struct OutputSheet: View {
 }
 
 extension Words {
-    /// What an output's DSP has on: its nodes in order, then ReplayGain.
     func dsp(_ settings: Server.SettingsDto) -> String {
         var nodes = Bridge.dspOrder(settings).filter { node in
             switch node {

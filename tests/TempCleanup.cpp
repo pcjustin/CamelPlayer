@@ -11,11 +11,8 @@
 
 namespace {
 
-// A test's own folder in testtmp carries its process's ID, as "<name>-<pid>-<time>", so every run made new ones. They go
-// once the run has passed, this process's alone, as another run may share testtmp; a failed run keeps them to look into.
 class TempCleanup : public ::testing::Environment {
 public:
-    // The tests are chosen by now, and a child a test starts to run one test would leave it to another shard.
     void SetUp() override {
         testutil::tempDir();
         for (const char* name : {"GTEST_TOTAL_SHARDS", "GTEST_SHARD_INDEX"})

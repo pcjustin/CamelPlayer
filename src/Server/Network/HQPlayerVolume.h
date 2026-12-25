@@ -34,8 +34,6 @@ public:
 
     std::optional<PlayerLevel> current() const override;
     void setLevel(uint32_t level) override;
-    // Muting sets the range's minimum and keeps the level, which unmuting sets again: a second VolumeMute does not
-    // restore it. The end unmutes.
     void setMuted(bool muted) override;
 
 private:

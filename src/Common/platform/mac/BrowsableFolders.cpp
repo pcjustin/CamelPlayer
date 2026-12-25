@@ -27,7 +27,6 @@ CFStringRef cfText(const std::string& text) {
 
 } // namespace
 
-// The startup disk and what the Finder shows under /Volumes: other disks, disk images and mounted shares.
 std::vector<BrowsableFolder> drives() {
     struct statfs* mounts = nullptr;
     const int count = getmntinfo_r_np(&mounts, MNT_NOWAIT);
@@ -45,7 +44,6 @@ std::vector<BrowsableFolder> drives() {
     return out;
 }
 
-// The Mac reaches a share only once it is mounted under /Volumes, so no path names a computer alone.
 bool namesComputer(const std::filesystem::path&) {
     return false;
 }

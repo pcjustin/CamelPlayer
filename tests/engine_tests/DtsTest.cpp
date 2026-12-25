@@ -46,7 +46,7 @@ std::filesystem::path dtsPath() {
     return testutil::tempDir() / "dts-cd.wav";
 }
 
-constexpr float kDecoderTolerance = 1e-5f; // -100 dBFS, between the decoder and FFmpeg's decode
+constexpr float kDecoderTolerance = 1e-5f;
 
 float worstDifference(const float* a, const float* b, size_t count) {
     float worst = 0.0f;

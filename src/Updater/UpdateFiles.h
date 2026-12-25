@@ -21,9 +21,6 @@ inline constexpr wchar_t kBackup[] = L"update-backup";
 inline constexpr wchar_t kJournal[] = L"update-journal.txt";
 // Beside the running updater: settings.json and library.db with its WAL files from before the update.
 inline constexpr wchar_t kDataBackup[] = L"data-backup";
-// In the program folder of a packaged build: "<sha256>  <size>  <path>" for every other file of the package. The Mac's
-// program folder is CamelPlayer.app, whose list leaves out the program itself, as signing it writes the signature of all
-// the rest into it.
 #if defined(__APPLE__)
 inline constexpr wchar_t kManifest[] = L"Contents/Resources/install-manifest.txt";
 #else

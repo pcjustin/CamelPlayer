@@ -17,7 +17,6 @@
 
 namespace camel {
 
-// std::from_chars for a double, which the Mac's C++ library has only from macOS 26.
 inline std::from_chars_result decimalFromChars(const char* first, const char* last, double& value) {
 #if defined(__APPLE__)
     const std::string_view text(first, size_t(last - first));

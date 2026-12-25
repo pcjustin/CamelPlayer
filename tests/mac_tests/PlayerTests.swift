@@ -45,7 +45,6 @@ final class PlayerTests: XCTestCase {
     func testAnOutputsModeIsInTheWindowsLanguage() {
         let chinese = Words(language: "zh-Hant")
         XCTAssertEqual(SignalPath.mode("CoreAudio exclusive · hog", chinese), "CoreAudio 獨佔 · hog")
-        // Of a Windows PC controlled from here.
         XCTAssertEqual(SignalPath.mode("WASAPI shared · event", chinese), "WASAPI 共用 · 事件驅動")
         XCTAssertEqual(SignalPath.mode("WaveRT polling · native DSD", chinese), "WaveRT 輪詢 · 原生 DSD")
         XCTAssertEqual(SignalPath.mode("WASAPI exclusive · polling", Words(language: "en")), "WASAPI exclusive · polling")
@@ -84,7 +83,6 @@ final class PlayerTests: XCTestCase {
         alerts.take(snapshot, words)
         XCTAssertNil(alerts.error)
 
-        // A player's own reason takes the place of both.
         snapshot.playback.revision = 2
         snapshot.settings.backend = .HQPlayer
         alerts.take(snapshot, words)
@@ -198,7 +196,6 @@ final class PlayerTests: XCTestCase {
             (source.sampleRate, source.channels, source.bitsPerSample) = (48000, 6, 24)
             (skipped.serial, skipped.title, skipped.code) = (1, "One", .FormatNotSupported)
             (skipped.format, skipped.source, skipped.detail) = (.init(camel.audio.AudioFormat.Flac), .init(source), "no bit-perfect format")
-            // The last of the queue: its error may come first, and stands while nothing follows it.
             snapshot.playback.error = .init(camel.audio.ErrorCode.FormatNotSupported)
             snapshot.playback.errorDetail = skipped.detail
             snapshot.playback.revision = 2
@@ -213,7 +210,6 @@ final class PlayerTests: XCTestCase {
             }
             XCTAssertFalse(words("Error_FormatNotSupported").contains(language == "en" ? "skipped" : "略過"))
 
-            // A window that opens on it is told too, and one track's skip does not hide another's error.
             let later = Alerts()
             later.take(snapshot, words)
             XCTAssertNil(later.error)
@@ -279,7 +275,6 @@ final class PlayerTests: XCTestCase {
         var calendar = Period.calendar
         calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
         func day(_ year: Int, _ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: year, month: month, day: day))! }
-        // A Sunday, the day the clocks go back.
         let now = day(2026, 10, 25).addingTimeInterval(20 * 3600)
         XCTAssertEqual(Period.today.span(now, calendar), .init(from: day(2026, 10, 25), first: day(2026, 10, 19), last: day(2026, 10, 25)))
         XCTAssertEqual(Period.week.span(now, calendar), .init(from: day(2026, 10, 19), first: day(2026, 10, 19), last: day(2026, 10, 25)))
@@ -356,7 +351,7 @@ final class PlayerTests: XCTestCase {
         await settle { model.shown.queue.entries.first?.id == model.queue.ids[0] }
         XCTAssertEqual(titles(), ["two", "three", "one"])
 
-        model.moveEntries([11], to: 10) // from a menu opened on a longer queue
+        model.moveEntries([11], to: 10)
         XCTAssertEqual(titles(), ["two", "three", "one"])
 
         model.clearQueue()

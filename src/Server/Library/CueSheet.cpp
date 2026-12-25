@@ -18,7 +18,6 @@ std::string_view trimmed(std::string_view text) {
     return first == std::string_view::npos ? std::string_view{} : text.substr(first, text.find_last_not_of(kBlank) - first + 1);
 }
 
-// Takes the first word off `line`, in capitals.
 std::string word(std::string_view& line) {
     line = trimmed(line);
     const auto end = std::min(line.find_first_of(kBlank), line.size());
@@ -28,14 +27,12 @@ std::string word(std::string_view& line) {
     return out;
 }
 
-// To the last quote, as titles quote in turn, or the whole text when it has none.
 std::string value(std::string_view text) {
     if (!text.starts_with('"')) return std::string(text);
     const auto last = text.rfind('"');
     return std::string(trimmed(text.substr(1, last ? last - 1 : std::string_view::npos)));
 }
 
-// The name in `FILE "name" WAVE`, which need not be quoted.
 std::string fileName(std::string_view text) {
     if (text.starts_with('"')) return value(text);
     const auto type = text.find_last_of(kBlank);
@@ -48,7 +45,6 @@ std::optional<uint64_t> number(std::string_view text) {
     return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() ? std::optional(out) : std::nullopt;
 }
 
-// mm:ss:ff in 75ths of a second.
 std::optional<uint64_t> time75(std::string_view text) {
     const auto a = text.find(':'), b = text.rfind(':');
     if (a == std::string_view::npos || a == b) return std::nullopt;
@@ -68,7 +64,7 @@ uint64_t big64(const uint8_t* bytes) {
 
 CueSheet parseCue(std::string_view text) {
     CueSheet sheet;
-    std::optional<CueTrack> track; // until its INDEX 01, which a sheet may give after the next FILE
+    std::optional<CueTrack> track;
     CueTags* tags = &sheet.tags;
     while (!text.empty()) {
         const auto end = std::min(text.find('\n'), text.size());

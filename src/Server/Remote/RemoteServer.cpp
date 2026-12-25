@@ -148,7 +148,7 @@ struct RemoteServer::Impl {
     // The settings shown: the Server's, with what belongs to this computer from its own.
     SettingsDto shown(const SettingsDto& server) const {
         auto settings = nativeSettings(server);
-        copyComputerSettings(*own, settings);
+        copyComputerSettings(own.value(), settings);
         return settingsDto(settings);
     }
 
@@ -1143,7 +1143,7 @@ Lyrics RemoteServer::lyrics(const std::string& pathUtf8) const {
 
 FileDetails RemoteServer::fileDetails(const std::string& pathUtf8) const {
     auto told = impl_->call("fileDetails", args(pathUtf8), {});
-    if (told.is_object() && !told.contains("cause")) told["cause"] = "unopened"; // a Server before 0.7.0
+    if (told.is_object() && !told.contains("cause")) told["cause"] = "unopened";
     return as<FileDetails>(told);
 }
 

@@ -6,7 +6,6 @@ import AppKit
 import CamelServer
 import SwiftUI
 
-/// What of the library can be put right: missing covers, tags and numbers, files that do not read, and tracks held twice.
 struct HealthPage: View {
     let model: AppModel
     @State private var health: Handed<Server.LibraryHealth>?
@@ -18,7 +17,6 @@ struct HealthPage: View {
         var act: (() -> Void)?
     }
 
-    /// Told apart from the rows of the other sections too, which the page lays out as one list.
     private struct Numbered<Value>: Identifiable {
         let id: String
         let value: Value
@@ -74,8 +72,6 @@ struct HealthPage: View {
         }
     }
 
-    // MARK: The lines
-
     private func album(_ found: Server.LibraryAlbumInFolder, _ detail: String) -> Line {
         let id = found.album.id, title = String(found.album.title)
         return Line(title: "\(title) — \(String(found.album.artist))", detail: detail) { model.open(.album(id, title: title)) }
@@ -97,7 +93,6 @@ struct HealthPage: View {
         return album(found.album, parts.filter { !$0.isEmpty }.joined(separator: " · "))
     }
 
-    /// "3, 7", or "1-3, 2-7" where a disc other than the first has some.
     nonisolated static func numbers(_ gaps: [(disc: Int64, number: Int64)]) -> String {
         let discs = gaps.contains { $0.disc > 1 }
         return gaps.map { (discs ? "\($0.disc)-" : "") + "\($0.number)" }.joined(separator: ", ")
@@ -134,8 +129,6 @@ struct HealthPage: View {
             }
         }
     }
-
-    // MARK: Tracks held twice
 
     private func duplicates(_ group: Server.LibraryDuplicateGroup) -> some View {
         let words = model.words, copies = Array(group.copies), ids = copies.map(\.track.id), settled = copies.contains(where: \.hidden)

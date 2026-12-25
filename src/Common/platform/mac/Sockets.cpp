@@ -96,9 +96,6 @@ ip_mreq membershipOf(Ipv4 group, Ipv4 local) {
     return membership;
 }
 
-// close() can hang when it meets a thread just entering accept() on the same socket: the kernel may lose the wake-up, and
-// both wait forever. So closeSocket() first wakes the threads waiting here for a connection, and waits until they left.
-// It closes under the lock, so that none enters in between.
 struct Accepting {
     int listener;
     int wake;
@@ -125,12 +122,10 @@ void closeOnceNoneAccepts(int socket) {
     close(socket);
 }
 
-// False once the listener is being closed.
 bool waitForConnection(int listener) {
     int wake[2];
     {
         std::scoped_lock lock(acceptingMutex);
-        // One closed already may have left its number to the pipe, or to another file.
         if (!listeners.contains(listener)) return false;
         if (pipe(wake) != 0) return true;
         accepting.push_back({listener, wake[1]});
@@ -318,9 +313,6 @@ void sharePort(Socket socket) {
     setOption(socket, SOL_SOCKET, SO_REUSEPORT, 1);
 }
 
-// macOS has no SO_EXCLUSIVEADDRUSE; with SO_REUSEPORT left unset, other users cannot bind the port, though this user's
-// processes still can bind it on a more specific address. SO_REUSEADDR binds it again while the connections of the
-// listener before wait in TIME_WAIT, as Windows does.
 void claimPortAlone(Socket socket) {
     setOption(socket, SOL_SOCKET, SO_REUSEADDR, 1);
 }
@@ -345,7 +337,6 @@ void leaveGroup(Socket socket, Ipv4 group, Ipv4 local) {
     setOption(socket, IPPROTO_IP, IP_DROP_MEMBERSHIP, membershipOf(group, local));
 }
 
-// The Bonjour name ("Camels-MacBook"), steady across networks, unlike gethostname's DHCP-given one.
 std::string hostName() {
     if (const CFStringRef local = SCDynamicStoreCopyLocalHostName(nullptr)) {
         char name[256] = {};
@@ -382,8 +373,6 @@ std::optional<Ipv4> localAddressTowards(Ipv4 peer) {
     return local->address;
 }
 
-// The ARP table as it stands; unlike Windows' ResolveIpNetEntry2 no ARP request is sent for a missing entry. macOS shows
-// other hosts' entries only to a process with local network access.
 std::vector<uint8_t> hardwareAddressOf(Ipv4 neighbour) {
     int query[] = {CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, RTF_LLINFO};
     size_t size = 0;

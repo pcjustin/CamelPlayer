@@ -6,15 +6,12 @@ import AppKit
 import CamelServer
 import MediaPlayer
 
-/// The media keys, Control Center and the lock screen: they show the track and send their commands back
-/// (docs/Plan.md §8.4).
 @MainActor
 final class MediaControls {
     private let artwork: Artwork
     private var shown = BarTrack()
     private var state = Server.PlaybackState.Stopped
     private var length = 0.0
-    /// The position told, and when; macOS counts on from there while the track plays.
     private var told = (position: 0.0, at: ContinuousClock.now)
     private var reading: Task<Void, Never>?
     private let center = MPNowPlayingInfoCenter.default()
@@ -75,7 +72,6 @@ final class MediaControls {
         }
     }
 
-    /// macOS asks for the picture on a thread of its own.
     private nonisolated static func cover(_ image: CGImage) -> MPMediaItemArtwork {
         let size = NSSize(width: image.width, height: image.height)
         return MPMediaItemArtwork(boundsSize: size) { _ in NSImage(cgImage: image, size: size) }

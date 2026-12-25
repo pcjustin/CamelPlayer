@@ -158,7 +158,6 @@ TEST(FormatProbe, SeparatesM4aAlacFromAacLc) {
 
 TEST(FormatProbe, RejectsUnsupportedProfilesCodecsAndDamagedContainers) {
     expectUnsupported("he-aac.m4a", mp4(soundEntry("mp4a", esds(0x40, kHeAac))));
-    // The MP3 decoder reads MPEG audio streams only.
     expectUnsupported("mp3.m4a", mp4(soundEntry("mp4a", esds(0x6B, Bytes(1, '\0')))));
     expectUnsupported("mp3-mpeg2.mp4", mp4(soundEntry("mp4a", esds(0x69, Bytes(1, '\0')))));
     expectUnsupported("vorbis.m4a", mp4(soundEntry("mp4a", esds(0xDD, kAacLc))));

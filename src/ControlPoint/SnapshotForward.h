@@ -14,7 +14,6 @@
 
 namespace ui {
 
-// Everything else counts: a window that takes only events would never tell of a change left out here.
 inline bool movesOnlyThePosition(const camel::server::Snapshot& snapshot, camel::server::Snapshot shown) {
     if (snapshot.zones.size() != shown.zones.size()) return false;
     shown.revision = snapshot.revision;

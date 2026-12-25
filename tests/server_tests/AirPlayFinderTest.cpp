@@ -85,7 +85,6 @@ FakeReceiverRecord record(const FakeRtsp& rtsp, std::string deviceId = "800A805D
     return r;
 }
 
-// A search through a group of the test's own, on a port no other test or responder uses, found free.
 AirPlayFinderOptions groupOptions() {
     AirPlayFinderOptions options;
     options.queryHost = "127.0.0.1";
@@ -145,7 +144,6 @@ TEST(AirPlayFinderGroup, AReceiverOnANetworkThatCameLaterIsFound) {
     EXPECT_TRUE(waitFor([&] { return finder.receivers().size() == 1; }));
 }
 
-// Names made up faster than they expire must not grow the question past what one datagram holds.
 TEST(AirPlayFinderGroup, AFloodOfNamesDoesNotEndTheSearch) {
     const camel::platform::SocketsInUse sockets;
     const auto udp = camel::platform::openUdp();
@@ -163,12 +161,17 @@ TEST(AirPlayFinderGroup, AFloodOfNamesDoesNotEndTheSearch) {
     int made = 0, asked = 0;
     const auto start = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - start < 2s) {
-        std::string flood("\0\0\x84\0\0\0\0\x64\0\0\0\0", 12); // a hundred answers
+        std::string flood("\0\0\x84\0\0\0\0\x64\0\0\0\0", 12);
         for (int i = 0; i < 100; ++i, ++made) {
             const auto name = std::to_string(100000000000 + made % 1000) + "@made-up-receiver";
             const std::string owner("\x05_raop\x04_tcp\x05local\0", 18), pointer("\xC0\x0C", 2);
             const std::string head("\0\x0C\0\x01\0\0\0\x78\0", 9);
-            flood += (i ? pointer : owner) + head + char(name.size() + 3) + char(name.size()) + name + pointer;
+            flood += i ? pointer : owner;
+            flood += head;
+            flood += char(name.size() + 3);
+            flood += char(name.size());
+            flood += name;
+            flood += pointer;
         }
         camel::platform::sendTo(udp, flood, asker);
         const bool settled = std::chrono::steady_clock::now() - start > 1s;
@@ -555,7 +558,6 @@ TEST_F(AirPlayFinderTest, AReceiverThatRefusesUntilPairedIsSupportedPaired) {
     EXPECT_TRUE(waitFor(pairedNow));
 }
 
-// One that answers OPTIONS but refuses a session until paired, as the KECES does, is played paired once it is turned on.
 TEST_F(AirPlayFinderTest, AReceiverThatRefusesOnlyASessionUntilPairedIsSupportedPaired) {
     rtsp_.demandPairingForASession();
     mdns_.add(record(rtsp_));
@@ -928,7 +930,6 @@ TEST(AirPlayServerTest, EnablingAReceiverAsksItAndARefusalTakesItBackOff) {
     server.submit(std::move(apply));
     server.waitIdle();
 
-    // Refused, its saved output stays, off and saying why.
     EXPECT_TRUE(waitFor([&] {
         refresh();
         return server.snapshot().devices.airplay.front().unsupported == "refused";
@@ -941,7 +942,6 @@ TEST(AirPlayServerTest, EnablingAReceiverAsksItAndARefusalTakesItBackOff) {
     EXPECT_EQ(row.unsupported, "refused");
     EXPECT_FALSE(row.enabled);
 
-    // Deleted, it is not offered any more.
     chosen = nativeSettings(snapshot.settings);
     deleteOutput(chosen, Backend::AirPlay, "800A805D016B", snapshot.devices);
     apply = {};
@@ -952,8 +952,6 @@ TEST(AirPlayServerTest, EnablingAReceiverAsksItAndARefusalTakesItBackOff) {
     EXPECT_TRUE(server.snapshot().devices.airplay.empty());
 }
 
-// A receiver CamelPlayer cannot play, here one that takes only encrypted sessions, is not in the catalog the Control
-// point gets; one that becomes playable appears, and a saved one that becomes unplayable stays, saying why.
 TEST(AirPlayServerTest, OnlyReceiversThatCanBePlayedAreOffered) {
     FakeRtsp rtsp;
     FakeMdns mdns;
@@ -990,7 +988,8 @@ TEST(AirPlayServerTest, OnlyReceiversThatCanBePlayedAreOffered) {
     mdns.setRaop("C0FFEE000002", {"am=Other", "cn=1", "et=1,3,5"});
     ASSERT_TRUE(waitFor([&] {
         offered();
-        return std::ranges::any_of(server.snapshot().devices.airplay, [](const DeviceInfo& d) { return d.unsupported == "encrypted"; });
+        return std::ranges::any_of(server.snapshot().devices.airplay,
+                                   [](const DeviceInfo& d) { return d.unsupported == "encrypted"; });
     }));
     const auto snapshot = server.snapshot();
     const auto rows = outputRows(nativeSettings(snapshot.settings), snapshot.devices);

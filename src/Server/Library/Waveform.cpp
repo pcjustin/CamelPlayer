@@ -96,8 +96,6 @@ std::optional<std::vector<uint8_t>> readWaveform(const std::filesystem::path& fi
                 for (size_t i = 0; i < frames * info.channels; ++i) floats[i] = float(integers[i]) * scale;
             }
         } catch (const audio::Error& e) {
-            // A FLAC whose length or MD5 disagrees with its STREAMINFO fails only at its end, as playback reports;
-            // what was decoded before stands. A file that could not be read on is no shorter for it.
             if (decoded == 0 || e.code() == audio::ErrorCode::FileOpen) throw;
             break;
         }

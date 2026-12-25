@@ -28,7 +28,6 @@ TEST(SnapshotForward, AnEventThatMovesOnlyThePositionIsNotSentOn) {
     EXPECT_TRUE(forward.forward(event(EventKind::CommandCompleted, 8820, PlaybackState::Paused)));
 }
 
-// Each of these comes with nothing else changed, as the last of several tracks skipped in a row does.
 TEST(SnapshotForward, WhatTheWindowTellsIsSentOn) {
     ui::SnapshotForward forward;
     auto e = event(EventKind::StateChanged, 0);

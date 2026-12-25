@@ -22,8 +22,6 @@ class IDecoder {
 public:
     virtual ~IDecoder() = default;
 
-    // info().totalFrames is exact, or 0 while unknown. A decoder that learns the length while it plays (an MP3
-    // that does not declare it) updates it, and estimatedFrames() is the length to show until then (0 for none).
     virtual const SourceInfo& info() const = 0;
     virtual uint64_t estimatedFrames() const { return 0; }
 
@@ -35,7 +33,6 @@ public:
     // Positions the stream so the next read() starts exactly at `frame`. Throws Error (SeekFailed).
     virtual void seek(uint64_t frame) = 0;
 
-    // Where damaged audio was given as silence so far: the first frame of each stretch, rising.
     virtual std::vector<uint64_t> damage() const { return {}; }
 
     // Lossy decoders also offer their float output (full scale +-1), which the Engine quantizes once with dither;
@@ -53,8 +50,6 @@ public:
 inline constexpr std::string_view kFlacCutShort = "FLAC frame count does not match STREAMINFO";
 inline constexpr std::string_view kFlacMd5Mismatch = "FLAC MD5 mismatch";
 
-// Opens `path`. Lossy formats decode to 24-bit PCM.
-// Throws Error (FileOpen / UnsupportedStream / DecodeFailed).
 std::unique_ptr<IDecoder> openDecoder(const std::filesystem::path& path);
 // The same for a file whose format probeFormat() has just given, which is not probed again.
 std::unique_ptr<IDecoder> openDecoder(const std::filesystem::path& path, AudioFormat format);
@@ -63,9 +58,6 @@ using DecoderOpener = std::function<std::unique_ptr<IDecoder>(const std::filesys
 DecoderOpener decoderOpener();
 void setDecoderOpenerForTest(DecoderOpener opener);
 
-// The length, in frames, the library knows for an MP3: exact, as measured when it last played or declared by its
-// header, or `estimated` when it was scanned. It is the length shown until the MP3 is measured as it plays. Kept for a few recent
-// files.
 void rememberLibraryLength(const std::filesystem::path& path, uint64_t frames, bool estimated);
 
 } // namespace camel::audio

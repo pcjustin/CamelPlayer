@@ -22,7 +22,6 @@ class LibraryStore;
 // is dropped first.
 std::u16string normalizeKc(std::u16string_view text);
 std::string normalizeLibrarySearch(std::string_view text);
-// A file's name or path without the differences of case and of composed characters, which a Mac's disks take as one name.
 std::string foldedFileName(std::string_view name);
 // Whether `text` holds a Han, kana or Hangul character. Words in those scripts are often one or two characters, which the
 // trigram index cannot look up, so the library keeps each track's characters and character pairs holding one.

@@ -7,14 +7,11 @@ import CamelServer
 import ServiceManagement
 import SwiftUI
 
-/// CamelPlayer in the menu bar, in place of Windows' notification area, and the window closed to it
-/// (docs/Plan.md §8.4).
 @MainActor
 final class MenuBar: NSObject, NSWindowDelegate {
     private let model: AppModel
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private weak var window: NSWindow?
-    /// SwiftUI's own, which still hears all but the closing.
     private nonisolated(unsafe) weak var before: (any NSWindowDelegate)?
     private var watching: NSObjectProtocol?
     private(set) var hidden = false
@@ -29,12 +26,10 @@ final class MenuBar: NSObject, NSWindowDelegate {
         (button.target, button.action) = (self, #selector(clicked))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         watching = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] _ in
-            // Once that window has gone.
             Task { @MainActor in self?.leaveDock() }
         }
     }
 
-    /// Closing the window is answered here from its first showing on.
     private func findWindow() {
         guard window == nil, let found = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(CamelPlayerWindow.id) == true })
         else { return }
@@ -64,9 +59,7 @@ final class MenuBar: NSObject, NSWindowDelegate {
         hidden = false
         NSApp.setActivationPolicy(.regular)
         findWindow()
-        // There is none yet after a start at login, or one that follows a crash while closed to the menu bar.
         if window == nil { model.openWindow?() }
-        // macOS does not bring an app forward before it is back in the Dock.
         DispatchQueue.main.async { [self] in
             findWindow()
             if window?.isMiniaturized == true { window?.deminiaturize(nil) }
@@ -75,7 +68,6 @@ final class MenuBar: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Leaves the window closed as the app was opened at login.
     func startHidden() {
         hidden = true
         findWindow()
@@ -85,7 +77,6 @@ final class MenuBar: NSObject, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if sender.styleMask.contains(.fullScreen) {
-            // A window hidden there would leave its empty space behind.
             NotificationCenter.default.addObserver(self, selector: #selector(leftFullScreen),
                                                    name: NSWindow.didExitFullScreenNotification, object: sender)
             sender.toggleFullScreen(nil)
@@ -103,7 +94,6 @@ final class MenuBar: NSObject, NSWindowDelegate {
         hidden = true
         window?.orderOut(nil)
         leaveDock()
-        // The music here pauses, unless other computers may control this one: it then plays on, as a Server.
         let pauses = !model.elsewhere && !model.settings.allowControl
         if pauses, model.shown.playback.state == .Playing { model.submit(.Pause) }
         if !model.settings.trayNoticeShown {
@@ -112,7 +102,6 @@ final class MenuBar: NSObject, NSWindowDelegate {
         }
     }
 
-    /// In the menu bar alone once no window is left.
     private func leaveDock() {
         guard hidden, !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { return }
         NSApp.setActivationPolicy(.accessory)
@@ -129,7 +118,6 @@ final class MenuBar: NSObject, NSWindowDelegate {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
-    /// The logo's dark lines, which the menu bar tints; at that size they would fade, so they are drawn darker.
     private static func horn() -> NSImage? {
         guard let logo = NSApp.applicationIconImage.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: AffineTransform(scale: 16)]),
               let grey = CGContext(data: nil, width: 66, height: 40, bitsPerComponent: 8, bytesPerRow: 66,
@@ -138,7 +126,6 @@ final class MenuBar: NSObject, NSWindowDelegate {
         grey.setFillColor(gray: 1, alpha: 1)
         grey.fill(CGRect(x: 0, y: 0, width: 66, height: 40))
         grey.interpolationQuality = .high
-        // The horn's part of a picture 1024 wide.
         let scale = 66.0 / 816
         grey.draw(logo, in: CGRect(x: -90 * scale, y: -254 * scale, width: 1024 * scale, height: 1024 * scale))
         if let pixels = grey.data?.assumingMemoryBound(to: UInt8.self) {
@@ -159,8 +146,6 @@ final class MenuBar: NSObject, NSWindowDelegate {
         return image
     }
 
-    // MARK: SwiftUI's delegate
-
     nonisolated override func responds(to selector: Selector!) -> Bool {
         super.responds(to: selector) || before?.responds(to: selector) == true
     }
@@ -169,23 +154,19 @@ final class MenuBar: NSObject, NSWindowDelegate {
 }
 
 extension AppModel {
-    /// The zones playing now, by the names the zone picker shows.
     var zonesPlaying: [String] {
         let zones = Zones(shown, words)
         return zones.all.filter { $0.playback.state == .Playing }.map(zones.name)
     }
 }
 
-/// CamelPlayer among the Mac's login items.
 struct LoginSettings: View {
     let words: Words
-    /// Allowing control asked whether to open at login.
     let asked: Bool
     @State private var status = SMAppService.mainApp.status
     @State private var failed = false
 
     var body: some View {
-        // Turned off in System Settings, which CamelPlayer then leaves.
         let refused = status == .requiresApproval
         VStack(alignment: .leading, spacing: 6) {
             Switch(name: words("Settings_StartWithWindows.Header"), text: words("Settings_StartWithWindows.OnContent"),

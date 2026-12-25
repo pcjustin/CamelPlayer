@@ -144,8 +144,7 @@ enum class CommandKind : uint8_t {
     SetFavorite,       // tracks + favorite
     SetAlbumFavorite,  // albums + favorite: marks or clears every track of the albums
     SetArtistFavorite, // artists + favorite: artists and composers by name
-    SetPlayerVolume,   // playerVolume: the network player's or CoreAudio device's own level, 0-100; an AirPlay group's loudest
-                       // receiver
+    SetPlayerVolume,
     SetPlayerMute,     // playerMute: the network player's own mute; every receiver of an AirPlay group
     SetReceiverVolume, // receiver + playerVolume: one receiver of the AirPlay group in use
     ShowAirPlayCode,   // receiver: one that pairs with a code shows it
@@ -195,7 +194,7 @@ struct Command {
     std::string device, deviceName;
     bool reset = false; // ApplySettings: Settings › Reset playback and output, which the other devices are told of
     std::optional<SleepRequest> sleep;
-    std::vector<uint64_t> automatic; // QueueAdd: the positions in `sources` of entries autoplay had added, for Undo of a clear
+    std::vector<uint64_t> automatic;
     bool operator==(const Command&) const = default;
 };
 
@@ -240,9 +239,9 @@ struct FileDetails {
     enum class Cause : uint8_t { Unopened, Unsupported, Damaged };
     std::string path; // as the library spells it, else as asked for
     Problem problem = Problem::None;
-    Cause cause = Cause::Unopened; // of an unreadable file
-    std::string reason;            // the same in English, for a log
-    bool folderPresent = false;    // the file's folder can be opened
+    Cause cause = Cause::Unopened;
+    std::string reason;
+    bool folderPresent = false; // the file's folder can be opened
     bool inLibrary = false;
     std::vector<FileTagSection> sections;
     std::vector<FileTag> library; // the library's fields, when the file could not be read
@@ -290,7 +289,7 @@ struct TrackSkipped {
     std::string title;
     audio::ErrorCode code = audio::ErrorCode::Other;
     std::string detail;
-    std::optional<audio::AudioFormat> format; // what the track is, as far as it was read
+    std::optional<audio::AudioFormat> format;
     std::optional<audio::SourceInfo> source;
     bool operator==(const TrackSkipped&) const = default;
 };
@@ -312,7 +311,7 @@ struct PlaybackSnapshot {
     std::optional<audio::DeviceFormat> output;
     std::optional<audio::OutputPlan> plan;
     std::optional<audio::Md5State> md5; // FLAC only
-    std::vector<uint64_t> damage;       // source frames where the file gave silence for damage
+    std::vector<uint64_t> damage;
     Backend backend = Backend::Wasapi;
     std::optional<Backend> activeBackend;
     std::string outputMode, outputDetail;
@@ -321,8 +320,8 @@ struct PlaybackSnapshot {
     uint64_t underruns = 0;
     std::optional<uint32_t> bufferingSeconds; // paused until a slow source is buffered: about this many seconds left
     bool waitingForPlayer = false;            // a network player asked to play that has not begun to
-    std::optional<uint32_t> playerVolume;     // the output's own level, 0-100; nothing without one to follow
-    std::optional<double> playerVolumeDb;     // what `playerVolume` stands for where the volume is in dB (HQPlayer, CoreAudio)
+    std::optional<uint32_t> playerVolume;
+    std::optional<double> playerVolumeDb;
     bool playerMuted = false;
     std::vector<ReceiverState> receivers;     // the AirPlay group in use, the one in use first; empty otherwise
     std::vector<GroupMemberState> members;    // a group of this computer's outputs, its first first; empty otherwise
@@ -355,7 +354,7 @@ struct DeviceCatalog {
     std::vector<DeviceInfo> hqplayer; // HQPlayers found or added that answer, by host:port
     std::string defaultWasapi;        // the Windows default render endpoint; empty when there is none
     std::vector<DeviceInfo> coreaudio;
-    std::string defaultCoreAudio; // the Mac's default output device; empty when there is none
+    std::string defaultCoreAudio;
     bool operator==(const DeviceCatalog&) const = default;
 };
 

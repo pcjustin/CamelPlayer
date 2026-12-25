@@ -35,7 +35,7 @@ public:
     SystemComponents& operator=(const SystemComponents&) = delete;
 
 private:
-    bool ready_;
+    bool ready_ = false;
 };
 
 void sleepForOneTimerWait(std::chrono::milliseconds time);

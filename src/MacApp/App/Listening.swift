@@ -5,15 +5,11 @@
 import CamelServer
 import SwiftUI
 
-/// What a card of the Listening page adds up, in local days.
 enum Period: String, CaseIterable {
     case today, week, month, year, allTime
 
-    /// The .resw key of its name.
     var title: String { "Home_" + rawValue.prefix(1).uppercased() + rawValue.dropFirst() + ".Text" }
 
-    /// Where it starts, none for all time, and the stretch of days or months its chart covers: today shows the last 7
-    /// days, this week and month their days, this year its months, and all time its months since the first play.
     struct Span: Equatable {
         var from: Date?
         var first: Date, last: Date
@@ -48,32 +44,26 @@ enum Period: String, CaseIterable {
     }
 }
 
-/// The lists under the chart, each with a whole one behind its View all.
 enum PlayedList: String {
     case topAlbums, topArtists, topTracks, history
 
     var title: String { self == .history ? "Home_HistoryTitle" : "Home_T" + rawValue.dropFirst() + ".Text" }
 
-    /// The names over a list's columns: a play's date and the time heard, or what the tracks are ranked by.
     func columns(byTime: Bool) -> [String] {
         ["Library_SortTitle", "Library_SortArtist", self == .history ? "Home_DatePlayedColumn" : "Library_SortAlbum",
          self == .history || byTime ? "Home_ListenedColumn" : "Home_PlaysColumn"]
     }
 }
 
-/// The Listening page's choices, kept while the app runs.
 struct ListeningChoice: Equatable {
     var period = Period.month
     var byTime = false
 }
 
-/// A day or a month of the chart.
 struct Bar: Equatable {
-    /// YYYY-MM-DD, its first day.
     let day: String
     var ms: Int64 = 0, plays: Int64 = 0
 
-    /// Every day or month of the stretch, those without a play too.
     static func all(_ buckets: [Bar], _ span: Period.Span, _ calendar: Calendar = Period.calendar) -> [Bar] {
         guard let earliest = buckets.first else { return [] }
         let known = Dictionary(buckets.map { ($0.day, $0) }) { first, _ in first }
@@ -92,7 +82,6 @@ struct Bar: Equatable {
         return bars
     }
 
-    /// Which bars have their date under them, and where it starts: every one when they fit, otherwise every few.
     static func ticks(_ count: Int, slot: CGFloat, label: CGFloat, width: CGFloat, months: Bool) -> [(bar: Int, x: CGFloat)] {
         let room = label + 12
         let every = (months ? [1, 2, 3, 6, 12] : [1, 2, 7, 14, 28, 91, 182, 364]).first { slot * CGFloat($0) >= room }
@@ -100,7 +89,6 @@ struct Bar: Equatable {
         var ticks: [(Int, CGFloat)] = [], end: CGFloat = 0
         for bar in stride(from: 0, to: count, by: every) {
             let x = min(max(0, slot * (CGFloat(bar) + 0.5) - label / 2), max(0, width - label))
-            // One pushed in from the chart's edge can reach the next, which then stays out.
             if x < end { continue }
             ticks.append((bar, x))
             end = x + label + 8
@@ -110,7 +98,6 @@ struct Bar: Equatable {
 }
 
 extension Words {
-    /// Minutes under an hour, then hours and minutes, never days.
     func listeningTime(_ ms: Int64) -> String {
         func number(_ value: Int64) -> String { value.formatted(.number.locale(Locale(identifier: "en_US"))) }
         let minutes = ms / 60_000
@@ -119,7 +106,6 @@ extension Words {
 
     func plays(_ count: Int64) -> String { counted("Home_Plays", Int(count)) }
 
-    /// A ranking's rows; one heard but never long enough to count as a play is left out of those by plays.
     func rows(_ list: PlayedList, _ found: Server.PlayStatistics, byTime: Bool) -> [Row] {
         func measured(_ plays: Int64, _ ms: Int64) -> String? {
             byTime ? ms > 0 ? listeningTime(ms) : nil : plays > 0 ? self.plays(plays) : nil
@@ -152,7 +138,6 @@ extension Words {
         title.empty() ? fileTitle(String(name.empty() ? path : name)) : String(title)
     }
 
-    /// When a play started, on the clock of the place it played in.
     private func started(_ ms: Int64, _ offset: Int32) -> String {
         let date = Date(timeIntervalSince1970: Double(ms / 1000)), zone = TimeZone(secondsFromGMT: Int(offset) * 60) ?? .gmt
         return date.formatted(.verbatim(
@@ -162,7 +147,6 @@ extension Words {
 }
 
 extension AppModel {
-    /// The whole list behind a View all. The Server ranks at most 500, so a ranking is read whole.
     func played(_ list: PlayedList, _ choice: ListeningChoice) -> RowStore? {
         guard let link else { return nil }
         let words = words, query = Handed(value: choice.period.query)
@@ -181,8 +165,6 @@ extension AppModel {
         }
     }
 }
-
-// MARK: - The page
 
 struct ListeningPage: View {
     let model: AppModel
@@ -312,9 +294,6 @@ struct ListeningPage: View {
         }
     }
 
-    // MARK: Reading
-
-    /// Again only once the library changed, as the sums read every play.
     private func read() async {
         guard let link = model.link,
               let now = try? await link.read({ $0.albums(.Added, false, .init(), 0, 1, .init(from: nil), $1) }).revision, now != revision
@@ -356,11 +335,9 @@ struct ListeningPage: View {
 }
 
 extension AppModel {
-    /// A track of the statistics, which may be gone.
     func play(_ row: Row) { if !row.unavailable, !row.value.isEmpty { queue(.QueueReplace, [row.value]) } }
 }
 
-/// A card's surface; a chosen one's wider edge takes from its padding, so its text stays put.
 private struct Tile: ViewModifier {
     var chosen = false
     @Environment(\.look) private var look
@@ -407,7 +384,6 @@ private struct ArtistChip: View {
     }
 }
 
-/// Listening time per day or month.
 private struct ListeningChart: View {
     let words: Words
     let bars: [Bar]
@@ -419,7 +395,6 @@ private struct ListeningChart: View {
             if !bars.isEmpty {
                 let width = room.size.width, height = room.size.height - 20, top: CGFloat = 20
                 let most = max(1, bars.map(\.ms).max() ?? 1)
-                // A few bars stay at their full width from the left instead of spreading across the chart.
                 let slot = min(width / CGFloat(bars.count), 64), wide = max(slot * 0.7, 1)
                 let label = DrawnLine(text(bars[bars.count - 1]), .caption, .black).width.rounded(.up)
                 ZStack(alignment: .topLeading) {
@@ -456,9 +431,6 @@ private struct ListeningChart: View {
     }
 }
 
-// MARK: - Home's card
-
-/// This month's listening, which opens the Listening page.
 struct ListeningCard: View {
     struct Month: Equatable {
         let ms: Int64, plays: Int64

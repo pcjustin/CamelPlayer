@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// AAC through the system's decoder (docs/Task-breakdown.md RC-R20, RC-R21). The packets are read here rather than by
-// ExtAudioFile, which drops one it cannot decode without a word.
 #include <AudioToolbox/AudioConverter.h>
 
 #include <algorithm>
@@ -22,21 +20,19 @@ namespace camel::audio {
 namespace {
 
 constexpr uint32_t kPacketFrames = 1024;
-constexpr uint32_t kWarmUpPackets = 5; // before a seek's target, for the packets' overlap and the state they share
+constexpr uint32_t kWarmUpPackets = 5;
 constexpr size_t kLargestPacket = 8192;
 
-// WAVE's speaker positions for a count of channels, whose bits CoreAudio's channel bitmap shares.
 constexpr uint32_t kWaveMasks[] = {0, 0x4, 0x3, 0x7, 0x33, 0x37, 0x3F, 0x13F, 0x63F};
 
 void require(OSStatus status, const char* what) {
     if (status != noErr) throw Error(ErrorCode::UnsupportedStream, std::string("AudioToolbox: ") + what);
 }
 
-// The ES descriptor that AudioToolbox takes an AAC configuration in (ISO/IEC 14496-1, 7.2.6).
 std::vector<uint8_t> esDescriptor(std::span<const uint8_t> config) {
     const auto size = uint8_t(config.size());
     std::vector<uint8_t> es{0x03, uint8_t(3 + 2 + 13 + 2 + size + 3), 0, 0, 0, 0x04, uint8_t(13 + 2 + size), 0x40, 0x15};
-    es.resize(es.size() + 11); // buffer size and bitrates, unknown
+    es.resize(es.size() + 11);
     es.insert(es.end(), {0x05, size});
     es.insert(es.end(), config.begin(), config.end());
     es.insert(es.end(), {0x06, 1, 2});
@@ -83,7 +79,7 @@ public:
         const uint64_t packet = frame / kPacketFrames;
         if ((info_.totalFrames && frame >= info_.totalFrames) || packet > UINT32_MAX)
             throw Error(ErrorCode::SeekFailed, "seek target is past the end");
-        openConverter(); // a reset one keeps the state of its noise, and lands on other samples
+        openConverter();
         next_ = uint32_t(packet - std::min<uint64_t>(packet, kWarmUpPackets));
         while (next_ <= packet)
             if (!decodeNext()) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
@@ -118,17 +114,24 @@ private:
     void openConverter() {
         if (info_.channels >= std::size(kWaveMasks)) throw Error(ErrorCode::UnsupportedStream, "AudioToolbox: too many channels");
         const UInt32 bytes = sizeof(float) * info_.channels;
-        const AudioStreamBasicDescription in{double(info_.sampleRate), kAudioFormatMPEG4AAC, 0, 0, kPacketFrames, 0,
-                                             info_.channels, 0, 0};
-        const AudioStreamBasicDescription out{double(info_.sampleRate), kAudioFormatLinearPCM,
-                                              kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, bytes, 1, bytes,
-                                              info_.channels, 32, 0};
+        const AudioStreamBasicDescription in{
+            double(info_.sampleRate), kAudioFormatMPEG4AAC, 0, 0, kPacketFrames, 0, info_.channels, 0, 0};
+        const AudioStreamBasicDescription out{double(info_.sampleRate),
+                                              kAudioFormatLinearPCM,
+                                              kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+                                              bytes,
+                                              1,
+                                              bytes,
+                                              info_.channels,
+                                              32,
+                                              0};
         AudioConverterRef converter = nullptr;
         require(AudioConverterNew(&in, &out, &converter), "no AAC decoder");
         converter_.reset(converter);
         const auto cookie = esDescriptor({stream_.config, stream_.config_size});
-        require(AudioConverterSetProperty(converter, kAudioConverterDecompressionMagicCookie, UInt32(cookie.size()), cookie.data()),
-                "unsupported AAC stream");
+        require(
+            AudioConverterSetProperty(converter, kAudioConverterDecompressionMagicCookie, UInt32(cookie.size()), cookie.data()),
+            "unsupported AAC stream");
         if (info_.channels > 2) {
             info_.channelMask = kWaveMasks[info_.channels];
             const AudioChannelLayout layout{kAudioChannelLayoutTag_UseChannelBitmap, info_.channelMask, 0, {}};
@@ -162,12 +165,10 @@ private:
         return (status == noErr || status == kNoMoreNow) && frames == kPacketFrames;
     }
 
-    // Decodes the next packet into `decoded_`: one that cannot be decoded is silence, so what follows keeps its place.
     bool decodeNext() {
         size_t size = 0;
         const char* why = "";
         const int32_t code = codec_packets_read(packets_.get(), next_, packet_.data(), packet_.size(), &size, &why);
-        // A file cut short is an error, as in the set's other formats, not silence to the length it declares.
         if (code != CODEC_E_CORRUPT || why == std::string_view("the file ends early")) checkCodec(code, why);
         if (code == CODEC_OK && !size) return false;
         if (code != CODEC_OK || !decode(UInt32(size))) {
@@ -181,20 +182,20 @@ private:
         return true;
     }
 
-    platform::FileHandle file_; // the packets are read from it
+    platform::FileHandle file_;
     std::unique_ptr<CodecPackets, ClosePackets> packets_;
     CodecPacketsInfo stream_;
     std::unique_ptr<OpaqueAudioConverter, decltype(&AudioConverterDispose)> converter_{nullptr, AudioConverterDispose};
     SourceInfo info_;
     std::array<uint8_t, kLargestPacket> packet_{};
     AudioStreamPacketDescription description_{};
-    UInt32 pending_ = 0; // bytes of `packet_` the converter has not taken
+    UInt32 pending_ = 0;
     std::vector<float> decoded_;
     std::vector<float> floats_;
-    size_t given_ = kPacketFrames; // of `decoded_`
+    size_t given_ = kPacketFrames;
     uint64_t position_ = 0;
     uint32_t next_ = 0;
-    std::vector<uint32_t> damaged_; // packets, rising
+    std::vector<uint32_t> damaged_;
 };
 
 } // namespace

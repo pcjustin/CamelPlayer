@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/// A sum of products, wrapping at 32 or 64 bits.
 pub trait Sum: Copy + Default {
     fn plus(self, sample: i32, coefficient: i32) -> Self;
     fn shifted(self, shift: u32) -> i32;
@@ -30,14 +29,11 @@ impl Sum for i64 {
     }
 }
 
-/// Four sums at once.
 pub trait Lanes: Copy {
     type Sum: Sum;
-    /// Four coefficients.
     type Row: Copy;
     fn none() -> Self;
     fn row(coefficients: [i32; 4]) -> Self::Row;
-    /// Adds the sample times the row's first coefficient to the first sum, and so on.
     fn add(self, sample: i32, row: Self::Row) -> Self;
     fn lanes(self) -> [Self::Sum; 4];
 }
@@ -68,9 +64,6 @@ pub mod neon {
     use super::Lanes;
     use std::arch::aarch64::*;
     use std::mem::transmute;
-
-    // SAFETY, for the whole module: every aarch64 processor this is built for has NEON, and the vectors are as large as the
-    // arrays they are made from and turned into.
 
     #[inline(always)]
     pub fn shuffle(bytes: &[u8; 16], places: &[u8; 16]) -> [i32; 4] {
@@ -141,15 +134,11 @@ pub mod avx2 {
     use std::arch::x86_64::*;
     use std::mem::transmute;
 
-    /// # Safety
-    /// The processor has AVX2.
     #[target_feature(enable = "avx2")]
     pub unsafe fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i32]) {
         crate::by_width::<Narrow4, Wide4>(coefficients, shift, narrow, samples);
     }
 
-    /// # Safety
-    /// The processor has AVX2.
     #[target_feature(enable = "avx2")]
     pub unsafe fn widen<const BIG: bool>(bytes: &[u8], out: &mut [i32]) {
         crate::in_fours::<BIG>(bytes, out, |bytes, places| {
@@ -158,9 +147,6 @@ pub mod avx2 {
             unsafe { transmute::<__m128i, [i32; 4]>(shuffled) }
         });
     }
-
-    // SAFETY, for what follows: private to this module, so only `predict` uses it. The vectors are as large as the arrays
-    // they are made from and turned into.
 
     #[derive(Clone, Copy)]
     struct Narrow4(__m128i);
@@ -191,7 +177,6 @@ pub mod avx2 {
 
     impl Lanes for Wide4 {
         type Sum = i64;
-        /// Each in the low half of 64 bits, which is all the multiplication reads.
         type Row = __m256i;
         #[inline(always)]
         fn none() -> Self {

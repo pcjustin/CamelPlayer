@@ -4,8 +4,6 @@
 
 import SwiftUI
 
-/// The title bar's search field. AppKit's own, whose field editor tells the arrow keys and Return apart from those an
-/// input method takes.
 struct SearchField: NSViewRepresentable {
     let model: AppModel
     @Binding var chosen: Int?
@@ -73,7 +71,6 @@ struct SearchField: NSViewRepresentable {
     }
 }
 
-/// The suggestions under the field: up to three tracks, albums and artists each, then all results.
 struct SuggestionList: View {
     let model: AppModel
     @Binding var chosen: Int?

@@ -19,7 +19,6 @@ namespace camel::platform {
 
 namespace {
 
-// Only these keep an inode number for the life of a file; FAT and exFAT derive it from where the entry sits.
 bool keepsFileNumbers(const struct statfs& mount) {
     return strcmp(mount.f_fstypename, "apfs") == 0 || strcmp(mount.f_fstypename, "hfs") == 0;
 }

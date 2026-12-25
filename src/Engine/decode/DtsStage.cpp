@@ -2,11 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// DTS-CD: the WAVE decoder reads the DTS bitstream as 16-bit stereo words, and the DTS decoder
-// turns them into the PCM they carry. DTS-CD frames fill the PCM rate exactly, so a frame that starts at word frame n plays from
-// sample n; frames are placed by their position, which keeps the length and seeking exact. A disc ripped track by track cuts a
-// frame at each track change; told its neighbors, a track completes the frame at its end from the next file and starts after the
-// previous file's last frames, so both tracks play as the whole disc does.
 #include "Engine/decode/DecoderImpl.h"
 
 #include <dts_abi.h>
@@ -320,7 +315,6 @@ private:
         if (end <= next || start >= end || pcm.channels != info_.channels || pcm.channel_mask != info_.channelMask) return;
         const size_t ch = info_.channels;
         if (start > next) {
-            // Past the track's start, a gap is a frame that did not decode.
             if (next > 0 && !std::ranges::binary_search(damage_, next_))
                 damage_.insert(std::ranges::upper_bound(damage_, next_), next_);
             silence_ += uint64_t(start - next); // refill() asks only with out_ empty, so the silence comes before it

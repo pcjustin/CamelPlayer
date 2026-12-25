@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Capture comparison (docs/Plan.md §12.1, §16.7 item 2): the bytes the engine hands to the "device"
-// must unpack to exactly the libFLAC reference decode, in every container.
 #include <gtest/gtest.h>
 #include <vector>
 #include <iterator>

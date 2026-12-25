@@ -14,7 +14,6 @@ namespace camel::platform {
 
 namespace {
 
-// What WIC writes when no quality is asked for.
 constexpr double kJpegQuality = 0.9;
 
 template <typename Ref> struct Owned {
@@ -27,7 +26,6 @@ template <typename Ref> struct Owned {
     Ref ref;
 };
 
-// Alpha is dropped rather than used, as WIC's conversion to 24-bit BGR does.
 CGImageRef imageOfPixels(PictureSize size, const uint8_t* pixels, size_t bytesPerPixel, CGBitmapInfo layout) {
     const Owned data(CFDataCreate(nullptr, pixels, CFIndex(size_t(size.width) * size.height * bytesPerPixel)));
     const Owned provider(CGDataProviderCreateWithCFData(data.ref));
@@ -85,7 +83,6 @@ std::vector<uint8_t> Picture::jpegScaledTo(PictureSize size, const std::optional
         const CGRect area = CGRectMake(cutTo->left, cutTo->top, cutTo->size.width, cutTo->size.height);
         shown = cut.emplace(CGImageCreateWithImageInRect(shown, area)).ref;
     }
-    // Colors are kept as they are, in the picture's own space, as WIC keeps them.
     const CGColorSpaceRef own = CGImageGetColorSpace(shown);
     const Owned sRgb(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
     const CGColorSpaceRef space = own && CGColorSpaceGetModel(own) == kCGColorSpaceModelRGB ? own : sRgb.ref;

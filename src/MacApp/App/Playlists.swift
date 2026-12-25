@@ -5,7 +5,6 @@
 import CamelServer
 import SwiftUI
 
-/// Every playlist, and importing one.
 struct PlaylistsPage: View {
     let model: AppModel
     @State private var rows = RowStore()
@@ -35,8 +34,6 @@ struct PlaylistsPage: View {
     }
 }
 
-/// A playlist's entries as the window shows them, which an edit changes at once. Edits and reads go to the Server one
-/// after another, each edit naming the state it is for; one refused shows the playlist as it is saved.
 @MainActor
 @Observable
 final class PlaylistStore {
@@ -49,7 +46,6 @@ final class PlaylistStore {
     @ObservationIgnored private var revision: Int64 = -1
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored private var waiting = 0
-    /// Rises as an edit is refused, which those queued after it go with.
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored var refused: (() -> Void)?
 
@@ -65,7 +61,6 @@ final class PlaylistStore {
         return task
     }
 
-    /// Reads it unless it is as shown; an edit made while reading has it read again after.
     func read() async { await queue { [self] in await load() }.value }
 
     private func load() async {
@@ -115,7 +110,6 @@ final class PlaylistStore {
 
     func ids(_ indexes: IndexSet) -> Set<Int64> { Set(indexes.map { rows.all[$0].id }) }
 
-    /// Where those entries are now; another device may change the playlist while a menu is open.
     func places(_ ids: Set<Int64>) -> IndexSet { IndexSet(rows.all.indices.filter { ids.contains(rows.all[$0].id) }) }
 
     func remove(_ indexes: IndexSet) {
@@ -125,7 +119,6 @@ final class PlaylistStore {
         Task { _ = await edit(.Remove) { $0.items = Bridge.Ids(gone) } }
     }
 
-    /// Moves the rows before the one now at `target`.
     func move(_ indexes: IndexSet, to target: Int) {
         let (next, place) = Self.moved(rows.all, indexes, to: target)
         guard next != rows.all else { return }
@@ -139,7 +132,6 @@ final class PlaylistStore {
         }
     }
 
-    /// The rows after such a move, and the first moved one's place among those that stayed.
     nonisolated static func moved<T>(_ rows: [T], _ indexes: IndexSet, to target: Int) -> ([T], Int) {
         let place = target - indexes.count(in: 0..<target)
         var next = rows.enumerated().filter { !indexes.contains($0.offset) }.map(\.element)
@@ -223,7 +215,6 @@ struct PlaylistPage: View {
 
     private func menu(_ row: Row, _ store: PlaylistStore, _ indexes: IndexSet) -> [MenuEntry] {
         let words = model.words, selection = Selection(store: store.rows, indexes: indexes), picked = store.ids(indexes)
-        // Statistics are reset in the library's lists.
         var entries = model.trackMenu(row, selection, resets: false)
         entries.insert(contentsOf: [
             MenuEntry(title: words("Playlist_Remove"), icon: .subtract) { store.remove(store.places(picked)) },
@@ -263,7 +254,6 @@ struct PlaylistPage: View {
         return MenuEntry(title: name) { sort(key, name) }
     }
 
-    /// Sorts the stored playlist, again by the same column from the other end.
     private func sort(_ key: UInt8, _ name: String) {
         let words = model.words, down = sorted == key && !descending
         Task {
@@ -279,7 +269,6 @@ struct PlaylistPage: View {
     }
 }
 
-/// Where rows moved one place up or down go, gathered together; nothing when they are there already.
 func steppedTarget(_ indexes: IndexSet, _ by: Int, of total: Int) -> Int? {
     guard let first = indexes.first, let last = indexes.last else { return nil }
     let together = last - first + 1 == indexes.count
@@ -287,7 +276,6 @@ func steppedTarget(_ indexes: IndexSet, _ by: Int, of total: Int) -> Int? {
     return together && last == total - 1 ? nil : min(total, last + 2)
 }
 
-/// Which other albums are the same as one, and which of them gives the name and the cover.
 struct MergeSheet: View {
     let model: AppModel
     let merging: Merging
@@ -376,7 +364,6 @@ struct MergeSheet: View {
         String(title) + (artist.empty() ? "" : " — " + String(artist)) + (tracks == 0 ? "" : " · " + model.words.counted("Library_Tracks", Int(tracks)))
     }
 
-    /// An album found by the search, with its track count and folder once they are read.
     private func add(_ album: Choice) {
         query = ""
         chosen.insert(album.id)
@@ -396,7 +383,6 @@ struct MergeSheet: View {
         model.merging = nil
         Task {
             await model.fix("Library_MergedDone", { $0.mergeAlbums(main, Bridge.Ids(Array(others))) })
-            // The album merged away has no page any more.
             if case .album(let shown, _) = model.trail.page, others.contains(shown) {
                 model.goBack()
                 model.open(.album(main, title: title))

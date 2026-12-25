@@ -191,7 +191,6 @@ online::ArtistClues cluesOf(const LibraryStore& store, const std::string& name) 
     return clues;
 }
 
-// `away` is set when a file the library lists is not there, as while its storage is away.
 std::optional<Local> localPicture(const LibraryStore& store, const std::string& name, const CancellationToken& token,
                                   bool& away) {
     std::vector<std::filesystem::path> images, tracks;
@@ -275,7 +274,6 @@ ArtistPicture lookUpArtistPicture(LibraryStore& store, const std::string& name, 
             }
         }
     }
-    // Recorded, nothing found would keep the library from being searched for thirty days.
     if (away && !r.replaceFound && r.outcome != "ambiguous") return row.picture;
     record(store, name, r);
     return artistPicture(store, name);

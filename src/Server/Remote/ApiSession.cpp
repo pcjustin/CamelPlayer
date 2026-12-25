@@ -89,7 +89,6 @@ ApiSession::~ApiSession() {
 void ApiSession::receive(std::string_view message) {
     json j;
     try {
-        // What is nested deeper would overflow the stack when copied.
         j = json::parse(message, [](int depth, json::parse_event_t, json&) {
             if (depth > kMaxDepth) invalid("nested too deep");
             return true;

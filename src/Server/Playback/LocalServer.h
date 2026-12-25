@@ -137,7 +137,6 @@ public:
     void setHQPlayerFinderOptions(const hqplayer::FinderOptions& options);
     // Tests: the local devices device scans find, in place of Windows'.
     void setLocalDevices(std::function<LocalDevices()> list);
-    // The system's default output became another device, whose own parameters are used from now on.
     void defaultOutputChanged();
     // How background library work on `storage` goes while the zones play as they do now (docs/Plan.md §7.7).
     BackgroundPace backgroundPace(const std::filesystem::path& storage) const;

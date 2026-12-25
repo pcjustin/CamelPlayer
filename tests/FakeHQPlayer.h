@@ -75,7 +75,6 @@ public:
     std::atomic<int> ignorePlays = 0;
 
     FakeHQPlayer() {
-        // The system picks a free TCP port, whose UDP side another program may hold.
         bool bound = false;
         for (int attempt = 0; attempt < 50 && !bound; ++attempt) {
             camel::platform::closeSocket(listener_);

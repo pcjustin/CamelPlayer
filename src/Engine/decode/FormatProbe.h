@@ -16,8 +16,6 @@ namespace camel::audio {
 // Throws Error (FileOpen when unreadable, UnsupportedStream when unrecognized or an unsupported codec/profile).
 AudioFormat probeFormat(const std::filesystem::path& path);
 
-// Reads an MP3's stream parameters. A length the file does not declare, or declares wrongly, is an estimate and sets
-// `estimated`; playing the file to its end supplies the exact one.
 SourceInfo probeMp3Info(const std::filesystem::path& path, bool& estimated);
 
 // Reads AAC container timing without decoding or seeking through encoder priming.
@@ -27,12 +25,8 @@ SourceInfo probeAacInfo(const std::filesystem::path& path);
 // a frame.
 uint64_t vbriSamples(const std::filesystem::path& path);
 
-// The samples of an MP3 with no header, estimated from its sound alone, without the tags at its end: by the frame size
-// where its first frames share one bitrate, else from the frames of windows read across it, as a first frame's bitrate
-// can be a minute off on a stream whose bitrate varies. 0 for anything that is not MPEG audio.
 uint64_t headerlessSamples(const std::filesystem::path& path);
 
-// The frames an MP3's Xing (VBR) header counts after its own, 0 without one.
 uint32_t xingFrames(const std::filesystem::path& path);
 
 // Encoder delay and valid length an MP4 declares for its audio track, in frames at `sampleRate`: the edit list, or else

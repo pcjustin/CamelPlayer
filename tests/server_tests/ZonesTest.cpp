@@ -1107,7 +1107,6 @@ TEST_F(ZonesTest, TheWindowsDefaultMovingOntoAHeldDevicePausesTheZoneFollowingIt
     EXPECT_EQ(in(server->snapshot(), wDave).playback.state, PlaybackState::Playing);
 }
 
-// The old device's level would be heard on the new one until the next scan.
 TEST_F(ZonesTest, AnotherDefaultPlaysAtItsOwnLevelAtOnce) {
     localDevices = daveAndCirrus();
     start(0, [](Settings& s) {
@@ -1626,7 +1625,6 @@ TEST_F(ZonesTest, AMemberLostLeavesTheOthersPlayingAndTheClockPassesOn) {
     })) << "the next member plays on as the clock";
 }
 
-// The zone's counts are its clock's, and one that takes over has counts of its own.
 TEST_F(ZonesTest, AnotherClockPlaysOnInTheSameTrack) {
     start(2);
     send(play(1, {track(1, 0.3)}));
@@ -1695,7 +1693,7 @@ TEST_F(ZonesTest, AMemberThatHasToBufferJoinsTheClockWhereItIsByThen) {
     start(2);
     send(play(1, {file}));
     ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
-    send(groupOf(1, {2})); // it reads what the clock leaves of the share, and has to buffer for longer than two seconds
+    send(groupOf(1, {2}));
     bool heard = false;
     for (int i = 0; i < 30 && !heard; ++i) {
         std::this_thread::sleep_for(500ms);

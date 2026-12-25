@@ -139,7 +139,7 @@ TEST_F(ServerBridgeTest, AnAlbumItsPlaceAndItsInitial) {
     ASSERT_TRUE(album.value) << album.fault.detail;
     EXPECT_EQ(album.value->tracks.size(), 1u);
     EXPECT_EQ(bridge_->album(id + 1, {}).fault.kind, FaultKind::Other);
-    EXPECT_EQ(std::string(bridge_->album(id + 1, {}).fault.detail), "unknown or unavailable album"); // the album page closes by it
+    EXPECT_EQ(std::string(bridge_->album(id + 1, {}).fault.detail), "unknown or unavailable album");
     EXPECT_EQ(bridge_->albumPosition(AlbumSort::Title, false, {}, id, {}).value, 0);
     EXPECT_EQ(bridge_->albumPosition(AlbumSort::Title, false, {}, id + 1, {}).value, -1);
     EXPECT_EQ(bridge_->trackPosition(TrackSort::Title, false, {}, track.track.file, {}).value, 0);
@@ -241,7 +241,6 @@ TEST_F(ServerBridgeTest, TheDiagnosticBundleIsWrittenWhereAsked) {
     EXPECT_FALSE(bridge_->writeDiagnostics(utf8Of(dir_ / "missing" / "bundle.zip"), false, "test").value);
 }
 
-// One computer controls the other: both are this process, each with its own data folder, which the environment names.
 TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
     ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacRoles", 1), 0);
     ASSERT_EQ(setenv("CAMELPLAYER_DATA", (dir_ / "control").c_str(), 1), 0);
@@ -269,7 +268,7 @@ TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
     const auto code = plays.pairingCode();
     ASSERT_TRUE(code.value) << code.fault.detail;
     EXPECT_EQ(pairWith(target, "Kitchen", *code.value).value->refused, "");
-    EXPECT_EQ(pairWith(first.value->server, "Study", "").value->refused, ""); // the token kept opens it
+    EXPECT_EQ(pairWith(first.value->server, "Study", "").value->refused, "");
 
     ASSERT_TRUE(saveRole(Role::Control, first.value->server).value);
     EXPECT_EQ(ownSettings().controlled.name, "Music Mac");
@@ -306,7 +305,7 @@ TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
     const auto left = openServer();
     ASSERT_TRUE(left.value) << left.fault.detail;
     plays.shutdown();
-    EXPECT_EQ(left.value->dataRecovery().settings, SettingsRecovery::None); // nothing thrown at Swift
+    EXPECT_EQ(left.value->dataRecovery().settings, SettingsRecovery::None);
     left.value->shutdown();
     EXPECT_EQ(openServer().fault.kind, FaultKind::Unreached);
     unsetenv("CAMELPLAYER_DATA");
@@ -322,7 +321,7 @@ TEST(SettingsBridge, SettingsReadBeforeTheServerOpensThrowNothingAtSwift) {
         return ownSettings().theme;
     };
     EXPECT_EQ(theme(R"({"schema": 5, "theme": "black"})"), Theme::Black);
-    EXPECT_EQ(theme(R"({"schema": 9999, "theme": "black"})"), Theme::System); // a later version's
+    EXPECT_EQ(theme(R"({"schema": 9999, "theme": "black"})"), Theme::System);
     EXPECT_EQ(theme("{ not json"), Theme::System);
     unsetenv("CAMELPLAYER_DATA");
     std::filesystem::remove_all(dir);
@@ -479,8 +478,9 @@ TEST(UpdateBridge, CancellingWhileThePackageIsUnpackedInstallsNothing) {
     const std::string temp = std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "";
     setenv("CAMELPLAYER_UPDATE_URL", github.base().c_str(), 1);
     setenv("TMPDIR", dir.c_str(), 1);
-    github.route("/zip", testutil::makePackage(dir / "source.dmg", {{testutil::packageEntry(updatefiles::kPlayer), "new"},
-                                                                   {testutil::packageEntry(updatefiles::kManifest), "the list"}}));
+    github.route("/zip",
+                 testutil::makePackage(dir / "source.dmg", {{testutil::packageEntry(updatefiles::kPlayer), "new"},
+                                                            {testutil::packageEntry(updatefiles::kManifest), "the list"}}));
     github.route("/sums", server::update::sha256File(dir / "source.dmg") + "  package\n");
     const server::update::Release release{"0.1.1", {}, "package", github.base() + "/zip", github.base() + "/sums"};
     const Download whole;

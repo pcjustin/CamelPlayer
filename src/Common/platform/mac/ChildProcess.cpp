@@ -4,26 +4,23 @@
 
 #include "Common/platform/ChildProcess.h"
 
+#include <crt_externs.h>
 #include <fcntl.h>
-#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <csignal>
 #include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
-extern char** environ; // NOLINT
-
 namespace camel::platform {
 
 namespace {
 
-// Splits a command line as CreateProcess and the Microsoft C runtime do: the program up to a space or between quotes,
-// then arguments where quotes group, "" inside quotes is a quote, and backslashes escape only before a quote.
 std::vector<std::string> argumentsOf(std::string_view line) {
     std::vector<std::string> arguments;
     size_t at = line.find_first_not_of(" \t");
@@ -71,12 +68,12 @@ struct Spawned {
 
 constexpr pid_t kThisGroup = -1, kOwnGroup = 0;
 
-// Only standard input, output and error reach the child, as Windows passes only the handles it lists.
 Spawned spawn(const char* program, const std::string& commandLine, int output, int errors, pid_t group,
               const char* folder = nullptr, int input = -1) {
     const std::vector<std::string> arguments = argumentsOf(commandLine);
     if (arguments.empty()) return {-1, ENOENT};
     std::vector<char*> argv;
+    argv.reserve(arguments.size() + 1);
     for (const std::string& argument : arguments) argv.push_back(const_cast<char*>(argument.c_str()));
     argv.push_back(nullptr);
     posix_spawn_file_actions_t actions;
@@ -99,8 +96,8 @@ Spawned spawn(const char* program, const std::string& commandLine, int output, i
     posix_spawnattr_setflags(&attributes, short(POSIX_SPAWN_CLOEXEC_DEFAULT | (group >= 0 ? POSIX_SPAWN_SETPGROUP : 0)));
     if (group >= 0) posix_spawnattr_setpgroup(&attributes, group);
     Spawned spawned;
-    spawned.error = program ? posix_spawn(&spawned.pid, program, &actions, &attributes, argv.data(), environ)
-                            : posix_spawnp(&spawned.pid, argv[0], &actions, &attributes, argv.data(), environ);
+    spawned.error = program ? posix_spawn(&spawned.pid, program, &actions, &attributes, argv.data(), *_NSGetEnviron())
+                            : posix_spawnp(&spawned.pid, argv[0], &actions, &attributes, argv.data(), *_NSGetEnviron());
     if (spawned.error != 0) spawned.pid = -1;
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
@@ -159,12 +156,11 @@ std::optional<FinishedProgram> runForItsOutput(const std::string& commandLine) {
 struct HelperProcess::Handles {
     pid_t process = -1;
     int output = -1;
-    pid_t watcher = -1; // ends the group once `alive`, closed with this process however it ends, reads as closed
+    pid_t watcher = -1;
     int alive = -1;
     bool reaped = false, killed = false;
 };
 
-// The helper leads its own process group, so that end() takes its children with it as Windows' job object does.
 HelperProcess::Start HelperProcess::start(const std::string& commandLine) {
     const auto pipe = outputPipe();
     if (!pipe) return {};

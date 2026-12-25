@@ -2,17 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Which format a file holds, by its contents alone.
-
 use crate::mp4::{self, Span};
 use crate::{Error, Format, Input, Source};
 
-/// Why a file has no format to play.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
-    /// The file could not be read to the point of knowing.
     Read(Error),
-    /// A file known not to play, with the reason for the log.
     Unsupported(String),
 }
 
@@ -28,7 +23,6 @@ fn unsupported<T>(why: impl Into<String>) -> Result<T> {
     Err(Refused::Unsupported(why.into()))
 }
 
-/// `None` for a file no rule here knows.
 pub fn probe(source: Box<dyn Source>) -> Result<Option<Format>> {
     let mut input = Input::new(source);
     let mut file = File(&mut input);
@@ -64,7 +58,6 @@ pub fn probe(source: Box<dyn Source>) -> Result<Option<Format>> {
         return Ok(None);
     }
     match (header[1] >> 1) & 3 {
-        // ADTS: the profile is the audio object type minus one.
         0 if header[1] & 0x10 != 0 => match header[2] >> 6 {
             1 => Ok(Some(Format::Aac)),
             profile => unsupported(format!(
@@ -85,7 +78,6 @@ fn part<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
 struct File<'a>(&'a mut Input);
 
 impl File<'_> {
-    /// The bytes at `offset`, `None` when the file ends before them.
     fn at<const N: usize>(&mut self, offset: u64) -> Result<Option<[u8; N]>> {
         let mut out = [0; N];
         Ok(self.fill(offset, &mut out)?.then_some(out))
@@ -96,7 +88,6 @@ impl File<'_> {
         Ok(self.0.read(out)? == out.len())
     }
 
-    /// At most `length` bytes from `offset`, fewer where the file ends.
     fn window(&mut self, offset: u64, length: usize) -> Result<Vec<u8>> {
         let left = self.0.size().saturating_sub(offset);
         let mut out = vec![0; length.min(usize::try_from(left).unwrap_or(length))];
@@ -104,8 +95,6 @@ impl File<'_> {
         Ok(out)
     }
 
-    /// The first MPEG frame header within 64 KiB of `start` that the next frame's header confirms (same version, layer
-    /// and sampling rate), for audio that padding or other data separates from the tags before it.
     fn confirmed_mpeg_frame(&mut self, start: u64) -> Result<Option<[u8; 4]>> {
         const SEARCH: usize = 64 * 1024;
         const LONGEST_FRAME: usize = 2881;
@@ -125,7 +114,6 @@ impl File<'_> {
 
 fn wave_format(file: &mut File) -> Result<Format> {
     if let Some(fmt) = wave_chunk(file, b"fmt ")? {
-        // Microsoft's and IMA's ADPCM, whose 4-bit codes decode to 16-bit samples.
         if let Some(0x0002 | 0x0011) = file.at(fmt)?.map(u16::from_le_bytes) {
             return Ok(Format::Adpcm);
         }
@@ -137,7 +125,6 @@ fn wave_format(file: &mut File) -> Result<Format> {
     })
 }
 
-/// Where the payload of the first `id` chunk starts; `None` when it is missing or a chunk before it is damaged.
 fn wave_chunk(file: &mut File, id: &[u8; 4]) -> Result<Option<u64>> {
     let mut at = 12;
     while let Some(chunk) = file.at::<8>(at)? {
@@ -154,9 +141,6 @@ fn wave_chunk(file: &mut File, id: &[u8; 4]) -> Result<Option<u64>> {
     Ok(None)
 }
 
-/// DTS-CD stores a DTS bitstream as 16-bit PCM, usually packed 14 bits to a word, which a PCM decoder plays as loud
-/// noise. The data chunk then starts with a DTS sync word (14- or 16-bit, either byte order) repeating every frame;
-/// three at one spacing rule out PCM that happens to contain the pattern.
 fn dts_in_wave(file: &mut File) -> Result<bool> {
     const SYNCS: [[u8; 4]; 4] = [
         [0xFF, 0x1F, 0x00, 0xE8],
@@ -164,7 +148,6 @@ fn dts_in_wave(file: &mut File) -> Result<bool> {
         [0xFE, 0x7F, 0x01, 0x80],
         [0x7F, 0xFE, 0x80, 0x01],
     ];
-    // A rip's digital silence before the first frame is passed over, up to a minute at the CD rate.
     const LEADING_SILENCE: u64 = 44_100 * 4 * 60;
     let Some(data) = wave_chunk(file, b"data")? else {
         return Ok(false);
@@ -180,7 +163,7 @@ fn dts_in_wave(file: &mut File) -> Result<bool> {
         }
         at += bytes.len() as u64;
     }
-    start -= (start - data) % 2; // a word's start
+    start -= (start - data) % 2;
     let window = file.window(start, 32 * 1024)?;
     Ok(SYNCS.iter().any(|sync| {
         let word = |at: usize| window.get(at..at + 4) == Some(sync);
@@ -196,9 +179,7 @@ fn frame_sync(header: &[u8; 4]) -> bool {
     header[0] == 0xFF && header[1] & 0xE0 == 0xE0
 }
 
-/// The length of the MPEG audio frame (layer I, II or III) with this header.
 fn mpeg_frame_length(header: &[u8; 4]) -> Option<usize> {
-    // kbit/s: MPEG-1, then MPEG-2 and 2.5; layers I to III
     const BITRATES: [[[usize; 15]; 3]; 2] = [
         [
             [
@@ -282,8 +263,6 @@ fn aac_config(file: &mut File, children: Span) -> Result<Vec<u8>> {
     }
 }
 
-/// The esds box names the codec inside an mp4a sample entry: only AAC-LC is played. MPEG audio is refused, as the MP3
-/// decoder reads MPEG audio streams only.
 fn esds_config(file: &mut File, esds: Span) -> Result<Vec<u8>> {
     const NO_STREAM: &str = "MP4 audio has no valid ES descriptor";
     const NO_DECODER: &str = "MP4 audio has no decoder configuration";
@@ -339,7 +318,6 @@ fn esds_config(file: &mut File, esds: Span) -> Result<Vec<u8>> {
     Ok(config)
 }
 
-/// An MPEG-4 descriptor of kind `tag` at `at`: where its payload starts, and its length, up to four bytes of 7 bits.
 fn descriptor(file: &mut File, mut at: u64, end: u64, tag: u8) -> Result<Option<(u64, u64)>> {
     if at >= end || file.at(at)? != Some([tag]) {
         return Ok(None);

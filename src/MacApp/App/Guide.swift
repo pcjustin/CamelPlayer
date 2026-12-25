@@ -5,7 +5,6 @@
 import CamelServer
 import SwiftUI
 
-/// The first-run guide: this Mac's role, who may control it, the look, the music folders and the output.
 struct GuideView: View {
     let model: AppModel
     @Environment(\.look) private var look
@@ -164,7 +163,6 @@ struct GuideView: View {
             step = steps[place + 1]
             return
         }
-        // A network output with nothing chosen keeps the output in use.
         if !model.elsewhere, listed.contains(where: { $0.id == device }) || backend == .CoreAudio && device.isEmpty {
             model.chooseOutput(backend, device)
         }

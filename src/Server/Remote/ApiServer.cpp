@@ -46,7 +46,6 @@ void respond(platform::Socket s, int status, const char* reason, const std::stri
 }
 
 void respondError(platform::Socket s, int status, const char* reason, const std::exception_ptr& error) {
-    // The parser's message quotes what it read, which need not be UTF-8.
     respond(s, status, reason, "application/json",
             json{{"error", api::errorOf(error)}}.dump(-1, ' ', false, json::error_handler_t::replace));
 }
@@ -104,7 +103,7 @@ struct ApiServer::Impl {
         std::thread thread;
         bool done = false;
         platform::Ipv4 address; // the peer's
-        bool waiting = true;    // its request has not come yet, or not said which paired device it is from
+        bool waiting = true;
     };
 
     Impl(LocalServer& s, Options o) : server(s), options(std::move(o)), pairings(options.pairings) {}
@@ -388,7 +387,6 @@ struct ApiServer::Impl {
         auto connection = std::make_shared<Connection>(s, false, std::move(rest));
         json versions{{"min", options.apiMin}, {"max", options.apiMax}};
 #if !defined(_WIN32)
-        // 0.6 cannot read a snapshot that names CoreAudio: it is told that it needs an update.
         if (request.header(kKnowsBackends).empty()) versions = {{"min", options.apiMax + 1}, {"max", options.apiMax + 1}};
 #endif
         auto session = std::make_shared<ApiSession>(
@@ -405,7 +403,6 @@ struct ApiServer::Impl {
             clients[id].connection = connection;
             clients[id].device = device;
         }
-        // Revoked since its token was read, when `close` could not find the connection yet.
         if (!pairings.deviceOf(bearer(request))) connection->shut(1008);
         ++sessions;
         try {
@@ -419,7 +416,6 @@ struct ApiServer::Impl {
             std::lock_guard lock(mutex);
             clients[id].session.reset();
         }
-        // Waits for its calls, which send through the connection and may need the lock `accept` joins a done client under.
         session.reset();
         {
             std::lock_guard lock(mutex);

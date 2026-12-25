@@ -2,27 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The inner loops of camel_codecs that the compiler does not turn into vector instructions by itself, kept apart since
-//! they need unsafe code, which camel_codecs forbids. Every function here is safe to call.
-
 mod lanes;
 
 use lanes::{Lanes, Sum};
 
-/// The longest predictor.
 pub const LONGEST: usize = 32;
 
-/// Turns residuals into samples in place: to each is added the sum of the samples before it times the coefficients, the
-/// nearest sample's first, shifted down by `shift`. `samples` begins with LONGEST places of no meaning, then as many
-/// samples as there are coefficients, then the residuals. `narrow` says that no sum exceeds 32 bits. Sums wrap.
-///
-/// # Panics
-/// With more than LONGEST coefficients, or `samples` too short to hold what it begins with.
 pub fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i32]) {
     assert!(coefficients.len() <= LONGEST && samples.len() >= LONGEST + coefficients.len());
     #[cfg(all(target_arch = "x86_64", not(miri)))]
     if std::arch::is_x86_feature_detected!("avx2") {
-        // SAFETY: the processor has AVX2.
         return unsafe { lanes::avx2::predict(coefficients, shift, narrow, samples) };
     }
     #[cfg(all(target_arch = "aarch64", not(miri)))]
@@ -36,15 +25,10 @@ pub fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i3
     by_width::<[i32; 4], [i64; 4]>(coefficients, shift, narrow, samples);
 }
 
-/// Turns packed 24-bit samples, `BIG` with their top byte first, into words.
-///
-/// # Panics
-/// Unless `bytes` holds three bytes for each of `out`.
 pub fn widen<const BIG: bool>(bytes: &[u8], out: &mut [i32]) {
     assert!(bytes.len() == out.len() * 3);
     #[cfg(all(target_arch = "x86_64", not(miri)))]
     if std::arch::is_x86_feature_detected!("avx2") {
-        // SAFETY: the processor has AVX2.
         return unsafe { lanes::avx2::widen::<BIG>(bytes, out) };
     }
     #[cfg(all(target_arch = "aarch64", not(miri)))]
@@ -58,7 +42,6 @@ pub fn widen<const BIG: bool>(bytes: &[u8], out: &mut [i32]) {
     });
 }
 
-/// `shuffle` gives the bytes at the places named, 0 for a place past them.
 #[inline(always)]
 fn in_fours<const BIG: bool>(
     bytes: &[u8],
@@ -71,7 +54,6 @@ fn in_fours<const BIG: bool>(
         [NONE, 2, 1, 0, NONE, 5, 4, 3, NONE, 8, 7, 6, NONE, 11, 10, 9],
     ];
     let places = &PLACES[usize::from(BIG)];
-    // Sixteen bytes are read for each twelve, so the last samples are left over.
     let fours = out.len().saturating_sub(2) / 4;
     let (most, rest) = out.split_at_mut(fours * 4);
     for (at, four) in most.as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -99,7 +81,6 @@ fn by_width<N: Lanes<Sum = i32>, W: Lanes<Sum = i64>>(
     }
 }
 
-// An order in between takes the next with zeros: the samples they multiply lie in the places of no meaning.
 #[inline(always)]
 fn by_order<L: Lanes>(coefficients: &[i32], shift: u32, samples: &mut [i32]) {
     match coefficients.len() {
@@ -111,8 +92,6 @@ fn by_order<L: Lanes>(coefficients: &[i32], shift: u32, samples: &mut [i32]) {
     }
 }
 
-/// Four samples a round. Each waits for the one before it, so the samples of this round and the last are multiplied one by
-/// one; those before are known in time to be multiplied for all four at once.
 #[inline(always)]
 fn rounds<const N: usize, L: Lanes>(coefficients: &[i32], shift: u32, samples: &mut [i32]) {
     let coefficient = |at: usize| coefficients.get(at).copied().unwrap_or(0);
