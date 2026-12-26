@@ -220,33 +220,29 @@ extension camel.Hotkey {
     }
 }
 
-struct HotkeySettings: View {
-    let model: AppModel
-    @Environment(\.look) private var look
-
-    var body: some View {
-        let words = model.words
-        Text(words("Settings_HotkeysText.Text")).fixedSize(horizontal: false, vertical: true)
-        ForEach(Hotkeys.Action.allCases, id: \.self) { action in
-            let name = words(action.key), current = model.settings.hotkeys[action].described
-            let shown = model.hotkeys.recording == action ? words("Hotkey_Press") : current.isEmpty ? words("Hotkey_None") : current
-            HStack(spacing: 12) {
-                Text(name).frame(width: 160, alignment: .leading)
-                Button { model.hotkeys.record(action) { keep($0, action) } } label: { Text(shown).frame(width: 196) }
-                    .accessibilityLabel(words("Hotkey_Named", name, shown))
-                Button(words("Hotkey_Clear")) { keep(camel.Hotkey(), action) }
-                    .accessibilityLabel(words("Hotkey_ClearNamed", name)).disabled(current.isEmpty)
-                if model.hotkeys.taken.contains(action) {
-                    Text(words("Hotkey_Taken")).foregroundStyle(look.color(.systemFillColorCaution)).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .buttonStyle(FilledButtonStyle())
-        Button(words("Settings_HotkeysDefaults.Content")) { model.change { $0.hotkeys = camel.HotkeySettings() } }
-            .buttonStyle(FilledButtonStyle())
-        GroupHeader(words("Settings_WindowKeys.Text"))
-        Text(words("Settings_WindowKeysText.Text")).fixedSize(horizontal: false, vertical: true)
+extension SettingsPages {
+    var hotkeys: SettingsPage {
+        let keys = words("Settings_WindowKeysText.Text").components(separatedBy: " · ")
+        let stop = keys.last.flatMap { Note.firstSentence($0) } ?? keys.last ?? ""
+        let rest = String(keys.last?.dropFirst(stop.count) ?? "").trimmed
+        return SettingsPage(title: words("Settings_Hotkeys.Text"), owner: .this, up: .interface, groups: [
+            SettingsGroup(title: words("Settings_SystemWide"), rows: Hotkeys.Action.allCases.map(hotkey), note: words("Settings_HotkeysText.Text"),
+                          below: AnyView(Button(words("Settings_HotkeysDefaults.Content")) { model.change { $0.hotkeys = camel.HotkeySettings() } }
+                              .buttonStyle(FilledButtonStyle()))),
+            SettingsGroup(title: words("Settings_WindowKeys.Text"),
+                          rows: (keys.dropLast() + [stop.trimmingCharacters(in: ["。", "."])]).map { SettingsRow($0) }, note: rest),
+        ])
     }
 
-    private func keep(_ hotkey: camel.Hotkey, _ action: Hotkeys.Action) { model.change { $0.hotkeys[action] = hotkey } }
+    private func hotkey(_ action: Hotkeys.Action) -> SettingsRow {
+        let name = words(action.key), current = settings.hotkeys[action].described
+        let shown = model.hotkeys.recording == action ? words("Hotkey_Press") : current.isEmpty ? words("Hotkey_None") : current
+        let keep = { (hotkey: camel.Hotkey) in model.change { $0.hotkeys[action] = hotkey } }
+        return SettingsRow(name, note: model.hotkeys.taken.contains(action) ? words("Hotkey_Taken") : "").with(named: true) {
+            Button { model.hotkeys.record(action, keep) } label: { Text(shown).frame(width: 196) }
+                .buttonStyle(FilledButtonStyle()).accessibilityLabel(words("Hotkey_Named", name, shown))
+            Button(words("Hotkey_Clear")) { keep(camel.Hotkey()) }
+                .buttonStyle(FilledButtonStyle()).accessibilityLabel(words("Hotkey_ClearNamed", name)).disabled(current.isEmpty)
+        }
+    }
 }

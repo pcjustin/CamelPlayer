@@ -64,9 +64,9 @@
   <data name="Settings_FixedRate.Header" xml:space="preserve"><value>取樣率</value></data>
   <data name="Settings_FixedRate.Description" xml:space="preserve"><value>非「跟隨檔案」時，PCM 會重新取樣（顯示為已處理），且不超過最高 PCM 取樣率。</value></data>
   <data name="Rate_FollowFile" xml:space="preserve"><value>跟隨檔案</value></data>
-  <data name="Rate_IntegerHighest" xml:space="preserve"><value>整數倍，到最高</value></data>
-  <data name="Rate_IntegerMultiple" xml:space="preserve"><value>整數倍，依倍數</value></data>
-  <data name="Rate_AnyHighest" xml:space="preserve"><value>任意取樣率，到最高</value></data>
+  <data name="Rate_IntegerHighest" xml:space="preserve"><value>檔案取樣率的整數倍，取最高</value></data>
+  <data name="Rate_IntegerMultiple" xml:space="preserve"><value>檔案取樣率乘上固定倍數</value></data>
+  <data name="Rate_AnyHighest" xml:space="preserve"><value>裝置支援的最高取樣率</value></data>
   <data name="Settings_UpsamplingMultiple.Header" xml:space="preserve"><value>倍數</value></data>
   <data name="Settings_FilterQuality.Header" xml:space="preserve"><value>濾波器品質</value></data>
   <data name="Settings_FilterPhase.Header" xml:space="preserve"><value>濾波器相位</value></data>
@@ -82,8 +82,8 @@
   <data name="Modulator_Order7" xml:space="preserve"><value>7 階</value></data>
   <data name="Settings_DsdUpsampling.Header" xml:space="preserve"><value>DSD 升頻</value></data>
   <data name="DsdUpsampling_Off" xml:space="preserve"><value>關閉</value></data>
-  <data name="DsdUpsampling_Highest" xml:space="preserve"><value>到最高</value></data>
-  <data name="DsdUpsampling_Multiple" xml:space="preserve"><value>依倍數</value></data>
+  <data name="DsdUpsampling_Highest" xml:space="preserve"><value>裝置支援的最高 DSD 取樣率</value></data>
+  <data name="DsdUpsampling_Multiple" xml:space="preserve"><value>來源取樣率乘上固定倍數</value></data>
   <data name="Settings_DsdUpsamplingMultiple.Header" xml:space="preserve"><value>DSD 倍數</value></data>
   <data name="Settings_PcmAsDsd.Header" xml:space="preserve"><value>PCM 來源</value></data>
   <data name="Settings_PcmAsDsd.OnContent" xml:space="preserve"><value>PCM 也以 DSD 送出</value></data>
@@ -726,7 +726,7 @@
   <data name="Update_InstalledTitle" xml:space="preserve"><value>已更新到 CamelPlayer {0}</value></data>
   <data name="Update_FailedTitle" xml:space="preserve"><value>更新到 {0} 失敗，已還原</value></data>
   <data name="Update_UndoneText" xml:space="preserve"><value>已還原先前的版本，設定和媒體庫都保留。之後仍會再提示 {0}。</value></data>
-  <data name="Update_FailedText" xml:space="preserve"><value>已還原先前的版本，設定和媒體庫都保留。自動檢查不會再提示 {0}；設定 › 關於 中的「檢查更新」仍會提示。</value></data>
+  <data name="Update_FailedText" xml:space="preserve"><value>已還原先前的版本，設定和媒體庫都保留。自動檢查不會再提示 {0}；「設定 › 關於與維護」中的「檢查更新」仍會提示。</value></data>
   <data name="Update_CancelledTitle" xml:space="preserve"><value>更新到 {0} 已取消</value></data>
   <data name="Update_CancelledText" xml:space="preserve"><value>CamelPlayer 沒有及時關閉，或未取得系統管理員權限。沒有變更任何檔案。</value></data>
   <data name="Settings_CheckInstall.Content" xml:space="preserve"><value>檢查安裝</value></data>
@@ -826,7 +826,7 @@
   <data name="Output_DspAllOff" xml:space="preserve"><value>關閉所有 DSP</value></data>
   <data name="Settings_DspOrder.Text" xml:space="preserve"><value>處理順序</value></data>
   <data name="Settings_DspRestoreOrder.Content" xml:space="preserve"><value>恢復預設順序</value></data>
-  <data name="Settings_DspOrderNote.Text" xml:space="preserve"><value>預設順序「等化器 → Crossfeed → 卷積」讓房間或耳機校正最靠近喇叭或耳機。只有左右聲道處理不同時（例如只作用單一聲道的 EQ 頻段，或 true stereo 的 IR），搭配 Crossfeed 才會因順序而聽起來不同。</value></data>
+  <data name="Settings_DspOrderNote.Text" xml:space="preserve"><value>一般不用改順序；只有左右聲道處理不同時，順序才會影響聲音。</value></data>
   <data name="Settings_Crossfeed.Header" xml:space="preserve"><value>Crossfeed</value></data>
   <data name="Settings_Crossfeed.OnContent" xml:space="preserve"><value>把一部分聲音送到另一耳，模擬喇叭聆聽（耳機用）</value></data>
   <data name="Settings_Crossfeed.OffContent" xml:space="preserve"><value>把一部分聲音送到另一耳，模擬喇叭聆聽（耳機用）</value></data>
@@ -834,8 +834,8 @@
   <data name="Settings_CrossfeedDefault.Content" xml:space="preserve"><value>預設</value></data>
   <data name="Settings_CrossfeedCustom.Content" xml:space="preserve"><value>自訂</value></data>
   <data name="Settings_CrossfeedCutoff.Header" xml:space="preserve"><value>截止頻率 (Hz)</value></data>
-  <data name="Settings_CrossfeedFeed.Header" xml:space="preserve"><value>串音量 (dB)</value></data>
-  <data name="Settings_CrossfeedNote.Text" xml:space="preserve"><value>bs2b Crossfeed。Default 為 700 Hz、4.5 dB，Chu Moy 為 700 Hz、6 dB，Jan Meier 為 650 Hz、9.5 dB。自訂可設定 300–2000 Hz 的截止頻率與 1–15 dB 的串音量；串音量越低，送到另一耳的聲音越多。</value></data>
+  <data name="Settings_CrossfeedFeed.Header" xml:space="preserve"><value>另一聲道降低多少 (dB)</value></data>
+  <data name="Settings_CrossfeedNote.Text" xml:space="preserve"><value>依照 bs2b。預設為 700 Hz、4.5 dB，Chu Moy 為 700 Hz、6 dB，Jan Meier 為 650 Hz、9.5 dB。</value></data>
   <data name="Settings_Convolution.Header" xml:space="preserve"><value>卷積</value></data>
   <data name="Settings_Convolution.OnContent" xml:space="preserve"><value>播放時套用 IR</value></data>
   <data name="Settings_Convolution.OffContent" xml:space="preserve"><value>播放時套用 IR</value></data>
@@ -873,7 +873,7 @@
   <data name="Settings_ReplayGainAlbum.Content" xml:space="preserve"><value>專輯</value></data>
   <data name="Settings_ReplayGainAuto.Content" xml:space="preserve"><value>自動</value></data>
   <data name="Settings_ReplayGainPreamp.Header" xml:space="preserve"><value>前級增益 (dB)</value></data>
-  <data name="Settings_ReplayGainNoValue.Header" xml:space="preserve"><value>無數值時 (dB)</value></data>
+  <data name="Settings_ReplayGainNoValue.Header" xml:space="preserve"><value>沒有 ReplayGain 資料的歌 (dB)</value></data>
   <data name="Settings_ReplayGainClip.Header" xml:space="preserve"><value>防止削波</value></data>
   <data name="Settings_ReplayGainClip.OnContent" xml:space="preserve"><value>峰值會超過滿刻度時，自動少加一點增益</value></data>
   <data name="Settings_ReplayGainClip.OffContent" xml:space="preserve"><value>峰值會超過滿刻度時，自動少加一點增益</value></data>
@@ -892,7 +892,7 @@
   <data name="Settings_Crossfade.Text" xml:space="preserve"><value>交叉淡化</value></data>
   <data name="Settings_CrossfadeSwitch.OnContent" xml:space="preserve"><value>換曲時讓前後兩首重疊</value></data>
   <data name="Settings_CrossfadeSwitch.OffContent" xml:space="preserve"><value>換曲時讓前後兩首重疊</value></data>
-  <data name="Settings_CrossfadeSeconds.Header" xml:space="preserve"><value>長度（秒）</value></data>
+  <data name="Settings_CrossfadeSeconds.Header" xml:space="preserve"><value>重疊長度（秒）</value></data>
   <data name="Settings_CrossfadeNote.Text" xml:space="preserve"><value>不論是自然播到下一首還是手動選曲，每次換曲都會重疊；依序播放的專輯維持無縫。暫停、停止、拖動進度和重播本曲立即生效。格式不同的曲目會整首轉成目前的格式，下次開始播放時裝置才回到各檔案本身的格式。原生 DSD 不交叉淡化。</value></data>
   <data name="SignalPath_Crossfade" xml:space="preserve"><value>交叉淡化</value></data>
   <data name="Crossfade_SkipRawDsd" xml:space="preserve"><value>原生 DSD 不交叉淡化。</value></data>
@@ -931,8 +931,8 @@
   <data name="Settings_Discord.Header" xml:space="preserve"><value>Discord</value></data>
   <data name="Settings_Discord.OnContent" xml:space="preserve"><value>在 Discord 顯示播放狀態</value></data>
   <data name="Settings_Discord.OffContent" xml:space="preserve"><value>在 Discord 顯示播放狀態</value></data>
-  <data name="Settings_DiscordCovers.OnContent" xml:space="preserve"><value>一併顯示封面</value></data>
-  <data name="Settings_DiscordCovers.OffContent" xml:space="preserve"><value>一併顯示封面</value></data>
+  <data name="Settings_DiscordCovers.OnContent" xml:space="preserve"><value>在 Discord 一併顯示封面</value></data>
+  <data name="Settings_DiscordCovers.OffContent" xml:space="preserve"><value>在 Discord 一併顯示封面</value></data>
   <data name="Settings_DiscordCoversNote.Text" xml:space="preserve"><value>播放時，Discord 會顯示曲名、演出者、專輯、進度和訊號路徑狀態。Discord 只能從公開網址讀圖，所以封面會經由 Cloudflare 的匿名通道提供，通道只在播放時開啟；第一次開啟時會下載 cloudflared（約 55 MB）。</value></data>
   <data name="Discord_Connected" xml:space="preserve"><value>已連線 Discord。</value></data>
   <data name="Discord_Searching" xml:space="preserve"><value>找不到 Discord 桌面版，每 15 秒重試一次。</value></data>
@@ -941,7 +941,7 @@
   <data name="Discord_CoverReady" xml:space="preserve"><value>封面通道已就緒。</value></data>
   <data name="Discord_CoverFailed" xml:space="preserve"><value>封面通道無法使用：{0}</value></data>
   <data name="Settings_Outputs.Text" xml:space="preserve"><value>音訊輸出</value></data>
-  <data name="Settings_OutputsNote.Text" xml:space="preserve"><value>每個開啟的輸出都是播放列區域選單中的一個區域，在那裡選擇要控制的區域。每個輸出都有自己的設定，按該列的齒輪就能開啟。</value></data>
+  <data name="Settings_OutputsNote.Text" xml:space="preserve"><value>打開的輸出會出現在播放列的區域選單。點一列就能設定它。</value></data>
   <data name="Output_Button.ToolTipService.ToolTip" xml:space="preserve"><value>區域</value></data>
   <data name="Output_ButtonName" xml:space="preserve"><value>區域：{0}</value></data>
   <data name="Output_ButtonOn" xml:space="preserve"><value>{0}：{1}</value></data>
@@ -966,7 +966,7 @@
   <data name="Output_ZoneAutoplayOff" xml:space="preserve"><value>停止</value></data>
   <data name="Output_ZoneCrossfade" xml:space="preserve"><value>交叉淡化</value></data>
   <data name="Output_ZoneCrossfadeOn" xml:space="preserve"><value>換曲時讓前後兩首重疊</value></data>
-  <data name="Output_ZoneCrossfadeSeconds" xml:space="preserve"><value>長度（秒）</value></data>
+  <data name="Output_ZoneCrossfadeSeconds" xml:space="preserve"><value>重疊長度（秒）</value></data>
   <data name="Output_SameNameTitle" xml:space="preserve"><value>已有另一個輸出叫做 {0}</value></data>
   <data name="Output_SameNameText" xml:space="preserve"><value>兩個輸出不能顯示相同的名稱，這樣才分得出每個區域。請替這個輸出取一個自己的名稱。</value></data>
   <data name="Output_SameNameBox" xml:space="preserve"><value>它的名稱</value></data>
@@ -1284,7 +1284,7 @@
   <data name="Control_UnreachedTitle" xml:space="preserve"><value>無法連到 {0} 上的 CamelPlayer</value></data>
   <data name="Control_UnreachedText" xml:space="preserve"><value>它可能已關機、在睡眠中、網路中斷，或已不再允許其他電腦控制。</value></data>
   <data name="Control_NotPairedTitle" xml:space="preserve"><value>這台電腦已不再與 {0} 上的 CamelPlayer 配對</value></data>
-  <data name="Control_NotPairedText" xml:space="preserve"><value>已配對的裝置撤銷了它，或重設了擁有者。請先在這台電腦播放，再到「設定 › 這台電腦與其他電腦」重新配對。</value></data>
+  <data name="Control_NotPairedText" xml:space="preserve"><value>已配對的裝置撤銷了它，或重設了擁有者。請先在這台電腦播放，再到「設定 › 連線」重新配對。</value></data>
   <data name="Settings_PairedDevices.Text" xml:space="preserve"><value>已配對的裝置</value></data>
   <data name="Settings_ShowPairingCode.Content" xml:space="preserve"><value>顯示配對碼</value></data>
   <data name="Settings_ResetOwner.Content" xml:space="preserve"><value>重設擁有者…</value></data>
@@ -1316,7 +1316,7 @@
   <data name="Pair_AddressPlaceholder" xml:space="preserve"><value>192.168.1.20 或 192.168.1.20:9440</value></data>
   <data name="Pair_Name" xml:space="preserve"><value>這台電腦的名稱（另一台電腦會這樣列出它）</value></data>
   <data name="Pair_Code" xml:space="preserve"><value>配對碼</value></data>
-  <data name="Pair_CodeNeeded" xml:space="preserve"><value>請輸入已配對的電腦顯示的配對碼：「設定 › 這台電腦與其他電腦 › 顯示配對碼」。</value></data>
+  <data name="Pair_CodeNeeded" xml:space="preserve"><value>請輸入已配對的電腦顯示的配對碼：「設定 › 連線 › 顯示配對碼」。</value></data>
   <data name="Pair_WrongCode" xml:space="preserve"><value>配對碼錯誤，或已超過五分鐘。</value></data>
   <data name="Pair_Stopped" xml:space="preserve"><value>連續五次配對碼錯誤，配對已暫停，請在 {0} 之後再試。</value></data>
   <data name="Pair_NameTaken" xml:space="preserve"><value>已經有配對裝置叫做 {0}，請改用其他名稱，例如建議的名稱。</value></data>
@@ -1360,7 +1360,7 @@
   <data name="Link_LostTitle" xml:space="preserve"><value>{0} 上的 CamelPlayer 沒有回應</value></data>
   <data name="Link_LostText" xml:space="preserve"><value>它可能已關機、在睡眠中或網路中斷。它回來後，這台電腦會自動重新連線。</value></data>
   <data name="Link_RefusedTitle" xml:space="preserve"><value>這台電腦已不再與 {0} 上的 CamelPlayer 配對</value></data>
-  <data name="Link_RefusedText" xml:space="preserve"><value>已配對的裝置撤銷了它，或重設了擁有者。請到「設定 › 這台電腦與其他電腦」重新配對，或在這台電腦播放音樂。</value></data>
+  <data name="Link_RefusedText" xml:space="preserve"><value>已配對的裝置撤銷了它，或重設了擁有者。請到「設定 › 連線」重新配對，或在這台電腦播放音樂。</value></data>
   <data name="Change_paused" xml:space="preserve"><value>{0} 暫停了播放。</value></data>
   <data name="Change_stopped" xml:space="preserve"><value>{0} 停止了播放。</value></data>
   <data name="Change_replaced" xml:space="preserve"><value>{0} 在這個區域播放了其他音樂。</value></data>
@@ -1378,7 +1378,7 @@
   <data name="Control_ServerTooOldTitle" xml:space="preserve"><value>{0} 上的 CamelPlayer 需要更新</value></data>
   <data name="Control_ServerTooOldText" xml:space="preserve"><value>它的版本是 CamelPlayer {0}，這台電腦的 CamelPlayer {1} 已無法控制它。請在那台電腦更新後再試一次。</value></data>
   <data name="Control_ThisTooOldTitle" xml:space="preserve"><value>這台電腦的 CamelPlayer 需要更新，才能控制 {0} 上的 CamelPlayer</value></data>
-  <data name="Control_ThisTooOldText" xml:space="preserve"><value>那台電腦的版本是 CamelPlayer {0}，這台是 {1}。請先在這台電腦播放音樂，再到「設定 › 關於」更新。</value></data>
+  <data name="Control_ThisTooOldText" xml:space="preserve"><value>那台電腦的版本是 CamelPlayer {0}，這台是 {1}。請先在這台電腦播放音樂，再到「設定 › 關於與維護」更新。</value></data>
   <data name="Settings_UpdateServer.Content" xml:space="preserve"><value>更新那台電腦上的 CamelPlayer…</value></data>
   <data name="UpdateServer_UpToDateTitle" xml:space="preserve"><value>{0} 上的 CamelPlayer 已是最新版</value></data>
   <data name="UpdateServer_UpToDateText" xml:space="preserve"><value>它的版本是 CamelPlayer {0}，就是最新的版本。</value></data>
@@ -1403,7 +1403,7 @@
   <data name="Settings_OwnNameText.Text" xml:space="preserve"><value>留空就是 Windows 的電腦名稱。現在連著的 Control point 會以新名稱重新連線。</value></data>
   <data name="Control_ControlFound" xml:space="preserve"><value>控制 {0} 上的 CamelPlayer</value></data>
   <data name="Control_NeedsCodeTitle" xml:space="preserve"><value>{0} 上的 CamelPlayer 要求配對碼</value></data>
-  <data name="Control_NeedsCodeText" xml:space="preserve"><value>請先在這台電腦播放，再到「設定 › 這台電腦與其他電腦」與它配對，輸入已和它配對的裝置所顯示的配對碼。</value></data>
+  <data name="Control_NeedsCodeText" xml:space="preserve"><value>請先在這台電腦播放，再到「設定 › 連線」與它配對，輸入已和它配對的裝置所顯示的配對碼。</value></data>
   <data name="Reason_network" xml:space="preserve"><value>連不上 GitHub，請檢查網路連線</value></data>
   <data name="Reason_answer" xml:space="preserve"><value>GitHub 沒有給出需要的回應，請稍後再試</value></data>
   <data name="Reason_download" xml:space="preserve"><value>下載的檔案不完整或已損毀，請再試一次</value></data>
@@ -1422,4 +1422,66 @@
   <data name="Adjusted_AsioChannels" xml:space="preserve"><value>ASIO 輸出聲道</value></data>
   <data name="Adjusted_KsBuffer" xml:space="preserve"><value>KS 緩衝</value></data>
   <data name="FileCheck_DamagedAt" xml:space="preserve"><value>第一處在 {0}</value></data>
+  <data name="Settings_Connections" xml:space="preserve"><value>連線</value></data>
+  <data name="Settings_AboutMaintenance" xml:space="preserve"><value>關於與維護</value></data>
+  <data name="Settings_Search" xml:space="preserve"><value>搜尋設定</value></data>
+  <data name="Settings_SearchFor" xml:space="preserve"><value>搜尋「{0}」</value></data>
+  <data name="Settings_SearchNone" xml:space="preserve"><value>沒有符合的設定。</value></data>
+  <data name="Settings_ThisComputer" xml:space="preserve"><value>這台電腦</value></data>
+  <data name="Settings_Folders" xml:space="preserve"><value>資料夾</value></data>
+  <data name="Settings_ScanningAnalysis" xml:space="preserve"><value>掃描與分析</value></data>
+  <data name="Settings_AnalysisHours" xml:space="preserve"><value>分析時段</value></data>
+  <data name="Settings_Upkeep" xml:space="preserve"><value>維護</value></data>
+  <data name="Settings_WhatIsThis" xml:space="preserve"><value>顯示說明</value></data>
+  <data name="Settings_RefreshNote" xml:space="preserve"><value>接上的裝置沒出現時使用。</value></data>
+  <data name="Settings_VolumeAndChanges" xml:space="preserve"><value>音量與換曲</value></data>
+  <data name="Output_DspSetUp" xml:space="preserve"><value>調整這個輸出的 DSP</value></data>
+  <data name="Output_CopyDspChoose" xml:space="preserve"><value>選擇輸出…</value></data>
+  <data name="Output_ChannelsAndConversion" xml:space="preserve"><value>聲道與轉換</value></data>
+  <data name="Output_AirPlayQuality" xml:space="preserve"><value>重新取樣品質</value></data>
+  <data name="Output_AirPlayQualityNote" xml:space="preserve"><value>所有 AirPlay 輸出共用這個設定。</value></data>
+  <data name="Output_Format" xml:space="preserve"><value>格式</value></data>
+  <data name="Output_Advanced" xml:space="preserve"><value>進階</value></data>
+  <data name="Output_AdvancedNote" xml:space="preserve"><value>濾波器、緩衝與時序。一般不用改。</value></data>
+  <data name="Rate_Always" xml:space="preserve"><value>一律 {0}</value></data>
+  <data name="Settings_PlaybackNote" xml:space="preserve"><value>這裡的設定對所有輸出都有效。</value></data>
+  <data name="Settings_Unsupported" xml:space="preserve"><value>裝置不支援檔案格式時</value></data>
+  <data name="Settings_Queue" xml:space="preserve"><value>佇列</value></data>
+  <data name="Settings_PerOutput" xml:space="preserve"><value>播完佇列後、交叉淡化、音量</value></data>
+  <data name="Settings_PerOutputNote" xml:space="preserve"><value>每個輸出各自設定。前往「{0}」</value></data>
+  <data name="Dsp_OutputToSet" xml:space="preserve"><value>設定哪個輸出</value></data>
+  <data name="Dsp_ChainTitle" xml:space="preserve"><value>聲音由上到下經過</value></data>
+  <data name="Dsp_Preamp" xml:space="preserve"><value>前級增益 {0} dB</value></data>
+  <data name="Dsp_Bands" xml:space="preserve"><value>{0} 個頻段</value></data>
+  <data name="Dsp_Bands_One" xml:space="preserve"><value>{0} 個頻段</value></data>
+  <data name="Dsp_Move" xml:space="preserve"><value>移動「{0}」</value></data>
+  <data name="Dsp_Now" xml:space="preserve"><value>目前的影響</value></data>
+  <data name="Settings_LoudnessAnalysis" xml:space="preserve"><value>響度分析</value></data>
+  <data name="Settings_CrossfeedUse" xml:space="preserve"><value>使用 Crossfeed</value></data>
+  <data name="Settings_CrossfeedFeedNote" xml:space="preserve"><value>數字越低，送到另一耳的聲音越多。</value></data>
+  <data name="Settings_ConvolutionFile" xml:space="preserve"><value>IR 檔案</value></data>
+  <data name="Settings_Appearance" xml:space="preserve"><value>外觀</value></data>
+  <data name="Settings_Window" xml:space="preserve"><value>視窗</value></data>
+  <data name="Settings_HotkeysNote" xml:space="preserve"><value>全系統快捷鍵與視窗內的按鍵</value></data>
+  <data name="Settings_SystemWide" xml:space="preserve"><value>全系統</value></data>
+  <data name="Settings_Open" xml:space="preserve"><value>開啟</value></data>
+  <data name="Settings_Role" xml:space="preserve"><value>播放或控制</value></data>
+  <data name="Settings_ControlByOthers" xml:space="preserve"><value>讓其他電腦控制</value></data>
+  <data name="Settings_PairedNote" xml:space="preserve"><value>新的電腦要輸入配對碼。</value></data>
+  <data name="Settings_OnlineServices" xml:space="preserve"><value>網路服務</value></data>
+  <data name="Settings_CheckInstallNote" xml:space="preserve"><value>確認程式檔案完整、沒有被更動。</value></data>
+  <data name="Reset_Page" xml:space="preserve"><value>重設「{0}」</value></data>
+  <data name="Reset_PageQuestion" xml:space="preserve"><value>重設「{0}」？</value></data>
+  <data name="Reset_LibraryPageText" xml:space="preserve"><value>掃描速度、波形、分析時段和每月檢查回到預設值。資料夾、曲目和播放紀錄不變。</value></data>
+  <data name="Reset_OutputsPageText" xml:space="preserve"><value>每個輸出的設定、音量方式和 DSP 回到預設值，並改用系統的預設裝置。輸出的名稱會保留。</value></data>
+  <data name="Reset_PlaybackPageText" xml:space="preserve"><value>格式轉換和資料夾播放方式回到預設值。</value></data>
+  <data name="Reset_InterfacePageText" xml:space="preserve"><value>語言、主題、強調色、關閉視窗、登入時啟動、資料夾顯示、快捷鍵、佇列面板和曲目清單欄寬回到預設值。</value></data>
+  <data name="Reset_ConnectionsPageText" xml:space="preserve"><value>Discord 和演出者照片回到預設值。配對的電腦和名稱不變。</value></data>
+  <data name="Reset_Output" xml:space="preserve"><value>重設這個輸出</value></data>
+  <data name="Reset_OutputNote" xml:space="preserve"><value>只重設這一個，其他輸出不變。</value></data>
+  <data name="Reset_OutputText" xml:space="preserve"><value>這個輸出的設定、音量方式和 DSP 回到預設值，名稱保留。其他輸出不變。</value></data>
+  <data name="Reset_Dsp" xml:space="preserve"><value>重設這個輸出的 DSP</value></data>
+  <data name="Reset_DspNote" xml:space="preserve"><value>其他輸出不變，儲存的等化器預設組會保留。</value></data>
+  <data name="Reset_DspQuestion" xml:space="preserve"><value>重設「{0}」的 DSP？</value></data>
+  <data name="Reset_DspText" xml:space="preserve"><value>ReplayGain、等化器、Crossfeed、卷積和順序回到預設值。儲存的等化器預設組會保留。</value></data>
 </root>
