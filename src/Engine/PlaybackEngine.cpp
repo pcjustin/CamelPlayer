@@ -1023,7 +1023,7 @@ private:
         return alternates ? 2 : 1;
     }
 
-    bool endHeard() const {
+    _No_competing_thread_ bool endHeard() const {
         if (!ended_.load()) return false;
         if (isStreamed(settings_.backend) || !fmt_.sampleRate) return true;
         if (state_ != PlayState::Playing) return false;
