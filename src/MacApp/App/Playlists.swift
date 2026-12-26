@@ -290,6 +290,7 @@ struct MergeSheet: View {
         let id: Int64
         let text: String
         var folder = ""
+        var line: String { folder.isEmpty ? text : "\(text), \(folder)" }
     }
 
     var body: some View {
@@ -311,8 +312,8 @@ struct MergeSheet: View {
                         .buttonStyle(SubtleButtonStyle())
                 }
                 Picker(words("Library_MergeKeep"), selection: $main) {
-                    Text(merging.title).tag(merging.id)
-                    ForEach(choices.filter { chosen.contains($0.id) }) { Text($0.text).tag($0.id) }
+                    Text(words("Library_MergeThis", merging.title)).tag(merging.id)
+                    ForEach(choices.filter { chosen.contains($0.id) }) { Text($0.line).tag($0.id) }
                 }
                 .textTint()
             } else {
