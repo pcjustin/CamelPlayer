@@ -2556,7 +2556,7 @@ winrt::fire_and_forget searchMergeAlbums(AutoSuggestBox box, std::shared_ptr<ISe
 
 // The folder and track count of an album added from the search, which the search does not give.
 winrt::fire_and_forget describeMergeRow(Grid row, std::shared_ptr<IServer> server, int64_t id, std::string title,
-                                        std::string artist, CountText count) {
+                                        std::string artist, CountText count, std::function<void()> described) {
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
     hstring text, folder;
@@ -2586,6 +2586,7 @@ winrt::fire_and_forget describeMergeRow(Grid row, std::shared_ptr<IServer> serve
         lines.Children().Append(where);
     }
     Automation::AutomationProperties::SetName(row, folder.empty() ? text : text + L", " + folder);
+    described();
 }
 
 } // namespace
@@ -2629,19 +2630,44 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
     choices.MaxHeight(300);
     Automation::AutomationProperties::SetName(choices, tr(L"Library_MergeChoices"));
     auto ids = std::make_shared<std::vector<int64_t>>();
-    auto names = std::make_shared<std::vector<hstring>>();
-    const auto addChoice = [shown = winrt::make_weak(choices), ids, names, server](int64_t id, hstring const& text,
-                                                                                   hstring const& folder) {
+    const auto addChoice = [shown = winrt::make_weak(choices), ids, server](int64_t id, hstring const& text,
+                                                                            hstring const& folder) {
         const auto choices = shown.get();
         if (!choices || std::ranges::find(*ids, id) != ids->end()) return Grid{nullptr};
         ids->push_back(id);
-        names->push_back(text);
         auto row = mergeRow(server, id, text, folder);
         choices.Items().Append(row);
         return row;
     };
     for (const auto& c : likely)
         addChoice(c.album.id, mergeRowText(c.album.title, c.album.artist, c.album.tracks, texts.tracks), ui::utf8(c.folder));
+    const hstring own = ui::format(L"Library_MergeThis", {std::wstring(title)});
+    ComboBox keep;
+    keep.Header(box_value(tr(L"Library_MergeKeep")));
+    keep.Items().Append(box_value(own));
+    keep.SelectedIndex(0);
+    keep.HorizontalAlignment(HorizontalAlignment::Stretch);
+    auto kept = std::make_shared<std::vector<int64_t>>(std::vector<int64_t>{album});
+    const auto listKept = [ids, kept, album, own, shownChoices = winrt::make_weak(choices), shownKeep = winrt::make_weak(keep),
+                           shown = winrt::make_weak(dialog)] {
+        const auto choices = shownChoices.get();
+        const auto keep = shownKeep.get();
+        const auto dialog = shown.get();
+        if (!choices || !keep || !dialog) return;
+        const auto was = kept->at(size_t(std::max(0, keep.SelectedIndex())));
+        kept->assign({album});
+        keep.Items().Clear();
+        keep.Items().Append(box_value(own));
+        for (const auto& range : choices.SelectedRanges())
+            for (int32_t i = range.FirstIndex(); i <= range.LastIndex(); ++i) {
+                kept->push_back((*ids)[size_t(i)]);
+                keep.Items().Append(box_value(Automation::AutomationProperties::GetName(choices.Items().GetAt(i).as<Grid>())));
+            }
+        const auto at = std::ranges::find(*kept, was);
+        keep.SelectedIndex(at == kept->end() ? 0 : int32_t(at - kept->begin()));
+        dialog.IsPrimaryButtonEnabled(kept->size() > 1);
+    };
+    choices.SelectionChanged([listKept](auto&&, auto&&) { listKept(); });
     AutoSuggestBox search;
     search.Header(box_value(tr(L"Library_MergeSearchLabel")));
     search.PlaceholderText(tr(L"Library_MergeSearch"));
@@ -2663,7 +2689,7 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
         args.Handled(true);
         dialog.Hide();
     });
-    search.QuerySubmitted([found, addChoice, shown = winrt::make_weak(choices), texts,
+    search.QuerySubmitted([found, addChoice, listKept, shown = winrt::make_weak(choices), texts,
                            server](AutoSuggestBox const& box, AutoSuggestBoxQuerySubmittedEventArgs const& args) {
         const auto choices = shown.get();
         if (!choices || !args.ChosenSuggestion()) return;
@@ -2672,40 +2698,14 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
             if (mergeRowText(a.title, a.artist, 0, texts.tracks) == chosen) {
                 if (const auto row = addChoice(a.id, chosen, {})) {
                     choices.SelectRange(Data::ItemIndexRange(int32_t(choices.Items().Size()) - 1, 1));
-                    describeMergeRow(row, server, a.id, a.title, a.artist, texts.tracks);
+                    describeMergeRow(row, server, a.id, a.title, a.artist, texts.tracks, listKept);
                 }
             }
         box.Text(L"");
     });
     content.Children().Append(choices);
     content.Children().Append(search);
-    ComboBox keep;
-    keep.Header(box_value(tr(L"Library_MergeKeep")));
-    keep.Items().Append(box_value(title));
-    keep.SelectedIndex(0);
-    keep.HorizontalAlignment(HorizontalAlignment::Stretch);
-    auto kept = std::make_shared<std::vector<int64_t>>(std::vector<int64_t>{album});
-    // Merge waits for an album ticked to merge with (OP-R158).
     dialog.IsPrimaryButtonEnabled(false);
-    choices.SelectionChanged([ids, names, kept, album, title, shownKeep = winrt::make_weak(keep),
-                              shown = winrt::make_weak(dialog)](auto&& sender, auto&&) {
-        const auto choices = sender.template as<ListView>();
-        const auto keep = shownKeep.get();
-        const auto dialog = shown.get();
-        if (!keep || !dialog) return;
-        const auto was = kept->at(size_t(std::max(0, keep.SelectedIndex())));
-        kept->assign({album});
-        keep.Items().Clear();
-        keep.Items().Append(box_value(title));
-        for (const auto& range : choices.SelectedRanges())
-            for (int32_t i = range.FirstIndex(); i <= range.LastIndex(); ++i) {
-                kept->push_back((*ids)[size_t(i)]);
-                keep.Items().Append(box_value((*names)[size_t(i)]));
-            }
-        const auto at = std::ranges::find(*kept, was);
-        keep.SelectedIndex(at == kept->end() ? 0 : int32_t(at - kept->begin()));
-        dialog.IsPrimaryButtonEnabled(kept->size() > 1);
-    });
     content.Children().Append(keep);
     dialog.Content(content);
     dialog.PrimaryButtonText(tr(L"Library_MergePrimary"));
@@ -2745,6 +2745,12 @@ winrt::fire_and_forget LibraryView::unmergeAlbum(int64_t album) {
     co_await foreground;
     announce(tr(L"Library_UnmergedDone"));
     open(current_, false);
+}
+
+void LibraryView::OnHeaderSizeChanged(Windows::Foundation::IInspectable const&, SizeChangedEventArgs const& args) {
+    const double side = args.NewSize().Width < 480 ? 96 : 160;
+    DetailCover().Width(side);
+    DetailCover().Height(side);
 }
 
 void LibraryView::OnAddAlbumClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
