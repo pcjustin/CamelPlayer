@@ -804,7 +804,8 @@ TEST_F(ZonesTest, AnEmptiedQueueStaysEmptyThoughItsFirstWriteFailed) {
     std::this_thread::sleep_for(500ms);
     change("CREATE TRIGGER refuse BEFORE DELETE ON queue BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
     Command remove = command(CommandKind::QueueRemove, 1);
-    for (const auto& entry : of(server->snapshot(), 1).queue.entries) remove.entryIds.push_back(entry.id);
+    const auto queued = server->snapshot();
+    for (const auto& entry : of(queued, 1).queue.entries) remove.entryIds.push_back(entry.id);
     EXPECT_TRUE(of(send(remove), 1).queue.entries.empty());
     std::this_thread::sleep_for(500ms);
     change("DROP TRIGGER refuse");
