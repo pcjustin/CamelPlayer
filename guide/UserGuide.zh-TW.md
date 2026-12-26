@@ -233,7 +233,7 @@ WASAPI 獨占、ASIO、Kernel Streaming 和網路播放器的輸出設定裡，�
 
 **切回和互換角色。** 在 設定 › 這台電腦與其他電腦 或區域選單底部按 **在這台電腦播放音樂**，Control point 會重新啟動，恢復它自己的媒體庫、佇列（暫停中）和輸出，並掃描每個音樂資料夾在這段期間的變動。區域選單底部的 **其他 CamelPlayer** 也會列出找到的其他 CamelPlayer，可以改為控制其中一台。電腦之間不會複製任何資料：每台各自保有自己的媒體庫、播放清單、最愛、統計、佇列和輸出。兩台配對過的電腦會互相信任，所以互換角色不需要配對碼：先在 Control point 按 在這台電腦播放音樂（並開啟 讓其他電腦控制這台 CamelPlayer），再到另一台電腦控制它。
 
-**更新 Server。** 在 Control point 上，設定 › 這台電腦與其他電腦 的 **更新那台電腦上的 CamelPlayer…** 會讓 Server 自己到 GitHub 找新版本。詢問時會列出正在播放的區域，以及在 Server 回來之前會中斷的其他電腦；確認後，Server 會下載並檢查新版本、安裝後重新啟動，佇列會暫停，Control point 會自動重新連線。程式資料夾只有系統管理員能修改的 Server（例如位於 Program Files），要在那台電腦上更新。Control point 和 Server 的版本無法再一起運作時，會說明要更新哪一台。
+**更新 Server。** 在 Control point 上，設定 › 這台電腦與其他電腦 的 **更新那台電腦上的 CamelPlayer…** 會讓 Server 自己到 GitHub 找新版本。詢問時會列出正在播放的區域，以及在 Server 回來之前會中斷的其他電腦；確認後，Server 會下載並檢查新版本、安裝後重新啟動，佇列會暫停，Control point 會自動重新連線。程式資料夾只有系統管理員能修改的 Server（例如位於 Program Files），要在那台電腦上更新。Control point 和 Server 的版本無法再一起運作時，會說明要更新哪一台。要控制 Mac，這台電腦的 CamelPlayer 必須是 0.7.0 以上；較舊的版本只會說 Mac 沒有回應。
 
 **Server 沒有回應時。** Server 關機、睡眠或網路中斷時，Control point 會顯示「… 上的 CamelPlayer 沒有回應」的橫幅，附有 **在這台電腦播放音樂** 和 **控制另一台 CamelPlayer…**；這段期間播放列的按鈕會停用，Server 回來後 Control point 會自動重新連線，即使 Server 換了位址，也會在網路上自己找到它。Control point 啟動時連不到它的 Server，會提供 **再試一次**、在這台電腦播放音樂、找到的其他 CamelPlayer，或 **關閉**。
 

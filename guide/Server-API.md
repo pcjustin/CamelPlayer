@@ -75,7 +75,7 @@ Once the connection is open, the Server sends a `hello` message and then its fir
 
 `api` is the range of API versions the Server serves: after a new version it keeps serving the one before for a while, so updating either computer first keeps the link. A Control point whose version is outside the range closes the connection and says which side needs an update: the Server when its own version is above `max`, itself when below `min`. `version` is the Server's CamelPlayer release.
 
-A Server on a Mac has zones whose backend is `coreaudio`, which CamelPlayer before 0.7.0 does not know. A client that does says so in the header `x-camelplayer-backends: coreaudio` of its `GET /api`. To one that does not, a Mac's Server answers with an `api` range above its own, so that it says that it needs an update; a Windows Server does not look at the header.
+A Server on a Mac has zones whose backend is `coreaudio`, which CamelPlayer before 0.7.0 does not know. A client that does says so in the header `x-camelplayer-backends: coreaudio` of its `GET /api`. To one that does not, a Mac's Server answers with an `api` range above its own, so that it does not connect: its log says that it needs an update, its pairing dialog only that the Server does not answer. A Windows Server does not look at the header.
 
 `device` is the ID the Server gave the connecting device when it paired, as `pairedDevices` lists it.
 

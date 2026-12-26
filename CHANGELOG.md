@@ -2,7 +2,7 @@
 
 ## 0.7.0
 
-Upgrading from 0.6.4: the library gains what CUE sheets need (library schema 33); a copy of it as it was is kept beside it as `library.db.v32.bak`, and 0.6.4 cannot open the new one. The settings are kept as they are, except that a decoder chosen for a format no longer counts. As with every new version, the first complete library scan reads every MP3, and every file an earlier version could not read, once more; it now also reads every file of ten minutes or longer again, for a CUE sheet embedded in it. On Windows, a 0.7.0 Control point and a 0.6.4 Server work together, and the other way round. To control a Mac, a computer needs 0.7.0; an older one says that it needs an update.
+Upgrading from 0.6.4: the library gains what CUE sheets need (library schema 33); a copy of it as it was is kept beside it as `library.db.v32.bak`, and 0.6.4 cannot open the new one. The settings are kept as they are, except that a decoder chosen for a format no longer counts. As with every new version, the first complete library scan reads every MP3, and every file an earlier version could not read, once more; it now also reads every file of ten minutes or longer again, for a CUE sheet embedded in it. On Windows, a 0.7.0 Control point and a 0.6.4 Server work together, and the other way round. To control a Mac, a computer needs 0.7.0: an older one only says that the Mac does not answer, so update it first.
 
 Added in 0.7.0:
 
@@ -27,7 +27,7 @@ Fixed in 0.7.0:
 - **HQPlayer:** it no longer stays muted or faded when CamelPlayer closes or changes output meanwhile.
 - **Volume and DSP changes:** the first change of volume, or the first DSP switched on, during bit-perfect playback fades in rather than clicking. An Equalizer APO file with `Channel: L R` puts its filters on both channels.
 - **Library:** the disc numbers of an album merged by hand no longer grow with each scan; **Keep only this** on two copies in turn no longer hides both; a share that drops during a file check or an analysis no longer leaves wrong results behind; an exported playlist keeps files whose names begin with #.
-- **Controlling another computer:** CamelPlayer no longer freezes or closes when the Server goes away while Settings, the guide or a question is open. **Save queue as playlist** saves the queue you see, and an imported playlist keeps its name.
+- **Controlling another computer:** CamelPlayer no longer freezes or closes when the Server goes away while Settings, the guide or a question is open. **Save queue as playlist** saves the queue you see, and an imported playlist keeps its name. Pairing with a computer whose version no longer works with this one's says which of the two to update, not that it does not answer.
 - **Keyboard and screen readers:** Space opens the page selected in the navigation pane, Shift+F10 and the Menu key open the menu of every row, and more buttons and lists have names. Contrast themes switched on while CamelPlayer runs show at once.
 - **Security:** a computer on your network that is not paired can no longer end CamelPlayer with a crafted message, and revoking the only paired device no longer leaves the Server open to be claimed without a code.
 - **Discord:** covers come back by themselves after a Cloudflare tunnel that never works.
