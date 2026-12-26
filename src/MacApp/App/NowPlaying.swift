@@ -74,7 +74,8 @@ struct NowPlayingView: View {
     }
 
     var body: some View {
-        let look = Look(theme: .dark, accent: model.look.accent), fullScreen = model.nowPlaying == .FullScreen
+        let look = Look(theme: .dark, accent: model.look.accent, contrast: model.look.contrast)
+        let fullScreen = model.nowPlaying == .FullScreen
         let layout = ui.nowPlayingLayout(model.settings.nowPlayingLyrics, hasLyrics, Double(width))
         VStack(spacing: 12) {
             HStack(spacing: 32) {
@@ -281,6 +282,7 @@ private struct LyricsView: View {
     @State private var lit: Int?
     @State private var centered = false
     @State private var scrolledAt: ContinuousClock.Instant?
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         GeometryReader { room in
@@ -335,7 +337,7 @@ private struct LyricsView: View {
         if now != lit { (lit, centered) = (now, false) }
         guard let now, !centered, scrolledAt.map({ .now - $0 >= .seconds(3) }) ?? true else { return }
         centered = true
-        DispatchQueue.main.async { withAnimation(.easeInOut(duration: 0.3)) { scroller.scrollTo(now, anchor: .center) } }
+        DispatchQueue.main.async { withAnimation(still ? nil : .easeInOut(duration: 0.3)) { scroller.scrollTo(now, anchor: .center) } }
     }
 }
 

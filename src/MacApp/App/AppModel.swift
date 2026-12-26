@@ -85,6 +85,7 @@ final class AppModel {
     @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var appearance: NSKeyValueObservation?
     @ObservationIgnored private var accent: NSObjectProtocol?
+    @ObservationIgnored private var contrast: NSObjectProtocol?
     @ObservationIgnored private var sleeping: NSObjectProtocol?
 
     func followTheMac() {
@@ -93,6 +94,9 @@ final class AppModel {
         }
         accent = NotificationCenter.default.addObserver(
             forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.updateLook() } }
+        contrast = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.updateLook() } }
         sleeping = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
@@ -281,7 +285,8 @@ final class AppModel {
         if NSApp?.appearance?.name != appearance?.name { NSApp?.appearance = appearance }
         let dark = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let chosen = Bridge.chosenAccent(settings)
-        let next = Look(theme: settings.theme == .Black ? .black : dark ? .dark : .light, accent: chosen.value ?? Look.systemAccent)
+        let next = Look(theme: settings.theme == .Black ? .black : dark ? .dark : .light, accent: chosen.value ?? Look.systemAccent,
+                        contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         if next != look { look = next }
     }
 

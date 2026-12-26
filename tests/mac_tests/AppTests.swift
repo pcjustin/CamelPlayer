@@ -146,6 +146,24 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(shown(""), [])
     }
 
+    func testANumberFieldKeepsItsNameOnceItHoldsAValue() {
+        func speak(_ on: Bool) {
+            NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: on, with: "AXEnhancedUserInterface")
+        }
+        speak(true)
+        defer { speak(false) }
+        func names(_ element: Any) -> [String?] {
+            guard let element = element as? NSAccessibilityProtocol else { return [] }
+            let own = element.accessibilityRole() == .textField ? [element.accessibilityLabel()] : []
+            return own + (element.accessibilityChildren() ?? []).flatMap(names)
+        }
+        let host = NSHostingView(rootView: NumberField(name: "Preamp", value: .constant(3), range: 0...6))
+        host.frame = NSRect(x: 0, y: 0, width: 300, height: 100)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: .now + 0.3)
+        XCTAssertEqual(names(host), ["Preamp"])
+    }
+
     func testThePlayedListsColumnsAreNamedAfterWhatTheyShow() {
         for (language, date, heard, plays) in [("en", "Date played", "Listened", "Plays"), ("zh-Hant", "播放日期", "聆聽時間", "播放次數")] {
             let words = Words(language: language)

@@ -66,7 +66,8 @@ struct SettingsView: View {
                     ForEach(SettingsSection.linked, id: \.self) { section in
                         let here = current.group == section
                         Button { show(section) } label: {
-                            Text(words(section.link)).fontWeight(here ? .semibold : .regular)
+                            Text(words(section.link)).fontWeight(.semibold).hidden()
+                                .overlay { Text(words(section.link)).fontWeight(here ? .semibold : .regular).fixedSize() }
                                 .foregroundStyle(model.look.color(.accentTextFillColorPrimary)).padding(.horizontal, 11).frame(height: 32)
                         }
                         .buttonStyle(SubtleButtonStyle())
@@ -296,6 +297,7 @@ struct NumberField: View {
         Labelled(name: name, note: note) {
             HStack(spacing: 4) {
                 TextField(name, value: kept, format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 90)
+                    .accessibilityLabel(name)
                 Stepper(name, value: kept, in: range, step: step)
             }
         }
