@@ -272,7 +272,7 @@ private struct NavigationPane: View {
         .padding(.horizontal, 4)
         .help(model.paneOpen ? "" : model.words(title))
         .accessibilityLabel(model.words(title))
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(selected || chevron && model.smartOpen ? .isSelected : [])
     }
 }
 

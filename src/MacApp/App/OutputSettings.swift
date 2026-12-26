@@ -304,6 +304,7 @@ private struct HQPlayerSheet: View {
             if portOk, address.empty() { wrong("Output_HQPlayerBadHost") }
             Labelled(name: words("Output_HQPlayerPort")) {
                 TextField(words("Output_HQPlayerPort"), text: $port).textFieldStyle(.roundedBorder).frame(width: 110)
+                    .accessibilityLabel(words("Output_HQPlayerPort"))
             }
             if !portOk { wrong("Output_HQPlayerBadPort") }
             Text(words("Output_HQPlayerNote")).font(TextStyle.caption.font).fixedSize(horizontal: false, vertical: true)

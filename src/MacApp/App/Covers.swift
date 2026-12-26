@@ -217,6 +217,7 @@ struct CardRow: View {
     var fitted = false
     var viewAll: (() -> Void)?
     @Environment(\.look) private var look
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var width: CGFloat = 0
     @State private var first = 0
 
@@ -256,7 +257,7 @@ struct CardRow: View {
                 .scrollDisabled(fitted)
                 .frame(height: size.height)
                 .padding(.horizontal, -CardView.padding)
-                .onChange(of: first) { withAnimation { reader.scrollTo(first, anchor: .leading) } }
+                .onChange(of: first) { withAnimation(still ? nil : .default) { reader.scrollTo(first, anchor: .leading) } }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

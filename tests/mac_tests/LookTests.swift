@@ -43,6 +43,19 @@ final class LookTests: XCTestCase {
         XCTAssertEqual(hex(Look(theme: .light, accent: blue).nsColor(.textOnAccentFillColorPrimary)), "FFFFFFFF")
     }
 
+    func testMoreContrastDarkensSecondaryTextAndLines() {
+        for theme in [Look.Theme.light, .dark, .black] {
+            let plain = Look(theme: theme, accent: blue), strong = Look(theme: theme, accent: blue, contrast: true)
+            XCTAssertNotEqual(plain, strong)
+            XCTAssertEqual(hex(strong.nsColor(.textFillColorSecondary)), hex(plain.nsColor(.textFillColorPrimary)))
+            XCTAssertEqual(hex(strong.nsColor(.nowPlayingSecondaryText)), hex(plain.nsColor(.nowPlayingText)))
+            for line in [Paint.cardStrokeColorDefault, .dividerStrokeColorDefault, .controlStrokeColorDefault, .surfaceStrokeColorFlyout] {
+                XCTAssertEqual(hex(strong.nsColor(line)), hex(plain.nsColor(.controlStrongStrokeColorDefault)))
+            }
+            XCTAssertEqual(hex(strong.nsColor(.textFillColorDisabled)), hex(plain.nsColor(.textFillColorDisabled)))
+        }
+    }
+
     func testThePlayedPartIsToldFromTheRest() {
         let white = ui.Rgb(r: 0xFF, g: 0xFF, b: 0xFF)
         XCTAssertEqual(hex(Look(theme: .light, accent: white).played), "FF4F4F4F")

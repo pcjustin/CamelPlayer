@@ -217,7 +217,7 @@ private struct BandRow: View {
             let next = min(max(typed, range.lowerBound), range.upperBound)
             if next != held.wrappedValue { held.wrappedValue = next }
         }, format: .number.grouping(.never).precision(.fractionLength(0...2)))
-            .textFieldStyle(.roundedBorder).frame(width: width)
+            .textFieldStyle(.roundedBorder).frame(width: width).accessibilityLabel(name)
     }
 }
 
