@@ -328,6 +328,7 @@ struct CoverWall: NSViewRepresentable {
         scroll.documentView = context.coordinator.wall
         scroll.hasVerticalScroller = true
         scroll.scrollerStyle = .overlay
+        scroll.verticalScroller?.refusesFirstResponder = true
         scroll.drawsBackground = false
         model.position.follow(scroll)
         context.coordinator.watch(scroll)

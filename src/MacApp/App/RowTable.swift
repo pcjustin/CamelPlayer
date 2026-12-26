@@ -165,6 +165,7 @@ struct RowTable: NSViewRepresentable {
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.scrollerStyle = .overlay
+        scroll.verticalScroller?.refusesFirstResponder = true
         scroll.drawsBackground = false
         if !style.queue { model.position.follow(scroll) }
         context.coordinator.adopt(rows)
