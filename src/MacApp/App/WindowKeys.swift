@@ -17,15 +17,29 @@ enum WindowKey: Equatable {
     }
 }
 
+protocol TabStop {
+    @MainActor func entered()
+}
+
 @MainActor
 final class WindowKeys {
     private var monitor: Any?
 
     init(_ model: AppModel) {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .otherMouseDown]) { [weak model] event in
+            if event.type == .keyDown, event.keyCode == 48, let window = event.window {
+                DispatchQueue.main.async { Self.showFocus(in: window) }
+            }
             let handled = MainActor.assumeIsolated { model.map { Self.handle(event, $0) } ?? false }
             return handled ? nil : event
         }
+    }
+
+    static func showFocus(in window: NSWindow) {
+        if let stop = window.firstResponder as? TabStop { return stop.entered() }
+        let field = (window.firstResponder as? NSTextView)?.delegate as? NSView
+        guard let view = field ?? window.firstResponder as? NSView, view.enclosingScrollView?.documentView !== view else { return }
+        view.scrollToVisible(view.bounds)
     }
 
     private static func handle(_ event: NSEvent, _ model: AppModel) -> Bool {
