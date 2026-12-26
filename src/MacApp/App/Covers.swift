@@ -459,8 +459,12 @@ struct CoverWall: NSViewRepresentable {
         func openSelected() { if let first = wall.selectionIndexPaths.min(), let row = rows[first.item] { parent.open(row) } }
     }
 
-    final class Wall: NSCollectionView {
+    final class Wall: NSCollectionView, TabStop {
         weak var owner: Coordinator?
+
+        func entered() {
+            if selectionIndexPaths.isEmpty, let first = indexPathsForVisibleItems().min() { selectItems(at: [first], scrollPosition: []) }
+        }
 
         override func keyDown(with event: NSEvent) {
             if event.specialKey == .carriageReturn || event.specialKey == .enter { owner?.openSelected() } else { super.keyDown(with: event) }

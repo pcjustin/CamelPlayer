@@ -40,10 +40,11 @@ struct MainView: View {
                         actions: actions(notice)) { model.notice = nil }
             }
             HStack(spacing: 0) {
-                NavigationPane(model: model)
-                page
-                if queueOpen { QueuePanel(model: model) { queueOpen = false } }
+                NavigationPane(model: model).focusSection()
+                page.focusSection()
+                if queueOpen { QueuePanel(model: model) { queueOpen = false }.focusSection() }
             }
+            .focusSection()
             .disabled(model.nowPlaying != .Closed).accessibilityHidden(model.nowPlaying != .Closed)
             .overlay {
                 if model.nowPlaying != .Closed {
@@ -55,7 +56,7 @@ struct MainView: View {
             }
             .onGeometryChange(for: Bool.self) { $0.size.width < 1200 } action: { narrow = $0 }
             .onChange(of: queueOpen && narrow, initial: true) { was, compact in if was != compact || compact { model.paneOpen = !compact } }
-            PlaybackBar(model: model, queueOpen: $queueOpen)
+            PlaybackBar(model: model, queueOpen: $queueOpen).focusSection()
         }
         .onContinuousHover { if case .active = $0, model.nowPlaying == .FullScreen { model.stirs += 1 } }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) {
@@ -169,6 +170,7 @@ private struct TitleBar: View {
     @Binding var chosen: Int?
     @Environment(\.look) private var look
     @State private var hovered = false
+    @State private var searching = false
     @State private var width: CGFloat = 0
 
     var body: some View {
@@ -187,7 +189,7 @@ private struct TitleBar: View {
             }
             .padding(.leading, 80)
             HStack(spacing: 0) {
-                SearchField(model: model, chosen: $chosen)
+                SearchField(model: model, chosen: $chosen, searching: $searching)
                 Icon.search.text(size: 14).foregroundStyle(look.color(.textFillColorSecondary)).accessibilityHidden(true)
             }
             .padding(.horizontal, 11)
@@ -196,7 +198,8 @@ private struct TitleBar: View {
                         in: RoundedRectangle(cornerRadius: Corner.control))
             .overlay { RoundedRectangle(cornerRadius: Corner.control).strokeBorder(look.color(.controlStrokeColorDefault)) }
             .overlay(alignment: .bottom) {
-                Rectangle().fill(look.color(.controlStrongStrokeColorDefault)).frame(height: 1).padding(.horizontal, 2)
+                Rectangle().fill(look.color(searching ? .accentFillColorDefault : .controlStrongStrokeColorDefault))
+                    .frame(height: searching ? 2 : 1).padding(.horizontal, 2)
             }
             .onHover { hovered = $0 }
         }

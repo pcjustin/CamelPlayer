@@ -7,9 +7,20 @@ import SwiftUI
 struct SearchField: NSViewRepresentable {
     let model: AppModel
     @Binding var chosen: Int?
+    @Binding var searching: Bool
+
+    private final class Field: NSTextField {
+        var focused: (() -> Void)?
+        override func becomeFirstResponder() -> Bool {
+            let took = super.becomeFirstResponder()
+            if took { focused?() }
+            return took
+        }
+    }
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
+        let field = Field()
+        field.focused = { [coordinator = context.coordinator] in coordinator.parent.searching = true }
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -50,7 +61,10 @@ struct SearchField: NSViewRepresentable {
             parent.model.search(field.stringValue)
         }
 
-        func controlTextDidEndEditing(_ notification: Notification) { parent.model.closeSuggestions() }
+        func controlTextDidEndEditing(_ notification: Notification) {
+            parent.searching = false
+            parent.model.closeSuggestions()
+        }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             let model = parent.model, count = parent.model.suggestions.count
