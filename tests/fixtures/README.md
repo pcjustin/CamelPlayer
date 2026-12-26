@@ -13,6 +13,7 @@ Encoded audio the tests read, so that neither the build nor the tests need FFmpe
 | `aac-22k-mono.m4a` | AAC-LC, 32 kbit/s, M4A, 0.5 s of a 440 Hz tone, 22.05 kHz mono, without noise substitution | 2,679 | `1c29dee6ff0c9f270ad107c1eaeb0b6c07bd01cd301692a12ea7c7e3f9da3e87` |
 | `aac-22k-mono.f32` | Symphonia 0.6.1's decode of it, trimmed: 32-bit little-endian float | 44,100 | `e336bd39913e3b1a4710db9e8f9712f6d92e9afc2187e715c21c83f7453a406c` |
 | `aac-fragmented.m4a` | The first 0.25 s of the packets of `aac.m4a` in movie fragments of 50 ms | 8,857 | `3ab82413f8385ea509f5121c126f6f3cf9b0ac93d9108eee0067f8533d213420` |
+| `aac-he.m4a` | HE-AAC, 27 kbit/s, M4A, 10 s of quiet tones, 44.1 kHz stereo with a 22.05 kHz core, whose iTunSMPB tag counts at the core's rate; written by macOS 27.2's `afconvert` | 36,870 | `7448a8ac437bdd16ac82580ebc31f76086a2a8db7535898a65df523a3182eeac` |
 | `alac-16-44.1k.m4a` | ALAC, 0.5 s of the test signal, 16-bit, 44.1 kHz stereo | 83,850 | `1e7cbcf6f39ec05cbc7df46225a35d37b4aaacddf614be3aaaf38cba3b633345` |
 | `alac-24-96k.m4a` | ALAC, 0.25 s of the test signal, 24-bit, 96 kHz stereo | 138,393 | `c9451b62358cd4c7eec83d64b9d481cc9dd06d8feecfae0b240419121649389e` |
 | `alac-24-192k.m4a` | ALAC, 0.25 s of the test signal, 24-bit, 192 kHz stereo | 275,472 | `bd733b6f2171045acbfa4dc9b38eb83fd2132bb18dfa9ec1e33dbb8e9440db8a` |

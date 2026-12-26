@@ -155,9 +155,25 @@ private:
     bool lengthKnown_ = false;
 };
 
+EncoderTrim atTheStreamsRate(const EncoderTrim& trim, uint64_t streamFrames) {
+    if (!trim.padding) return trim;
+    constexpr uint64_t kOnePacketAtTwiceTheRate = 2048;
+    const uint64_t counted = trim.priming + trim.frames + *trim.padding;
+    const auto distance = [streamFrames](uint64_t frames) {
+        return frames > streamFrames ? frames - streamFrames : streamFrames - frames;
+    };
+    const auto fits = [&](uint64_t frames) {
+        return distance(frames) <= kOnePacketAtTwiceTheRate && distance(frames) < distance(counted);
+    };
+    if (fits(counted * 2)) return {trim.priming * 2, trim.frames * 2, *trim.padding * 2};
+    if (fits(counted / 2)) return {trim.priming / 2, trim.frames / 2, *trim.padding / 2};
+    return trim;
+}
+
 std::optional<EncoderTrim> aacTrim(const std::filesystem::path& path, const SourceInfo& info) {
     // A trim that starts past the end of the stream, as a damaged edit list may say, is not kept: the file plays whole.
-    const auto trim = mp4EncoderTrim(path, info.sampleRate);
+    auto trim = mp4EncoderTrim(path, info.sampleRate);
+    if (trim && info.totalFrames) trim = atTheStreamsRate(*trim, info.totalFrames);
     return trim && (!info.totalFrames || trim->priming < info.totalFrames) ? trim : std::nullopt;
 }
 
