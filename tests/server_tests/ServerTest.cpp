@@ -1018,7 +1018,12 @@ TEST_P(LibraryPlaybackTest, PlayingWhileTheStorageIsAwayTellsTheFileCannotBeOpen
     setUp({a});
     const auto entry = send(queueReplace({track(a)})).queue.entries[0];
     send(command(CommandKind::Stop));
-    store->write([](sqlite::Database& db) { db.prepare("UPDATE roots SET online=0").run(); }).get();
+    store
+        ->write([](sqlite::Database& db) {
+            db.exec("CREATE TRIGGER storage_stays_away AFTER UPDATE OF online ON roots WHEN NEW.online=1 "
+                    "BEGIN UPDATE roots SET online=0 WHERE id=NEW.id; END; UPDATE roots SET online=0");
+        })
+        .get();
     Command select = command(CommandKind::QueueSelect);
     select.entryId = entry.id;
     for (const auto& play : {select, command(CommandKind::Play), queueReplace({track(a)})}) {
