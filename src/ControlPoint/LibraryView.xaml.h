@@ -88,6 +88,7 @@ struct LibraryView : LibraryViewT<LibraryView> {
     void OnTrailClicked(Microsoft::UI::Xaml::Controls::BreadcrumbBar const&,
                         Microsoft::UI::Xaml::Controls::BreadcrumbBarItemClickedEventArgs const&);
     void OnFolderItemClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::ItemClickEventArgs const&);
+    void OnHeaderSizeChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::SizeChangedEventArgs const&);
     void OnAddAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     // Shift+F10 or the Menu key on a focused tile or row: its content's own menu, which the container's request misses.
     void OnItemContextRequested(Microsoft::UI::Xaml::UIElement const& sender,

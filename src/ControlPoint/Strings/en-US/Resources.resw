@@ -187,6 +187,7 @@
   <data name="Library_MergeChoices" xml:space="preserve"><value>Albums to merge with it</value></data>
   <data name="Library_MergeSearch" xml:space="preserve"><value>Search for an album</value></data>
   <data name="Library_MergeKeep" xml:space="preserve"><value>Keep the title, artist and cover of</value></data>
+  <data name="Library_MergeThis" xml:space="preserve"><value>{0} (this album)</value></data>
   <data name="Library_MergePrimary" xml:space="preserve"><value>Merge</value></data>
   <data name="Library_MergedFrom" xml:space="preserve"><value>merged from {0} albums</value></data>
   <data name="Library_MergedFrom_One" xml:space="preserve"><value>merged from {0} album</value></data>
@@ -473,18 +474,23 @@ Details: {0}</value></data>
   <data name="Reset_AllButton.Content" xml:space="preserve"><value>Reset everything</value></data>
   <data name="Reset_PlaybackTitle.Text" xml:space="preserve"><value>Playback and output</value></data>
   <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>Backend, devices, every backend setting, conversion and the library scan's speed return to their defaults (following the system's default device).</value></data>
+  <data name="Reset_PlaybackQuestion" xml:space="preserve"><value>Reset playback and output?</value></data>
   <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>Output goes back to following the system's default device, and every backend setting and conversion to its default. The library, statistics and interface settings stay.</value></data>
   <data name="Reset_InterfaceTitle.Text" xml:space="preserve"><value>Interface</value></data>
   <data name="Reset_InterfaceText.Text" xml:space="preserve"><value>Language, theme, what closing the window does, the queue panel, the tray notice, the first-run guide, the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
+  <data name="Reset_InterfaceQuestion" xml:space="preserve"><value>Reset the interface?</value></data>
   <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>The language and the theme follow Windows again; closing the window minimizes to the notification area; the queue panel closes; the tray notice and the first-run guide count as not shown; the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
   <data name="Reset_LibraryTitle.Text" xml:space="preserve"><value>Rebuild the library</value></data>
   <data name="Reset_LibraryText.Text" xml:space="preserve"><value>Reads the tags and covers of every file again and rebuilds the albums. Play statistics and playlists stay.</value></data>
+  <data name="Reset_LibraryQuestion" xml:space="preserve"><value>Rebuild the library?</value></data>
   <data name="Reset_LibraryConfirm" xml:space="preserve"><value>Every file in every library folder is read again in the background; a large NAS library can take an hour or more. Play statistics, playlists and the folder list stay.</value></data>
   <data name="Reset_CoversTitle.Text" xml:space="preserve"><value>Cover cache</value></data>
   <data name="Reset_CoversText.Text" xml:space="preserve"><value>Deletes the generated cover thumbnails; they are made again when shown.</value></data>
+  <data name="Reset_CoversQuestion" xml:space="preserve"><value>Clear the cover cache?</value></data>
   <data name="Reset_CoversConfirm" xml:space="preserve"><value>The generated cover thumbnails are deleted and made again as covers are shown. Music files are not touched.</value></data>
   <data name="Reset_AllTitle.Text" xml:space="preserve"><value>Reset everything</value></data>
   <data name="Reset_AllText.Text" xml:space="preserve"><value>Back to a new installation: settings, the library with its folder list, play statistics, playlists, the cover cache and the logs are removed. Music files are not touched.</value></data>
+  <data name="Reset_AllQuestion" xml:space="preserve"><value>Reset everything?</value></data>
   <data name="Reset_AllConfirm" xml:space="preserve"><value>CamelPlayer restarts and removes its settings, the library database (including the folder list, play statistics and playlists), the cover cache and the logs, then opens the first-run guide. Music files are not touched.</value></data>
   <data name="Reset_AllAcknowledge" xml:space="preserve"><value>I understand that play statistics and playlists will be deleted</value></data>
   <data name="Reset_AllPrimary" xml:space="preserve"><value>Reset and restart</value></data>
@@ -596,6 +602,7 @@ Details: {0}</value></data>
   <data name="Library_ResetStatisticsPrimary" xml:space="preserve"><value>Reset</value></data>
   <data name="Reset_StatisticsTitle.Text" xml:space="preserve"><value>Listening statistics</value></data>
   <data name="Reset_StatisticsText.Text" xml:space="preserve"><value>Deletes every recorded play; all counts start from zero.</value></data>
+  <data name="Reset_StatisticsQuestion" xml:space="preserve"><value>Reset the listening statistics?</value></data>
   <data name="Reset_StatisticsConfirm" xml:space="preserve"><value>Every recorded play is deleted and all counts start from zero. Favorites, playlists and the library are not touched. This cannot be undone.</value></data>
   <data name="Library_SelectionChangedTitle" xml:space="preserve"><value>The list changed</value></data>
   <data name="Library_SelectionChangedText" xml:space="preserve"><value>The library changed after you selected, so nothing was done. Select again and try once more.</value></data>
@@ -1092,7 +1099,7 @@ Details: {0}</value></data>
   <data name="Channels_RightBoth" xml:space="preserve"><value>Right channel to both</value></data>
   <data name="SignalPath_OneChannel" xml:space="preserve"><value>One channel</value></data>
   <data name="Playback_Damaged" xml:space="preserve"><value>{0} is damaged</value></data>
-  <data name="Playback_DamagedAt" xml:space="preserve"><value>Played as silence from {0}</value></data>
+  <data name="Playback_DamagedAt" xml:space="preserve"><value>The damaged parts play as silence: {0}</value></data>
   <data name="Playback_Skipped" xml:space="preserve"><value>{0} was skipped</value></data>
   <data name="Output_ReceiverLeft" xml:space="preserve"><value>{0} left the AirPlay group</value></data>
   <data name="Volume_ReceiverSlider" xml:space="preserve"><value>Volume of {0}</value></data>

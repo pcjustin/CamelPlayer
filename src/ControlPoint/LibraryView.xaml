@@ -271,7 +271,7 @@
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <!-- The title starts at the page edge as on every page; going back is the title bar's back button. -->
-        <Grid Grid.ColumnSpan="2" ColumnSpacing="12">
+        <Grid Grid.ColumnSpan="2" ColumnSpacing="12" SizeChanged="OnHeaderSizeChanged">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
