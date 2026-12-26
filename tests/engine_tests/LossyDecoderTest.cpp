@@ -325,6 +325,52 @@ TEST(LossyDecoderPolicy, PlaysThroughTheEngineUnchanged) {
     }
 }
 
+TEST(LossyDecoderPolicy, HeAacPlaysItsWholeLengthWhicheverRateItsTagCountsAt) {
+    constexpr uint64_t kLengthInSeconds = 10;
+    const auto atTheCoresRate = testutil::tempDir() / "he.m4a";
+    testutil::copyFixture("aac-he.m4a", atTheCoresRate);
+    auto bytes = readFile(atTheCoresRate);
+    const std::string_view core = " 00000000 00000840 0000026C 0000000000035D54 ";
+    const std::string_view full = " 00000000 00001080 000004D8 000000000006BAA8 ";
+    const size_t tag = bytes.find(core);
+    ASSERT_NE(tag, std::string::npos);
+    const auto taggedAs = [&](const char* name, std::string_view text) {
+        return writeFile(name, bytes.replace(tag, core.size(), text));
+    };
+    const auto atTheFullRate = taggedAs("he-full-rate.m4a", full);
+    const auto aPacketMore = taggedAs("he-packet-more.m4a", " 00000000 00000840 0000066C 0000000000035D54 ");
+    const auto noPadding = taggedAs("he-no-padding.m4a", " 00000000 00000AAC 00000000 0000000000035D54 ");
+    const auto noPaddingAtTheFullRate = taggedAs("he-no-padding-full.m4a", " 00000000 00001558 00000000 000000000006BAA8 ");
+    for (const auto& file : {atTheCoresRate, atTheFullRate, aPacketMore, noPadding, noPaddingAtTheFullRate}) {
+        const auto decoder = openDecoder(file);
+        const auto info = decoder->info();
+        EXPECT_EQ(info.totalFrames, kLengthInSeconds * info.sampleRate) << file.filename();
+        EXPECT_EQ(probeAacInfo(file).totalFrames, info.totalFrames) << file.filename();
+        std::vector<int32_t> samples(size_t(info.totalFrames + 1) * info.channels);
+        size_t frames = 0;
+        while (const size_t got = decoder->read(samples.data() + frames * info.channels, info.totalFrames + 1 - frames))
+            frames += got;
+        EXPECT_EQ(frames, info.totalFrames) << file.filename();
+        const auto lastTenth = samples.begin() + ptrdiff_t((frames - info.sampleRate / 10) * info.channels);
+        EXPECT_GT(*std::max_element(lastTenth, samples.begin() + ptrdiff_t(frames * info.channels)), 0) << file.filename();
+    }
+}
+
+TEST(LossyDecoderPolicy, AFileCutShorterThanItsTagPlaysToItsEnd) {
+    const auto original = testutil::tempDir() / "he-uncut.m4a";
+    testutil::copyFixture("aac-he.m4a", original);
+    auto bytes = readFile(original);
+    const std::string_view real = " 00000000 00000840 0000026C 0000000000035D54 ";
+    const std::string_view longer = " 00000000 00000840 0000026C 00000000000C3500 ";
+    const size_t tag = bytes.find(real);
+    ASSERT_NE(tag, std::string::npos);
+    bytes.replace(tag, real.size(), longer);
+    const auto file = writeFile("he-cut.m4a", bytes);
+    const auto decoder = openDecoder(file);
+    const auto channels = decoder->info().channels;
+    EXPECT_GE(decodeAll(*decoder).size() / channels, uint64_t(10) * decoder->info().sampleRate);
+}
+
 TEST(LossyDecoderPolicy, AnEditListCountingPastItsBoxHasOnlyTheEditsItHolds) {
     reference();
     const auto original = path(kFixtures[0]);
