@@ -184,6 +184,7 @@ void MainWindow::nameZoneButton(const Snapshot& snapshot) {
     OutputGroupCount().Text(count);
     OutputGroupCount().Visibility(count.empty() ? Visibility::Collapsed : Visibility::Visible);
     Automation::AutomationProperties::SetName(OutputButton(), ui::format(L"Output_ButtonName", {std::wstring(label)}));
+    fitStatus();
 }
 
 void MainWindow::populateOutputs() {

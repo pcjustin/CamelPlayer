@@ -626,8 +626,8 @@ extension AppModel {
         box?.sizeToFit()
         var enabler: Enabler?
         let yes = await Dialog.ask(
-            words("Reset_\(reset.key)Title.Text"), words("Reset_\(reset.key)Confirm"),
-            primary: words(reset == .all ? "Reset_AllPrimary" : "Reset_Confirm"), cancel: words("Reset_Cancel"), safe: true, accessory: box
+            words("Reset_\(reset.key)Question"), words("Reset_\(reset.key)Confirm"),
+            primary: words(reset == .all ? "Reset_AllPrimary" : reset.button), cancel: words("Reset_Cancel"), safe: true, accessory: box
         ) { button in if let box { enabler = Enabler(button, by: box) } }
         withExtendedLifetime(enabler) {}
         guard yes else { return }

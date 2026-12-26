@@ -168,6 +168,35 @@ final class PlayerTests: XCTestCase {
         XCTAssertNil(alerts.error)
     }
 
+    func testADamagedTracksLineStaysClosedForThatTrack() {
+        let alerts = Alerts()
+        var snapshot = playing()
+        let entry = Server.QueueEntry(id: 7, source: .init("/music/02 One.flac", .init()), title: "One", artist: "", album: "", albumId: 0,
+                                      automatic: false, file: 0, favorite: false)
+        var entries = snapshot.queue.entries.__getUnsafe().pointee
+        entries.push_back(entry)
+        snapshot.queue.entries = .init(entries)
+        snapshot.queueEntryId = 7
+        func damaged(_ places: Int, _ path: std.string = "/music/02 One.flac") -> String? {
+            snapshot.playback.pathUtf8 = path
+            snapshot.playback.damage.clear()
+            for place in 0..<places { snapshot.playback.damage.push_back(UInt64(place * 44_100)) }
+            alerts.take(snapshot, words)
+            return alerts.damaged?.message
+        }
+        XCTAssertNil(damaged(0))
+        XCTAssertEqual(damaged(1), words("Playback_DamagedAt", "0:00"))
+        XCTAssertEqual(alerts.damaged?.title, words("Playback_Damaged", "One"))
+        XCTAssertEqual(damaged(2), words("Playback_DamagedAt", "0:00, 0:01"))
+        XCTAssertEqual(damaged(6), words("Playback_DamagedAt", "0:00, 0:01, 0:02, 0:03, 0:04, …"))
+        alerts.damaged = nil
+        XCTAssertNil(damaged(7))
+        XCTAssertNil(damaged(0))
+        XCTAssertNotNil(damaged(1))
+        alerts.damaged = nil
+        XCTAssertNotNil(damaged(1, "/music/03 Two.flac"))
+    }
+
     func testOnlyATrackSkippedWhileTheWindowFollowsIsTold() {
         let alerts = Alerts()
         func skip(_ serial: UInt64, zone: std.string) -> Server.Snapshot {

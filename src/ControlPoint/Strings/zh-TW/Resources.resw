@@ -187,6 +187,7 @@
   <data name="Library_MergeChoices" xml:space="preserve"><value>要合併的專輯</value></data>
   <data name="Library_MergeSearch" xml:space="preserve"><value>搜尋專輯</value></data>
   <data name="Library_MergeKeep" xml:space="preserve"><value>保留哪張專輯的名稱、演出者和封面</value></data>
+  <data name="Library_MergeThis" xml:space="preserve"><value>{0}（目前這張）</value></data>
   <data name="Library_MergePrimary" xml:space="preserve"><value>合併</value></data>
   <data name="Library_MergedFrom" xml:space="preserve"><value>由 {0} 張專輯合併</value></data>
   <data name="Library_MergedFrom_One" xml:space="preserve"><value>由 {0} 張專輯合併</value></data>
@@ -473,18 +474,23 @@
   <data name="Reset_AllButton.Content" xml:space="preserve"><value>全部重設</value></data>
   <data name="Reset_PlaybackTitle.Text" xml:space="preserve"><value>播放與輸出</value></data>
   <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>後端、裝置、各後端參數、轉換與媒體庫掃描速度回到預設值（跟隨系統的預設裝置）。</value></data>
+  <data name="Reset_PlaybackQuestion" xml:space="preserve"><value>重設播放與輸出？</value></data>
   <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>輸出會回到跟隨系統的預設裝置，各後端參數與轉換也回到預設值。媒體庫、統計與介面設定不受影響。</value></data>
   <data name="Reset_InterfaceTitle.Text" xml:space="preserve"><value>介面</value></data>
   <data name="Reset_InterfaceText.Text" xml:space="preserve"><value>語言、主題、關閉視窗時的行為、佇列面板、系統列提示、入門引導、快捷鍵、波形與其分析時段，以及曲目清單的欄寬回到預設值。</value></data>
+  <data name="Reset_InterfaceQuestion" xml:space="preserve"><value>重設介面？</value></data>
   <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>語言與主題改回跟隨 Windows；關閉視窗會縮到系統列；佇列面板會關閉；系統列提示與入門引導視為尚未顯示；快捷鍵、波形與其分析時段，以及曲目清單的欄寬回到預設值。</value></data>
   <data name="Reset_LibraryTitle.Text" xml:space="preserve"><value>重建媒體庫</value></data>
   <data name="Reset_LibraryText.Text" xml:space="preserve"><value>重新讀取每個檔案的標籤與封面並重建專輯；播放統計與播放清單會保留。</value></data>
+  <data name="Reset_LibraryQuestion" xml:space="preserve"><value>重建媒體庫？</value></data>
   <data name="Reset_LibraryConfirm" xml:space="preserve"><value>所有媒體庫資料夾中的檔案都會在背景重新讀取，NAS 上的大型媒體庫可能需要一小時以上。播放統計、播放清單與資料夾清單會保留。</value></data>
   <data name="Reset_CoversTitle.Text" xml:space="preserve"><value>封面快取</value></data>
   <data name="Reset_CoversText.Text" xml:space="preserve"><value>刪除產生的封面縮圖，顯示時會重新產生。</value></data>
+  <data name="Reset_CoversQuestion" xml:space="preserve"><value>清除封面快取？</value></data>
   <data name="Reset_CoversConfirm" xml:space="preserve"><value>產生的封面縮圖會被刪除，顯示封面時再重新產生。音樂檔案不受影響。</value></data>
   <data name="Reset_AllTitle.Text" xml:space="preserve"><value>全部重設</value></data>
   <data name="Reset_AllText.Text" xml:space="preserve"><value>回到全新安裝：刪除設定、媒體庫與資料夾清單、播放統計、播放清單、封面快取與紀錄檔。音樂檔案不受影響。</value></data>
+  <data name="Reset_AllQuestion" xml:space="preserve"><value>全部重設？</value></data>
   <data name="Reset_AllConfirm" xml:space="preserve"><value>CamelPlayer 會重新啟動，刪除設定、媒體庫資料庫（含資料夾清單、播放統計與播放清單）、封面快取與紀錄檔，接著開啟入門引導。音樂檔案不受影響。</value></data>
   <data name="Reset_AllAcknowledge" xml:space="preserve"><value>我了解播放統計與播放清單會被刪除</value></data>
   <data name="Reset_AllPrimary" xml:space="preserve"><value>重設並重新啟動</value></data>
@@ -596,6 +602,7 @@
   <data name="Library_ResetStatisticsPrimary" xml:space="preserve"><value>重設</value></data>
   <data name="Reset_StatisticsTitle.Text" xml:space="preserve"><value>聆聽統計</value></data>
   <data name="Reset_StatisticsText.Text" xml:space="preserve"><value>刪除所有播放紀錄，所有次數從零開始。</value></data>
+  <data name="Reset_StatisticsQuestion" xml:space="preserve"><value>重設聆聽統計？</value></data>
   <data name="Reset_StatisticsConfirm" xml:space="preserve"><value>所有播放紀錄都會被刪除，所有次數從零開始。最愛、播放清單和媒體庫不受影響。此動作無法復原。</value></data>
   <data name="Library_SelectionChangedTitle" xml:space="preserve"><value>清單已經變動</value></data>
   <data name="Library_SelectionChangedText" xml:space="preserve"><value>你選取之後媒體庫有變動，所以沒有做任何變更。請重新選取，再試一次。</value></data>
@@ -1092,7 +1099,7 @@
   <data name="Channels_RightBoth" xml:space="preserve"><value>右聲道送到雙聲道</value></data>
   <data name="SignalPath_OneChannel" xml:space="preserve"><value>單一聲道</value></data>
   <data name="Playback_Damaged" xml:space="preserve"><value>{0} 有損毀</value></data>
-  <data name="Playback_DamagedAt" xml:space="preserve"><value>從 {0} 起補了靜音</value></data>
+  <data name="Playback_DamagedAt" xml:space="preserve"><value>損毀的部分以靜音播放：{0}</value></data>
   <data name="Playback_Skipped" xml:space="preserve"><value>已略過 {0}</value></data>
   <data name="Output_ReceiverLeft" xml:space="preserve"><value>{0} 已離開 AirPlay 群組</value></data>
   <data name="Volume_ReceiverSlider" xml:space="preserve"><value>{0} 的音量</value></data>

@@ -1030,17 +1030,6 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         SkipBar().IsOpen(true);
         if (ui::errorIsTheSkips(snapshot.playback)) ErrorBar().IsOpen(false);
     }
-    if (const auto& p = snapshot.playback; shownDamage_ != std::pair(p.pathUtf8, p.damage)) {
-        shownDamage_ = {p.pathUtf8, p.damage};
-        std::wstring at;
-        const uint32_t rate = p.source ? p.source->sampleRate : 0;
-        for (size_t i = 0; rate && i < std::min<size_t>(p.damage.size(), 5); ++i)
-            at += (i ? L", " : L"") + ui::formatTime(double(p.damage[i]) / rate);
-        const auto name = std::filesystem::path(ui::utf8(p.pathUtf8).c_str()).stem().wstring();
-        DamageBar().Title(ui::format(L"Playback_Damaged", {name}));
-        DamageBar().Message(ui::format(L"Playback_DamagedAt", {at}));
-        DamageBar().IsOpen(!p.damage.empty());
-    }
     const auto& s = snapshot.playback;
     if (artworkPath_ != s.pathUtf8) {
         artworkPath_ = s.pathUtf8;
@@ -1152,6 +1141,18 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
                                    : Visibility::Collapsed);
     }
     NowPlayingTitle().Text(TitleText().Text());
+    if (shownDamage_ != std::pair(s.pathUtf8, s.damage)) {
+        const bool first = shownDamage_.first != s.pathUtf8 || shownDamage_.second.empty();
+        shownDamage_ = {s.pathUtf8, s.damage};
+        std::wstring at;
+        const uint32_t rate = s.source ? s.source->sampleRate : 0;
+        const size_t told = std::min<size_t>(s.damage.size(), 5);
+        for (size_t i = 0; rate && i < told; ++i) at += (i ? L", " : L"") + ui::formatTime(double(s.damage[i]) / rate);
+        if (told < s.damage.size()) at += L", \x2026";
+        DamageBar().Title(ui::format(L"Playback_Damaged", {std::wstring(TitleText().Text())}));
+        DamageBar().Message(ui::format(L"Playback_DamagedAt", {at}));
+        if (first || s.damage.empty()) DamageBar().IsOpen(!s.damage.empty());
+    }
     NowPlayingAlbumText().Text(AlbumLinkText().Text());
     NowPlayingAlbum().Visibility(AlbumLink().Visibility());
 
@@ -2541,7 +2542,7 @@ winrt::fire_and_forget MainWindow::OnResetClick(Windows::Foundation::IInspectabl
                                                      : L"All";
     ContentDialog dialog;
     ui::placeDialog(dialog, ContentLayout().XamlRoot());
-    dialog.Title(box_value(tr((L"Reset_" + key + L"Title/Text").c_str())));
+    dialog.Title(box_value(tr((L"Reset_" + key + L"Question").c_str())));
     StackPanel content;
     content.Spacing(12);
     TextBlock explanation;
@@ -2555,7 +2556,10 @@ winrt::fire_and_forget MainWindow::OnResetClick(Windows::Foundation::IInspectabl
         content.Children().Append(understood);
     }
     dialog.Content(content);
-    dialog.PrimaryButtonText(tr(kind == L"all" ? L"Reset_AllPrimary" : L"Reset_Confirm"));
+    dialog.PrimaryButtonText(tr(kind == L"all"       ? L"Reset_AllPrimary"
+                                : kind == L"library" ? L"Reset_RebuildButton/Content"
+                                : kind == L"covers"  ? L"Reset_ClearButton/Content"
+                                                     : L"Reset_Confirm"));
     dialog.CloseButtonText(tr(L"Reset_Cancel"));
     dialog.DefaultButton(ContentDialogButton::Close);
     if (understood) {
@@ -2854,16 +2858,26 @@ void MainWindow::showDiscordStatus(const DiscordStatus& status) {
     DiscordStatusText().Visibility(text.empty() ? Visibility::Collapsed : Visibility::Visible);
 }
 
-void MainWindow::OnStatusAreaSizeChanged(Windows::Foundation::IInspectable const&, SizeChangedEventArgs const&) {
+void MainWindow::OnPlayerRowSizeChanged(Windows::Foundation::IInspectable const&, SizeChangedEventArgs const&) {
     fitStatus();
 }
 
-// Where the badges do not fit the lamp's words give way, then the lamp and DSP buttons draw in their sides; the lamp's dot
-// stays and opens the signal path.
 void MainWindow::fitStatus() {
-    const auto fits = [this] {
-        StatusBadges().Measure({std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity()});
-        return StatusBadges().DesiredSize().Width <= StatusArea().ActualWidth();
+    const double room = PlayerRightColumn().ActualWidth();
+    const auto missing = [this, room] {
+        constexpr float kAny = std::numeric_limits<float>::infinity();
+        double width = 2 * 8;
+        for (const auto& part : {TransportEnd(), StatusBadges(), PlayerTools()}) {
+            part.Measure({kAny, kAny});
+            width += part.DesiredSize().Width;
+        }
+        return width - room;
+    };
+    const auto zoneNamed = [this](bool named) {
+        const auto visibility = named ? Visibility::Visible : Visibility::Collapsed;
+        OutputName().Visibility(visibility);
+        OutputChevron().Visibility(visibility);
+        PlayerTools().Spacing(named ? 12 : 4);
     };
     const auto sides = [this](double width) {
         for (const auto& button : {LampButton(), DspButton()}) button.Padding(ThicknessHelper::FromLengths(width, 2, width, 2));
@@ -2878,11 +2892,19 @@ void MainWindow::fitStatus() {
                           ? tip
                           : ui::format(L"SignalPath_LampTip", {std::wstring(LampText().Text()), std::wstring(tip)})));
     };
+    constexpr double kLongestName = 160, kShortestName = 64;
+    zoneNamed(true);
+    OutputName().MaxWidth(kLongestName);
     shown(true);
     sides(10);
-    if (StatusArea().ActualWidth() == 0 || fits()) return;
+    if (room == 0 || missing() <= 0) return;
     shown(false);
-    if (!fits()) sides(4);
+    const double over = missing();
+    if (over <= 0) return;
+    const double left = OutputName().DesiredSize().Width - over;
+    if (left >= kShortestName) return OutputName().MaxWidth(left);
+    zoneNamed(false);
+    if (missing() > 0) sides(4);
 }
 
 // The DSP button's name and tooltip say when DSP changes the signal, which the accent colour of its text shows.

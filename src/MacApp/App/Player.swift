@@ -156,9 +156,11 @@ final class Alerts {
         skips = serial
         let path = String(playback.pathUtf8), at = playback.damage.map { clock(Int64(playback.seconds($0) * 1000)) }
         if path != damage.path || at.count != damage.count {
+            let closed = path == damage.path && damage.count > 0 && at.count > damage.count && damaged == nil
             damage = (path, at.count)
-            damaged = at.isEmpty ? nil : Bar(title: words("Playback_Damaged", fileTitle(path)),
-                                             message: words("Playback_DamagedAt", at.prefix(5).joined(separator: ", ")))
+            let places = at.prefix(5) + (at.count > 5 ? ["…"] : [])
+            damaged = at.isEmpty || closed ? nil : Bar(title: words("Playback_Damaged", BarTrack(snapshot).title),
+                                                       message: words("Playback_DamagedAt", places.joined(separator: ", ")))
         }
     }
 

@@ -1153,7 +1153,7 @@
                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
             </Grid>
-            <Grid Grid.Row="2" ColumnSpacing="8" VerticalAlignment="Center">
+            <Grid Grid.Row="2" ColumnSpacing="8" VerticalAlignment="Center" SizeChanged="OnPlayerRowSizeChanged">
                 <Grid.Resources>
                     <SolidColorBrush x:Key="ButtonBackground" Color="Transparent" />
                     <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent" />
@@ -1179,7 +1179,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="PlayerRightColumn" Width="*" />
                 </Grid.ColumnDefinitions>
                 <Grid Grid.Column="0" ColumnSpacing="8" MinWidth="0" SizeChanged="OnArtistCreditSizeChanged"
                       ContextRequested="OnPlayerTrackContextRequested">
@@ -1286,7 +1286,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <StackPanel x:Name="TransportEnd" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button x:Name="NextButton" Click="OnNextClick" Style="{StaticResource TransportButtonStyle}">
                             <SymbolIcon Symbol="Next" />
                         </Button>
@@ -1297,7 +1297,7 @@
                     <!-- The bit-perfect indicator and source badges (docs/Plan.md §5.2, §8.1) beside the volume; where they
                          do not fit, the lamp's words give way, and the lamp opens the signal path. The row makes buttons
                          transparent, so these set the badge look themselves. -->
-                    <Grid x:Name="StatusArea" Grid.Column="1" SizeChanged="OnStatusAreaSizeChanged">
+                    <Grid Grid.Column="1">
                         <StackPanel x:Name="StatusBadges" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right"
                                     VerticalAlignment="Center">
                             <!-- The lamp opens the signal path. -->
@@ -1356,7 +1356,7 @@
                             </Button>
                         </StackPanel>
                     </Grid>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <StackPanel x:Name="PlayerTools" Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                         <!-- The enabled outputs (docs/Plan.md §8.1), the one in use checked. -->
                         <Button x:Name="OutputButton" x:Uid="Output_Button" Style="{StaticResource TransportButtonStyle}" Width="Auto"
                                 Padding="12,0" Click="OnOutputButtonClick">
@@ -1365,7 +1365,7 @@
                                 <TextBlock x:Name="OutputName" MaxWidth="160" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <!-- A group's count, kept in view while its name is trimmed. -->
                                 <TextBlock x:Name="OutputGroupCount" VerticalAlignment="Center" Visibility="Collapsed" />
-                                <FontIcon Glyph="&#xE70E;" FontSize="10" />
+                                <FontIcon x:Name="OutputChevron" Glyph="&#xE70E;" FontSize="10" />
                             </StackPanel>
                         </Button>
                         <!-- Volume (docs/Plan.md §5.9): fixed volume shows a lock and says who sets the level; software volume
