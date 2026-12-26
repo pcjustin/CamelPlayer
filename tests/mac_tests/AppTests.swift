@@ -4,6 +4,7 @@
 
 import AppKit
 import CamelServer
+import Network
 import SwiftUI
 import XCTest
 
@@ -338,6 +339,50 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(second.look.theme, .black)
         XCTAssertEqual(second.words.language, "en")
         await second.close()
+    }
+
+    func testWhyAnUpdateDidNotComeStaysUntilItIsClosed() async throws {
+        let assets = ["", "-SHA256SUMS"].map { sums in
+            #"{"name":"CamelPlayer-9.9.9-macos-arm64\#(sums.isEmpty ? ".dmg" : sums + ".txt")","browser_download_url":"http://127.0.0.1:1/"}"#
+        }
+        let release = #"{"tag_name":"v9.9.9","body":"","assets":[\#(assets.joined(separator: ","))]}"#
+        let options = NWParameters.tcp
+        options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let feed = try NWListener(using: options)
+        feed.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+                let answer = "HTTP/1.1 200 OK\r\nContent-Length: \(release.utf8.count)\r\nConnection: close\r\n\r\n" + release
+                connection.send(content: Data(answer.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        feed.start(queue: .global())
+        defer { feed.cancel() }
+        while (feed.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        setenv("CAMELPLAYER_UPDATE_URL", "http://127.0.0.1:\(feed.port!.rawValue)", 1)
+        defer { unsetenv("CAMELPLAYER_UPDATE_URL") }
+
+        for (result, title) in [("cancelled", "Update_CancelledTitle"), ("undone", "Update_FailedTitle")] {
+            try Data("\(result) 9.9.9".utf8).write(to: folder.appending(path: "update-result"))
+            let model = AppModel()
+            await model.open()
+            let reason = model.words(title, "9.9.9"), offer = model.words("Update_AvailableTitle", "9.9.9")
+            XCTAssertEqual(model.updates.line?.title, reason)
+            await model.updates.check(asked: false)
+            XCTAssertEqual(model.updates.line?.title, reason)
+            model.updates.close()
+            XCTAssertEqual(model.updates.line?.title, offer)
+            model.updates.close()
+            XCTAssertNil(model.updates.line)
+            await model.close()
+        }
+
+        try Data("cancelled 9.9.9".utf8).write(to: folder.appending(path: "update-result"))
+        let model = AppModel()
+        await model.open()
+        await model.updates.check(asked: true)
+        XCTAssertEqual(model.updates.line?.title, model.words("Update_AvailableTitle", "9.9.9"))
+        await model.close()
     }
 
     func testAnotherDevicesPauseIsToldUntilTheMusicPlaysAgain() {
