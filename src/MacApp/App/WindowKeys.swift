@@ -39,7 +39,11 @@ final class WindowKeys {
         if let stop = window.firstResponder as? TabStop { return stop.entered() }
         let field = (window.firstResponder as? NSTextView)?.delegate as? NSView
         guard let view = field ?? window.firstResponder as? NSView, view.enclosingScrollView?.documentView !== view else { return }
-        view.scrollToVisible(view.bounds)
+        var scroll = view.enclosingScrollView
+        while let place = scroll {
+            if let page = place.documentView { page.scrollToVisible(page.convert(view.bounds, from: view)) }
+            scroll = place.enclosingScrollView
+        }
     }
 
     private static func handle(_ event: NSEvent, _ model: AppModel) -> Bool {

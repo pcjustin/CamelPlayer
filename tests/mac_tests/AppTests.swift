@@ -173,6 +173,12 @@ final class AppTests: XCTestCase {
         return window
     }
 
+    private func turnFullKeyboardAccessOn() {
+        let given = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(given.merging(["AppleKeyboardUIMode": 2]) { $1 }, forName: UserDefaults.argumentDomain)
+        addTeardownBlock { @MainActor in UserDefaults.standard.setVolatileDomain(given, forName: UserDefaults.argumentDomain) }
+    }
+
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
     func testAControlReachedByTabIsScrolledIntoView() throws {
@@ -189,12 +195,26 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(scroll.documentVisibleRect.contains(last.convert(last.bounds, to: scroll.documentView)))
     }
 
+    func testACardInARowBelowTheEdgeIsScrolledIntoView() throws {
+        let row = CardRow(model: AppModel(), title: "Albums", cards: [Row(title: "One"), Row(title: "Two")])
+        let window = shownWindow(ScrollView { VStack { Color.clear.frame(height: 400); row }.padding(20) }, height: 300)
+        defer { window.close() }
+        let card = try XCTUnwrap(descendants(window.contentView!).compactMap { $0 as? CardView }.first)
+        func shown() -> Bool { window.contentLayoutRect.contains(card.convert(card.bounds, to: nil)) }
+        XCTAssertFalse(shown())
+        XCTAssertTrue(window.makeFirstResponder(card))
+        WindowKeys.showFocus(in: window)
+        XCTAssertTrue(shown())
+    }
+
     func testACoverWallReachedByTabHasACoverChosen() throws {
+        turnFullKeyboardAccessOn()
         let rows = RowStore([Row(title: "One"), Row(title: "Two"), Row(title: "Three")])
         let albums = CoverWall(model: AppModel(), rows: rows, round: false, name: "Albums", open: { _ in }, menu: { _, _ in nil })
-        let window = shownWindow(albums, height: 400)
+        let window = shownWindow(albums, height: 150)
         defer { window.close() }
         let wall = try XCTUnwrap(descendants(window.contentView!).compactMap { $0 as? CoverWall.Wall }.first)
+        XCTAssertEqual(wall.enclosingScrollView?.verticalScroller?.acceptsFirstResponder, false)
         XCTAssertTrue(window.makeFirstResponder(wall))
         WindowKeys.showFocus(in: window)
         XCTAssertEqual(wall.selectionIndexPaths.map(\.item), [0])
@@ -208,9 +228,7 @@ final class AppTests: XCTestCase {
     }
 
     func testTabGoesThroughTheSidebarThenThePageThenTheBar() async {
-        let keys = "AppleKeyboardUIMode", given = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        UserDefaults.standard.setVolatileDomain(given.merging([keys: 2]) { $1 }, forName: UserDefaults.argumentDomain)
-        defer { UserDefaults.standard.setVolatileDomain(given, forName: UserDefaults.argumentDomain) }
+        turnFullKeyboardAccessOn()
         let model = AppModel()
         await model.open()
         model.guideShown = false
