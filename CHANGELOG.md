@@ -9,7 +9,7 @@ Added in 0.7.0:
 - **CamelPlayer for Mac:** the whole player, page for page as on Windows, for Macs with Apple silicon and macOS 14 or later. It plays bit-perfect through CoreAudio exclusive, DSD as DoP, and to network players, AirPlay receivers and HQPlayer, with zones, DSP, the library, lyrics and updates as on Windows. The menu bar icon, the media keys, the Now Playing controls, the shortcuts and Open at login are the Mac's own. The user guide has a section on installing it and what differs.
 - **Windows and Mac together:** a Mac can control CamelPlayer on a Windows computer and the other way round. The library, queues, zones and settings shown are those of the computer that plays, the settings of a Mac's CoreAudio outputs included.
 - **CUE sheets:** an album kept as one file with a `.cue` beside it, or with a sheet embedded in its tags, shows and plays as its tracks, gapless from one to the next. Before, it was one long track.
-- **Damaged files play on:** where part of a file is damaged, CamelPlayer plays silence of the same length and goes on, and a bar says from where, in place of ending the track or losing its place. The file check names the first damaged place too.
+- **Damaged files play on:** where part of a file is damaged, CamelPlayer plays silence of the same length and goes on, and a bar says where, in place of ending the track or losing its place. The file check names the first damaged place too.
 - **Lyrics in older encodings:** a `.lrc` file saved in Big5, GB18030, Shift-JIS or EUC-KR is recognized and shown as it should be.
 
 Changed in 0.7.0:
@@ -31,7 +31,7 @@ Fixed in 0.7.0:
 - **Keyboard and screen readers:** Space opens the page selected in the navigation pane, Shift+F10 and the Menu key open the menu of every row, and more buttons and lists have names. Contrast themes switched on while CamelPlayer runs show at once.
 - **Security:** a computer on your network that is not paired can no longer end CamelPlayer with a crafted message, and revoking the only paired device no longer leaves the Server open to be claimed without a code.
 - **Discord:** covers come back by themselves after a Cloudflare tunnel that never works.
-- **The window on Windows:** on Home, **Recently added** is shown from the start in a library nothing has been played from; before, it stayed blank until another page was opened. A check for updates no longer deletes an update already downloaded and waiting for **Restart**.
+- **The window on Windows:** on Home, **Recently added** is shown from the start in a library nothing has been played from; before, it stayed blank until another page was opened. In a small window the bar at the bottom keeps the favorite, queue, volume, DSP and signal path buttons, which were cut off below a width of about 1140 pixels, and an album's page keeps its heart. The question before a reset says what it resets, and merging albums names the folder of each album that can be kept. A check for updates no longer deletes an update already downloaded and waiting for **Restart**.
 
 ## 0.6.4
 
