@@ -15,6 +15,7 @@ final class Updates {
         var message = ""
         var percent: Int?
         var closable = true
+        var isResult = false
         var actions: [(title: String, act: () -> Void)] = []
     }
 
@@ -54,7 +55,13 @@ final class Updates {
 
     func startedAlone() { showResult(installedOnly: true) }
 
-    func close() { line = nil }
+    func close() {
+        let wasResult = line?.isResult == true
+        line = nil
+        guard wasResult else { return }
+        offerRepair()
+        offer()
+    }
 
     func check(asked: Bool) async {
         if fetching || prepared != nil {
@@ -70,7 +77,7 @@ final class Updates {
             if asked { checkSaid = found.map { words("Update_Found", String($0.version)) } ?? words("Update_UpToDate") }
             guard let found, asked || found.version != model.settings.skippedVersion else { return }
             release = found
-            offer()
+            if asked || line?.isResult != true { offer() }
         } catch {
             if asked { checkSaid = words("Update_CheckFailed", words.why(error)) }
         }
@@ -165,6 +172,7 @@ final class Updates {
 
     private func showResult(installedOnly: Bool) {
         guard let result = Bridge.updateResult(installedOnly).value else { return }
+        defer { line?.isResult = true }
         let version = String(result.version), repair = version == appVersion
         switch result.kind {
         case .Installed where result.previous == result.version:
