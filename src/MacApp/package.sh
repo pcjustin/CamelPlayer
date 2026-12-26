@@ -23,6 +23,7 @@ cp LICENSE "$resources/LICENSE.txt"
 cp CHANGELOG.md THIRD-PARTY-NOTICES.md guide/*.md third_party/dependencies.json "$resources"
 cp -R third_party/licenses "$resources/licenses"
 xattr -cr "$app"
+strip -S "$app/Contents/MacOS/CamelPlayer"
 
 sign --identifier io.github.pcjustin.CamelPlayer.Updater "$app/Contents/Helpers/CamelUpdater"
 
