@@ -164,6 +164,77 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(names(host), ["Preamp"])
     }
 
+    private func shownWindow(_ content: some View, height: CGFloat) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: height), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: content)
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: .now + 0.3)
+        return window
+    }
+
+    private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+
+    func testAControlReachedByTabIsScrolledIntoView() throws {
+        let window = shownWindow(ScrollView {
+            VStack { ForEach(0..<20, id: \.self) { _ in TextField("Host", text: .constant("")).frame(height: 40) } }
+        }, height: 200)
+        defer { window.close() }
+        func height(_ view: NSView) -> CGFloat { view.convert(view.bounds, to: nil).minY }
+        let last = try XCTUnwrap(descendants(window.contentView!).compactMap { $0 as? NSTextField }.min { height($0) < height($1) })
+        let scroll = try XCTUnwrap(last.enclosingScrollView)
+        XCTAssertFalse(scroll.documentVisibleRect.intersects(last.convert(last.bounds, to: scroll.documentView)))
+        XCTAssertTrue(window.makeFirstResponder(last))
+        WindowKeys.showFocus(in: window)
+        XCTAssertTrue(scroll.documentVisibleRect.contains(last.convert(last.bounds, to: scroll.documentView)))
+    }
+
+    func testACoverWallReachedByTabHasACoverChosen() throws {
+        let rows = RowStore([Row(title: "One"), Row(title: "Two"), Row(title: "Three")])
+        let albums = CoverWall(model: AppModel(), rows: rows, round: false, name: "Albums", open: { _ in }, menu: { _, _ in nil })
+        let window = shownWindow(albums, height: 400)
+        defer { window.close() }
+        let wall = try XCTUnwrap(descendants(window.contentView!).compactMap { $0 as? CoverWall.Wall }.first)
+        XCTAssertTrue(window.makeFirstResponder(wall))
+        WindowKeys.showFocus(in: window)
+        XCTAssertEqual(wall.selectionIndexPaths.map(\.item), [0])
+        let right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
+        wall.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: 0,
+                                                          windowNumber: window.windowNumber, context: nil, characters: right,
+                                                          charactersIgnoringModifiers: right, isARepeat: false, keyCode: 124)))
+        XCTAssertEqual(wall.selectionIndexPaths.map(\.item), [1])
+        WindowKeys.showFocus(in: window)
+        XCTAssertEqual(wall.selectionIndexPaths.map(\.item), [1])
+    }
+
+    func testTabGoesThroughTheSidebarThenThePageThenTheBar() async {
+        let keys = "AppleKeyboardUIMode", given = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(given.merging([keys: 2]) { $1 }, forName: UserDefaults.argumentDomain)
+        defer { UserDefaults.standard.setVolatileDomain(given, forName: UserDefaults.argumentDomain) }
+        let model = AppModel()
+        await model.open()
+        model.guideShown = false
+        model.choose(.tag(.tracks))
+        let window = shownWindow(MainView(model: model), height: 632)
+        window.orderBack(nil)
+        try? await Task.sleep(for: .milliseconds(500))
+        var parts: [String] = []
+        for _ in 0..<60 {
+            if let field = (window.firstResponder as? NSTextView)?.delegate as? NSView {
+                window.selectKeyView(following: field)
+            } else {
+                window.selectNextKeyView(nil)
+            }
+            guard let view = window.firstResponder as? NSView else { break }
+            let place = view.convert(view.bounds, to: nil), top = window.contentLayoutRect.maxY - place.midY
+            let part = top < 48 ? "title" : place.midY < 110 ? "bar" : place.midX < 216 ? "sidebar" : "page"
+            if parts.last != part { parts.append(part) }
+        }
+        window.close()
+        await model.close()
+        XCTAssertEqual(Array(parts.prefix(4)), ["title", "sidebar", "page", "bar"])
+    }
+
     func testThePlayedListsColumnsAreNamedAfterWhatTheyShow() {
         for (language, date, heard, plays) in [("en", "Date played", "Listened", "Plays"), ("zh-Hant", "播放日期", "聆聽時間", "播放次數")] {
             let words = Words(language: language)

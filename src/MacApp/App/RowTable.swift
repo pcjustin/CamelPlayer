@@ -342,6 +342,11 @@ struct RowTable: NSViewRepresentable {
             IndexSet(indexes(lines).map { $0 + before })
         }
 
+        func chooseFirst() {
+            guard table.selectedRow < 0, let lines = Range(table.rows(in: table.visibleRect)) else { return }
+            if let first = lines.first(where: { index($0) != nil }) { table.selectRowIndexes([first], byExtendingSelection: false) }
+        }
+
         func tableViewColumnDidResize(_: Notification) { fit() }
 
         @objc private func clicked() {
@@ -434,9 +439,11 @@ struct RowTable: NSViewRepresentable {
         }
     }
 
-    final class Table: NSTableView {
+    final class Table: NSTableView, TabStop {
         weak var owner: Coordinator?
         private weak var hovered: RowView?
+
+        func entered() { owner?.chooseFirst() }
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
