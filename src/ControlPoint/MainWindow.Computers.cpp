@@ -248,6 +248,7 @@ winrt::fire_and_forget tryPairing(PairForm form, ContentDialog shown) {
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
     std::optional<PairingRefused> refused;
+    std::optional<VersionMismatch> mismatch;
     std::string failure;
     bool self = false;
     try {
@@ -274,6 +275,9 @@ winrt::fire_and_forget tryPairing(PairForm form, ContentDialog shown) {
         }
     } catch (const PairingRefused& r) {
         refused = r;
+    } catch (const VersionMismatch& e) {
+        log::warn("pairing with %s: %s (it runs %s)", server.host.c_str(), e.what(), e.serverVersion.c_str());
+        mismatch = e;
     } catch (const std::exception& e) {
         log::warn("pairing with %s: %s", server.host.c_str(), e.what());
         failure = e.what();
@@ -283,6 +287,12 @@ winrt::fire_and_forget tryPairing(PairForm form, ContentDialog shown) {
     shown.IsPrimaryButtonEnabled(true);
     if (self) {
         say(form, tr(L"Pair_Self"));
+    } else if (mismatch) {
+        const auto name = toWide(server.name.empty() ? server.host : server.name);
+        const bool older = mismatch->serverOlder;
+        say(form, ui::format(older ? L"Control_ServerTooOldTitle" : L"Control_ThisTooOldTitle", {name}) + L"\n" +
+                      ui::format(older ? L"Control_ServerTooOldText" : L"Control_ThisTooOldText",
+                                 {toWide(mismatch->serverVersion), L"" CAMEL_VERSION_STRING}));
     } else if (!failure.empty()) {
         say(form, ui::format(L"Pair_Unreached", {toWide(server.host + ":" + std::to_string(server.port))}));
     } else if (refused) {
