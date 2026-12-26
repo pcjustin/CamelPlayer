@@ -124,6 +124,12 @@ Played play(const std::filesystem::path& file, const Settings& settings, Carrier
     return played;
 }
 
+std::string withoutIdleEnds(const std::string& bytes) {
+    constexpr char kDsdIdle = 0x69;
+    const size_t from = bytes.find_first_not_of(kDsdIdle);
+    return from == std::string::npos ? std::string{} : bytes.substr(from, bytes.find_last_not_of(kDsdIdle) + 1 - from);
+}
+
 // The amplitude of the 1 kHz tone in the left channel of captured native DSD at `byteRate`, decoded as playback
 // decodes DSD, over its middle.
 double toneAmplitude(const std::string& bytes, uint32_t byteRate) {
@@ -257,8 +263,9 @@ TEST(DsdUpsampling, PcmGoesOutAsDsdOnlyWithTheSwitch) {
     EXPECT_EQ(played.started.plan->modulatorOrder, 5u);
     EXPECT_EQ(played.started.plan->state, PipelineState::Processed);
     // About 0.4 s of DSD128 byte frames, and the sine at -6 dB in them: 0.25 peak.
-    EXPECT_NEAR(double(played.bytes.size()) / 2, 0.4 * dsd(128), 0.1 * dsd(128));
-    EXPECT_NEAR(toneAmplitude(played.bytes, dsd(128)), 0.25, 0.005);
+    const std::string heard = withoutIdleEnds(played.bytes);
+    EXPECT_NEAR(double(heard.size()) / 2, 0.4 * dsd(128), 0.01 * dsd(128));
+    EXPECT_NEAR(toneAmplitude(heard, dsd(128)), 0.25, 0.005);
 }
 
 TEST(DsdUpsampling, DsdSourcesUpsampleOverDopNativeAndDsf) {
@@ -308,7 +315,8 @@ TEST(DsdUpsampling, TheDspAndTheVolumeReachTheModulatedPath) {
     const auto half = play(file, settings, Carrier::Native, dsd(128));
     ASSERT_TRUE(half.started.plan);
     EXPECT_NE(half.started.plan->volumeDb, 0.0);
-    EXPECT_NEAR(toneAmplitude(half.bytes, dsd(128)) / toneAmplitude(full.bytes, dsd(128)), 0.5, 0.005);
+    EXPECT_NEAR(toneAmplitude(withoutIdleEnds(half.bytes), dsd(128)) / toneAmplitude(withoutIdleEnds(full.bytes), dsd(128)), 0.5,
+                0.005);
 
     settings.volume.muted = true;
     const auto muted = play(file, settings, Carrier::Native, dsd(128));

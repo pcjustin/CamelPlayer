@@ -393,12 +393,14 @@ TEST(CrashDump, ACrashThatHoldsTheHeapEndsWithoutWaitingForItsDump) {
     for (BOOL more = Process32FirstW(list, &entry); more; more = Process32NextW(list, &entry))
         if (entry.th32ParentProcessID == process.dwProcessId) copiesLeft.push_back(entry.th32ProcessID);
     CloseHandle(list);
-    for (const DWORD id : copiesLeft) {
-        if (HANDLE copy = OpenProcess(PROCESS_TERMINATE, FALSE, id)) {
-            TerminateProcess(copy, 0);
-            CloseHandle(copy);
-        }
-    }
+    std::erase_if(copiesLeft, [](DWORD id) {
+        const HANDLE copy = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, id);
+        if (!copy) return GetLastError() == ERROR_INVALID_PARAMETER;
+        const bool gone = WaitForSingleObject(copy, 5000) == WAIT_OBJECT_0;
+        if (!gone) TerminateProcess(copy, 0);
+        CloseHandle(copy);
+        return gone;
+    });
     EXPECT_TRUE(copiesLeft.empty()) << "the copy made for the dump outlived the crashed process";
     std::error_code error;
     std::filesystem::remove_all(directory, error);
