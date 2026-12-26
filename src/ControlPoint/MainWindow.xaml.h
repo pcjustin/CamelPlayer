@@ -214,6 +214,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     winrt::fire_and_forget OnUpdateNotesClick(Windows::Foundation::IInspectable const&,
                                               Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnUpdateSkipClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnUpdateBarClosed(Microsoft::UI::Xaml::Controls::InfoBar const&,
+                           Microsoft::UI::Xaml::Controls::InfoBarClosedEventArgs const&);
     void OnUpdateCancelClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnPaneToggleRequested(Microsoft::UI::Xaml::Controls::TitleBar const&, Windows::Foundation::IInspectable const&);
     void OnTitleBackRequested(Microsoft::UI::Xaml::Controls::TitleBar const&, Windows::Foundation::IInspectable const&);
@@ -668,6 +670,7 @@ private:
     std::optional<camel::server::update::Release> release_;
     camel::server::update::Prepared updateFiles_;
     bool tempCleaned_ = false;
+    bool updateResultOpen_ = false;
     camel::server::CancellationToken updateToken_;
     Microsoft::UI::Dispatching::DispatcherQueueTimer updateTimer_{nullptr};
     // The installation check: at each start (a full one for a version not verified yet) and from Settings › About.

@@ -115,6 +115,7 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
                                                            : tr(L"Update_UpToDate"));
         }
         if (!release || (!manual && release->version == self->settings_.skippedVersion)) return;
+        if (manual && std::exchange(self->updateResultOpen_, false)) self->release_.reset();
         if (self->release_ && self->release_->version == release->version) { // keeps a running or finished download
             self->UpdateBar().IsOpen(true);
             return;
@@ -127,7 +128,7 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
 }
 
 void MainWindow::showUpdateOffer() {
-    if (!release_ || (RepairBar().IsOpen() && RepairBar().Severity() != InfoBarSeverity::Success)) return;
+    if (!release_ || updateResultOpen_ || (RepairBar().IsOpen() && RepairBar().Severity() != InfoBarSeverity::Success)) return;
     const auto& release = *release_;
     const std::wstring version = toWide(release.version);
     auto bar = UpdateBar();
@@ -142,6 +143,10 @@ void MainWindow::showUpdateOffer() {
     UpdateCancelButton().Visibility(Visibility::Collapsed);
     bar.IsClosable(true);
     bar.IsOpen(true);
+}
+
+void MainWindow::OnUpdateBarClosed(InfoBar const&, InfoBarClosedEventArgs const&) {
+    if (std::exchange(updateResultOpen_, false)) showUpdateOffer();
 }
 
 winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -354,7 +359,7 @@ void MainWindow::showRepairOffer() {
     RepairCancelButton().Visibility(Visibility::Collapsed);
     bar.IsClosable(false);
     bar.IsOpen(true);
-    UpdateBar().IsOpen(false);
+    if (!updateResultOpen_) UpdateBar().IsOpen(false);
 }
 
 // What the updater reported after a repair; Repair stays for one that did not complete.
@@ -436,6 +441,7 @@ winrt::fire_and_forget MainWindow::OnRepairClick(Windows::Foundation::IInspectab
             self->RepairBar().IsOpen(false);
             self->release_ = newer;
             self->updateFiles_ = {};
+            self->updateResultOpen_ = false;
             self->showUpdateOffer();
             self->UpdateBar().Message(tr(L"Repair_UseUpdate"));
             return;
@@ -514,6 +520,7 @@ winrt::fire_and_forget MainWindow::showUpdateResult() {
     UpdateInstallButton().Visibility(Visibility::Collapsed);
     UpdateNotesButton().Visibility(Visibility::Collapsed);
     UpdateSkipButton().Visibility(Visibility::Collapsed);
+    updateResultOpen_ = true;
     bar.IsOpen(true);
 }
 
