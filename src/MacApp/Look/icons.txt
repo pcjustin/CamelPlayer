@@ -35,6 +35,7 @@ E76B chevron_left               Regular 0F2AA -
 E76C chevron_right              Regular 0F2B0 -
 E771 paint_brush                Regular 0F592 -
 E77B person                     Regular 0F5BD -
+E784 re_order_dots_vertical    Regular 0E9F8 -
 E787 calendar_ltr               Regular 0E24E Calendar
 E7A7 arrow_undo                 Regular 0F199 -
 E7BA warning                    Regular 0F869 -

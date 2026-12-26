@@ -25,14 +25,12 @@
 "AirPlay_PairKept" = "CamelPlayer keeps it on this Mac, protected in your keychain, and asks again if the receiver no longer takes it.";
 "Close_Tray" = "Keep in the menu bar";
 "Close_Exit" = "Quit CamelPlayer";
-"Reset_InterfaceText.Text" = "Language, theme, what closing the window does, the queue panel, the first-run guide, the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.";
-"Reset_InterfaceConfirm" = "The language follows the Mac again after a restart; closing the window keeps CamelPlayer in the menu bar; the queue panel closes; the first-run guide counts as not shown; track list columns share the room 3:2:2 again.";
 "Reset_OpenFolder.Content" = "Show in Finder";
 "Settings_MonoNote.Text" = "Mixes left and right into one and sends it to both channels after the rest of the DSP, at half of each so nothing clips. Unlike the Mac’s own Play stereo audio as mono, it works in exclusive mode and on network players, AirPlay and HQPlayer. It applies to every output, and takes DSD sources through the DSP as well, so they are mixed too.";
 "Settings_WindowKeysText.Text" = "Space play / pause · ⌘→ next track · ⌘← previous track · ⇧⌘→ forward 10 s · ⇧⌘← back 10 s · ⌘[ or the mouse back button: back in the library pages · ⌘F search · ⌘L go to playing. The playback keys do nothing while you type in a text box or a dialog or menu is open.";
 "Mac_ShareWindows" = "Shared (Windows mixer, converted)";
 "Share_Shared" = "Shared (the Mac’s mixer, converted)";
-"Volume_NoteLocal" = "Fixed leaves the level to your DAC or amplifier. Software adds a volume slider and mute to the player bar, from −80 to 0 dB; at 0 dB playback stays bit-perfect. The device’s volume, offered where it has one, moves the device’s own level, and the stream stays bit-perfect. The Mac’s volume keys keep controlling the system volume.";
+"Volume_NoteLocal" = "Fixed leaves the level to your DAC or amplifier. Software adds a volume slider and mute to the playback bar, from −80 to 0 dB; at 0 dB playback stays bit-perfect. The device’s volume, offered where it has one, moves the device’s own level, and the stream stays bit-perfect. The Mac’s volume keys keep controlling the system volume.";
 "Tray_Exit" = "Quit CamelPlayer";
 "Tray_NoticeText" = "Playback is paused and the library keeps updating. Click the icon to open CamelPlayer, or right-click it and choose Quit CamelPlayer.";
 "Tray_NoticePlaysOn" = "The music plays on and the library keeps updating. Click the icon to open CamelPlayer, or right-click it and choose Quit CamelPlayer.";
@@ -58,3 +56,5 @@
 "ServerFolder_PathPlaceholder" = "D:\\Music, \\\\NAS\\Music or /Volumes/Music";
 "Error_NoDataFolder" = "CamelPlayer cannot find or create its data folder in ~/Library/Application Support, so it will not start. Check that the folder exists and that your account can write to it.";
 "Settings_DiscordCoversNote.Text" = "Discord shows the title, artists, album, progress and the signal path's state while music plays. It reads images only from public addresses, so the cover goes out through an anonymous Cloudflare tunnel that runs only while music plays; the first time, cloudflared (about 20 MB) is downloaded.";
+"Settings_ThisComputer" = "This Mac";
+"Reset_InterfacePageText" = "Language, theme, accent, closing the window, opening at login, how folders show, hotkeys, the queue panel and column widths return to their defaults.";

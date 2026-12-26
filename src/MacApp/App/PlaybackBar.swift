@@ -467,7 +467,7 @@ private struct VolumePanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                 LinkButton(words("Volume_Settings.Content")) {
                     shown = false
-                    model.settingsAsked = .volume
+                    model.settingsAsked = Zones(model.shown, words).outputs.first(where: \.selected).map { .output(EditedOutput($0)) } ?? .outputs
                     openSettings()
                 }
                 .padding(.leading, -11)

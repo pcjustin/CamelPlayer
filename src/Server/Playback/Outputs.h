@@ -105,6 +105,8 @@ void keepEveryQueuesChoices(Settings& s, const Settings& before);
 // Takes this output's parameters from `edited`, which came from withOutputParameters. An output not in use only keeps them.
 void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, const std::string& id,
                           const DeviceCatalog& devices);
+void resetOutput(Settings& s, Backend backend, const std::string& id, const DeviceCatalog& devices);
+void resetOutputs(Settings& s, const DeviceCatalog& devices);
 // The output in use stays enabled.
 void setOutputEnabled(Settings& s, Backend backend, const std::string& id, bool enabled, const DeviceCatalog& devices);
 // An HQPlayer by its address, "host:port", enabled; false when it is saved already.

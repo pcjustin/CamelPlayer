@@ -32,6 +32,25 @@ void setId(SavedOutput& o, const std::string& id) {
         o.coreaudio.deviceId = id;
 }
 
+SavedOutput withDefaultParameters(const SavedOutput& saved) {
+    SavedOutput reset = newOutput(saved.backend);
+    setId(reset, saved.id);
+    reset.name = saved.name;
+    reset.model = saved.model;
+    reset.mac = saved.mac;
+    reset.alias = saved.alias;
+    reset.enabled = saved.enabled;
+    reset.volumeDb = saved.volumeDb;
+    reset.volumeMuted = saved.volumeMuted;
+    reset.zone.shuffle = saved.zone.shuffle;
+    reset.zone.repeat = saved.zone.repeat;
+    reset.speakers = saved.speakers;
+    reset.airplayGroup = saved.airplayGroup;
+    reset.localGroup = saved.localGroup;
+    reset.groupClock = saved.groupClock;
+    return reset;
+}
+
 SavedOutput& savedOutput(Settings& s, Backend backend, const std::string& id) {
     const auto found = std::ranges::find_if(s.outputs, [&](const SavedOutput& o) { return o.backend == backend && o.id == id; });
     if (found != s.outputs.end()) return *found;
@@ -138,6 +157,10 @@ void loadParameters(Settings& s, Backend backend, const std::string& device, std
 
 std::string parameterDevice(const DeviceCatalog& devices, Backend backend, const std::string& id) {
     return followsDefault(backend, id) ? defaultDevice(devices, backend) : id;
+}
+
+bool isInUse(const Settings& s, Backend backend, const std::string& id, const std::string& device) {
+    return s.backend == backend && (selectedId(s) == id || (!device.empty() && deviceInUse(s) == device));
 }
 
 // Each backend's set goes to the device it had selected; empty meant the Windows default, or the first ASIO driver or
@@ -483,9 +506,11 @@ void keepEveryQueuesChoices(Settings& s, const Settings& before) {
 
 void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, const std::string& id,
                           const DeviceCatalog& devices) {
-    const bool inUse = s.backend == backend && selectedId(s) == id;
-    if (inUse) {
+    const std::string device = parameterDevice(devices, backend, id);
+    if (isInUse(s, backend, id, device)) {
+        const std::string selected = selectedId(s);
         setOutputDsp(s, outputDsp(edited));
+        s.volume.mode = edited.volume.mode;
         s.crossfade = edited.crossfade;
         s.autoplay = edited.autoplay;
         if (backend == Backend::Asio)
@@ -498,18 +523,20 @@ void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, 
             s.airplay = edited.airplay;
         else if (backend == Backend::HQPlayer)
             s.hqplayer = edited.hqplayer;
-        else if (backend == Backend::CoreAudio)
+        else if (backend == Backend::CoreAudio) {
             s.coreaudio = edited.coreaudio;
-        else
+            s.coreaudio.deviceId = selected;
+        } else {
             s.wasapi = edited.wasapi;
+            s.wasapi.deviceId = selected;
+        }
+        if (selected != id) keepParameters(s, backend, device);
         return;
     }
-    const std::string device = parameterDevice(devices, backend, id);
     if (device.empty()) return;
     Settings kept = edited;
     kept.outputs = s.outputs;
     const SavedOutput* saved = findOutput(s, backend, device);
-    kept.volume.mode = saved ? saved->volumeMode : newOutput(backend).volumeMode;
     kept.volume.db = saved ? saved->volumeDb : s.volume.db;
     kept.volume.muted = saved ? saved->volumeMuted : s.volume.muted;
     // The queue's, which may have changed while the dialog was open.
@@ -517,6 +544,30 @@ void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, 
     kept.repeat = saved ? saved->zone.repeat : RepeatMode::Off;
     keepParameters(kept, backend, device);
     s.outputs = std::move(kept.outputs);
+}
+
+void resetOutput(Settings& s, Backend backend, const std::string& id, const DeviceCatalog& devices) {
+    const std::string device = parameterDevice(devices, backend, id);
+    for (auto& output : s.outputs)
+        if (output.backend == backend && output.id == device) output = withDefaultParameters(output);
+    if (!isInUse(s, backend, id, device)) return;
+    const Settings before = s;
+    loadParameters(s, backend, device, selectedId(before));
+    s.volume.db = before.volume.db;
+    s.volume.muted = before.volume.muted;
+    s.shuffle = before.shuffle;
+    s.repeat = before.repeat;
+}
+
+void resetOutputs(Settings& s, const DeviceCatalog& devices) {
+    const auto rows = outputRows(s, devices);
+    const auto standard = std::ranges::find_if(rows, [](const OutputRow& row) { return followsDefault(row.backend, row.id); });
+    if (standard != rows.end()) selectOutput(s, standard->backend, standard->id, devices);
+    for (auto& output : s.outputs) output = withDefaultParameters(output);
+    const std::string inUse = selectedId(s);
+    resetOutput(s, s.backend, inUse, devices);
+    s.resampleQuality = Settings{}.resampleQuality;
+    s.mono = false;
 }
 
 void selectOutput(Settings& s, Backend backend, const std::string& id, const DeviceCatalog& devices) {

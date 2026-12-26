@@ -138,6 +138,79 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(words.impulse(about, 48000), words("Convolution_Layout"))
     }
 
+    private func withEveryKindOfOutput() -> AppModel {
+        let model = AppModel()
+        var devices = Server.DeviceCatalog()
+        for (kind, backend) in [("c", camel.Backend.CoreAudio), ("w", .Wasapi), ("a", .Asio), ("k", .Ks), ("n", .Network), ("p", .AirPlay)] {
+            var row = Server.OutputRow()
+            (row.backend, row.id, row.name) = (backend, std.string(kind), std.string("Device \(kind)"))
+            var device = Server.DeviceInfo()
+            (device.id, device.name) = (row.id, row.name)
+            devices.coreaudio.push_back(device)
+            model.change { $0 = Bridge.withOutputEnabled($0, row, true, devices) }
+        }
+        model.change { $0 = Bridge.withHQPlayer($0, "hq:4321", devices) }
+        return model
+    }
+
+    func testEverySettingsPageHasItsTextsAndRowsOfItsOwn() {
+        let model = withEveryKindOfOutput(), state = SettingsState()
+        for language in ["en-US", "zh-TW"] {
+            model.change { $0.language = std.string(language) }
+            let pages = SettingsPages(model: model, state: state).every
+            XCTAssertEqual(pages.filter { if case .output = $0.place { true } else { false } }.count, Zones(model.outputsShown, model.words).outputs.count)
+            for (_, trail, page) in pages {
+                let rows = page.groups.flatMap(\.rows)
+                XCTAssertEqual(Set(rows.map(\.id)).count, rows.count, trail)
+                let texts = [trail, page.title, page.subtitle] + page.groups.flatMap { [$0.title, $0.note] } + rows.flatMap { [$0.title, $0.note, $0.words] }
+                for text in texts { XCTAssertNil(text.firstMatch(of: /\b[A-Z][A-Za-z0-9]+_[A-Z][A-Za-z0-9]+/), "\(language) \(trail): \(text)") }
+            }
+        }
+    }
+
+    func testASearchFindsEachSettingOnceAndItsPage() {
+        _ = NSApplication.shared
+        let model = withEveryKindOfOutput(), state = SettingsState()
+        model.change { $0.language = "en-US" }
+        let pages = SettingsPages(model: model, state: state).every
+        func find(_ query: String) -> [SettingsHit] { SettingsHit.find(query, in: pages) }
+
+        XCTAssertEqual(find("WAVEFORM").first?.place, .library)
+        XCTAssertEqual(find("traditional").count, 0)
+        XCTAssertEqual(find("繁體").first?.place, .interface, "a choice in a menu")
+        XCTAssertEqual(find("filter phase").map(\.folded), [true], "once for every output, under Advanced")
+        let crossfade = find("crossfade")
+        XCTAssertEqual(crossfade.first?.row.title, words("Settings_Crossfade.Text"))
+        XCTAssertEqual(crossfade.filter { $0.row.title == words("Settings_Crossfade.Text") }.count, 1)
+        XCTAssertEqual(find("cut-off").first?.trail, "DSP › Crossfeed")
+        XCTAssertTrue(find("zzz").isEmpty)
+        XCTAssertLessThanOrEqual(find("e").count, 40)
+
+        state.query = "filter phase"
+        state.open(find("filter phase")[0])
+        XCTAssertTrue(state.advanced && state.query.isEmpty)
+        XCTAssertEqual(state.hit, words("Settings_FilterPhase.Header"))
+    }
+
+    func testAnOutputNotInUseTakesItsVolumeControlDspAndPresets() throws {
+        let model = withEveryKindOfOutput()
+        let rows = Zones(model.outputsShown, model.words).outputs
+        let inUse = OutputScope(model, EditedOutput(try XCTUnwrap(rows.first(where: \.selected)))).settings.volume.mode
+        let asio = EditedOutput(try XCTUnwrap(rows.first { $0.backend == .Asio && $0.id == "a" }))
+        OutputScope(model, asio).change { $0.volume.mode = .Software }
+        OutputScope(model, asio).change { $0 = Bridge.withEqPreset($0, "Warm", $0.eq.bands) }
+        OutputScope(model, asio).change { $0.eq.enabled = true }
+        XCTAssertEqual(OutputScope(model, asio).settings.volume.mode, .Software)
+        XCTAssertTrue(OutputScope(model, asio).settings.eq.enabled)
+        XCTAssertEqual(model.settings.volume.mode, inUse)
+        XCTAssertFalse(model.settings.eq.enabled)
+        XCTAssertEqual(model.settings.eq.presets.map { String($0.name) }, ["Warm"])
+        model.change { $0 = Bridge.outputReset($0, .Asio, "a", model.devices) }
+        XCTAssertEqual(OutputScope(model, asio).settings.volume.mode, .Fixed)
+        XCTAssertFalse(OutputScope(model, asio).settings.eq.enabled)
+        XCTAssertEqual(model.settings.eq.presets.count, 1)
+    }
+
     func testAnOutputsDspInALine() {
         var settings = Server.SettingsDto()
         settings.replayGain.mode = .Off

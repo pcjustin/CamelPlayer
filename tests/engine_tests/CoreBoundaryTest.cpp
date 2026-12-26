@@ -478,6 +478,46 @@ TEST(SettingsBoundary, EverySettingIsInAResetGroupOrKeptOnPurpose) {
     EXPECT_EQ(afterPlayback.skippedVersion, "0.9.9");
 }
 
+TEST(SettingsBoundary, APagesResetCoversThatPageAlone) {
+    Settings changed;
+    changed.backend = Backend::Asio;
+    changed.asio.bufferSize = 512;
+    changed.scanSpeed = ScanSpeed::High;
+    changed.waveform = {false, true, 30, 90};
+    changed.convertWhenUnsupported = false;
+    changed.convertDsdWhenUnsupported = true;
+    changed.folderPlaysOn = true;
+    changed.resampleQuality = ResampleQuality::Quick;
+    changed.language = "zh-TW";
+    changed.theme = Theme::Black;
+    changed.accentColor = "#107C10";
+    changed.folderTree = true;
+    changed.checkUpdates = false;
+    changed.artistPictures = OnlineLookup::Allowed;
+    changed.discord = {true, true};
+    changed.ownName = "Study";
+    changed.allowControl = true;
+    changed.mono = true;
+
+    const auto keysReset = [&](SettingsPage page) {
+        const auto before = nlohmann::json::parse(toJson(changed));
+        const auto after = nlohmann::json::parse(toJson(resetPage(changed, page)));
+        const auto defaults = nlohmann::json::parse(toJson(Settings{}));
+        std::set<std::string> keys;
+        for (const auto& [key, value] : before.items())
+            if (const auto now = after.value(key, nlohmann::json{}); now != value) {
+                EXPECT_EQ(now, defaults.value(key, nlohmann::json{})) << key;
+                keys.insert(key);
+            }
+        return keys;
+    };
+    EXPECT_EQ(keysReset(SettingsPage::Library), (std::set<std::string>{"scanSpeed", "waveform"}));
+    EXPECT_EQ(keysReset(SettingsPage::Playback),
+              (std::set<std::string>{"convertUnsupported", "convertDsdWhenUnsupported", "folderPlaysOn"}));
+    EXPECT_EQ(keysReset(SettingsPage::Interface), (std::set<std::string>{"language", "theme", "accentColor", "folderTree"}));
+    EXPECT_EQ(keysReset(SettingsPage::Connections), (std::set<std::string>{"artistPictures", "discord"}));
+}
+
 TEST(SettingsBoundary, TheRoleAndControlByOtherComputersAreReadBackAndKeptThroughResets) {
     const Settings defaults;
     EXPECT_EQ(defaults.role, Role::Play);

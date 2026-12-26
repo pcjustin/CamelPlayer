@@ -1165,6 +1165,34 @@ Settings resetInterface(const Settings& s) {
     return reset;
 }
 
+Settings resetPage(const Settings& s, SettingsPage page) {
+    const Settings defaults;
+    Settings reset = s;
+    switch (page) {
+    case SettingsPage::Library:
+        reset.scanSpeed = defaults.scanSpeed;
+        reset.waveform = defaults.waveform;
+        break;
+    case SettingsPage::Playback:
+        reset.convertWhenUnsupported = defaults.convertWhenUnsupported;
+        reset.convertDsdWhenUnsupported = defaults.convertDsdWhenUnsupported;
+        reset.folderPlaysOn = defaults.folderPlaysOn;
+        break;
+    case SettingsPage::Interface:
+        reset = resetInterface(s);
+        reset.waveform = s.waveform;
+        reset.checkUpdates = s.checkUpdates;
+        reset.artistPictures = s.artistPictures;
+        reset.discord = s.discord;
+        break;
+    case SettingsPage::Connections:
+        reset.artistPictures = defaults.artistPictures;
+        reset.discord = defaults.discord;
+        break;
+    }
+    return reset;
+}
+
 void copyComputerSettings(const Settings& from, Settings& to) {
     to.language = from.language;
     to.closeAction = from.closeAction;

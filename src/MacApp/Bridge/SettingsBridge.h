@@ -81,8 +81,10 @@ inline Choices dsdPcmRates() {
     return {std::begin(kDsdPcmRates), std::end(kDsdPcmRates)};
 }
 
-server::SettingsDto playbackReset(const server::SettingsDto& settings);
-server::SettingsDto interfaceReset(const server::SettingsDto& settings);
+server::SettingsDto pageReset(const server::SettingsDto& settings, SettingsPage page);
+server::SettingsDto outputReset(const server::SettingsDto& settings, Backend backend, const std::string& id,
+                                const server::DeviceCatalog& devices);
+server::SettingsDto outputsReset(const server::SettingsDto& settings, const server::DeviceCatalog& devices);
 
 struct DataSizes {
     uint64_t library = 0, covers = 0, settings = 0, logs = 0, all = 0;

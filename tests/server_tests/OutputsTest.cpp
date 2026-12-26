@@ -1351,6 +1351,98 @@ TEST(OutputDspTest, AnOutputsDialogTakesAnotherOutputsDsp) {
     EXPECT_EQ(outputDsp(s), someDsp());
 }
 
+TEST(OutputDspTest, AnOutputResetKeepsItsNameItsLevelAndEveryOtherOutput) {
+    Settings s = fresh();
+    for (const char* id : {"w-dave", "w-speakers"}) {
+        selectOutput(s, Backend::Wasapi, id, catalog());
+        setOutputDsp(s, someDsp());
+        s.volume = {VolumeMode::Software, -40.0, true};
+        s.crossfade.enabled = true;
+        s.wasapi.customPeriodMs = 33.0;
+        s.shuffle = true;
+    }
+    renameOutput(s, Backend::Wasapi, "w-dave", "Desk", catalog());
+    setGroupDelay(s, Backend::Wasapi, "w-dave", 25);
+    syncOutputs(s, catalog());
+
+    for (const char* id : {"w-dave", "w-speakers"}) {
+        resetOutput(s, Backend::Wasapi, id, catalog());
+        const Settings reset = withOutputParameters(s, Backend::Wasapi, id, catalog());
+        EXPECT_EQ(outputDsp(reset), OutputDsp{}) << id;
+        EXPECT_EQ(reset.volume, (VolumeSettings{VolumeMode::Fixed, -40.0, true})) << id;
+        EXPECT_FALSE(reset.crossfade.enabled) << id;
+        EXPECT_NE(reset.wasapi.customPeriodMs, 33.0) << id;
+        EXPECT_TRUE(reset.shuffle) << id;
+        if (std::string(id) == "w-dave") EXPECT_EQ(outputDsp(s), someDsp());
+    }
+    EXPECT_EQ(s.wasapi.deviceId, "w-speakers");
+    EXPECT_EQ(saved(s, Backend::Wasapi, "w-dave")->alias, "Desk");
+    EXPECT_TRUE(saved(s, Backend::Wasapi, "w-dave")->enabled);
+    EXPECT_EQ(saved(s, Backend::Wasapi, "w-dave")->groupDelayMs, 0);
+}
+
+TEST(OutputDspTest, EveryOutputResetFollowsTheDefaultAndKeepsTheRest) {
+    Settings s = fresh();
+    selectOutput(s, Backend::Asio, "a-dave", catalog());
+    setOutputDsp(s, someDsp());
+    s.volume.mode = VolumeMode::Software;
+    s.scanSpeed = ScanSpeed::High;
+    s.convertWhenUnsupported = false;
+    s.eq.presets = {{"Warm", defaultEqBands()}};
+    renameOutput(s, Backend::Asio, "a-dave", "Desk", catalog());
+
+    resetOutputs(s, catalog());
+    EXPECT_EQ(s.backend, Backend::Wasapi);
+    EXPECT_TRUE(s.wasapi.deviceId.empty());
+    EXPECT_EQ(s.followedDefault, catalog().defaultWasapi);
+    EXPECT_EQ(outputDsp(s), OutputDsp{});
+    EXPECT_EQ(s.volume.mode, VolumeMode::Fixed);
+    EXPECT_EQ(saved(s, Backend::Asio, "a-dave")->dsp, OutputDsp{});
+    EXPECT_EQ(saved(s, Backend::Asio, "a-dave")->volumeMode, VolumeMode::Fixed);
+    EXPECT_EQ(saved(s, Backend::Asio, "a-dave")->alias, "Desk");
+    EXPECT_EQ(s.eq.presets.size(), 1U);
+    EXPECT_EQ(s.scanSpeed, ScanSpeed::High);
+    EXPECT_FALSE(s.convertWhenUnsupported);
+}
+
+TEST(OutputDspTest, AnOutputsVolumeControlIsSetWithoutUsingIt) {
+    Settings s = fresh();
+    selectOutput(s, Backend::Asio, "a-dave", catalog());
+    s.volume.db = -20.0;
+    for (const auto& [backend, id] : {std::pair{Backend::Ks, "k-dave"}, std::pair{Backend::Asio, "a-dave"}}) {
+        Settings edited = withOutputParameters(s, backend, id, catalog());
+        edited.volume.mode = VolumeMode::Software;
+        edited.volume.db = 0.0;
+        keepOutputParameters(s, edited, backend, id, catalog());
+        const Settings kept = withOutputParameters(s, backend, id, catalog());
+        EXPECT_EQ(kept.volume.mode, VolumeMode::Software) << id;
+        EXPECT_EQ(kept.volume.db, -20.0) << id;
+    }
+}
+
+TEST(OutputDspTest, TheDefaultAndItsDeviceInUseShareTheirEditsAndReset) {
+    for (const auto& [selected, other] : {std::pair{"", "w-speakers"}, std::pair{"w-speakers", ""}}) {
+        Settings s = fresh();
+        selectOutput(s, Backend::Wasapi, selected, catalog());
+        Settings edited = withOutputParameters(s, Backend::Wasapi, other, catalog());
+        setOutputDsp(edited, someDsp());
+        edited.volume.mode = VolumeMode::Software;
+        keepOutputParameters(s, edited, Backend::Wasapi, other, catalog());
+        EXPECT_EQ(s.wasapi.deviceId, selected);
+        EXPECT_EQ(outputDsp(withOutputParameters(s, Backend::Wasapi, other, catalog())), someDsp()) << other;
+        syncOutputs(s, catalog());
+        EXPECT_EQ(outputDsp(s), someDsp()) << other;
+        EXPECT_EQ(s.volume.mode, VolumeMode::Software) << other;
+        EXPECT_EQ(outputDsp(withOutputParameters(s, Backend::Wasapi, other, catalog())), someDsp()) << other;
+
+        resetOutput(s, Backend::Wasapi, other, catalog());
+        syncOutputs(s, catalog());
+        EXPECT_EQ(s.wasapi.deviceId, selected);
+        EXPECT_EQ(outputDsp(s), OutputDsp{}) << other;
+        EXPECT_EQ(outputDsp(withOutputParameters(s, Backend::Wasapi, other, catalog())), OutputDsp{}) << other;
+    }
+}
+
 // The Windows default moving to another device while it is followed brings that device's DSP to the window, which would
 // otherwise write the one it shows over it at its next change.
 TEST(OutputsFollowTest, TheDspOfTheDefaultDeviceMovedToReachesTheWindow) {
