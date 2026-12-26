@@ -22,10 +22,10 @@ A Server listens on TCP port 9440. When another program holds that port, it uses
 
 Every request carries the token of a paired device as `Authorization: Bearer <token>`: the WebSocket's opening request and every HTTP request, covers included. A request without a token the Server knows is answered with 401 and the error `notPaired`. Only finding the Server and asking to pair go without a token.
 
-To pair, send `POST /pair` with the device's name, and with a code unless the Server has no owner yet. A CamelPlayer also sends its own Server ID as `server`, which the Server keeps with the device, and, when this Server paired with it before, the `proof` below:
+To pair, send `POST /pair` with the device's name, and with a code unless the Server has no owner yet. A CamelPlayer also sends its own Server ID as `server`, which the Server keeps with the device:
 
 ```json
-{"name": "Laptop", "code": "123456", "server": "…", "proof": "…"}
+{"name": "Laptop", "code": "123456", "server": "…"}
 ```
 
 The answer is the device's token and ID:
@@ -39,7 +39,7 @@ The first device to ask claims a Server that has no owner, without a code. Every
 - **A code** has six digits. It is valid for five minutes and for one pairing.
 - **After five wrong codes** in a row, pairing stops for five minutes, the right code included. The paired devices are sent the notice `pairingStopped`.
 - **Names are unique**: no two paired devices share one, so a device whose name is taken is asked for another.
-- **Two computers that paired trust each other both ways**: when computer A paired with Server B, B kept A's Server ID with the device, and A kept B's token. Once B asks to pair with A, it sends its own ID as `server` and, as `proof`, the SHA-256 of the token it gave A, in lowercase hex; A works it out from the token it keeps for B, and pairs B without a code. The trust ends when B revokes A or A forgets B's token.
+- **Two computers that paired trust each other both ways**: when computer A paired with Server B, B kept A's Server ID with the device, and A kept B's token. Once B asks to pair with A, it sends its own ID as `server`; A answers `codeNeeded` with a `challenge`, good once and for a minute. B asks again with that `challenge` and, as `proof`, the HMAC-SHA-256 of the challenge in lowercase hex, its key the lowercase hex SHA-256 of the token B gave A; A works it out from the token it keeps for B, and pairs B without a code. The trust ends when B revokes A or A forgets B's token.
 
 Pairing errors:
 
@@ -74,6 +74,8 @@ Once the connection is open, the Server sends a `hello` message and then its fir
 ```
 
 `api` is the range of API versions the Server serves: after a new version it keeps serving the one before for a while, so updating either computer first keeps the link. A Control point whose version is outside the range closes the connection and says which side needs an update: the Server when its own version is above `max`, itself when below `min`. `version` is the Server's CamelPlayer release.
+
+A Server on a Mac has zones whose backend is `coreaudio`, which CamelPlayer before 0.7.0 does not know. A client that does says so in the header `x-camelplayer-backends: coreaudio` of its `GET /api`. To one that does not, a Mac's Server answers with an `api` range above its own, so that it says that it needs an update; a Windows Server does not look at the header.
 
 `device` is the ID the Server gave the connecting device when it paired, as `pairedDevices` lists it.
 
@@ -129,7 +131,7 @@ Several devices may control the Server at once, and each may follow a zone of it
 - `transfer` is the last Transfer to…, `{"serial", "from", "to"}`, which the devices that followed `from` follow to `to`; a device whose zone was grouped into another follows the group, the zone whose `playback.receivers` lists its receiver;
 - `notice` is the last change of no one zone, as `change` is with `kind` one of `deleted` (the output named in `zone`), `statisticsReset`, `libraryRebuilt` and `playbackReset`.
 
-A command's sender is the paired device of the connection it comes on; a command's own `device` is not read. An `ApplySettings` with `"reset": true` is Settings › Reset playback and output. A `groupZones` command names a zone and, in `zones`, the zones that play with it from then on, which an empty list ungroups; zones group only with zones of their kind, AirPlay receivers with each other and this computer's outputs (WASAPI, ASIO and Kernel Streaming) with each other, one device never with itself, and a zone playing apart is refused, the snapshot's `commandError` saying `deviceInUse`. A group of this computer's outputs lists its members in its playback's `members`, `{"id", "name", "clock", "lost", "detail"}`, the first first: the one whose clock the others keep to, and why one stopped while the others play on; its clock and each member's delay are the settings' `groupClock` and `groupDelayMs` of its saved outputs, its members their `localGroup`.
+A command's sender is the paired device of the connection it comes on; a command's own `device` is not read. An `ApplySettings` with `"reset": true` is Settings › Reset playback and output. A `groupZones` command names a zone and, in `zones`, the zones that play with it from then on, which an empty list ungroups; zones group only with zones of their kind, AirPlay receivers with each other and this computer's outputs (WASAPI, ASIO, Kernel Streaming and CoreAudio) with each other, one device never with itself, and a zone playing apart is refused, the snapshot's `commandError` saying `deviceInUse`. A group of this computer's outputs lists its members in its playback's `members`, `{"id", "name", "clock", "lost", "detail"}`, the first first: the one whose clock the others keep to, and why one stopped while the others play on; its clock and each member's delay are the settings' `groupClock` and `groupDelayMs` of its saved outputs, its members their `localGroup`.
 
 **Queues** are sent as what changed since the last event on the same connection:
 

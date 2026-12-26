@@ -44,12 +44,13 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 ### Sound
 
-- **Bit-perfect playback** of 16- and 24-bit lossless files through WASAPI exclusive, ASIO or Kernel Streaming, and WASAPI shared mode when other programs must play too.
+- **Bit-perfect playback** of 16- and 24-bit lossless files through WASAPI exclusive, ASIO or Kernel Streaming on Windows and CoreAudio exclusive on the Mac, and a shared mode on both when other programs must play too.
 - **DSD** from DSF and DSDIFF files as native DSD on ASIO or as DoP on every backend, up to DSD512 where the device takes it.
 - **Every conversion is shown.** When a device does not take a file as it is, CamelPlayer resamples, downmixes to stereo, dithers to a lower bit depth or decodes a DTS-CD file and marks the path as processed, or, if you choose, skips the file and tells you. DSD becomes PCM only when you allow it.
 - **The signal path on screen:** badges show bit-perfect, processed, lossy source or raw DSD playback, and the lamp opens the signal path in a panel above the player bar: the source, processing and output stages, one row per step with its format and a dot for its state.
 - **DSP** in Settings › DSP: a parametric EQ (five bands to start, up to ten in the editor, eight filter types and per-channel bands on a draggable curve, presets, and Equalizer APO and AutoEq import and export), bs2b headphone crossfeed, convolution with an impulse response from a mono, stereo or true-stereo .wav or a .zip with one per sample rate, and a Mono switch for listeners who hear on one side only, which also works in exclusive mode, ASIO and on network players, where Windows' own does not. Their order can be changed, one automatic preamp keeps the whole chain from clipping, and changes are heard within a quarter of a second without a gap. Each output keeps its own DSP, as Roon keeps it per zone, with the EQ presets shared: an output's settings copy another output's DSP or turn it all off, and an output new to CamelPlayer starts with all of it off. While nothing changes the signal, playback stays bit-perfect.
 - **Volume and ReplayGain:** volume stays fixed for your DAC or amplifier unless you choose software volume, whose vertical slider and mute open from the player bar's volume button. ReplayGain plays tracks or albums (or either, by what the queue plays) at an even loudness from their tags; tracks without tags are analyzed in the background with EBU R128 while ReplayGain is on, and the results stay in the library.
+- **Damaged files play on:** where part of a file is damaged, silence of the same length stands in for it, and a bar says from where.
 - **Gapless playback** between tracks of the same format, and **crossfade** (1–10 s, off by default) at every other change of track, natural or chosen; an album played in order stays gapless.
 - **Slow network sources play without breaks:** a file read slower than it plays, such as DSD256 from a NAS over Wi-Fi, is read ahead before it starts, with a notice of how long the wait is, and buffers again rather than play in pieces.
 - **Network players:** UPnP AV and OpenHome players on your network, played at the source's format with raw DSD as DSF where they declare it, or as DoP or PCM as you set it, gapless through the player's next-track function or OpenHome playlist, and with their own remote, app and volume still working. Windows Firewall needs one rule for them, for this program on private networks only, which CamelPlayer offers to add.
@@ -64,11 +65,11 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 - **Every output a zone, as in Roon:** each output you turn on in Settings › Audio outputs, with a name of its own, is a zone with its own queue, volume, shuffle, repeat, crossfade, autoplay and DSP, and several zones play different music at once from one library, two DACs on this computer included. Each zone's queue comes back paused at the next start.
 - **The zone picker** in the player bar lists the zones with what each plays, and the window follows the one you choose while the others play on. **Transfer to** moves a queue to another zone from where you hear it, and **Pause all** pauses every zone, also from the tray menu and a hotkey. A device plays for one zone at a time, and the others say which zone has it.
 - **Zone groups:** AirPlay receivers group into one zone that plays in step, and so do this computer's outputs, one DAC the clock and the others kept to it by drift correction, each with a delay to line it up by ear.
-- **Windows stays awake** while any zone plays, whatever the output; the display may still sleep.
+- **The computer stays awake** while any zone plays, whatever the output; the display may still sleep.
 
 ### Several computers
 
-- **One computer plays, others control it:** the first-run guide sets a computer to play music or to control another CamelPlayer on the network, as a remote that shows the other computer's library, zones, queues and settings. Several Control points connect at once, each following a zone of its own, and what one does to the music another follows shows there with its name.
+- **One computer plays, others control it:** the first-run guide sets a computer to play music or to control another CamelPlayer on the network, Windows or Mac, as a remote that shows the other computer's library, zones, queues and settings. Several Control points connect at once, each following a zone of its own, and what one does to the music another follows shows there with its name.
 - **Pairing:** the first computer claims a CamelPlayer that allows control; later ones enter a six-digit code a paired device shows, and Settings › This computer and others lists the paired devices, each revocable. Other computers on the network find it by themselves; one on another subnet or over a VPN types its address.
 - **Switching back and swapping:** a Control point plays music on its own computer again with its own library, queues and outputs as they were, and two computers that paired swap roles without a code. A Control point can also update CamelPlayer on the computer it controls.
 
@@ -76,6 +77,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 - **Local folders and NAS shares**, several added at once, scanned in the background at a scan speed you choose (low by default, so the NAS and the network stay free) and followed as files change, with Scan now and Scan this folder for a change a share did not report. A hard disk is read one file at a time so it does not seek back and forth, and a switch per folder does the same for a NAS of hard disks. Offline folders keep their tracks, and moved files keep their history, favorites and playlist entries.
 - **Browsing:** Home, an album wall sorted by title, artist, year or date added, either way, artists, composers, genres, years, a sortable track list, album details by disc with format badges, and folder pages that play the whole folder and show each track's number and file name, all with covers. A folder page's trail starts with Folders, the list of every library folder. Album covers are sized so that every row fills the window. The Folders, Artists and Composers pages show a list or a grid, each page keeping its own choice: artists and composers in round pictures, folders with their covers or the folder icon.
+- **CUE sheets:** an album kept as one file, with a `.cue` beside it or a sheet embedded in its tags, shows and plays as its tracks, gapless.
 - **Albums put right by hand:** an album shown as two or more is merged from its menu, with the likely albums suggested first, and tracks are split into an album of their own or given a disc number, each undone as easily; kept in the library, never written to your files.
 - **Library health** lists albums without a cover, tracks lacking a title, artist or album, albums whose track numbers skip or repeat, files that cannot be read, and duplicate tracks, identical files or rips of one recording, of which **Keep only this** hides the other copies without deleting them.
 - **A jump bar** beside the album, artist, composer and genre lists goes straight to #, A–Z, kana or Han.
@@ -107,6 +109,13 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 - **The notification area** keeps CamelPlayer running after its window closes, and only one copy runs at a time. Closing the window pauses the zone it follows, unless other computers may control this one. **Start with Windows** in Settings › Interface starts it at sign-in in the notification area, paused; turn it off before deleting CamelPlayer's folder, as Windows otherwise keeps an entry for a program that is gone.
 - **Light, dark and black themes** or the Windows setting, with Windows' accent colour, a preset or a colour of your own, Windows' contrast themes followed, and an English and Traditional Chinese interface.
 
+### Mac
+
+- **Page for page as on Windows**, in SwiftUI, with the Mac's own window buttons, menus and ⌘ shortcuts.
+- **Media keys** and Control Center's Now Playing show and control the zone selected, and system-wide hotkeys can be changed.
+- **The menu bar icon** keeps CamelPlayer running after its window closes, and **Open at login** starts it there, paused.
+- **NAS shares** are read as macOS mounts them in Finder.
+
 ### Reliability
 
 - **Automatic updates** from GitHub Releases, checked and confirmed before installing, and undone if they fail.
@@ -126,7 +135,7 @@ CamelPlayer needs 64-bit Windows 10 version 1809 or later, or Windows 11. Settin
 On a Mac, CamelPlayer needs Apple silicon and macOS 14 or later:
 
 1. Download `CamelPlayer-<version>-macos-arm64.dmg` and drag CamelPlayer into Applications, or on a standard account into the Applications folder of your home folder, so that updates need no password.
-2. Open it. CamelPlayer is not registered with Apple, so macOS says it cannot check it: open System Settings › Privacy & Security and choose **Open Anyway**, once.
+2. Open it. CamelPlayer is not registered with Apple, so macOS says it cannot check it: open System Settings › Privacy & Security and choose **Open Anyway**, once, with an administrator's password.
 3. Allow Local Network when macOS asks, for network players, AirPlay and other computers. A NAS share is added once it is mounted in Finder (Go › Connect to Server).
 
 The [user guide](guide/UserGuide.md#on-a-mac) has the rest of what differs on the Mac. To report a problem, open a GitHub issue and attach the diagnostic bundle from Settings › About.
@@ -144,7 +153,7 @@ The [user guide](guide/UserGuide.md#on-a-mac) has the rest of what differs on th
 | MP3 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end. MP3 inside an MP4 file is not supported. |
 | DSF, DSDIFF | Raw DSD; DST-compressed DSDIFF is not supported. |
 
-CamelPlayer decodes every format itself (`rust/camel_codecs`), except AAC, which the system decodes (Media Foundation).
+CamelPlayer decodes every format itself (`rust/camel_codecs`), except AAC, which the system decodes (Media Foundation on Windows, AudioToolbox on the Mac).
 
 Files are recognized by their content, not their extension. Mono files are copied to both channels bit for bit, and only stereo output is produced; a surround file plays only when downmixing is allowed (ITU-R BS.775).
 
@@ -159,7 +168,7 @@ Files are recognized by their content, not their extension. Mono files are copie
 | AirPlay | CD format only | To PCM only | 44.1 kHz/16-bit stereo, over AirPlay 1, or AirPlay 2 for a receiver without AirPlay 1 and for Macs. A receiver plays about 2 seconds behind what is sent, and the position shown allows for it. |
 | HQPlayer | To HQPlayer | DSF or to PCM | Streamed at the source's format for HQPlayer to process; gapless between tracks of one sample rate, without crossfade. |
 
-Every output except AirPlay, HQPlayer and WASAPI shared mode can be given a highest PCM and a highest DSD sample rate, for a DAC or a converter that carries less than the device announces. PCM above the highest rate is resampled to the top rate of its own family, and upsampling goes no higher than it. DSD above the highest DSD rate is modulated again at that rate, so it stays DSD, with DSP bypassed, and is shown as processed.
+Every output except AirPlay, HQPlayer and the shared modes can be given a highest PCM and a highest DSD sample rate, for a DAC or a converter that carries less than the device announces. PCM above the highest rate is resampled to the top rate of its own family, and upsampling goes no higher than it. DSD above the highest DSD rate is modulated again at that rate, so it stays DSD, with DSP bypassed, and is shown as processed.
 
 AirPlay is a trademark of Apple Inc.
 
@@ -183,11 +192,11 @@ DoP needs a PCM rate of the DSD rate / 16, so DSD512 over DoP plays only where t
 | Alt+↑ / Alt+↓ | Move the selected queue or playlist entries up or down |
 | Ctrl-click, Shift-click | Select several rows for their right-click menu |
 
-The system-wide hotkeys work in every program: Alt+Home plays or pauses and Alt+Page Up / Alt+Page Down go to the previous or next track, changeable in Settings › Hotkeys.
+The system-wide hotkeys work in every program: Alt+Home plays or pauses and Alt+Page Up / Alt+Page Down go to the previous or next track, changeable in Settings › Hotkeys. On a Mac, ⌘ takes Ctrl's place, and the [user guide](guide/UserGuide.md#on-a-mac) lists what else differs.
 
 ## Building from source
 
-Requirements:
+On Windows, requirements:
 
 - Windows x64; the application targets Windows 10 version 1809 or later.
 - Visual Studio 2026 with the Desktop development with C++ workload, its C++ CMake tools for Windows and vcpkg package manager included, and Windows SDK 10.0.26100.0. The C++ WinUI app development tools component is not required.
@@ -212,6 +221,17 @@ cmake --preset Release
 cmake --build build/obj/Release --target tests
 ```
 
+On a Mac, with Apple silicon, Xcode, CMake and Ninja (`brew install cmake ninja`), Rust stable and a clone of vcpkg in `~/vcpkg` or where `VCPKG_ROOT` says:
+
+```sh
+sh build.sh                # Release build and dmg
+sh build.sh -NoPackage     # Release build without the dmg
+sh build.sh -Test          # Build and run ordinary tests, Swift ones included
+sh build.sh -Sanitizers    # The checks every release needs
+```
+
+The app is written to `build/macos-release/CamelPlayer/CamelPlayer.app` and the package to `dist/CamelPlayer-<version>-macos-arm64.dmg`, with its checksum beside it. The package is signed with a certificate named CamelPlayer, or the one `CAMEL_SIGN_IDENTITY` names; without one it is signed ad hoc, for use on that Mac alone. `-Sanitizers` runs the suite under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer and then the fuzzing, which needs Homebrew's LLVM, the nightly Rust toolchain and `cargo-fuzz`.
+
 The Rust Engine is written to `build/cargo/release/camel_audio_engine.lib`. Its C ABI and the decoders' (`rust/camel_codecs`) are exported by that library. Every CMake program depends on it, so building any of them picks up a change to the Rust code.
 
 The version comes from the `VERSION` file; the build puts it in the executable's file properties, Settings › About and `camelcli --version`. Change it before tagging a release on GitHub (tag `v` followed by the version).
@@ -220,7 +240,7 @@ Each build also writes `build/compile_commands.json`, so clangd (for example in 
 
 ## Testing
 
-`.\build.cmd -Test` runs Clippy on the Rust code, any warning an error, the tests of every Rust crate (`cargo test --workspace` in `rust/`: the Engine and the decoders) and the ordinary C++ tests. `.\build.cmd -Sanitizers` runs the checks every release needs, each in a build of its own that never reaches the package: the C++ suite under MSVC AddressSanitizer and under clang-cl's UndefinedBehaviorSanitizer, `/analyze` on the annotated locks, Loom on the Engine's ring, Miri on its `unsafe` code, and ten minutes each of fuzzing on the format probe, the decoders and the UPnP, SSDP, mDNS and RTSP messages. It needs Visual Studio's "C++ Clang Compiler for Windows" component and the nightly Rust toolchain with Miri and `cargo-fuzz`. The shipped program stays built by MSVC. `.\build.cmd -Asan` and `.\build.cmd -Ubsan` run those two suites alone. Windows has no ThreadSanitizer, so no tool here finds every race in the C++ code.
+`.\build.cmd -Test` runs Clippy on the Rust code, any warning an error, the tests of every Rust crate (`cargo test --workspace` in `rust/`: the Engine and the decoders) and the ordinary C++ tests. `.\build.cmd -Sanitizers` runs the checks every release needs, each in a build of its own that never reaches the package: the C++ suite under MSVC AddressSanitizer and under clang-cl's UndefinedBehaviorSanitizer, `/analyze` on the annotated locks, Loom on the Engine's ring, Miri on its `unsafe` code, and ten minutes each of fuzzing on the format probe, the decoders and the UPnP, SSDP, mDNS and RTSP messages. It needs Visual Studio's "C++ Clang Compiler for Windows" component and the nightly Rust toolchain with Miri and `cargo-fuzz`. The shipped program stays built by MSVC. `.\build.cmd -Asan` and `.\build.cmd -Ubsan` run those two suites alone. Windows has no ThreadSanitizer; the Mac's `build.sh -Sanitizers` runs the shared code under it.
 
 The disabled tests play audio on named devices, scan a NAS or read the network players on your network, and need local files under `testdata/` that are not distributed. Lower the volume, then run the hardware tests explicitly after building:
 
@@ -234,7 +254,7 @@ NAS tests are also opt-in: set `CAMEL_NAS_ROOT` to an authorized share or album 
 
 ## Command-line companion
 
-`camelcli` is a development tool and is not included in the release zip.
+`camelcli` is a development tool and is not included in the release.
 
 ```text
 camelcli list-devices
