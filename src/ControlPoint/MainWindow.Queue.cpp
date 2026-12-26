@@ -13,6 +13,7 @@
 #include "FileDetailsWindow.h"
 #include "MenuSelection.h"
 #include "QueueUndo.h"
+#include "KeyboardMenu.h"
 #include "UiText.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
@@ -185,6 +186,10 @@ std::vector<Windows::Foundation::IInspectable> MainWindow::queueMenuItems() {
     std::vector<Windows::Foundation::IInspectable> items;
     ui::forEachSelected(QueueList(), [&](uint32_t i) { items.push_back(queueItems_->GetAt(i)); });
     return items;
+}
+
+void MainWindow::OnItemContextRequested(UIElement const&, Input::ContextRequestedEventArgs const& e) {
+    if (const auto row = ui::focusedRow(e)) OnQueueContextRequested(row, e);
 }
 
 void MainWindow::OnQueueContextRequested(UIElement const& sender, Input::ContextRequestedEventArgs const& e) {

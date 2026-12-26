@@ -8,7 +8,6 @@ use camel_codecs::dts::{Decoder, find_sync, frame_info};
 use libfuzzer_sys::fuzz_target;
 use sancov_bounds as _;
 
-// DTS frames in any packing, as the DTS stage hands them on: each frame found, measured and decoded in turn.
 fuzz_target!(|data: &[u8]| {
     let mut decoder = Decoder::new();
     let mut at = 0;

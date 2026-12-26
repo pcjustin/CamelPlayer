@@ -2,14 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Capture comparison (docs/Plan.md §12.1, §16.7 item 2): the bytes the engine hands to the "device"
-// must unpack to exactly the libFLAC reference decode, for every decoder and container choice.
 #include <gtest/gtest.h>
 #include <vector>
 #include <iterator>
 
 #include <fstream>
-#include <tuple>
 
 #include "Engine/PlaybackEngine.h"
 #include "Engine/SamplePacker.h"
@@ -22,7 +19,6 @@ using namespace camel::audio;
 namespace {
 
 struct Case {
-    DecoderKind decoder;
     const char* file;
     std::vector<SampleType> accept; // simulated device capabilities
     SampleType expected;
@@ -45,29 +41,19 @@ void runCase(const Case& c, uint64_t seekFrame = 0) {
     auto ref = testaudio::referenceDecode(file);
     ASSERT_TRUE(ref.error.empty()) << ref.error;
     if (ref.info.md5) ASSERT_TRUE(ref.md5Ok);
-    // A decoder that cannot handle the file must stop with a clean error before anything reaches the device.
-    const bool rejected = testutil::knownUnsupported(c.decoder, ref.info.sampleRate);
-    auto out = file.parent_path() / (std::string("capture-") + decoderId(c.decoder) + "-" + c.file + ".raw");
+    auto out = file.parent_path() / (std::string("capture-") + c.file + ".raw");
     std::filesystem::remove(out);
-    Settings s;
-    s.decoderByFormat[AudioFormat::Flac] = c.decoder;
     CaptureOptions co;
     co.file = out;
     auto accept = c.accept;
     co.accepts = [accept](const DeviceFormat& f) { return std::find(accept.begin(), accept.end(), f.type) != accept.end(); };
     {
-        PlaybackEngine engine(s, [&](const Settings&) { return createCaptureOutput(co); });
+        PlaybackEngine engine(Settings{}, [&](const Settings&) { return createCaptureOutput(co); });
         engine.openAndPlay(file);
         if (seekFrame) engine.seek(seekFrame);
         engine.waitIdle();
         ASSERT_TRUE(engine.waitForState(PlayState::Stopped, std::chrono::seconds(60)));
         auto snap = engine.snapshot();
-        if (rejected) {
-            EXPECT_EQ(snap.error, ErrorCode::UnsupportedStream) << snap.errorDetail;
-            EXPECT_FALSE(snap.output);
-            EXPECT_FALSE(std::filesystem::exists(out));
-            return;
-        }
         ASSERT_FALSE(snap.error.has_value()) << snap.errorDetail;
     }
     auto bytes = readFile(out);
@@ -77,7 +63,7 @@ void runCase(const Case& c, uint64_t seekFrame = 0) {
     unpackSamples(bytes.data(), count, ref.info.bitsPerSample, c.expected, got.data());
     if (!seekFrame) {
         EXPECT_EQ(got.size(), ref.samples.size());
-        EXPECT_TRUE(got == ref.samples) << decoderName(c.decoder) << " " << c.file << " as " << sampleTypeName(c.expected);
+        EXPECT_TRUE(got == ref.samples) << c.file << " as " << sampleTypeName(c.expected);
     } else {
         // Seek happened after an unknown amount was captured; the tail from the seek point must match exactly.
         const size_t tail = ref.samples.size() - size_t(seekFrame) * 2;
@@ -89,49 +75,43 @@ void runCase(const Case& c, uint64_t seekFrame = 0) {
 
 } // namespace
 
-class CaptureEveryDecoder : public ::testing::TestWithParam<DecoderKind> {};
-
-TEST_P(CaptureEveryDecoder, NativeContainers) {
+TEST(CaptureFlac, NativeContainers) {
     const std::vector<SampleType> all = {SampleType::Int16, SampleType::Int24, SampleType::Int24In32, SampleType::Int32};
-    runCase({GetParam(), "16-44.1k", all, SampleType::Int16});
-    runCase({GetParam(), "24-96k", all, SampleType::Int24});
+    runCase({"16-44.1k", all, SampleType::Int16});
+    runCase({"24-96k", all, SampleType::Int24});
 }
 
-TEST_P(CaptureEveryDecoder, ZeroPaddedContainers) {
+TEST(CaptureFlac, ZeroPaddedContainers) {
     // DAVE on usbaudio2 only takes 32-bit containers; Cirrus takes 24-in-32 (docs/Plan.md §15.2)
-    runCase({GetParam(), "16-44.1k", {SampleType::Int32}, SampleType::Int32});
-    runCase({GetParam(), "24-96k", {SampleType::Int24In32, SampleType::Int32}, SampleType::Int24In32});
+    runCase({"16-44.1k", {SampleType::Int32}, SampleType::Int32});
+    runCase({"24-96k", {SampleType::Int24In32, SampleType::Int32}, SampleType::Int24In32});
 }
 
-TEST_P(CaptureEveryDecoder, SeekKeepsBitPerfectTail) {
-    runCase({GetParam(), "24-96k", {SampleType::Int32}, SampleType::Int32}, 100000);
+TEST(CaptureFlac, SeekKeepsBitPerfectTail) {
+    runCase({"24-96k", {SampleType::Int32}, SampleType::Int32}, 100000);
 }
 
-class CaptureAcceptance : public ::testing::TestWithParam<std::tuple<DecoderKind, const char*>> {};
+class CaptureAcceptance : public ::testing::TestWithParam<const char*> {};
 
 TEST_P(CaptureAcceptance, FullFile) {
-    const auto [decoder, file] = GetParam();
+    const char* file = GetParam();
     auto info = testaudio::referenceDecode(testutil::acceptanceFile(file)).info;
     const auto native = info.bitsPerSample == 16   ? SampleType::Int16
                         : info.bitsPerSample == 24 ? SampleType::Int24
                                                    : SampleType::Int32;
-    runCase({decoder, file, {native}, native, true});
+    runCase({file, {native}, native, true});
 }
 
 TEST_P(CaptureAcceptance, PaddedAndSeek) {
-    const auto [decoder, file] = GetParam();
+    const char* file = GetParam();
     auto info = testaudio::referenceDecode(testutil::acceptanceFile(file)).info;
-    runCase({decoder, file, {SampleType::Int32}, SampleType::Int32, true});
-    runCase({decoder, file, {SampleType::Int32}, SampleType::Int32, true}, info.sampleRate * 3ull + 17);
+    runCase({file, {SampleType::Int32}, SampleType::Int32, true});
+    runCase({file, {SampleType::Int32}, SampleType::Int32, true}, info.sampleRate * 3ull + 17);
 }
 
 INSTANTIATE_TEST_SUITE_P(M0_18, CaptureAcceptance,
-                         ::testing::Combine(::testing::ValuesIn(decodersFor(AudioFormat::Flac)),
-                                            ::testing::Values("16-44.1k", "16-48k", "24-96k", "24-192k", "24-352.8k", "24-384k",
-                                                              "24-768k", "no-md5-24-96k")));
-
-INSTANTIATE_TEST_SUITE_P(Flac, CaptureEveryDecoder, ::testing::ValuesIn(decodersFor(AudioFormat::Flac)),
-                         [](const ::testing::TestParamInfo<DecoderKind>& i) { return std::string(decoderId(i.param)); });
+                         ::testing::Values("16-44.1k", "16-48k", "24-96k", "24-192k", "24-352.8k", "24-384k", "24-768k",
+                                           "no-md5-24-96k"));
 
 TEST(Capture, UnsupportedFormatIsReportedNotPlayed) {
     Settings s;

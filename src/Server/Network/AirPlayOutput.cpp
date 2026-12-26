@@ -47,6 +47,11 @@ constexpr size_t kHistoryPackets = uint64_t{4} * kSampleRate / kFramesPerPacket;
 constexpr auto kSyncEvery = seconds(1);
 constexpr auto kPollSockets = milliseconds(20);
 constexpr auto kWaitForFrames = milliseconds(5);
+constexpr auto kLevelAgainEvery = milliseconds(200);
+constexpr auto kLevelAgainFor = milliseconds(1500);
+constexpr auto kFaintAfter = milliseconds(800);
+constexpr auto kFaintFor = milliseconds(600);
+constexpr double kFaintDb = -29.0;
 constexpr auto kUserAnswered = seconds(1); // no one answers a receiver's notification sooner
 constexpr uint64_t kUnixToNtpSeconds = 2208988800ULL;
 constexpr int kStatusOk = 200;
@@ -116,6 +121,10 @@ struct Member {
     std::vector<Destination> destinations;
     uint32_t latency = kDefaultAudioLatency;
     std::optional<double> volumeSent;
+    std::chrono::steady_clock::time_point volumeSetAt, volumeSentAt, startedAt;
+    uint64_t start = 0;
+    bool muteDue = false;
+    std::optional<std::chrono::steady_clock::time_point> faintAt;
     std::optional<std::chrono::steady_clock::time_point> closedAt; // when the receiver closed its connection
 };
 
@@ -217,7 +226,6 @@ public:
         ended_ = closing_ = false;
         history_.clear();
         notices_.push_back({source->streamTrack(), rtpNext_});
-        opened_ = true;
         sender_ = std::thread([this] { sendLoop(); });
     }
 
@@ -278,13 +286,14 @@ public:
 private:
     // ---- the RTSP session ----
 
-    // Every receiver of the group that is found; the stream opens when one of them takes it, and the others are told
-    // as leaving. With none, the first one's reason is the output's.
     void startSession() {
         std::scoped_lock lock(rtspMutex_);
         closeAt_ = Clock::time_point::max();
         playing_.reset();
-        if (!members_.empty()) return;
+        if (!members_.empty()) {
+            opened_ = true;
+            return;
+        }
         std::vector<std::pair<std::string, Error>> refused;
         for (const auto& wanted : options_.members()) {
             if (!wanted.receiver) continue;
@@ -298,10 +307,11 @@ private:
         for (const auto& [id, why] : refused) tellLeft(id, why);
         publishTargets();
         nextHeartbeat_ = Clock::now() + options_.heartbeat;
+        opened_ = true;
     }
 
     Member connectMember(const AirPlayMember& wanted) {
-        const Receiver& receiver = *wanted.receiver;
+        const Receiver& receiver = wanted.receiver.value();
         Member member{wanted.id, receiver.name, receiver.others.empty() ? wanted.channels : AirPlayChannels::Stereo,
                       receiver.airplay2};
         std::vector<Speaker> speakers{{receiver.address, receiver.port}};
@@ -346,6 +356,18 @@ private:
     }
 
     Connected connectToSpeaker(const Speaker& speaker, const Receiver& receiver) {
+        const bool paired = receiver.transient || (options_.pairings && options_.pairings->find(receiver.id));
+        try {
+            return openSession(speaker, receiver);
+        } catch (const Error& e) {
+            if (paired || std::string_view(e.what()) != kRefused) throw;
+        }
+        Receiver again = receiver;
+        again.transient = true;
+        return openSession(speaker, again);
+    }
+
+    Connected openSession(const Speaker& speaker, const Receiver& receiver) {
         try {
             auto client = std::make_unique<RtspClient>(speaker.address, speaker.port, options_.requestTimeoutMs);
             if (pairFor(*client, receiver, options_.pairings.get()) != PairOutcome::Paired)
@@ -496,11 +518,31 @@ private:
         }
     }
 
-    static void tellVolume(Member& member, const std::optional<double>& wanted) {
-        if (!wanted || wanted == member.volumeSent) return;
+    void tellVolume(Member& member, const std::optional<double>& wanted) {
+        if (!wanted) return;
+        const auto now = Clock::now();
+        if (const uint64_t start = starts_.load(); member.start != start) {
+            member.start = start;
+            member.startedAt = now;
+            member.muteDue = !member.airplay2;
+            member.faintAt.reset();
+            member.volumeSent.reset();
+        }
+        double level = *wanted;
+        if (member.muteDue && now - member.startedAt >= kFaintAfter) {
+            if (!member.faintAt) member.faintAt = now;
+            member.muteDue = level == airplay::kMutedDb && now - *member.faintAt < kFaintFor;
+            if (member.muteDue) level = kFaintDb;
+        }
+        if (level != member.volumeSent)
+            member.volumeSetAt = now;
+        else if (level == airplay::kMutedDb || now - member.volumeSetAt >= kLevelAgainFor ||
+                 now - member.volumeSentAt < kLevelAgainEvery)
+            return;
         for (const auto& client : member.sessions)
-            client->request("SET_PARAMETER", client->url(), "text/parameters", std::format("volume: {:.6f}\r\n", *wanted));
-        member.volumeSent = wanted;
+            client->request("SET_PARAMETER", client->url(), "text/parameters", std::format("volume: {:.6f}\r\n", level));
+        member.volumeSent = level;
+        member.volumeSentAt = now;
     }
 
     static void tellTrack(const Member& member, const TrackNotice& notice, const TrackDetails& details) {
@@ -613,7 +655,7 @@ private:
                 else if (!member.closedAt) {
                     member.closedAt = now;
                     if (options_.lookAgain) options_.lookAgain();
-                } else if (now - *member.closedAt >= options_.closedVerdictAfter)
+                } else if (now - member.closedAt.value() >= options_.closedVerdictAfter)
                     lost.emplace_back(member.id, ErrorCode::DeviceInUse);
             } catch (const std::exception& e) {
                 log::info("AirPlay receiver %s: %s", member.name.c_str(), e.what());

@@ -8,11 +8,14 @@
 #include <string_view>
 
 #include "Common/AudioTypes.h"
+#include "Common/settings/Settings.h"
 
 namespace ui {
 
 winrt::hstring tr(const wchar_t* key);
 void reloadText(); // after the language changes
+void useSystemTextIn(const std::string& language);
+bool errorSaysEnough(camel::audio::ErrorCode code);
 // The string `key` with {0}, {1}, … replaced by `values`.
 winrt::hstring format(const wchar_t* key, std::initializer_list<std::wstring> values);
 winrt::hstring errorTitle(camel::audio::ErrorCode code);
@@ -21,6 +24,10 @@ winrt::hstring playerErrorTitle(camel::audio::ErrorCode code, std::string_view d
 winrt::hstring hqplayerErrorTitle(camel::audio::ErrorCode code);
 // The same for a device on this computer.
 winrt::hstring deviceErrorTitle(camel::audio::ErrorCode code, std::string_view detail);
+winrt::hstring backendErrorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend);
+winrt::hstring errorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend);
+winrt::hstring failureText(const std::exception& e);
+winrt::hstring adjustmentText(const std::string& told);
 winrt::hstring utf8(const std::string& s);
 std::wstring formatTime(double seconds); // m:ss or h:mm:ss
 std::wstring count(int64_t n);           // 70,715

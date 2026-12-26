@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
 #include <set>
 #include <utility>
 
@@ -45,6 +47,8 @@ int64_t systemNow() {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
+constexpr char kFirstDamage[] = " damaged part(s), the first at ";
+
 FileChecker::Options withClock(FileChecker::Options options) {
     if (!options.now) options.now = systemNow;
     return options;
@@ -52,13 +56,17 @@ FileChecker::Options withClock(FileChecker::Options options) {
 
 } // namespace
 
-FileVerdict checkFile(const std::filesystem::path& file, const DecoderByFormat& decoders,
-                      const std::function<bool()>& cancelled) {
+std::optional<int64_t> firstDamageAt(const std::string& detail) {
+    const auto at = detail.find(kFirstDamage);
+    if (at == std::string::npos) return std::nullopt;
+    return std::strtoll(detail.c_str() + at + std::strlen(kFirstDamage), nullptr, 10);
+}
+
+FileVerdict checkFile(const std::filesystem::path& file, const std::function<bool()>& cancelled) {
     FileVerdict verdict;
     std::unique_ptr<audio::IDecoder> decoder;
     try {
-        const auto format = audio::probeFormat(file);
-        decoder = audio::openDecoder(decoderFor(decoders, format), file, format);
+        decoder = audio::openDecoder(file);
     } catch (const audio::Error& e) {
         if (e.code() != audio::ErrorCode::UnsupportedStream) verdict.kind = FileProblemKind::Unreadable;
         verdict.detail = e.what();
@@ -93,6 +101,10 @@ FileVerdict checkFile(const std::filesystem::path& file, const DecoderByFormat& 
     if (info.totalFrames && decoded < info.totalFrames) {
         verdict.kind = FileProblemKind::CutShort;
         verdict.detail = std::to_string(decoded) + " of " + std::to_string(info.totalFrames) + " frames";
+    } else if (const auto damage = decoder->damage(); !damage.empty()) {
+        verdict.kind = FileProblemKind::Damaged;
+        verdict.detail =
+            std::to_string(damage.size()) + kFirstDamage + std::to_string(damage.front() / std::max(1u, info.sampleRate)) + " s";
     }
     return verdict;
 }
@@ -201,17 +213,31 @@ void FileChecker::run(const std::stop_token& stop) {
 bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool monthly) {
     struct File {
         int64_t id = 0;
-        std::filesystem::path path;
+        std::filesystem::path path, root;
     };
     std::vector<File> files;
+    bool awaited = false;
     {
         auto db = store_.openReader();
-        auto rows = db.prepare(std::string("SELECT f.id,f.path") + kAudioFiles +
+        auto rows = db.prepare(std::string("SELECT f.id,f.path,(SELECT path FROM roots WHERE id=f.root_id)") + kAudioFiles +
                                " AND NOT EXISTS(SELECT 1 FROM file_checks c WHERE c.file_id=f.id AND c.run=?) "
                                "ORDER BY f.root_id,f.folder_id,f.path LIMIT 50");
         rows.bind(1, started);
-        while (rows.step()) files.push_back({rows.integer(0), pathFromUtf8(rows.text(1))});
+        while (rows.step()) files.push_back({rows.integer(0), pathFromUtf8(rows.text(1)), pathFromUtf8(rows.text(2))});
+        if (std::exchange(reachedIn_, started) != started) reached_.clear();
+        auto roots = db.prepare(
+            "SELECT id,online,EXISTS(SELECT 1 FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.root_id=roots.id AND "
+            "f.available=1 AND NOT EXISTS(SELECT 1 FROM file_checks c WHERE c.file_id=f.id AND c.run=?)) FROM roots "
+            "WHERE removed IS NULL");
+        roots.bind(1, started);
+        while (roots.step()) {
+            if (roots.integer(1))
+                reached_.insert(roots.integer(0));
+            else
+                awaited = awaited || (roots.integer(2) && reached_.contains(roots.integer(0)));
+        }
     }
+    if (files.empty() && awaited) return false;
     if (files.empty()) {
         store_
             .write([&](sqlite::Database& db) {
@@ -242,10 +268,13 @@ bool FileChecker::checkSome(const std::stop_token& stop, int64_t started, bool m
         FileVerdict verdict;
         {
             const auto turn = library::diskTurns().turn(file.path);
-            verdict = checkFile(file.path, options_.decoders(), [&] { return stop.stop_requested() || mustGiveWay(); });
+            verdict = checkFile(file.path, [&] { return stop.stop_requested() || mustGiveWay(); });
         }
         if (verdict.cancelled) return false;
         std::error_code error;
+        if (verdict.kind && std::filesystem::directory_iterator(file.root, error) == std::filesystem::directory_iterator() &&
+            error)
+            return false;
         if (verdict.kind == FileProblemKind::Unreadable && !std::filesystem::exists(audioFileOf(file.path), error))
             verdict.kind.reset();
         if (verdict.kind) log::warn("file check: %s: %s", utf8Of(file.path).c_str(), verdict.detail.c_str());

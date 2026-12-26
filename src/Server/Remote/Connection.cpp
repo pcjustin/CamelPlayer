@@ -29,6 +29,9 @@ std::array<uint8_t, 4> randomMask() {
     return {uint8_t(bits), uint8_t(bits >> 8), uint8_t(bits >> 16), uint8_t(bits >> 24)};
 }
 
+constexpr std::chrono::seconds kAskAfter{3};
+constexpr std::chrono::seconds kAnswersWithin{6};
+
 } // namespace
 
 bool sendAll(platform::Socket s, std::string_view data) {
@@ -82,6 +85,17 @@ void Connection::send(std::string_view text) {
     sendFrame(websocket::Opcode::Text, text);
 }
 
+bool Connection::stillThere() {
+    if (!client_) return true;
+    const auto now = std::chrono::steady_clock::now();
+    if (asked_) return now - *asked_ < kAnswersWithin;
+    if (now - heard_ < kAskAfter) return true;
+    asked_ = now;
+    if (const std::unique_lock lock(sending_, std::try_to_lock); lock && !closed_)
+        closed_ = !sendAll(socket_, websocket::encodeFrame(websocket::Opcode::Ping, {}, randomMask()));
+    return true;
+}
+
 std::optional<std::string> Connection::read(size_t limit) {
     std::optional<std::string> message;
     for (;;) {
@@ -89,7 +103,7 @@ std::optional<std::string> Connection::read(size_t limit) {
         if (!frame) {
             // A peer that never closes its side would otherwise hold the read until Windows gives up on it.
             if (platform::pollReadable({socket_}, std::chrono::milliseconds(250)).empty()) {
-                if (shut_) return std::nullopt;
+                if (shut_ || !stillThere()) return std::nullopt;
                 continue;
             }
             if (shut_) return std::nullopt;
@@ -97,6 +111,8 @@ std::optional<std::string> Connection::read(size_t limit) {
             const int got = platform::receiveSome(socket_, chunk, sizeof(chunk));
             if (got <= 0) return std::nullopt;
             buffer_.append(chunk, size_t(got));
+            heard_ = std::chrono::steady_clock::now();
+            asked_.reset();
             continue;
         }
         buffer_.erase(0, frame->second);

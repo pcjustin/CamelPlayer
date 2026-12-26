@@ -7,7 +7,6 @@ import CamelServer
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The equalizer's presets, its curve with a point to drag for each band, and a line of controls for each.
 struct EqEditor: View {
     let model: AppModel
     let rate: UInt32
@@ -27,7 +26,7 @@ struct EqEditor: View {
                     if !saved { Text(words("Settings_EqPreset.PlaceholderText")).tag("") }
                     ForEach(presets, id: \.self) { Text($0).tag($0) }
                 }
-                .labelsHidden().frame(width: 240, height: 32, alignment: .leading)
+                .labelsHidden().frame(width: 240, height: 32, alignment: .leading).textTint()
                 Button(words("Settings_EqSavePreset.Content")) { Task { await model.saveEqPreset() } }
                 Button(words("Settings_EqDeletePreset.Content")) {
                     model.change { s in
@@ -61,17 +60,14 @@ struct EqEditor: View {
     }
 }
 
-/// Where a frequency and a level stand in the curve's picture.
 struct EqScale {
     static let low = 20.0, high = 20000.0, handle = 18.0
     let size: CGSize
-    /// The level at the picture's top and bottom.
     var range = 12.0
 
-    /// What takes in the highest of the bands' gains.
     static func range(for bands: [camel.EqBand]) -> Double {
         let largest = bands.filter { $0.enabled && $0.kind.hasGain }.map { abs($0.gainDb) }.max() ?? 0
-        return min(max(((largest + 3) / 3).rounded(.up) * 3, 12), 30)
+        return min(max(((largest + 3) / 3).rounded(.up) * 3, 12), 60)
     }
 
     func x(_ hz: Double) -> Double { size.width * log(min(max(hz, Self.low), Self.high) / Self.low) / log(Self.high / Self.low) }
@@ -85,7 +81,6 @@ private struct EqCurve: View {
     let model: AppModel
     let rate: UInt32
     let bands: [camel.EqBand]
-    /// The point being dragged, and the scale it began with: were that to change, the point would leave the pointer.
     @State private var dragged: (band: Int, range: Double)?
     @Environment(\.look) private var look
 
@@ -124,7 +119,6 @@ private struct EqCurve: View {
 
     private static let space = "EqCurve"
 
-    /// A point without a gain of its own sits on the curve.
     private func level(_ band: camel.EqBand, _ curve: [Double]) -> Double {
         guard !band.kind.hasGain, !curve.isEmpty else { return band.gainDb }
         return curve[Int((EqScale(size: CGSize(width: 1, height: 0)).x(band.frequencyHz) * Double(curve.count - 1)).rounded())]
@@ -143,7 +137,7 @@ private struct EqCurve: View {
     private func turn(_ index: Int, _ notches: Int) {
         model.changeBands(soon: true) { bands in
             guard bands.indices.contains(index) else { return }
-            bands[index].q = min(max((bands[index].q * pow(1.1, Double(notches)) * 100).rounded() / 100, 0.1), 20)
+            bands[index].q = min(max((bands[index].q * pow(1.1, Double(notches)) * 100).rounded() / 100, 0.01), 100)
         }
     }
 
@@ -163,7 +157,7 @@ private struct EqCurve: View {
         for db in [-scale.range, -scale.range / 2, 0, scale.range / 2, scale.range] {
             let y = scale.y(db)
             line(CGPoint(x: 0, y: y), CGPoint(x: size.width, y: y), db == 0 ? .controlStrongStrokeColorDefault : .dividerStrokeColorDefault)
-            label(String(format: "%+g dB", db), 2, min(max(y - 16, 0), size.height - 16))
+            label(String(format: "%+g dB", db), 2, min(max(y - 16, 0), size.height - 32))
         }
         picture.opacity = model.settings.eq.enabled ? 1 : 0.45
         let split = bands.contains { $0.enabled && $0.channels != .All }
@@ -191,18 +185,18 @@ private struct BandRow: View {
             Picker(named("Eq_Column_Type"), selection: value(\.kind)) {
                 ForEach(camel.EqKind.all, id: \.0) { Text(words("Eq_Kind_" + $0.1)).tag($0.0) }
             }
-            .frame(width: 120, alignment: .leading)
+            .frame(width: 120, alignment: .leading).textTint()
             Picker(named("Eq_Column_Channels"), selection: value(\.channels)) {
                 ForEach([(camel.EqChannels.All, "All"), (.Left, "Left"), (.Right, "Right")], id: \.0) { Text(words("Eq_Channels_" + $0.1)).tag($0.0) }
             }
-            .frame(width: 96, alignment: .leading)
-            field(named("Eq_Column_Frequency"), \.frequencyHz, 10...40000, 96)
-            field(named("Eq_Column_Gain"), \.gainDb, -30...30, 80).disabled(!band.kind.hasGain)
-            field(named("Eq_Column_Q"), \.q, 0.1...20, 72).disabled(band.kind.hasSlope && band.slope != 12)
+            .frame(width: 96, alignment: .leading).textTint()
+            field(named("Eq_Column_Frequency"), \.frequencyHz, 1...1_000_000, 96)
+            field(named("Eq_Column_Gain"), \.gainDb, -60...60, 80).disabled(!band.kind.hasGain)
+            field(named("Eq_Column_Q"), \.q, 0.01...100, 72).disabled(band.kind.hasSlope && band.slope != 12)
             Picker(named("Eq_Column_Slope"), selection: value(\.slope)) {
                 ForEach([6, 12, 18, 24, 36, 48] as [UInt32], id: \.self) { Text(verbatim: "\($0) dB").tag($0) }
             }
-            .frame(width: 96, alignment: .leading).disabled(!band.kind.hasSlope)
+            .frame(width: 96, alignment: .leading).textTint().disabled(!band.kind.hasSlope)
             Button { model.changeBands { if $0.indices.contains(index) { $0.remove(at: index) } } } label: {
                 Icon.dismiss.text(size: 12).frame(width: 28, height: 28)
             }
@@ -250,7 +244,6 @@ extension AppModel {
         change { $0 = Bridge.withEqPreset($0, std.string(name), $0.eq.bands) }
     }
 
-    /// The filters become a preset named after the file, and the equalizer turns on.
     fileprivate func importEq() async {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.plainText]
@@ -271,7 +264,7 @@ extension AppModel {
         panel.nameFieldStringValue = (name.isEmpty ? "CamelPlayer EQ" : name.replacing("/", with: "-")) + ".txt"
         guard panel.runModal() == .OK, let file = panel.url else { return }
         do { try Data(String(Bridge.eqText(settings.eq, rate)).utf8).write(to: file) } catch {
-            NSAlert(error: error).runModal()
+            show(Notice(kind: .failed, title: words("Eq_ExportFailed"), message: file.path(percentEncoded: false)))
         }
     }
 }

@@ -7,12 +7,15 @@
 #include <windows.h>
 #endif
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <random>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "Common/AudioFormat.h"
@@ -21,7 +24,6 @@
 #include "Tools/testaudio/TestAudio.h"
 
 #if !defined(_WIN32)
-// wil's scope_exit, which the Windows tests take from wil itself.
 namespace wil {
 template <typename Exit> std::shared_ptr<void> scope_exit(Exit exit) {
     return {nullptr, [exit = std::move(exit)](void*) { exit(); }};
@@ -31,9 +33,6 @@ template <typename Exit> std::shared_ptr<void> scope_exit(Exit exit) {
 
 namespace testutil {
 
-// How many times longer an AddressSanitizer or ThreadSanitizer build takes, for time limits that stand for an algorithm's cost: a
-// quadratic step still misses them by far. AirPlay's pairing, whose big-number arithmetic it slows about 25 times, has its own:
-// for the waits a fake receiver's pairing has to fit in.
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
 #define CAMEL_SLOW_BUILD
@@ -47,10 +46,19 @@ inline constexpr int kSlowdown = 1;
 inline constexpr int kPairingSlowdown = 1;
 #endif
 
-// build\testtmp (next to build\<Configuration>\tests\tests.exe); avoids %TEMP%, which Storage Sense may wipe.
 inline std::filesystem::path tempDir() {
+    static const std::string shard = [] {
+#if defined(_WIN32)
+        char index[16]{};
+        GetEnvironmentVariableA("GTEST_SHARD_INDEX", index, DWORD(sizeof index));
+#else
+        const char* set = std::getenv("GTEST_SHARD_INDEX");
+        const std::string_view index = set ? set : "";
+#endif
+        return std::string_view(index).empty() ? std::string() : "shard-" + std::string(index);
+    }();
     const auto exe = camel::platform::programPath();
-    auto dir = exe.parent_path().parent_path().parent_path() / L"testtmp";
+    auto dir = exe.parent_path().parent_path().parent_path() / L"testtmp" / shard;
     std::filesystem::create_directories(dir);
     return dir;
 }
@@ -101,12 +109,6 @@ inline std::filesystem::path acceptanceFile(const char* name) {
     static std::once_flag once;
     std::call_once(once, [&] { camel::audio::testaudio::generateAll(dir); });
     return dir / (std::string(name) + ".flac");
-}
-
-// Formats a decoder is known not to handle (findings recorded in docs/Decoder-comparison.md). Opening such a file must
-// throw camel::audio::Error instead of crashing or producing wrong samples.
-inline bool knownUnsupported(camel::audio::DecoderKind k, uint32_t sampleRate) {
-    return k == camel::audio::DecoderKind::Symphonia && sampleRate > 655350;
 }
 
 } // namespace testutil

@@ -11,6 +11,7 @@
 #include <fstream>
 
 #include "DialogPlacement.h"
+#include "ReleaseNotes.h"
 #include "UiText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
@@ -37,6 +38,48 @@ std::filesystem::path programDirectory() {
     return std::filesystem::path(executable).parent_path();
 }
 
+RichTextBlock notesText(const std::string& markdown) {
+    constexpr double kHangingIndent = 14;
+    constexpr double kAfterBlank = 8;
+    RichTextBlock text;
+    text.TextWrapping(TextWrapping::Wrap);
+    for (const auto& note : ui::noteParagraphs(markdown)) {
+        const bool item = note.kind == ui::NoteKind::Item;
+        Documents::Paragraph paragraph;
+        paragraph.Margin(ThicknessHelper::FromLengths(item ? kHangingIndent : 0, note.afterBlank ? kAfterBlank : 0, 0, 0));
+        if (item) {
+            Documents::Run bullet;
+            bullet.Text(L"•  ");
+            paragraph.TextIndent(-kHangingIndent);
+            paragraph.Inlines().Append(bullet);
+        }
+        for (const auto& part : note.runs) {
+            Documents::Run run;
+            run.Text(ui::utf8(part.text));
+            if (note.kind == ui::NoteKind::Heading || part.style == ui::NoteStyle::Bold)
+                run.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+            if (part.style == ui::NoteStyle::Code) run.FontFamily(Media::FontFamily(L"Consolas"));
+            paragraph.Inlines().Append(run);
+        }
+        text.Blocks().Append(paragraph);
+    }
+    return text;
+}
+
+ContentDialog notesDialog(XamlRoot const& root, hstring const& title, const std::wstring& version, const std::string& markdown) {
+    auto dialog = textDialog(root, title, {});
+    HyperlinkButton release;
+    release.Content(box_value(tr(L"Update_NotesLink")));
+    release.NavigateUri(Windows::Foundation::Uri(L"https://github.com/pcjustin/CamelPlayer/releases/tag/v" + version));
+    release.Padding(ThicknessHelper::FromUniformLength(0));
+    StackPanel content;
+    content.Spacing(8);
+    content.Children().Append(release);
+    content.Children().Append(notesText(markdown));
+    dialog.Content().as<ScrollViewer>().Content(content);
+    return dialog;
+}
+
 } // namespace
 
 void MainWindow::OnCheckUpdatesClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -51,14 +94,15 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
         CheckUpdatesButton().IsEnabled(false);
         UpdateStatusText().Text(tr(L"Update_Checking"));
     }
+    const bool clean = !std::exchange(tempCleaned_, true);
     co_await resume_background();
     std::optional<update::Release> release;
-    std::string failure;
+    hstring failure;
     try {
-        update::cleanTemp(camel::dataDirectory());
+        if (clean) update::cleanTemp(camel::dataDirectory());
         release = update::check(CAMEL_VERSION_STRING);
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
         camel::log::warn("update check: %s", e.what());
     }
     queue.TryEnqueue([weak, manual, release, failure] {
@@ -66,11 +110,12 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
         if (!self) return;
         if (manual) {
             self->CheckUpdatesButton().IsEnabled(true);
-            self->UpdateStatusText().Text(!failure.empty() ? ui::format(L"Update_CheckFailed", {std::wstring(ui::utf8(failure))})
+            self->UpdateStatusText().Text(!failure.empty() ? ui::format(L"Update_CheckFailed", {std::wstring(failure)})
                                           : release        ? ui::format(L"Update_Found", {toWide(release->version)})
                                                            : tr(L"Update_UpToDate"));
         }
         if (!release || (!manual && release->version == self->settings_.skippedVersion)) return;
+        if (manual && std::exchange(self->updateResultOpen_, false)) self->release_.reset();
         if (self->release_ && self->release_->version == release->version) { // keeps a running or finished download
             self->UpdateBar().IsOpen(true);
             return;
@@ -83,7 +128,7 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
 }
 
 void MainWindow::showUpdateOffer() {
-    if (!release_ || (RepairBar().IsOpen() && RepairBar().Severity() != InfoBarSeverity::Success)) return;
+    if (!release_ || updateResultOpen_ || (RepairBar().IsOpen() && RepairBar().Severity() != InfoBarSeverity::Success)) return;
     const auto& release = *release_;
     const std::wstring version = toWide(release.version);
     auto bar = UpdateBar();
@@ -100,6 +145,10 @@ void MainWindow::showUpdateOffer() {
     bar.IsOpen(true);
 }
 
+void MainWindow::OnUpdateBarClosed(InfoBar const&, InfoBarClosedEventArgs const&) {
+    if (std::exchange(updateResultOpen_, false)) showUpdateOffer();
+}
+
 winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     auto strong = get_strong();
     if (!release_) co_return;
@@ -111,7 +160,9 @@ winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IIn
     const std::wstring version = toWide(release.version);
     updateToken_ = {};
     const auto token = updateToken_;
+    UpdateBar().Severity(InfoBarSeverity::Informational);
     UpdateBar().Title(ui::format(L"Update_Downloading", {version, L""}));
+    UpdateBar().Message(ui::format(L"Update_AvailableText", {L"" CAMEL_VERSION_STRING}));
     UpdateBar().IsClosable(false);
     UpdateInstallButton().Visibility(Visibility::Collapsed);
     UpdateNotesButton().Visibility(Visibility::Collapsed);
@@ -123,7 +174,7 @@ winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IIn
     auto queue = DispatcherQueue();
     co_await resume_background();
     update::Prepared files;
-    std::string failure;
+    hstring failure;
     auto shownPercent = std::make_shared<int>(-1);
     try {
         files = update::prepare(
@@ -143,19 +194,19 @@ winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IIn
             },
             token);
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        camel::log::warn("update download: %s", e.what());
     }
     const bool cancelled = token.cancelled();
     queue.TryEnqueue([weak, release, files, failure, cancelled] {
         auto self = weak.get();
         if (!self) return;
         if (!failure.empty()) {
-            camel::log::warn("update download: %s", failure.c_str());
             self->showUpdateOffer();
             if (cancelled) return;
             self->UpdateBar().Severity(InfoBarSeverity::Error);
             self->UpdateBar().Title(tr(L"Update_DownloadFailedTitle"));
-            self->UpdateBar().Message(ui::utf8(failure));
+            self->UpdateBar().Message(failure);
             self->UpdateInstallButton().Content(box_value(tr(L"Update_Retry")));
             return;
         }
@@ -173,8 +224,9 @@ winrt::fire_and_forget MainWindow::OnUpdateNotesClick(Windows::Foundation::IInsp
     auto strong = get_strong();
     if (!release_) co_return;
     const auto release = *release_;
-    co_await ui::showDialog(textDialog(ContentLayout().XamlRoot(), ui::format(L"Update_NotesTitle", {toWide(release.version)}),
-                                       ui::utf8(release.notes)));
+    const std::wstring version = toWide(release.version);
+    co_await ui::showDialog(
+        notesDialog(ContentLayout().XamlRoot(), ui::format(L"Update_NotesTitle", {version}), version, release.notes));
 }
 
 void MainWindow::OnUpdateSkipClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -209,9 +261,14 @@ winrt::fire_and_forget MainWindow::restartToUpdate(update::Release release, upda
         update::startUpdater(programDirectory(), prepared, camel::dataDirectory(), release.version, CAMEL_VERSION_STRING);
     } catch (const std::exception& e) {
         camel::log::warn("update: %s", e.what());
-        if (repair) showRepairOffer();
+        if (repair) {
+            showRepairOffer();
+        } else {
+            updateFiles_ = {};
+            showUpdateOffer();
+        }
         bar.Severity(InfoBarSeverity::Error);
-        bar.Title(ui::format(L"Update_StartFailed", {std::wstring(ui::utf8(e.what()))}));
+        bar.Title(ui::format(L"Update_StartFailed", {std::wstring(ui::failureText(e))}));
         co_return;
     }
     camel::log::info("update: CamelUpdater takes over to %s %s", repair ? "repair" : "install", release.version.c_str());
@@ -256,12 +313,12 @@ winrt::fire_and_forget MainWindow::checkInstallation(bool manual) {
     const auto data = camel::dataDirectory();
     const bool full = manual || !update::verified(data, CAMEL_VERSION_STRING);
     std::optional<update::InstallCheck> check;
-    std::string failure;
+    hstring failure;
     try {
         check = update::checkInstallation(programDirectory(), full);
         if (check && check->intact() && full) update::markVerified(data, CAMEL_VERSION_STRING);
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
         camel::log::warn("installation check: %s", e.what());
     }
     if (check && !check->intact())
@@ -273,7 +330,7 @@ winrt::fire_and_forget MainWindow::checkInstallation(bool manual) {
         if (manual) {
             self->CheckInstallButton().IsEnabled(true);
             self->InstallStatusText().Text(
-                !failure.empty()  ? ui::format(L"Install_CheckFailed", {std::wstring(ui::utf8(failure))})
+                !failure.empty()  ? ui::format(L"Install_CheckFailed", {std::wstring(failure)})
                 : !check          ? tr(L"Install_NoManifest")
                 : check->intact() ? ui::format(L"Install_Intact", {std::to_wstring(check->files)})
                                   : ui::counted(L"Install_Problems", int64_t(check->missing.size() + check->damaged.size())));
@@ -302,7 +359,7 @@ void MainWindow::showRepairOffer() {
     RepairCancelButton().Visibility(Visibility::Collapsed);
     bar.IsClosable(false);
     bar.IsOpen(true);
-    UpdateBar().IsOpen(false);
+    if (!updateResultOpen_) UpdateBar().IsOpen(false);
 }
 
 // What the updater reported after a repair; Repair stays for one that did not complete.
@@ -343,7 +400,7 @@ winrt::fire_and_forget MainWindow::OnRepairClick(Windows::Foundation::IInspectab
     co_await resume_background();
     std::optional<update::Release> release, newer;
     update::Prepared files;
-    std::string failure;
+    hstring failure;
     auto shownPercent = std::make_shared<int>(-1);
     try {
         release = update::releaseOf(CAMEL_VERSION_STRING);
@@ -368,7 +425,8 @@ winrt::fire_and_forget MainWindow::OnRepairClick(Windows::Foundation::IInspectab
                 token);
         }
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        camel::log::warn("repair: %s", e.what());
     }
     const bool cancelled = token.cancelled();
     queue.TryEnqueue([weak, release, newer, files, failure, cancelled] {
@@ -383,16 +441,16 @@ winrt::fire_and_forget MainWindow::OnRepairClick(Windows::Foundation::IInspectab
             self->RepairBar().IsOpen(false);
             self->release_ = newer;
             self->updateFiles_ = {};
+            self->updateResultOpen_ = false;
             self->showUpdateOffer();
             self->UpdateBar().Message(tr(L"Repair_UseUpdate"));
             return;
         }
-        if (!failure.empty()) camel::log::warn("repair: %s", failure.c_str());
         self->showRepairOffer();
         if (cancelled) return;
         self->RepairBar().Severity(InfoBarSeverity::Error);
         self->RepairBar().Title(tr(failure.empty() ? L"Repair_GoneTitle" : L"Repair_DownloadFailedTitle"));
-        self->RepairBar().Message(failure.empty() ? tr(L"Repair_GoneText") : hstring(ui::utf8(failure)));
+        self->RepairBar().Message(failure.empty() ? tr(L"Repair_GoneText") : failure);
         self->RepairButton().Content(box_value(tr(L"Update_Retry")));
     });
 }
@@ -438,8 +496,8 @@ winrt::fire_and_forget MainWindow::showUpdateResult() {
             std::ifstream in(programDirectory() / L"CHANGELOG.md", std::ios::binary);
             return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         }();
-        co_await ui::showDialog(textDialog(ContentLayout().XamlRoot(), ui::format(L"Update_InstalledTitle", {version}),
-                                           ui::utf8(update::changelogSince(changelog, result->previous, result->version))));
+        co_await ui::showDialog(notesDialog(ContentLayout().XamlRoot(), ui::format(L"Update_InstalledTitle", {version}), version,
+                                            update::changelogSince(changelog, result->previous, result->version)));
         co_return;
     }
     update::removeResult(data);
@@ -462,6 +520,7 @@ winrt::fire_and_forget MainWindow::showUpdateResult() {
     UpdateInstallButton().Visibility(Visibility::Collapsed);
     UpdateNotesButton().Visibility(Visibility::Collapsed);
     UpdateSkipButton().Visibility(Visibility::Collapsed);
+    updateResultOpen_ = true;
     bar.IsOpen(true);
 }
 

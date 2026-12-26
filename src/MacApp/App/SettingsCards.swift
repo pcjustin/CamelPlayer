@@ -6,10 +6,7 @@ import CamelServer
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A whole number as the app writes it, as 12,345.
 private func count(_ number: Int64) -> String { number.formatted(.number.locale(Locale(identifier: "en_US"))) }
-
-// MARK: Library
 
 struct LibrarySettings: View {
     let model: AppModel
@@ -96,7 +93,7 @@ struct LibrarySettings: View {
             Text(String(root.location)).font(TextStyle.caption.font).lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(look.color(.textFillColorSecondary))
         }
-        .help(String(root.path))
+        .tooltip(String(root.path))
         .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -133,8 +130,8 @@ struct LibrarySettings: View {
                         let path = String(problem.path)
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(path).lineLimit(1).truncationMode(.middle).help(path)
-                                Text(words(problem.kind.key)).foregroundStyle(look.color(.textFillColorSecondary)).help(String(problem.detail))
+                                Text(path).lineLimit(1).truncationMode(.middle).tooltip(path)
+                                Text(words(problem.kind.key)).foregroundStyle(look.color(.textFillColorSecondary)).help(Server.firstDamageAt(problem.detail).value.map { words("FileCheck_DamagedAt", clock($0 * 1000)) } ?? "")
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .combine)
@@ -179,7 +176,6 @@ extension Server.FileProblemKind {
 }
 
 extension AppModel {
-    /// Its tracks go with their plays, favorites and playlist entries, which is asked first.
     func askRemove(_ root: Server.LibraryRootInfo) async {
         let id = root.id
         guard let held = try? await link?.read({ bridge, _ in bridge.rootContents(id) }),
@@ -198,9 +194,6 @@ extension AppModel {
     }
 }
 
-// MARK: Playback and the sound
-
-/// Whose settings these are, as each zone and output keeps its own.
 private struct ForOutput: View {
     let model: AppModel
     let key: String
@@ -273,7 +266,6 @@ struct VolumeSettings: View {
         case .Network, .AirPlay: return [fixed, (.Player, words("Volume_ModePlayer"))]
         case .HQPlayer: return [fixed, software, (.Player, words("Volume_ModeHQPlayerItem.Content"))]
         default:
-            // A device without a level of its own has none to offer.
             let own = model.shown.playback.playerVolume.value != nil || settings.volume.mode == .Player
             return [fixed, software] + (own ? [(.Player, words("Volume_ModeDevice"))] : [])
         }
@@ -304,7 +296,6 @@ struct CrossfadeSettings: View {
     }
 }
 
-/// The chain: its order and each of its parts.
 struct DspSettings: View {
     let model: AppModel
     @State private var summary = ""
@@ -342,10 +333,9 @@ struct DspSettings: View {
         let custom = settings.crossfeed.preset == .Custom, crossfeed = camel.crossfeedValues(settings.crossfeed)
         Flow(spacing: 8) {
             Choice(name: words("Settings_CrossfeedPreset.Header"), width: 240, value: model.setting(\.crossfeed.preset) { s, preset in
-                // Custom starts from the preset it replaces.
                 if preset == .Custom { (s.crossfeed.cutoffHz, s.crossfeed.feedDb) = (crossfeed.first, crossfeed.second) }
                 s.crossfeed.preset = preset
-            }, choices: [(camel.CrossfeedPreset.Default, "Default"), (.ChuMoy, "Chu Moy"), (.JanMeier, "Jan Meier"),
+            }, choices: [(camel.CrossfeedPreset.Default, words("Settings_CrossfeedDefault.Content")), (.ChuMoy, "Chu Moy"), (.JanMeier, "Jan Meier"),
                          (.Custom, words("Settings_CrossfeedCustom.Content"))])
             NumberField(name: words("Settings_CrossfeedCutoff.Header"),
                         value: model.setting({ _ in Double(crossfeed.first) }) { $0.crossfeed.cutoffHz = UInt32($1) },
@@ -435,8 +425,6 @@ extension camel.audio.DspNode {
     }
 }
 
-// MARK: Status and decoders
-
 struct StatusSettings: View {
     let model: AppModel
     @Environment(\.look) private var look
@@ -444,10 +432,10 @@ struct StatusSettings: View {
     var body: some View {
         let words = model.words, playback = model.shown.playback
         if playback.error.value == .DeviceNotFound {
-            InfoBar(title: words("Status_NotConnected"), message: String(playback.errorDetail), closeName: "", kind: .failed, closable: false) {}
+            InfoBar(title: words("Status_NotConnected"), message: "", closeName: "", kind: .failed, closable: false) {}
         }
         ForEach(Array(playback.outputAdjustments.enumerated()), id: \.offset) { _, adjustment in
-            InfoBar(title: words("Status_Adjusted"), message: String(adjustment), closeName: "", closable: false) {}
+            InfoBar(title: words("Status_Adjusted"), message: words.adjusted(adjustment), closeName: "", closable: false) {}
         }
         if let output = playback.output.value {
             let ms = output.sampleRate > 0 ? 1000 * Double(playback.bufferFrames) / Double(output.sampleRate) : 0
@@ -469,24 +457,6 @@ struct StatusSettings: View {
     }
 }
 
-struct DecoderSettings: View {
-    let model: AppModel
-
-    var body: some View {
-        choice("Settings_Decoder.Header", .Flac)
-        choice("Settings_WavDecoder.Header", .Wav)
-        choice("Settings_AiffDecoder.Header", .Aiff)
-    }
-
-    private func choice(_ key: String, _ format: camel.audio.AudioFormat) -> some View {
-        Choice(name: model.words(key), value: Binding { Bridge.decoder(model.settings, format) } set: { decoder in
-            model.change { $0 = Bridge.withDecoder($0, format, decoder) }
-        }, choices: Bridge.decoders(format).map { ($0, String(Bridge.decoderText($0))) })
-    }
-}
-
-// MARK: Interface
-
 struct InterfaceSettings: View {
     let model: AppModel
     let progress: SettingsProgress
@@ -502,7 +472,7 @@ struct InterfaceSettings: View {
         Choice(name: words("Settings_Language.Header"), value: Binding { String(model.settings.language) } set: { language in
             model.change { $0.language = std.string(language) }
         }, choices: [("", words("Lang_System")), ("zh-TW", "繁體中文"), ("en-US", "English")])
-        Labelled(name: words("Settings_Theme.Header")) { ThemePicker(model: model).frame(width: 360, alignment: .leading) }
+        Labelled(name: words("Settings_Theme.Header")) { ThemePicker(model: model).frame(width: 360, alignment: .leading).textTint() }
         accent
         Choice(name: words("Settings_CloseAction.Header"), value: model.setting(\.closeAction) { $0.closeAction = $1 },
                choices: [(camel.CloseAction.Tray, words("Close_Tray")), (.Exit, words("Close_Exit"))])
@@ -527,7 +497,6 @@ struct InterfaceSettings: View {
         .buttonStyle(FilledButtonStyle())
     }
 
-    /// The Mac's accent, a preset or a color of one's own, taken as it is.
     private var accent: some View {
         let words = model.words, chosen = Bridge.chosenAccent(model.settings).value
         let own = chosen.map { String(ui.accentText($0)) }
@@ -565,7 +534,6 @@ struct InterfaceSettings: View {
         return Color(.sRGB, red: Double(rgb.r) / 255, green: Double(rgb.g) / 255, blue: Double(rgb.b) / 255)
     }
 
-    /// Why nothing shows on Discord, or that it does.
     private var discord: String {
         let words = model.words, status = progress.discord
         var parts: [String] = []
@@ -582,8 +550,6 @@ struct InterfaceSettings: View {
     }
 }
 
-// MARK: Reset and data
-
 struct ResetSettings: View {
     let model: AppModel
     @State private var sizes = Bridge.DataSizes()
@@ -597,7 +563,6 @@ struct ResetSettings: View {
             .task(id: asked) { sizes = await Task.detached { Handed(value: Bridge.dataSizes()) }.value.value }
         HStack(spacing: 8) {
             Button(words("Reset_OpenFolder.Content")) { NSWorkspace.shared.open(URL(filePath: folder, directoryHint: .isDirectory)) }
-            // A test keeps the folder it names.
             if ProcessInfo.processInfo.environment["CAMELPLAYER_DATA"] == nil {
                 Button(words("Reset_MoveFolder.Content")) { Task { await model.askMoveData() } }
             }
@@ -617,7 +582,7 @@ struct ResetSettings: View {
                     }
                 }
                 .buttonStyle(FilledButtonStyle())
-                .accessibilityLabel("\(words(reset.button)), \(words("Reset_\(reset.key)Title.Text"))")
+                .accessibilityLabel(reset == .all ? words(reset.button) : "\(words(reset.button)), \(words("Reset_\(reset.key)Title.Text"))")
             }
         }
     }
@@ -625,7 +590,6 @@ struct ResetSettings: View {
     private func size(_ bytes: UInt64) -> String { dataSize(bytes) }
 }
 
-/// As Windows writes it.
 func dataSize(_ bytes: UInt64) -> String {
     let kb = Double(bytes) / 1024
     return kb >= 1_048_576 ? String(format: "%.1f GB", kb / 1_048_576) : kb >= 1024 ? String(format: "%.1f MB", kb / 1024)
@@ -657,7 +621,6 @@ enum Reset: CaseIterable {
 }
 
 extension AppModel {
-    /// Says what it changes and asks first; everything also asks to be told that the play statistics and playlists go.
     func ask(_ reset: Reset) async {
         let box = reset == .all ? NSButton(checkboxWithTitle: words("Reset_AllAcknowledge"), target: nil, action: nil) : nil
         box?.sizeToFit()
@@ -684,7 +647,6 @@ extension AppModel {
         }
     }
 
-    /// The folder is checked, then the move is offered; the next start carries it out before the Server opens the data.
     func askMoveData() async {
         let panel = NSOpenPanel()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
@@ -715,7 +677,6 @@ extension AppModel {
         restart()
     }
 
-    /// Whether it was written, and where; nothing when no file was chosen.
     func saveDiagnostics(paths: Bool) async -> (done: Bool, file: String)? {
         let format = DateFormatter(), panel = NSSavePanel()
         (format.locale, format.dateFormat) = (Locale(identifier: "en_US_POSIX"), "yyyyMMdd-HHmmss")
@@ -732,7 +693,6 @@ extension AppModel {
     }
 }
 
-/// Keeps a button off until a box is checked.
 @MainActor
 private final class Enabler: NSObject {
     private let button: NSButton
@@ -747,7 +707,7 @@ private final class Enabler: NSObject {
     @objc private func changed(_ box: NSButton) { button.isEnabled = box.state == .on }
 }
 
-// MARK: About
+let projectPage = URL(string: "https://github.com/pcjustin/CamelPlayer")!
 
 var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
@@ -763,7 +723,7 @@ struct AboutSettings: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("CamelPlayer \(appVersion)").font(TextStyle.bodyStrong.font).textSelection(.enabled)
             Text(words("Settings_AboutLicense.Text"))
-            Link(words("Settings_AboutGitHub.Content"), destination: URL(string: "https://github.com/pcjustin/CamelPlayer")!)
+            Link(words("Settings_AboutGitHub.Content"), destination: projectPage)
                 .foregroundStyle(look.color(.accentTextFillColorPrimary))
             Note(words("Settings_AboutAirPlay.Text"))
         }

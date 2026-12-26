@@ -126,9 +126,7 @@ TEST(FormatProbe, FindsMpegAudioPastStackedTagsPaddingAndOtherData) {
     expectUnsupported("id3-lone-header", id3(40) + Bytes(64, '\0') + Bytes("\xFF\xFB\x90\x64", 4) + Bytes(600, '\0'));
 }
 
-// mpg123 reads a Xing/Info header's length but not a VBRI header's, so only the first is a declared length; the VBRI
-// frame count still gives the estimate.
-TEST(FormatProbe, OnlyXingAndInfoHeadersDeclareAnMp3sLength) {
+TEST(FormatProbe, ReadsTheFramesAnMp3sHeaderCounts) {
     const Bytes header("\xFF\xFB\x90\x64", 4); // MPEG-1 layer III, 128 kbit/s, 44.1 kHz: 417-byte frames
     const auto first = [&](const Bytes& tag, size_t at, const Bytes& fields) {
         Bytes frame = header + Bytes(413, '\0');
@@ -137,18 +135,16 @@ TEST(FormatProbe, OnlyXingAndInfoHeadersDeclareAnMp3sLength) {
     };
     for (const char* tag : {"Xing", "Info"}) {
         const auto file = write(std::string("declared-") + tag + ".mp3", first(tag, 36, be32(3) + be32(4) + be32(1668)));
-        EXPECT_TRUE(lossyLengthDeclared(file)) << tag;
+        EXPECT_EQ(xingFrames(file), std::string_view(tag) == "Xing" ? 4u : 0u) << tag;
         EXPECT_EQ(vbriSamples(file), 0u) << tag;
     }
     const Bytes vbri = Bytes("\0\1\0\0\0\x4b", 6) + be32(1668) + be32(4);
     const auto file = write("declared-vbri.mp3", first("VBRI", 36, vbri));
-    EXPECT_FALSE(lossyLengthDeclared(file));
+    EXPECT_EQ(xingFrames(file), 0u);
     EXPECT_EQ(vbriSamples(file), 3u * 1152); // the frames after the VBRI frame
-    EXPECT_EQ(mpegSoundStart(file), 417u);
     const auto plain = write("plain.mp3", frames(header, 417, 4));
     EXPECT_EQ(vbriSamples(plain), 0u);
-    EXPECT_EQ(mpegSoundStart(plain), 0u);
-    EXPECT_EQ(mpegSoundStart(write("tagged-plain.mp3", id3(40) + frames(header, 417, 4))), 50u);
+    EXPECT_EQ(xingFrames(plain), 0u);
 }
 
 TEST(FormatProbe, SeparatesM4aAlacFromAacLc) {
@@ -162,7 +158,6 @@ TEST(FormatProbe, SeparatesM4aAlacFromAacLc) {
 
 TEST(FormatProbe, RejectsUnsupportedProfilesCodecsAndDamagedContainers) {
     expectUnsupported("he-aac.m4a", mp4(soundEntry("mp4a", esds(0x40, kHeAac))));
-    // mpg123 reads MPEG audio streams only.
     expectUnsupported("mp3.m4a", mp4(soundEntry("mp4a", esds(0x6B, Bytes(1, '\0')))));
     expectUnsupported("mp3-mpeg2.mp4", mp4(soundEntry("mp4a", esds(0x69, Bytes(1, '\0')))));
     expectUnsupported("vorbis.m4a", mp4(soundEntry("mp4a", esds(0xDD, kAacLc))));

@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
+#include <utility>
 
 #include "Common/platform/Folders.h"
 
@@ -22,9 +23,6 @@ namespace camel::platform {
 
 namespace {
 
-// One random key in a file only this user may read (0600) seals every secret (AES-256-CBC, then HMAC-SHA-256 over IV
-// and ciphertext): the protection DPAPI gives on Windows. The Keychain would ask the user again after every update of an
-// app signed without a Developer ID.
 constexpr size_t kCipherKeyBytes = kCCKeySizeAES256;
 constexpr size_t kMacKeyBytes = 32;
 constexpr size_t kIvBytes = kCCBlockSizeAES128;
@@ -38,7 +36,7 @@ using Key = std::array<uint8_t, kCipherKeyBytes + kMacKeyBytes>;
 std::filesystem::path keyFile() {
     const auto folder = defaultDataFolder();
     if (folder.empty()) fail("key has no folder");
-    return folder / "secrets.key";
+    return folder.parent_path() / "CamelPlayer.key";
 }
 
 bool readKey(const std::filesystem::path& file, Key& key) {
@@ -46,16 +44,14 @@ bool readKey(const std::filesystem::path& file, Key& key) {
     if (fd < 0) return false;
     const ssize_t read = ::read(fd, key.data(), key.size());
     close(fd);
-    if (read != ssize_t(key.size())) fail("key is damaged");
+    if (std::cmp_not_equal(read, key.size())) fail("key is damaged");
     return true;
 }
 
-// Written whole under another name and linked into place, so a program reading at the same time never sees half of it
-// and two making one at once keep the first.
 void makeKey(const std::filesystem::path& file) {
     std::error_code error;
     std::filesystem::create_directories(file.parent_path(), error);
-    std::string temporary = (file.parent_path() / "secrets.key.XXXXXX").native();
+    std::string temporary = (file.parent_path() / "CamelPlayer.key.XXXXXX").native();
     const int fd = mkstemp(temporary.data());
     if (fd < 0) fail("key cannot be made");
     Key key{};

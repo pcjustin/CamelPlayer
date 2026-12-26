@@ -11,6 +11,7 @@
 #include <utility>
 #include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 
+#include "CommandSubmit.h"
 #include "DialogPlacement.h"
 #include "GroupRows.h"
 #include "UiText.h"
@@ -36,9 +37,13 @@ using namespace mainwindow;
 
 namespace {
 
+hstring defaultDeviceLabel(Backend backend) {
+    return tr(backend == Backend::CoreAudio ? L"Mac_DeviceDefault" : L"Device_Default");
+}
+
 hstring outputLabel(const camel::server::OutputRow& row) {
     if (!row.alias.empty()) return ui::utf8(row.alias);
-    if (row.id.empty()) return tr(L"Device_Default");
+    if (row.id.empty()) return defaultDeviceLabel(row.backend);
     // An HQPlayer is known by its address, which its name may not tell.
     if (row.backend == Backend::HQPlayer)
         return row.name.empty() || row.name == row.id ? ui::utf8(row.id) : ui::utf8(row.name + " · " + row.id);
@@ -144,6 +149,7 @@ Button pickerRow(FrameworkElement const& lead, TextBlock const& text, FrameworkE
     }
     Button row;
     row.Content(face);
+    Automation::AutomationProperties::SetName(row, text.Text());
     row.HorizontalAlignment(HorizontalAlignment::Stretch);
     row.HorizontalContentAlignment(HorizontalAlignment::Stretch);
     row.BorderThickness(ThicknessHelper::FromUniformLength(0));
@@ -646,6 +652,7 @@ winrt::fire_and_forget MainWindow::askRenameOutput(Backend backend, std::string 
         camel::server::renameOutput(s, backend, id, toUtf8(text), devices);
     });
     populateOutputs();
+    askSameNamedOutputs({});
 }
 
 // The address typed, "host:port", and the host for the HQPlayer's name until it is found.
@@ -723,7 +730,7 @@ winrt::fire_and_forget MainWindow::askAddHQPlayer() {
     });
     Command refresh;
     refresh.kind = CommandKind::RefreshDevices;
-    server_->submit(std::move(refresh));
+    submitCommand(std::move(refresh));
     populateOutputs();
     camel::server::OutputRow added;
     added.backend = Backend::HQPlayer;
@@ -781,6 +788,12 @@ winrt::fire_and_forget MainWindow::askAirPlayPairing(camel::server::OutputRow ro
     const winrt::weak_ref<PasswordBox> weakSecret = secret;
     const winrt::weak_ref<TextBlock> weakProblem = problem;
     const winrt::weak_ref<ProgressBar> weakProgress = progress;
+    dialog.IsPrimaryButtonEnabled(false);
+    secret.PasswordChanged([this, weakDialog, weakSecret](auto&&, auto&&) {
+        const auto open = weakDialog.get();
+        const auto typed = weakSecret.get();
+        if (open && typed) open.IsPrimaryButtonEnabled(!typed.Password().empty() && !pairing_);
+    });
     dialog.PrimaryButtonClick([this, row, label, paired, weakDialog, weakSecret, weakProblem,
                                weakProgress](ContentDialog const&, ContentDialogButtonClickEventArgs const& args) {
         args.Cancel(true);
@@ -797,28 +810,42 @@ winrt::fire_and_forget MainWindow::askAirPlayPairing(camel::server::OutputRow ro
         pair.kind = CommandKind::PairAirPlay;
         pair.receiver = row.id;
         pair.code = toUtf8(std::wstring(typed.Password()));
-        const auto stamp = server_->submit(std::move(pair));
-        cursor_.expect(stamp);
-        pairing_ =
-            PendingPairing{stamp.id, [label, paired, weakDialog, weakProblem,
-                                      weakProgress](const std::optional<camel::server::Failure>& failure) {
-                               const auto open = weakDialog.get();
-                               if (!open) return;
-                               open.IsPrimaryButtonEnabled(true);
-                               if (const auto bar = weakProgress.get()) bar.Visibility(Visibility::Collapsed);
-                               if (!failure) {
-                                   *paired = true;
-                                   open.Hide();
-                                   return;
-                               }
-                               if (const auto text = weakProblem.get()) {
-                                   text.Visibility(Visibility::Visible);
-                                   setAnnounced(text, failure->code == ErrorCode::AccessDenied
-                                                          ? tr(L"AirPlay_PairWrong")
-                                                          : ui::format(L"AirPlay_PairFailed",
-                                                                       {std::wstring(label), ui::utf8(failure->detail).c_str()}));
-                               }
-                           }};
+        const auto stamp = ui::submitChecked(*server_, std::move(pair));
+        if (!stamp) {
+            shown.IsPrimaryButtonEnabled(true);
+            if (const auto bar = weakProgress.get()) bar.Visibility(Visibility::Collapsed);
+            if (const auto text = weakProblem.get()) {
+                text.Visibility(Visibility::Visible);
+                setAnnounced(text, ui::format(L"Link_LostTitle", {toWide(settings_.controlled.name)}));
+            }
+            return;
+        }
+        cursor_.expect(*stamp);
+        pairing_ = PendingPairing{
+            stamp->id, [label, paired, weakDialog, weakSecret, weakProblem,
+                        weakProgress](const std::optional<camel::server::Failure>& failure) {
+                const auto open = weakDialog.get();
+                if (!open) return;
+                open.IsPrimaryButtonEnabled(true);
+                if (const auto bar = weakProgress.get()) bar.Visibility(Visibility::Collapsed);
+                if (!failure) {
+                    *paired = true;
+                    open.Hide();
+                    return;
+                }
+                camel::log::warn("AirPlay pairing: %s", failure->detail.c_str());
+                if (const auto text = weakProblem.get()) {
+                    text.Visibility(Visibility::Visible);
+                    setAnnounced(text,
+                                 failure->code == ErrorCode::AccessDenied
+                                     ? tr(L"AirPlay_PairWrong")
+                                     : ui::format(L"AirPlay_PairFailed",
+                                                  {std::wstring(label), std::wstring(failure->code == ErrorCode::DeviceNotFound
+                                                                                         ? ui::errorTitle(failure->code)
+                                                                                         : tr(L"Reason_other"))}));
+                }
+                if (const auto typed = weakSecret.get()) typed.Focus(FocusState::Programmatic);
+            }};
     });
     co_await ui::showDialog(dialog);
     pairing_.reset();
@@ -921,7 +948,7 @@ bool MainWindow::askSameNamedOutputs(std::function<void()> then) {
     for (size_t i = 0; i < rows.size(); ++i) {
         if (!rows[i].enabled) continue;
         const bool earlier = std::ranges::any_of(rows.begin(), rows.begin() + std::ptrdiff_t(i), [&](const auto& other) {
-            return other.enabled && other.backend == rows[i].backend && other.name == rows[i].name;
+            return other.enabled && camel::server::showOneName(other, rows[i]);
         });
         if (!earlier) continue;
         askOutputName(rows[i], false, std::move(then));
@@ -1409,7 +1436,7 @@ void MainWindow::showZoneRows(const Snapshot& snapshot) {
         const hstring state = !row.output.connected ? tr(L"Zone_Offline")
                               : !zone.inUseBy.empty()
                                   ? ui::format(L"Zone_InUseBy", {std::wstring(zoneName(snapshot, zone.inUseBy))})
-                              : p.error            ? ui::errorTitle(*p.error)
+                              : p.error            ? ui::errorTitle(*p.error, p.errorDetail, row.output.backend)
                               : p.bufferingSeconds ? ui::format(L"State_Buffering", {std::to_wstring(*p.bufferingSeconds)})
                               : playing && p.waitingForPlayer    ? tr(L"State_WaitingForPlayer")
                               : playing                          ? tr(L"State_Playing")
@@ -1418,13 +1445,15 @@ void MainWindow::showZoneRows(const Snapshot& snapshot) {
         hstring detail = state;
         for (const auto& member : zone.playback.members)
             if (member.lost)
-                detail = ui::format(L"Zone_MemberLost", {std::wstring(memberLabel(snapshot, member.id)),
-                                                         std::wstring(ui::errorTitle(*member.lost))}) +
+                detail = ui::format(L"Zone_MemberLost",
+                                    {std::wstring(memberLabel(snapshot, member.id)),
+                                     std::wstring(ui::errorTitle(*member.lost, member.detail, row.output.backend))}) +
                          (detail.empty() ? hstring() : L" · " + detail);
         if (const auto entry = std::ranges::find(zone.queue.entries, zone.queueEntryId, &QueueEntry::id);
             !unavailable && p.state != PlaybackState::Stopped && entry != zone.queue.entries.end()) {
-            hstring track = ui::utf8(
-                entry->title.empty() ? std::filesystem::path(toWide(entry->source.pathUtf8())).stem().string() : entry->title);
+            hstring track = entry->title.empty()
+                                ? hstring(std::filesystem::path(toWide(entry->source.pathUtf8())).stem().wstring())
+                                : ui::utf8(entry->title);
             if (!entry->artist.empty()) track = track + L" — " + ui::utf8(entry->artist);
             detail = state.empty() ? track : state + L" · " + track;
         }
@@ -1548,7 +1577,8 @@ winrt::fire_and_forget MainWindow::transferZone(std::string from, std::string to
 
 hstring MainWindow::zoneName(const Snapshot& snapshot, const std::string& id) const {
     const auto found = std::ranges::find(snapshot.zones, id, &ZoneSnapshot::id);
-    return found == snapshot.zones.end() ? ui::utf8(id) : ui::utf8(found->name);
+    if (found == snapshot.zones.end()) return ui::utf8(id);
+    return found->name.empty() ? defaultDeviceLabel(found->backend) : ui::utf8(found->name);
 }
 
 void MainWindow::selectZoneOf(const ZoneSnapshot& zone) {

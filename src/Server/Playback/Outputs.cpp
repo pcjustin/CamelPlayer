@@ -136,7 +136,6 @@ void loadParameters(Settings& s, Backend backend, const std::string& device, std
     }
 }
 
-// "Windows default device", and CoreAudio's default, keeps its parameters under the device it stands for now.
 std::string parameterDevice(const DeviceCatalog& devices, Backend backend, const std::string& id) {
     return followsDefault(backend, id) ? defaultDevice(devices, backend) : id;
 }
@@ -293,8 +292,11 @@ std::vector<OutputRow> outputRows(const Settings& s, const DeviceCatalog& device
     };
     for (const Backend backend : {Backend::Wasapi, Backend::Asio, Backend::Ks, Backend::Network, Backend::AirPlay,
                                   Backend::HQPlayer, Backend::CoreAudio}) {
-        // CoreAudio's default is shown only where it has one or is in use, so that Windows shows no CoreAudio row.
-        if (backend == Backend::Wasapi ||
+        const bool mac = devices.wasapi.empty() && !devices.coreaudio.empty();
+        const SavedOutput* windowsDefault = findOutput(s, Backend::Wasapi, {});
+        const bool windowsDefaultUsed =
+            (windowsDefault && windowsDefault->enabled) || (s.backend == Backend::Wasapi && followsDefault(s));
+        if ((backend == Backend::Wasapi && (!mac || windowsDefaultUsed)) ||
             (backend == Backend::CoreAudio && (!devices.defaultCoreAudio.empty() || (s.backend == backend && followsDefault(s)))))
             add(backend, {}, {}, true, {});
         for (const auto& device : devicesOf(devices, backend)) add(backend, device.id, device.name, true, device.unsupported);
@@ -410,10 +412,16 @@ std::vector<OutputMove> syncOutputs(Settings& s, const DeviceCatalog& devices) {
     return moves;
 }
 
+bool showOneName(const OutputRow& a, const OutputRow& b) {
+    const auto shown = [](const OutputRow& r) {
+        return r.alias.empty() && !r.id.empty() ? r.name + " (" + backendName(r.backend) + ")" : r.name;
+    };
+    return a.backend == b.backend && (a.name == b.name || shown(a) == b.name || a.name == shown(b));
+}
+
 bool nameTaken(const std::vector<OutputRow>& rows, const OutputRow& row) {
-    return std::ranges::any_of(rows, [&](const OutputRow& other) {
-        return other.enabled && other.backend == row.backend && other.id != row.id && other.name == row.name;
-    });
+    return std::ranges::any_of(
+        rows, [&](const OutputRow& other) { return other.enabled && other.id != row.id && showOneName(other, row); });
 }
 
 std::string freeName(const std::vector<OutputRow>& rows, const OutputRow& row) {
@@ -454,6 +462,23 @@ void keepQueueChoices(Settings& s, Backend backend, const std::string& id, bool 
     SavedOutput& saved = savedOutput(s, backend, device);
     saved.zone.shuffle = shuffle;
     saved.zone.repeat = repeat;
+}
+
+void keepEveryQueuesChoices(Settings& s, const Settings& before) {
+    const auto& device = deviceInUse(before);
+    for (auto& output : s.outputs)
+        if (const SavedOutput* was = findOutput(before, output.backend, output.id)) {
+            const bool wasInUse = output.backend == before.backend && output.id == device;
+            output.zone.shuffle = wasInUse ? before.shuffle : was->zone.shuffle;
+            output.zone.repeat = wasInUse ? before.repeat : was->zone.repeat;
+        }
+    if (s.backend == before.backend && deviceInUse(s) == device) {
+        s.shuffle = before.shuffle;
+        s.repeat = before.repeat;
+    } else if (const SavedOutput* now = findOutput(s, s.backend, deviceInUse(s))) {
+        s.shuffle = now->zone.shuffle;
+        s.repeat = now->zone.repeat;
+    }
 }
 
 void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, const std::string& id,

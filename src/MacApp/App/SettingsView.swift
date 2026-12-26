@@ -5,12 +5,10 @@
 import CamelServer
 import SwiftUI
 
-/// The settings window's cards, in the Windows page's order.
 enum SettingsSection: String, CaseIterable {
-    case library, outputs, playback, volume, crossfade, dsp, status, decoders, interface, hotkeys, computers, reset, about
+    case library, outputs, playback, volume, crossfade, dsp, status, interface, hotkeys, computers, reset, about
 
-    /// The links over the cards; the one for DSP opens the three cards from the volume's on.
-    static let linked: [SettingsSection] = [.library, .outputs, .playback, .volume, .status, .decoders, .interface, .hotkeys, .computers, .reset, .about]
+    static let linked: [SettingsSection] = [.library, .outputs, .playback, .volume, .status, .interface, .hotkeys, .computers, .reset, .about]
 
     var icon: Icon {
         switch self {
@@ -21,7 +19,6 @@ enum SettingsSection: String, CaseIterable {
         case .crossfade: .musicNote2
         case .dsp: .headphones
         case .status: .pulse
-        case .decoders: .options
         case .interface: .paintBrush
         case .hotkeys: .keyboard
         case .computers: .desktop
@@ -39,7 +36,6 @@ enum SettingsSection: String, CaseIterable {
         case .crossfade: "Settings_Crossfade.Text"
         case .dsp: "Settings_DspChain.Text"
         case .status: "Settings_Status.Text"
-        case .decoders: "Settings_Decoders.Text"
         case .interface: "Settings_Interface.Text"
         case .hotkeys: "Settings_Hotkeys.Text"
         case .computers: "Settings_Computers.Text"
@@ -50,24 +46,26 @@ enum SettingsSection: String, CaseIterable {
 
     var link: String { self == .volume ? "Settings_Dsp.Text" : title }
 
-    /// The link over the card, which stands out while the card is at the top.
     var group: SettingsSection { self == .crossfade || self == .dsp ? .volume : self }
 }
 
 struct SettingsView: View {
     let model: AppModel
     @State private var shown: SettingsSection?
+    @State private var reached: Set<SettingsSection> = []
+    @State private var atEnd = false
     @State private var progress = SettingsProgress()
 
     var body: some View {
         let words = model.words
+        let current = atEnd ? .about : SettingsSection.allCases.last(where: reached.contains) ?? .library
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(words("Settings_Title.Text")).font(TextStyle.title.font).accessibilityAddTraits(.isHeader)
                 Flow {
                     ForEach(SettingsSection.linked, id: \.self) { section in
-                        let here = (shown ?? .library).group == section
-                        Button { shown = section } label: {
+                        let here = current.group == section
+                        Button { show(section) } label: {
                             Text(words(section.link)).fontWeight(here ? .semibold : .regular)
                                 .foregroundStyle(model.look.color(.accentTextFillColorPrimary)).padding(.horizontal, 11).frame(height: 32)
                         }
@@ -80,12 +78,20 @@ struct SettingsView: View {
             ScrollView {
                 if model.opening == .open {
                     VStack(alignment: .leading, spacing: 16) {
-                        ForEach(SettingsSection.allCases, id: \.self) { SettingsCard(model: model, progress: progress, section: $0) }
+                        ForEach(SettingsSection.allCases, id: \.self) { section in
+                            SettingsCard(model: model, progress: progress, section: section)
+                                .onGeometryChange(for: Bool.self) {
+                                    $0.frame(in: .scrollView).minY <= ($0.bounds(of: .scrollView)?.height ?? 0) / 3
+                                } action: { if $0 { reached.insert(section) } else { reached.remove(section) } }
+                        }
                     }
                     .scrollTargetLayout()
                     .frame(maxWidth: 820, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.trailing, 16).padding(.bottom, 24)
+                    .onGeometryChange(for: Bool.self) {
+                        $0.frame(in: .scrollView).maxY <= ($0.bounds(of: .scrollView)?.height ?? 0) + 1
+                    } action: { atEnd = $0 }
                 }
             }
             .scrollPosition(id: $shown, anchor: .top)
@@ -101,14 +107,17 @@ struct SettingsView: View {
         .onChange(of: model.settingsAsked, initial: true) {
             guard let asked = model.settingsAsked else { return }
             model.settingsAsked = nil
-            // Once the cards are laid out.
-            Task { shown = asked }
+            show(asked)
         }
         .task(id: model.opening) { await progress.follow(model) }
     }
+
+    private func show(_ section: SettingsSection) {
+        shown = nil
+        Task { shown = section }
+    }
 }
 
-/// What the Server does beside playing, read each second while the settings are open.
 @MainActor
 @Observable
 final class SettingsProgress {
@@ -128,7 +137,6 @@ final class SettingsProgress {
     func read(_ model: AppModel) async {
         guard let link = model.link else { return }
         if let scan = try? await link.read({ bridge, _ in bridge.scanProgress() }) {
-            // The folders are scanned once they are added, and one scanned may come online.
             if scan.scans != self.scan.scans { await model.readRoots() }
             self.scan = scan
         }
@@ -178,7 +186,6 @@ private struct SettingsCard: View {
         case .crossfade: CrossfadeSettings(model: model)
         case .dsp: DspSettings(model: model)
         case .status: StatusSettings(model: model)
-        case .decoders: DecoderSettings(model: model)
         case .interface: InterfaceSettings(model: model, progress: progress)
         case .hotkeys: HotkeySettings(model: model)
         case .computers: ComputersSettings(model: model)
@@ -188,9 +195,6 @@ private struct SettingsCard: View {
     }
 }
 
-// MARK: Controls
-
-/// Side by side, in as many lines as it takes.
 struct Flow: Layout {
     var spacing: CGFloat = 0
 
@@ -216,7 +220,6 @@ struct Flow: Layout {
     }
 }
 
-/// A control under its name.
 struct Labelled<Control: View>: View {
     let name: String
     var note = ""
@@ -235,7 +238,6 @@ struct Labelled<Control: View>: View {
     }
 }
 
-/// One of several, as WinUI's combo box.
 struct Choice<Value: Hashable>: View {
     let name: String
     var note = ""
@@ -248,12 +250,21 @@ struct Choice<Value: Hashable>: View {
             Picker(name, selection: $value) {
                 ForEach(choices, id: \.0) { Text($0.1).tag($0.0) }
             }
-            .frame(width: width, alignment: .leading)
+            .frame(width: width, alignment: .leading).textTint()
         }
     }
 }
 
-/// A switch with what it does beside it.
+extension View {
+    func textTint() -> some View { modifier(TextTint()) }
+}
+
+private struct TextTint: ViewModifier {
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View { content.tint(look.color(.textFillColorPrimary)) }
+}
+
 struct Switch: View {
     var name = ""
     let text: String
@@ -270,7 +281,6 @@ struct Switch: View {
     }
 }
 
-/// A number typed or stepped, kept within its range and on its step.
 struct NumberField: View {
     let name: String
     var note = ""
@@ -292,7 +302,6 @@ struct NumberField: View {
     }
 }
 
-/// A note; folded, it shows its first sentence until the rest is asked for.
 struct Note: View {
     let text: String
     let words: Words?
@@ -321,14 +330,12 @@ struct Note: View {
     }
 }
 
-/// A heading within a card.
 struct GroupHeader: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View { Text(text).font(TextStyle.bodyStrong.font).padding(.top, 4).accessibilityAddTraits(.isHeader) }
 }
 
-/// A part that opens under its name, as WinUI's expander.
 struct Folding<Content: View>: View {
     let title: String
     @Binding var open: Bool
@@ -359,7 +366,6 @@ struct Folding<Content: View>: View {
 }
 
 extension AppModel {
-    /// A setting as a control shows and changes it.
     func setting<Value>(_ read: @escaping (Server.SettingsDto) -> Value,
                         _ write: @escaping (inout Server.SettingsDto, Value) -> Void) -> Binding<Value> {
         Binding { read(self.settings) } set: { value in self.change { write(&$0, value) } }

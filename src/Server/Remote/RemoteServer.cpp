@@ -19,6 +19,8 @@
 #include "Common/platform/Paths.h"
 #include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
+#include "Common/util/ReasonedError.h"
+#include "Common/util/ScopeExit.h"
 #include "Server/Api/ApiCalls.h"
 #include "Server/Api/ApiJson.h"
 #include "Server/Api/ApiTypesJson.h"
@@ -99,6 +101,7 @@ struct RemoteServer::Impl {
     std::function<void(const Event&)> listener;
     std::function<void(const json&)> noticeListener;
     json hello;
+    bool greeted = false;
     api::QueueDecoder decoder;         // the reader's alone
     std::optional<Settings> own;       // a Control point's own settings, with options.ownSettings
     std::optional<SettingsDto> theirs; // the Server's, as it last sent them
@@ -130,7 +133,7 @@ struct RemoteServer::Impl {
     void startDiscord() {
         if (!own) return;
         discord = std::make_unique<DiscordPresence>(
-            options.ownSettings.parent_path() / L"tools" / L"cloudflared.exe",
+            cloudflaredIn(options.ownSettings.parent_path()),
             [this](const std::string& path, const CancellationToken& token) -> std::vector<uint8_t> {
                 if (token.cancelled()) return {};
                 const auto reply = http("GET", "/artwork?kind=" + json(ArtworkKind::Track).get<std::string>() +
@@ -145,7 +148,7 @@ struct RemoteServer::Impl {
     // The settings shown: the Server's, with what belongs to this computer from its own.
     SettingsDto shown(const SettingsDto& server) const {
         auto settings = nativeSettings(server);
-        copyComputerSettings(*own, settings);
+        copyComputerSettings(own.value(), settings);
         return settingsDto(settings);
     }
 
@@ -280,30 +283,28 @@ struct RemoteServer::Impl {
 
     void open() {
         const platform::Socket s = connect();
+        bool kept = false;
+        const auto closeUnlessKept = ScopeExit([&] {
+            if (!kept) platform::closeSocket(s);
+        });
         const auto [to, at] = address();
         std::array<uint8_t, 16> nonce{};
         std::mt19937 generator{std::random_device{}()};
         for (auto& byte : nonce) byte = uint8_t(generator());
         const auto key = websocket::base64(nonce);
         std::string rest;
-        const bool sent = sendAll(s, "GET /api HTTP/1.1\r\nHost: " + to + ":" + std::to_string(at) +
-                                         "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key +
-                                         "\r\nSec-WebSocket-Version: 13\r\n" + authorization() + "\r\n");
+        const bool sent =
+            sendAll(s, "GET /api HTTP/1.1\r\nHost: " + to + ":" + std::to_string(at) +
+                           "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key +
+                           "\r\nSec-WebSocket-Version: 13\r\n" + kKnowsBackends + ": coreaudio\r\n" + authorization() + "\r\n");
         const auto head = sent ? readHead(s, rest, kMaxHead, options.timeout) : std::nullopt;
-        if (!head) {
-            platform::closeSocket(s);
-            throw std::runtime_error("Server API: the Server did not answer the connection");
-        }
+        if (!head) throw std::runtime_error("Server API: the Server did not answer the connection");
         const auto answer = websocket::parseHead(*head);
-        if (answer.second == "401") {
-            platform::closeSocket(s);
-            throw NotPaired();
-        }
-        if (answer.second != "101" || answer.header("sec-websocket-accept") != websocket::acceptKey(key)) {
-            platform::closeSocket(s);
+        if (answer.second == "401") throw NotPaired();
+        if (answer.second != "101" || answer.header("sec-websocket-accept") != websocket::acceptKey(key))
             throw std::runtime_error("Server API: the Server refused the connection (" + answer.second + ")");
-        }
         auto made = std::make_shared<Connection>(s, true, std::move(rest));
+        kept = true;
         std::lock_guard lock(mutex);
         connection = std::move(made);
         ++generation;
@@ -381,6 +382,7 @@ struct RemoteServer::Impl {
         {
             std::lock_guard lock(mutex);
             connected = false;
+            greeted = false;
         }
         changed.notify_all();
     }
@@ -388,9 +390,13 @@ struct RemoteServer::Impl {
     void handle(const std::string& text) {
         json j = json::parse(text);
         if (j.contains("hello")) {
+            const auto& said = j["hello"];
+            if (!said.is_object() || (said.contains("server") && !said["server"].is_object()))
+                throw std::runtime_error("Server API: a greeting that cannot be read");
             {
                 std::lock_guard lock(mutex);
                 hello = j["hello"];
+                greeted = true;
                 const auto api = hello.value("api", json::object());
                 if (options.apiVersion > api.value("max", 0U))
                     serverOlder = true;
@@ -412,8 +418,7 @@ struct RemoteServer::Impl {
             return;
         }
         if (j.contains("event")) {
-            decoder.decode(j.at("snapshot"));
-            auto snapshot = snapshotFromJson(j["snapshot"]);
+            auto snapshot = decoder.decodeSnapshot(std::move(j.at("snapshot")));
             const auto kind = j["event"] == "commandCompleted" ? EventKind::CommandCompleted : EventKind::StateChanged;
             {
                 std::lock_guard lock(mutex);
@@ -471,7 +476,7 @@ struct RemoteServer::Impl {
         std::shared_ptr<Connection> sending;
         {
             std::lock_guard lock(mutex);
-            if (!connected) throw std::runtime_error("Server API: not connected to the Server");
+            if (!connected) throw ReasonedError("lost", "Server API: not connected to the Server");
             id = ++lastCall;
             made = generation;
             sending = connection;
@@ -483,7 +488,7 @@ struct RemoteServer::Impl {
         } catch (const std::exception&) {
             std::lock_guard lock(mutex);
             pending.erase(id);
-            throw std::runtime_error("Server API: the connection to the Server was lost");
+            throw ReasonedError("lost", "Server API: the connection to the Server was lost");
         }
         bool cancelSent = false;
         std::unique_lock lock(mutex);
@@ -498,7 +503,7 @@ struct RemoteServer::Impl {
             }
             if (!connected || generation != made) {
                 pending.erase(id);
-                throw std::runtime_error("Server API: the connection to the Server was lost");
+                throw ReasonedError("lost", "Server API: the connection to the Server was lost");
             }
             if (token.cancelled() && !cancelSent) {
                 cancelSent = true;
@@ -520,6 +525,7 @@ struct RemoteServer::Impl {
 
     HttpReply http(const std::string& method, const std::string& target, const std::string& body = {}) const {
         const platform::Socket s = connect();
+        const auto closeSocket = ScopeExit([&] { platform::closeSocket(s); });
         HttpReply reply;
         std::string rest;
         const bool sent = sendAll(s, method + " " + target + " HTTP/1.1\r\nHost: " + address().first +
@@ -536,7 +542,6 @@ struct RemoteServer::Impl {
             else
                 reply.status = 0;
         }
-        platform::closeSocket(s);
         if (reply.status == 0) throw std::runtime_error("Server API: the Server did not answer " + target);
         if (reply.status == 401) throw NotPaired();
         if (reply.status >= 400 && reply.status != 404) {
@@ -591,6 +596,7 @@ IServer::Link RemoteServer::link() const {
 
 std::string RemoteServer::serverVersion() const {
     std::lock_guard lock(impl_->mutex);
+    if (!impl_->greeted && !impl_->serverOlder) return {};
     return impl_->hello.contains("server") ? impl_->hello["server"].value("version", std::string()) : std::string();
 }
 
@@ -652,6 +658,7 @@ RemoteServer::Paired RemoteServer::pair(const std::string& host, uint16_t port, 
 RemoteServer::Paired RemoteServer::askToPair(const Impl& impl, const std::string& host, const json& asked,
                                              std::chrono::milliseconds timeout) {
     const platform::Socket s = impl.connect();
+    const auto closeSocket = ScopeExit([&] { platform::closeSocket(s); });
     const auto body = asked.dump();
     std::string rest;
     const bool sent = sendAll(s, "POST /pair HTTP/1.1\r\nHost: " + host + "\r\nContent-Length: " + std::to_string(body.size()) +
@@ -664,7 +671,6 @@ RemoteServer::Paired RemoteServer::askToPair(const Impl& impl, const std::string
         const auto length = parsed.header("content-length");
         answer = readBody(s, rest, length.empty() ? 0 : size_t(std::stoull(length)), timeout);
     }
-    platform::closeSocket(s);
     if (!answer) throw std::runtime_error("Server API: the Server did not answer the pairing");
     const auto reply = json::parse(*answer);
     if (parsed.second == "200") return {reply.at("token").get<std::string>(), reply.at("device").get<std::string>()};
@@ -894,7 +900,13 @@ std::optional<ArtworkReference> RemoteServer::artwork(const ArtworkRequest& requ
         // own, and only the first is put in place. Replacing a cover already there made a read of it at that moment
         // find nothing.
         const auto partial = folder / pathFromUtf8(key + "-" + std::to_string(++impl_->coversWritten) + ".part");
-        std::ofstream(partial, std::ios::binary).write(reply.body.data(), std::streamsize(reply.body.size()));
+        std::ofstream out(partial, std::ios::binary);
+        out.write(reply.body.data(), std::streamsize(reply.body.size()));
+        out.close();
+        if (!out) {
+            std::filesystem::remove(partial, ec);
+            return std::nullopt;
+        }
         if (platform::moveToFreeName(partial, file)) std::filesystem::remove(partial, ec);
     }
     return ArtworkReference{key, file};
@@ -1047,7 +1059,7 @@ PlaylistChange RemoteServer::addToPlaylist(int64_t playlist, std::optional<int64
 }
 
 PlaylistChange RemoteServer::saveQueueAsPlaylist(std::string name, const std::string& zone) {
-    return as<PlaylistChange>(impl_->call("saveQueueAsPlaylist", args(name, zone), {}));
+    return as<PlaylistChange>(impl_->call("saveQueueAsPlaylist", args(name, zone.empty() ? snapshot().selectedZone : zone), {}));
 }
 
 PlaylistChange RemoteServer::editPlaylist(const PlaylistEdit& edit) {
@@ -1130,7 +1142,9 @@ Lyrics RemoteServer::lyrics(const std::string& pathUtf8) const {
 }
 
 FileDetails RemoteServer::fileDetails(const std::string& pathUtf8) const {
-    return as<FileDetails>(impl_->call("fileDetails", args(pathUtf8), {}));
+    auto told = impl_->call("fileDetails", args(pathUtf8), {});
+    if (told.is_object() && !told.contains("cause")) told["cause"] = "unopened";
+    return as<FileDetails>(told);
 }
 
 std::optional<std::vector<uint8_t>> RemoteServer::waveform(const std::string& pathUtf8) const {

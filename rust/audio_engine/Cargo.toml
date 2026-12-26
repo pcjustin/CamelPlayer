@@ -14,8 +14,9 @@ crate-type = ["staticlib"]
 
 [dependencies]
 camel_codecs = { path = "../camel_codecs" }
-dts_core = { path = "../dts_core" }
-symphonia_ffi = { path = "../symphonia_ffi" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+
+[lints.clippy]
+missing_safety_doc = "allow"

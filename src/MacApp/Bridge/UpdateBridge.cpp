@@ -6,10 +6,12 @@
 
 #include <fstream>
 #include <iterator>
+#include <mutex>
 
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
 #include "Common/util/Log.h"
+#include "Common/util/ReasonedError.h"
 #include "Common/Version.h"
 
 namespace camel::mac {
@@ -18,27 +20,42 @@ namespace update = server::update;
 
 namespace {
 
-// `call` gives an optional, whose nothing is the outcome's.
 template <class Call> auto found(const char* what, const Call& call) noexcept -> Outcome<typename decltype(call())::value_type> {
     try {
         return {call(), {}};
     } catch (const std::exception& e) {
         log::warn("%s: %s", what, e.what());
-        return {std::nullopt, {FaultKind::Other, e.what()}};
+        const auto* known = dynamic_cast<const ReasonedError*>(&e);
+        return {std::nullopt, {FaultKind::Other, e.what(), failureKey(known ? known->reason : std::string())}};
     }
+}
+
+void cleanTempOnce() {
+    static std::once_flag cleaned;
+    std::call_once(cleaned, [] { update::cleanTemp(dataDirectory()); });
 }
 
 } // namespace
 
+DoneOutcome cleanDownload() noexcept {
+    return found("update", [] {
+        cleanTempOnce();
+        return std::optional(true);
+    });
+}
+
 ReleaseOutcome newerRelease() noexcept {
     return found("update check", [] {
-        update::cleanTemp(dataDirectory());
+        cleanTempOnce();
         return update::check(CAMEL_VERSION_STRING);
     });
 }
 
 ReleaseOutcome sameRelease() noexcept {
-    return found("repair", [] { return update::releaseOf(CAMEL_VERSION_STRING); });
+    return found("repair", [] {
+        cleanTempOnce();
+        return update::releaseOf(CAMEL_VERSION_STRING);
+    });
 }
 
 PreparedOutcome Download::run(const update::Release& release) const noexcept {
@@ -51,7 +68,7 @@ PreparedOutcome Download::run(const update::Release& release) const noexcept {
             },
             state->token));
     });
-    if (state->token.cancelled()) prepared.fault.kind = FaultKind::Cancelled;
+    if (state->token.cancelled()) prepared = {std::nullopt, {FaultKind::Cancelled, {}, {}}};
     return prepared;
 }
 
@@ -88,11 +105,12 @@ std::string fileLines(const update::InstallCheck& check, const std::string& miss
     return text;
 }
 
-std::optional<update::Result> updateResult() {
+std::optional<update::Result> updateResult(bool installedOnly) {
     const auto data = dataDirectory();
     auto result = update::readResult(data);
     if (!result) return std::nullopt;
     const bool installed = result->kind == update::Result::Kind::Installed;
+    if (installedOnly && !installed) return std::nullopt;
     if (installed && result->version == CAMEL_VERSION_STRING && update::signalStarted(data)) return result;
     update::removeResult(data);
     return installed ? std::nullopt : result;

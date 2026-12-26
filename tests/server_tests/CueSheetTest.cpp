@@ -22,6 +22,7 @@
 #include "Server/Library/CueSheet.h"
 #include "Server/Library/FileDetails.h"
 #include "Server/Library/LegacyText.h"
+#include "Server/Library/LibraryIdentity.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
 #include "Server/Library/PlayStatistics.h"
@@ -34,10 +35,16 @@ using namespace camel::audio;
 using namespace camel::server;
 namespace fs = std::filesystem;
 
+#if defined(_WIN32)
+const std::string kFolderAlbum = "album";
+#else
+const std::string kFolderAlbum = "Album";
+#endif
+
 namespace {
 
-std::vector<int32_t> samplesOf(const fs::path& path, DecoderKind kind, size_t block = 1000) {
-    const auto decoder = openDecoder(kind, path);
+std::vector<int32_t> samplesOf(const fs::path& path, size_t block = 1000) {
+    const auto decoder = openDecoder(path);
     const auto channels = decoder->info().channels;
     std::vector<int32_t> out, buffer(block * channels);
     while (const auto got = decoder->read(buffer.data(), block))
@@ -65,7 +72,6 @@ constexpr const char* kSheet = "REM GENRE \"Alternative Rock\"\r\n"
                                "  TRACK 03 AUDIO\r\n"
                                "    TITLE Unquoted title\r\n"
                                "    INDEX 01 00:01:15\r\n";
-// The tracks' starts in the 2 s of testFile("16-44.1k").
 constexpr uint64_t kSecond = uint64_t{60} * 588, kThird = uint64_t{90} * 588, kEnd = 88200;
 
 TEST(CueSheet, TracksAlbumValuesAndRemarksAreRead) {
@@ -80,7 +86,6 @@ TEST(CueSheet, TracksAlbumValuesAndRemarksAreRead) {
     EXPECT_EQ(sheet.tracks[0].tags, (CueTags{{"TITLE", "First song"}, {"REPLAYGAIN_TRACK_GAIN", "-6.50 dB"}}));
     EXPECT_EQ(sheet.tracks[1].tags, (CueTags{{"TITLE", "Second song"}, {"ARTIST", "A Guest"}, {"COMPOSER", "A Writer"}}));
     EXPECT_EQ(sheet.tracks[2].tags, (CueTags{{"TITLE", "Unquoted title"}}));
-    // A pregap held in the file is the end of the track before.
     const auto parts = cueParts(sheet, 0, 44100, kEnd);
     ASSERT_EQ(parts.size(), 3u);
     EXPECT_EQ(parts[0].first, 0u);
@@ -93,7 +98,6 @@ TEST(CueSheet, TracksAlbumValuesAndRemarksAreRead) {
 }
 
 TEST(CueSheet, ASheetOfSeveralFilesKeepsEachTrackWithItsFirstIndex) {
-    // As Exact Audio Copy writes gaps appended to the track before: track 2 starts in the second file.
     const auto sheet = parseCue("FILE \"1.wav\" WAVE\n TRACK 01 AUDIO\n  INDEX 01 00:00:00\n"
                                 " TRACK 02 AUDIO\n  TITLE \"Two\"\n  INDEX 00 00:01:00\n"
                                 "FILE 2 more.wav WAVE\n  INDEX 01 00:00:00\n TRACK 03 AUDIO\n  INDEX 01 00:01:00\n"
@@ -103,7 +107,7 @@ TEST(CueSheet, ASheetOfSeveralFilesKeepsEachTrackWithItsFirstIndex) {
     EXPECT_EQ(sheet.tracks[1].file, 1u);
     EXPECT_EQ(sheet.tracks[1].tags, (CueTags{{"TITLE", "Two"}}));
     EXPECT_EQ(cueParts(sheet, 0, 44100, 88200).size(), 1u);
-    const auto second = cueParts(sheet, 1, 44100, 88200); // the data track ends the one before and is none itself
+    const auto second = cueParts(sheet, 1, 44100, 88200);
     ASSERT_EQ(second.size(), 2u);
     EXPECT_EQ(second[1].end, 44100u + 30 * 588);
 }
@@ -131,7 +135,7 @@ TEST(CueSheet, EveryEncodingIsRead) {
                              "    INDEX 01 00:00:00\n"
                              "REM COMMENT "
                              "\"\xB3\x6F\xAC\x4F\xA4\x40\xB1\x69\xAB\xDC\xA6\x6E\xC5\xA5\xAA\xBA\xB1\x4D\xBF\xE8\xA4\x6A\xAE\x61"
-                             "\xB3\xA3\xB3\xDF\xC5\x77\"\n"; // ten characters are too few to tell by
+                             "\xB3\xA3\xB3\xDF\xC5\x77\"\n";
     std::string utf16 = "\xFF\xFE", utf16Big = "\xFE\xFF";
     for (const wchar_t c : fs::path(reinterpret_cast<const char8_t*>(utf8.c_str())).wstring()) {
         utf16 += {char(c & 0xff), char(c >> 8)};
@@ -163,45 +167,39 @@ TEST(TrackPart, APathNamesAPartOfAFileAndNothingElse) {
     EXPECT_EQ(audioFileOf(file), file);
 }
 
-// Each part is exactly its stretch of the file, whatever decodes it, and so is what follows a seek in it.
 TEST(TrackPart, PartsDecodeAsTheirStretchOfTheFile) {
     const auto dir = testutil::tempDir();
     const auto flac = testutil::testFile("16-44.1k");
     dsdfixture::writeFile(dir / "part.dsf", dsdfixture::dsf(dsdfixture::rawDsd(40000, 2), {}));
-    testutil::writeMp3(dir / "part-vbr.mp3", samplesOf(flac, DecoderKind::Sndfile), 44100, 16, 2, true, true);
+    testutil::writeMp3(dir / "part-vbr.mp3", samplesOf(flac), 44100, 16, 2, true, true);
     for (const auto& file : {flac, dir / "part-vbr.mp3", testutil::fixtureFile("aac.m4a"),
-                             testutil::fixtureFile("alac-16-44.1k.m4a"), testutil::fixtureFile("dts-cd.wav"), dir / "part.dsf"})
-        for (const auto kind : decodersFor(probeFormat(file))) {
-            SCOPED_TRACE(file.filename().string() + " by " + decoderName(kind));
-            const auto whole = samplesOf(file, kind);
-            const auto channels = openDecoder(kind, file)->info().channels;
-            // mpg123 on arm64 may round a sample otherwise after a seek (LossyDecoderTest.cpp).
-            const auto close = [step = kind == DecoderKind::Mpg123 ? 2 : 0](int32_t a, int32_t b) {
-                return std::abs(a - b) <= step;
-            };
-            const uint64_t frames = whole.size() / channels, first = frames / 5 + 1, second = frames / 2 + 3;
-            std::vector<int32_t> joined;
-            for (const TrackPart& part : {TrackPart{file, 1, 0, first, frames}, TrackPart{file, 2, first, second, frames},
-                                          TrackPart{file, 3, second, std::nullopt, frames}}) {
-                EXPECT_EQ(probeFormat(part.path()), probeFormat(file));
-                const auto samples = samplesOf(part.path(), kind, 777);
-                joined.insert(joined.end(), samples.begin(), samples.end());
-            }
-            EXPECT_TRUE(std::ranges::equal(joined, whole, close)) << joined.size() << " of " << whole.size();
-            const auto part = openDecoder(kind, TrackPart{file, 2, first, second, frames}.path());
-            EXPECT_EQ(part->info().totalFrames, second - first);
-            EXPECT_FALSE(part->info().md5);
-            part->seek(1234);
-            std::vector<int32_t> after(size_t(500) * channels);
-            size_t got = 0;
-            while (got < 500) {
-                const auto read = part->read(after.data() + got * channels, 500 - got);
-                ASSERT_GT(read, 0u);
-                got += read;
-            }
-            EXPECT_TRUE(std::equal(after.begin(), after.end(), whole.begin() + ptrdiff_t((first + 1234) * channels), close));
-            EXPECT_THROW(part->seek(second - first), Error);
+                             testutil::fixtureFile("alac-16-44.1k.m4a"), testutil::fixtureFile("dts-cd.wav"), dir / "part.dsf"}) {
+        SCOPED_TRACE(file.filename().string());
+        const auto whole = samplesOf(file);
+        const auto channels = openDecoder(file)->info().channels;
+        const uint64_t frames = whole.size() / channels, first = frames / 5 + 1, second = frames / 2 + 3;
+        std::vector<int32_t> joined;
+        for (const TrackPart& part : {TrackPart{file, 1, 0, first, frames}, TrackPart{file, 2, first, second, frames},
+                                      TrackPart{file, 3, second, std::nullopt, frames}}) {
+            EXPECT_EQ(probeFormat(part.path()), probeFormat(file));
+            const auto samples = samplesOf(part.path(), 777);
+            joined.insert(joined.end(), samples.begin(), samples.end());
         }
+        EXPECT_TRUE(joined == whole) << joined.size() << " of " << whole.size();
+        const auto part = openDecoder(TrackPart{file, 2, first, second, frames}.path());
+        EXPECT_EQ(part->info().totalFrames, second - first);
+        EXPECT_FALSE(part->info().md5);
+        part->seek(1234);
+        std::vector<int32_t> after(size_t(500) * channels);
+        size_t got = 0;
+        while (got < 500) {
+            const auto read = part->read(after.data() + got * channels, 500 - got);
+            ASSERT_GT(read, 0u);
+            got += read;
+        }
+        EXPECT_TRUE(std::equal(after.begin(), after.end(), whole.begin() + ptrdiff_t((first + 1234) * channels)));
+        EXPECT_THROW(part->seek(second - first), Error);
+    }
 }
 
 class CueLibraryTest : public ::testing::Test {
@@ -242,7 +240,6 @@ protected:
         EXPECT_TRUE(report.diagnostics.empty()) << report.diagnostics.front();
     }
     int64_t value(const std::string& sql) const { return store->openReader().scalar(sql).value_or(-1); }
-    // "number title | artist | album | length" of each track, in order.
     std::vector<std::string> tracks() const {
         auto db = store->openReader();
         auto rows =
@@ -329,7 +326,6 @@ TEST_F(CueLibraryTest, ASheetCutsItsFileAndTheWholeFileComesBackWithoutIt) {
     EXPECT_EQ(details.frames, 17640u);
     EXPECT_EQ(details.lengthMs, 400u);
 
-    // A scan of nothing new changes nothing, and reading every tag again keeps the tracks.
     const auto settled = store->fileChanges();
     scan();
     scan();
@@ -339,7 +335,6 @@ TEST_F(CueLibraryTest, ASheetCutsItsFileAndTheWholeFileComesBackWithoutIt) {
     EXPECT_EQ(tracks(), cut());
     EXPECT_EQ(parts(), ids);
 
-    // A corrected sheet keeps the tracks it still has.
     std::string fixed(kSheet);
     fixed.replace(fixed.find("First song"), 10, "First song, corrected");
     fixed.erase(fixed.find("  TRACK 03"));
@@ -351,8 +346,47 @@ TEST_F(CueLibraryTest, ASheetCutsItsFileAndTheWholeFileComesBackWithoutIt) {
 
     fs::remove(album / "disc.cue");
     scan();
-    EXPECT_EQ(tracks(), std::vector<std::string>{"0 The whole | Someone | album | 88200"});
+    EXPECT_EQ(tracks(), std::vector<std::string>{"0 The whole | Someone | " + kFolderAlbum + " | 88200"});
     EXPECT_TRUE(parts().empty());
+}
+
+TEST_F(CueLibraryTest, AFileCutStaysCutInANewVersion) {
+    audio();
+    sheet(kSheet);
+    scan();
+    ASSERT_EQ(tracks(), cut());
+    store
+        ->write(
+            [](sqlite::Database& db) { db.exec("UPDATE app_state SET value='0.0.1' WHERE key LIKE 'library_refused_read:%'"); })
+        .get();
+    scan();
+    EXPECT_EQ(tracks(), cut());
+}
+
+TEST_F(CueLibraryTest, AFileWithASheetOfItsOwnIsCutByTheFirstScanOfANewVersion) {
+    TagLib::PropertyMap tags;
+    tags.insert("CUESHEET", TagLib::StringList("FILE \"one.flac\" WAVE\nTRACK 01 AUDIO\nTITLE \"Own one\"\nINDEX 01 00:00:00\n"
+                                               "TRACK 02 AUDIO\nTITLE \"Own two\"\nINDEX 01 00:01:00\n"));
+    tags.insert("ALBUM", TagLib::StringList("Tagged album"));
+    tags.insert("ARTIST", TagLib::StringList("Tagged artist"));
+    const std::vector<std::string> own{"1 Own one | Tagged artist | Tagged album | 44100",
+                                       "2 Own two | Tagged artist | Tagged album | 44100"};
+    const auto file = audio();
+    scan();
+    ASSERT_EQ(tracks().size(), 1u);
+    const auto written = fs::last_write_time(file);
+    audio("one.flac", tags);
+    fs::last_write_time(file, written);
+    const auto version = library::fileVersion(file);
+    store
+        ->write([&](sqlite::Database& db) {
+            db.prepare("UPDATE files SET size=?,mtime=? WHERE kind='audio'").bind(1, version.size).bind(2, version.mtime).run();
+            db.exec("UPDATE tracks SET total_frames=600*sample_rate");
+            db.exec("UPDATE app_state SET value='0.0.1' WHERE key LIKE 'library_refused_read:%'");
+        })
+        .get();
+    scan();
+    EXPECT_EQ(tracks(), own);
 }
 
 TEST_F(CueLibraryTest, TracksFollowTheirFileAndGoWithIt) {
@@ -400,7 +434,6 @@ TEST_F(CueLibraryTest, AnExternalSheetComesBeforeTheFilesOwn) {
     scan();
     EXPECT_EQ(tracks(), (std::vector<std::string>{"1 Own one | Tagged artist | Tagged album | 44100",
                                                   "2 Own two | Tagged artist | Tagged album | 44100"}));
-    // One that does not fit the file leaves it whole, and says so only by that.
     std::string longer(kSheet);
     longer.replace(longer.rfind("00:01:15"), 8, "50:01:15");
     sheet(longer);
@@ -442,7 +475,8 @@ TEST_F(CueLibraryTest, AFlacsCueSheetBlockIsRead) {
     bytes.insert(bytes.begin() + ptrdiff_t(at), block.begin(), block.end());
     std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
     scan();
-    EXPECT_EQ(tracks(), (std::vector<std::string>{"1 Track 01 |  | album | 44100", "2 Track 02 |  | album | 44100"}));
+    EXPECT_EQ(tracks(), (std::vector<std::string>{"1 Track 01 |  | " + kFolderAlbum + " | 44100",
+                                                  "2 Track 02 |  | " + kFolderAlbum + " | 44100"}));
 }
 
 TEST_F(CueLibraryTest, ASheetOfSeveralFilesCutsEachThatHoldsSeveral) {
@@ -459,11 +493,20 @@ TEST_F(CueLibraryTest, ASheetOfSeveralFilesCutsEachThatHoldsSeveral) {
     scan();
     auto got = tracks();
     std::ranges::sort(got);
-    EXPECT_EQ(got, (std::vector<std::string>{"0 Tagged |  | album | 88200", "2 Two | P | Set | 88200",
+    EXPECT_EQ(got, (std::vector<std::string>{"0 Tagged |  | " + kFolderAlbum + " | 88200", "2 Two | P | Set | 88200",
                                              "3 Three | P | Set | 44100", "4 Four | P | Set | 44100"}));
 }
 
-// As a library of an earlier version is after its upgrade: the file was one track, played, loved and listed.
+TEST_F(CueLibraryTest, ASheetNamesItsFilesWhateverTheirComposition) {
+    audio("cafe\xCC\x81 1.flac");
+    audio("cafe\xCC\x81 2.flac");
+    const std::string tracks =
+        "TRACK 01 AUDIO\nTITLE \"One\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Two\"\nINDEX 01 00:01:00\n";
+    sheet("FILE \"caf\xC3\xA9 1.flac\" WAVE\n" + tracks + "FILE \"caf\xC3\xA9 2.flac\" WAVE\n" + tracks);
+    scan();
+    EXPECT_EQ(parts().size(), 4u);
+}
+
 TEST_F(CueLibraryTest, AFileCutLaterPassesItsPlacesAndFavoritesOnAndKeepsItsPlays) {
     audio();
     fs::copy_file(testutil::testFile("24-96k"), album / "other.flac");
@@ -514,7 +557,6 @@ TEST_F(CueLibraryTest, AFileCutLaterPassesItsPlacesAndFavoritesOnAndKeepsItsPlay
     EXPECT_EQ(titles(), expected);
     EXPECT_TRUE(server->snapshot().queue.entries[2].favorite);
 
-    // An exported list comes back with its tracks, and one that names the whole file with all of them.
     exportPlaylistFile(*store, list, dir / "List.m3u8");
     const auto back = importPlaylistFile(*store, dir / "List.m3u8").playlist;
     const auto items = playlistItems(*store, back, 0, 100).items;
@@ -528,7 +570,6 @@ TEST_F(CueLibraryTest, AFileCutLaterPassesItsPlacesAndFavoritesOnAndKeepsItsPlay
     ASSERT_TRUE(waitFor([&] { return titles() == expected; }));
 }
 
-// A whole file left in its middle goes on in the track that holds that place.
 TEST_F(CueLibraryTest, ARestoredWholeFileGoesOnInItsTrack) {
     audio();
     scan();
@@ -572,7 +613,6 @@ TEST_F(CueLibraryTest, TracksOfOneFilePlayGaplessAndSeekWithinTheirOwn) {
     EXPECT_EQ(s.playback.total, kThird - kSecond);
     EXPECT_EQ(audioFileOf(pathFromUtf8(s.playback.pathUtf8)).filename(), "one.flac");
 
-    // The whole file, as the Finder would open it, plays as its tracks: one stream, every sample of it.
     Command open = command(CommandKind::OpenAndPlay);
     open.source.emplace(utf8Of(album / "one.flac"));
     s = send(open);
@@ -587,7 +627,7 @@ TEST_F(CueLibraryTest, TracksOfOneFilePlayGaplessAndSeekWithinTheirOwn) {
     server.reset();
     std::ifstream in(dir / "capture.raw", std::ios::binary);
     const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
-    const auto expected = samplesOf(album / "one.flac", DecoderKind::Sndfile);
+    const auto expected = samplesOf(album / "one.flac");
     ASSERT_EQ(bytes.size(), expected.size() * 4);
     std::vector<int32_t> played(expected.size());
     unpackSamples(bytes.data(), played.size(), 16, SampleType::Int32, played.data());
@@ -595,3 +635,24 @@ TEST_F(CueLibraryTest, TracksOfOneFilePlayGaplessAndSeekWithinTheirOwn) {
 }
 
 } // namespace
+
+#if defined(_WIN32)
+TEST_F(CueLibraryTest, AFileOpenedThroughAJunctionPlaysAsItsTracks) {
+    audio();
+    sheet(kSheet);
+    scan();
+    serve();
+    const auto link = dir / "link";
+    ASSERT_EQ(_wsystem((L"cmd /c mklink /J \"" + link.wstring() + L"\" \"" + album.wstring() + L"\" >nul").c_str()), 0);
+    Command open = command(CommandKind::OpenAndPlay);
+    open.source.emplace(utf8Of(link / "one.flac"));
+    const auto s = send(open);
+    EXPECT_FALSE(s.commandError);
+    ASSERT_EQ(s.queue.entries.size(), 3u);
+    EXPECT_EQ(s.queueEntryId, s.queue.entries.front().id);
+    EXPECT_EQ(s.playback.state, PlaybackState::Playing);
+    server.reset();
+    std::error_code error;
+    fs::remove(link, error);
+}
+#endif

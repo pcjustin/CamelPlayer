@@ -42,6 +42,14 @@ final class PlayerTests: XCTestCase {
         XCTAssertEqual(found.steps[2].detail, "16→24-bit")
     }
 
+    func testAnOutputsModeIsInTheWindowsLanguage() {
+        let chinese = Words(language: "zh-Hant")
+        XCTAssertEqual(SignalPath.mode("CoreAudio exclusive · hog", chinese), "CoreAudio 獨佔 · hog")
+        XCTAssertEqual(SignalPath.mode("WASAPI shared · event", chinese), "WASAPI 共用 · 事件驅動")
+        XCTAssertEqual(SignalPath.mode("WaveRT polling · native DSD", chinese), "WaveRT 輪詢 · 原生 DSD")
+        XCTAssertEqual(SignalPath.mode("WASAPI exclusive · polling", Words(language: "en")), "WASAPI exclusive · polling")
+    }
+
     func testTheSignalPathSaysWhatIsChanged() throws {
         let turned = try XCTUnwrap(path(playing()) { ($0.volumeDb, $0.state) = (-12, .Processed) })
         XCTAssertEqual(turned.steps.filter { $0.state == .processed }.map(\.detail), ["-12.0 dB", "24-bit", "CoreAudio exclusive · hog · 44.1 kHz / 24"])
@@ -69,12 +77,12 @@ final class PlayerTests: XCTestCase {
         snapshot.playback.errorDetail = "code 1"
         snapshot.playback.revision = 1
         alerts.take(snapshot, words)
-        XCTAssertEqual(alerts.error, .init(title: words("Error_DeviceInUse"), message: "code 1"))
+        XCTAssertEqual(alerts.error, .init(title: words("Error_DeviceInUse")))
+        XCTAssertEqual(Alerts.Bar(words, .DriverError, "code 1", .CoreAudio), .init(title: words("Error_DriverError"), message: "code 1"))
         alerts.error = nil
         alerts.take(snapshot, words)
         XCTAssertNil(alerts.error)
 
-        // A player's own reason takes the place of both.
         snapshot.playback.revision = 2
         snapshot.settings.backend = .HQPlayer
         alerts.take(snapshot, words)
@@ -83,6 +91,69 @@ final class PlayerTests: XCTestCase {
         snapshot.playback.revision = 3
         alerts.take(snapshot, words)
         XCTAssertNil(alerts.error)
+    }
+
+    func testOnlyTheWindowThatAskedTellsOfAFolderNotAdded() {
+        for words in [words, Words(language: "zh-Hant")] {
+            let asked = Alerts(), other = Alerts()
+            var command = Server.Command(), snapshot = Server.Snapshot()
+            (command.kind, command.path) = (.AddLibraryRoot, "/Volumes/Gone")
+            asked.submitted(5, command)
+            snapshot.finished.command = 5
+            snapshot.finished.failure = .init(Server.Failure(code: .FileOpen, detail: "cannot access library path: /Volumes/Gone", zone: ""))
+            for alerts in [asked, other] { alerts.take(snapshot, words) }
+            XCTAssertEqual(asked.error, .init(title: words("ServerFolder_NotAdded"), message: words("ServerFolder_Unreadable", "/Volumes/Gone")))
+            XCTAssertNil(other.error)
+        }
+    }
+
+    func testOnlyTheWindowThatAskedTellsOfACommandRefused() {
+        for words in [words, Words(language: "zh-Hant")] {
+            let asked = Alerts(), other = Alerts()
+            var command = Server.Command(), snapshot = Server.Snapshot(), zone = Server.ZoneSnapshot()
+            command.kind = .Play
+            (zone.id, zone.name) = ("wasapi:dave", "Dave")
+            snapshot.zones.push_back(zone)
+            func refuse(_ id: UInt64, by holder: std.string) {
+                asked.submitted(id, command)
+                snapshot.command.id = id
+                snapshot.commandError = .init(Server.Failure(code: .DeviceInUse, detail: "", zone: holder))
+                for alerts in [asked, other] { alerts.take(snapshot, words) }
+            }
+            refuse(5, by: "")
+            XCTAssertEqual(asked.error?.title, words.error(.DeviceInUse))
+            refuse(6, by: "wasapi:dave")
+            XCTAssertEqual(asked.error?.title, words("Zone_InUseBy", "Dave"))
+            XCTAssertNil(other.error)
+        }
+    }
+
+    func testWhatFailedAndWhatWasAdjustedIsSaidInTheWindowsLanguage() {
+        let chinese = Words(language: "zh-Hant")
+        for reason in ["network", "answer", "download", "write", "read", "copy", "differs", "notEmpty", "choice", "lost", "other"] {
+            for words in [words, chinese] { XCTAssertNotEqual(words("Reason_" + reason), "Reason_" + reason) }
+        }
+        XCTAssertEqual(chinese.why(ServerFault.other("HTTP 503", why: "Reason_answer")), chinese("Reason_answer"))
+        XCTAssertEqual(chinese.why(ServerFault.other("HTTP 503")), chinese("Reason_other"))
+        XCTAssertEqual(chinese.why(ServerFault.changed), chinese("Reason_other"))
+        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .AccessDenied, detail: "not the receiver's", zone: "")), chinese("AirPlay_PairWrong"))
+        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .DriverError, detail: "the receiver did not pair", zone: "")),
+                       "HomePod 未能配對：" + chinese("Reason_other"))
+        XCTAssertEqual(chinese.unpaired("HomePod", .init(code: .DeviceNotFound, detail: "timed out", zone: "")),
+                       "HomePod 未能配對：" + chinese("Error_DeviceNotFound"))
+
+        XCTAssertEqual(chinese.adjusted("Fixed sample rate: requested 96000 Hz, using 44100 Hz (the device refused it)"),
+                       "取樣率：設定 96000 Hz，實際使用 44100 Hz")
+        XCTAssertEqual(chinese.adjusted("MMCSS task: requested Pro Audio, using none (Windows refused it)"),
+                       "MMCSS 任務：設定 Pro Audio，實際使用 停用")
+        XCTAssertEqual(chinese.adjusted("this player cannot follow one track with the next without a gap"), "這台播放器無法無縫銜接下一首")
+        for setting in ["Upsampling", "DSD upsampling", "WASAPI period", "WASAPI polling buffer", "ASIO buffer", "ASIO output channels",
+                        "KS WaveRT buffer", "MMCSS priority"] {
+            for words in [words, chinese] {
+                let said = words.adjusted(std.string(setting + ": requested 1, using 2"))
+                XCTAssertFalse(said.contains("requested") || said.contains("_"), said)
+            }
+        }
     }
 
     func testAReceiversQuestionIsShownWhileItIsAsked() {
@@ -113,6 +184,42 @@ final class PlayerTests: XCTestCase {
         alerts.skipped = nil
         alerts.take(skip(5, zone: "b"), words)
         XCTAssertNil(alerts.skipped)
+    }
+
+    func testASkippedTrackIsToldOnceInTheWindowsLanguage() {
+        for language in ["zh-Hant", "en"] {
+            let words = Words(language: language), alerts = Alerts()
+            var snapshot = playing(rate: 48000, bits: 24), skipped = Server.TrackSkipped()
+            snapshot.playback.revision = 1
+            alerts.take(snapshot, words)
+            var source = camel.audio.SourceInfo()
+            (source.sampleRate, source.channels, source.bitsPerSample) = (48000, 6, 24)
+            (skipped.serial, skipped.title, skipped.code) = (1, "One", .FormatNotSupported)
+            (skipped.format, skipped.source, skipped.detail) = (.init(camel.audio.AudioFormat.Flac), .init(source), "no bit-perfect format")
+            snapshot.playback.error = .init(camel.audio.ErrorCode.FormatNotSupported)
+            snapshot.playback.errorDetail = skipped.detail
+            snapshot.playback.revision = 2
+            alerts.take(snapshot, words)
+            snapshot.playback.skipped = .init(skipped)
+            for revision: UInt64 in [2, 3] {
+                snapshot.playback.revision = revision
+                alerts.take(snapshot, words)
+                XCTAssertNil(alerts.error)
+                XCTAssertEqual(alerts.skipped, .init(title: words("Playback_Skipped", "One"),
+                                                     message: words("Error_FormatRefused", "FLAC · 24-bit / 48 kHz · 6 ch")))
+            }
+            XCTAssertFalse(words("Error_FormatNotSupported").contains(language == "en" ? "skipped" : "略過"))
+
+            let later = Alerts()
+            later.take(snapshot, words)
+            XCTAssertNil(later.error)
+            XCTAssertNotNil(later.skipped)
+            snapshot.playback.revision = 4
+            snapshot.playback.error = .init(camel.audio.ErrorCode.DeviceLost)
+            snapshot.playback.errorDetail = "gone"
+            later.take(snapshot, words)
+            XCTAssertEqual(later.error?.title, words("Error_DeviceLost"))
+        }
     }
 
     func testTheClockPassesOverWhatWasSaidBeforeASeek() {
@@ -168,7 +275,6 @@ final class PlayerTests: XCTestCase {
         var calendar = Period.calendar
         calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
         func day(_ year: Int, _ month: Int, _ day: Int) -> Date { calendar.date(from: DateComponents(year: year, month: month, day: day))! }
-        // A Sunday, the day the clocks go back.
         let now = day(2026, 10, 25).addingTimeInterval(20 * 3600)
         XCTAssertEqual(Period.today.span(now, calendar), .init(from: day(2026, 10, 25), first: day(2026, 10, 19), last: day(2026, 10, 25)))
         XCTAssertEqual(Period.week.span(now, calendar), .init(from: day(2026, 10, 19), first: day(2026, 10, 19), last: day(2026, 10, 25)))
@@ -243,6 +349,9 @@ final class PlayerTests: XCTestCase {
         model.moveEntries([0], to: 3)
         XCTAssertEqual(titles(), ["two", "three", "one"], "before the Server tells of it")
         await settle { model.shown.queue.entries.first?.id == model.queue.ids[0] }
+        XCTAssertEqual(titles(), ["two", "three", "one"])
+
+        model.moveEntries([11], to: 10)
         XCTAssertEqual(titles(), ["two", "three", "one"])
 
         model.clearQueue()

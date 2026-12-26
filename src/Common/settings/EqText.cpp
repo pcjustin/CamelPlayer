@@ -92,9 +92,11 @@ std::vector<EqBand> parseEqualizerApo(std::string_view text, EqImportNotes* note
         for (std::string word; words >> word;) tokens.push_back(word);
         if (tokens.empty()) continue;
         if (tokens[0] == "CHANNEL:" && tokens.size() >= 2) {
-            channels = tokens[1] == "L" || tokens[1] == "1"   ? EqChannels::Left
-                       : tokens[1] == "R" || tokens[1] == "2" ? EqChannels::Right
-                                                              : EqChannels::All;
+            const auto names = [&](std::string_view letter, std::string_view digit) {
+                return std::any_of(tokens.begin() + 1, tokens.end(), [&](const auto& t) { return t == letter || t == digit; });
+            };
+            const bool left = names("L", "1"), right = names("R", "2");
+            channels = left == right || names("ALL", "ALL") ? EqChannels::All : left ? EqChannels::Left : EqChannels::Right;
             continue;
         }
         if (!tokens[0].starts_with("FILTER")) continue;

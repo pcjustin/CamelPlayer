@@ -29,6 +29,15 @@
 #include "Server/Support/Http.h"
 #include "TestUtil.h"
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
+#else
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 using namespace camel;
 using namespace camel::server;
 using namespace std::chrono_literals;
@@ -459,6 +468,32 @@ TEST(NetworkOutputTest, AConnectionResetBeforeItIsServedLeavesTheStreamServed) {
     for (int i = 0; i < 20; ++i) FakeRenderer::resetConnectionTo(renderer.currentUri());
     EXPECT_TRUE(waitFor([&] { return renderer.played().size() == 2; }));
 }
+
+#if !defined(_WIN32)
+TEST(NetworkOutputTest, AConnectionThatCannotBeTakenLeavesTheStreamServed) {
+    FakeRenderer renderer(RendererKind::UpnpAv);
+    CountingSource source(k16.bytesPerFrame(), 30000);
+    OutputRun output(renderer, source, k16);
+    output->start();
+    ASSERT_TRUE(waitFor([&] { return !renderer.currentUri().empty(); }));
+    const auto uri = renderer.currentUri();
+    const size_t colon = uri.find(':', 7);
+    const auto port = uint16_t(std::strtol(uri.c_str() + colon + 1, nullptr, 10));
+    const auto client = platform::openTcp();
+    rlimit usual{};
+    getrlimit(RLIMIT_NOFILE, &usual);
+    const int next = dup(0);
+    ::close(next);
+    const rlimit full{rlim_t(next), usual.rlim_max};
+    ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &full), 0);
+    const auto reached = platform::connectWithin(client, {platform::kLoopbackAddress, port}, 1s);
+    std::this_thread::sleep_for(100ms);
+    setrlimit(RLIMIT_NOFILE, &usual);
+    platform::closeSocket(client);
+    EXPECT_EQ(reached, platform::Reach::Connected);
+    EXPECT_EQ(http::send("GET", uri, "Range: bytes=0-9", "", 2000, 1 << 20).status, 206);
+}
+#endif
 
 TEST(NetworkOutputTest, ATrackToldTooShortLeavesTheNextTrackItsOwnBody) {
     FakeRenderer renderer(RendererKind::UpnpAv);
@@ -1245,6 +1280,7 @@ protected:
         settings.autoplay = false;
         auto server = std::make_unique<LocalServer>(settings, settingsFile);
         FinderOptions options;
+        options.addresses = [] { return std::vector{platform::kLoopbackAddress}; };
         options.searchHost = "127.0.0.1";
         options.searchPort = renderer_.ssdpPort();
         options.notifyPort = 0;
@@ -1777,3 +1813,48 @@ TEST(NetworkOutputTest, APlayerThatFetchedItsTrackAgainIsKeptFull) {
     player.join();
     EXPECT_EQ(fetched.reply.substr(0, 12), "HTTP/1.1 200");
 }
+
+TEST(NetworkOutputTest, AControlCharacterInATagIsLeftOutOfTheDidlLite) {
+    const upnp::DidlTrack track{"a\x01"
+                                "b\t週",
+                                "",
+                                "",
+                                "",
+                                "http-get:*:audio/wav:*",
+                                "http://x/1.wav",
+                                0,
+                                0,
+                                44100,
+                                16,
+                                2};
+    const auto parsed = upnp::parseXml(upnp::didlLite(track));
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->child("item")->childText("title"), "ab\t週");
+}
+
+#if defined(_WIN32)
+TEST(NetworkOutputTest, ALongTrackEndingShortIsFilledWithoutHoldingItsSilence) {
+    const auto privateBytes = [] {
+        PROCESS_MEMORY_COUNTERS_EX memory{};
+        memory.cb = sizeof memory;
+        GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory);
+        return memory.PrivateUsage;
+    };
+    for (const DeviceFormat format : {DeviceFormat{192000, 2, SampleType::Int24}, DeviceFormat{352800, 2, SampleType::Dsd8}}) {
+        FakeRenderer renderer(RendererKind::UpnpAv);
+        if (format.type == SampleType::Dsd8) renderer.declare("http-get:*:audio/x-dsf:*");
+        renderer.limitFetch(uint64_t(format.bytesPerFrame()) * format.sampleRate);
+        CountingSource source(format.bytesPerFrame(), format.sampleRate, 0, uint64_t(format.sampleRate) * 600);
+        OutputRun output(renderer, source, format);
+        const auto before = privateBytes();
+        output->start();
+        ASSERT_TRUE(waitFor([&] { return source.rendered() == format.sampleRate; }));
+        size_t most = 0;
+        for (int i = 0; i < 100; ++i) {
+            most = std::max(most, privateBytes());
+            std::this_thread::sleep_for(20ms);
+        }
+        EXPECT_LT(double(most) - double(before), 200e6) << format.sampleRate;
+    }
+}
+#endif

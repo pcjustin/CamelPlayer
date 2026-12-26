@@ -14,13 +14,17 @@
 
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Secrets.h"
+#include "FakeHttp.h"
 #include "MacApp/Bridge/ServerBridge.h"
+#include "MacApp/Bridge/UpdateBridge.h"
 #include "OutputBridge/PaceCheck.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Network/AirPlay.h"
 #include "Server/Playback/LocalServer.h"
 #include "Server/Remote/RemoteAccess.h"
 #include "TestUtil.h"
+#include "UpdatePackage.h"
 
 using namespace camel;
 using namespace camel::mac;
@@ -135,6 +139,7 @@ TEST_F(ServerBridgeTest, AnAlbumItsPlaceAndItsInitial) {
     ASSERT_TRUE(album.value) << album.fault.detail;
     EXPECT_EQ(album.value->tracks.size(), 1u);
     EXPECT_EQ(bridge_->album(id + 1, {}).fault.kind, FaultKind::Other);
+    EXPECT_EQ(std::string(bridge_->album(id + 1, {}).fault.detail), "unknown or unavailable album");
     EXPECT_EQ(bridge_->albumPosition(AlbumSort::Title, false, {}, id, {}).value, 0);
     EXPECT_EQ(bridge_->albumPosition(AlbumSort::Title, false, {}, id + 1, {}).value, -1);
     EXPECT_EQ(bridge_->trackPosition(TrackSort::Title, false, {}, track.track.file, {}).value, 0);
@@ -190,6 +195,7 @@ TEST_F(ServerBridgeTest, AnErrorIsNamedByThePlayersReasonWhereItHasOne) {
     EXPECT_EQ(reasonKey(DeviceInUse, "", Backend::CoreAudio), "");
     EXPECT_EQ(reasonKey(DeviceInUse, "", Backend::Network), "Error_PlayerInUse");
     EXPECT_EQ(reasonKey(DeviceInUse, "", Backend::HQPlayer), "Error_HQPlayerInUse");
+    EXPECT_EQ(reasonKey(DeviceNotFound, "", Backend::HQPlayer), "Error_HQPlayerLost");
     EXPECT_EQ(reasonKey(AccessDenied, "", Backend::AirPlay), "Error_ReceiverRefuses");
     EXPECT_EQ(reasonKey(AccessDenied, std::string(airplay::kNotAllowedOnReceiver), Backend::AirPlay), "Error_ReceiverNotAllowed");
     EXPECT_EQ(reasonKey(DriverError, std::string(audio::kDeviceRunsFast), Backend::CoreAudio), "Error_DeviceRunsFast");
@@ -235,7 +241,6 @@ TEST_F(ServerBridgeTest, TheDiagnosticBundleIsWrittenWhereAsked) {
     EXPECT_FALSE(bridge_->writeDiagnostics(utf8Of(dir_ / "missing" / "bundle.zip"), false, "test").value);
 }
 
-// One computer controls the other: both are this process, each with its own data folder, which the environment names.
 TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
     ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacRoles", 1), 0);
     ASSERT_EQ(setenv("CAMELPLAYER_DATA", (dir_ / "control").c_str(), 1), 0);
@@ -263,7 +268,7 @@ TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
     const auto code = plays.pairingCode();
     ASSERT_TRUE(code.value) << code.fault.detail;
     EXPECT_EQ(pairWith(target, "Kitchen", *code.value).value->refused, "");
-    EXPECT_EQ(pairWith(first.value->server, "Study", "").value->refused, ""); // the token kept opens it
+    EXPECT_EQ(pairWith(first.value->server, "Study", "").value->refused, "");
 
     ASSERT_TRUE(saveRole(Role::Control, first.value->server).value);
     EXPECT_EQ(ownSettings().controlled.name, "Music Mac");
@@ -296,10 +301,30 @@ TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
         controls.shutdown();
     }
     EXPECT_EQ(openServer().fault.kind, FaultKind::NotPaired);
+    ASSERT_TRUE(saveRole(Role::Control, pairWith(target, "Attic", *plays.pairingCode().value).value->server).value);
+    const auto left = openServer();
+    ASSERT_TRUE(left.value) << left.fault.detail;
     plays.shutdown();
+    EXPECT_EQ(left.value->dataRecovery().settings, SettingsRecovery::None);
+    left.value->shutdown();
     EXPECT_EQ(openServer().fault.kind, FaultKind::Unreached);
     unsetenv("CAMELPLAYER_DATA");
     unsetenv("CAMELPLAYER_KEY");
+}
+
+TEST(SettingsBridge, SettingsReadBeforeTheServerOpensThrowNothingAtSwift) {
+    const auto dir = testutil::tempDir() / "own-settings";
+    std::filesystem::create_directories(dir);
+    ASSERT_EQ(setenv("CAMELPLAYER_DATA", dir.c_str(), 1), 0);
+    const auto theme = [&](const std::string& file) {
+        std::ofstream(dir / "settings.json") << file;
+        return ownSettings().theme;
+    };
+    EXPECT_EQ(theme(R"({"schema": 5, "theme": "black"})"), Theme::Black);
+    EXPECT_EQ(theme(R"({"schema": 9999, "theme": "black"})"), Theme::System);
+    EXPECT_EQ(theme("{ not json"), Theme::System);
+    unsetenv("CAMELPLAYER_DATA");
+    std::filesystem::remove_all(dir);
 }
 
 TEST(SettingsBridge, AnOutputNotInUseKeepsItsOwnSettings) {
@@ -351,6 +376,8 @@ TEST(SettingsBridge, TwoOutputsOnDoNotShareAName) {
 TEST(SettingsBridge, AnHQPlayerIsAddedByItsAddress) {
     EXPECT_EQ(hqplayerAddress("", "4321"), "localhost:4321");
     EXPECT_EQ(hqplayerAddress("fe80::1", "4321"), "[fe80::1]:4321");
+    EXPECT_EQ(hqplayerAddress("music-pc.local", "4321"), "music-pc.local:4321");
+    EXPECT_EQ(hqplayerAddress("bad host!", "4321"), "");
     EXPECT_FALSE(isPort("0"));
     EXPECT_FALSE(isPort("70000"));
     EXPECT_FALSE(isPort("x"));
@@ -377,9 +404,6 @@ TEST(SettingsBridge, TheDspsOrderAndWhatItDoes) {
     const auto moved = withDspMoved(settings, audio::DspNode::Eq, true);
     EXPECT_EQ(moved.dspOrder[1], audio::DspNode::Eq);
     EXPECT_TRUE(dspOrderIsDefault(withDefaultDspOrder(moved)));
-
-    const auto chosen = withDecoder(settings, audio::AudioFormat::Flac, audio::DecoderKind::Symphonia);
-    EXPECT_EQ(decoder(chosen, audio::AudioFormat::Flac), audio::DecoderKind::Symphonia);
 }
 
 TEST(SettingsBridge, TheDataMovesAndIsEmptied) {
@@ -406,6 +430,27 @@ TEST(SettingsBridge, TheDataMovesAndIsEmptied) {
     std::filesystem::remove_all(dir);
 }
 
+TEST(SettingsBridge, SecretsAreReadAfterTheDataMoves) {
+    const std::string home = std::getenv("HOME");
+    const auto dir = testutil::tempDir() / "mac-secrets";
+    std::filesystem::remove_all(dir);
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacMove", 1), 0);
+    ASSERT_EQ(setenv("HOME", dir.c_str(), 1), 0);
+    const auto usual = defaultDataFolder();
+    std::filesystem::create_directories(usual);
+    std::ofstream(usual / "settings.json") << "{}";
+    const auto sealed = platform::sealedForThisUser("token", {});
+    EXPECT_EQ(moveData(usual.string(), (dir / "to").string()).failure, "");
+    EXPECT_EQ(platform::openedForThisUser(sealed), "token");
+    platform::sealedForThisUser("another", {});
+    EXPECT_EQ(moveData((dir / "to").string(), usual.string()).failure, "");
+    EXPECT_EQ(platform::openedForThisUser(sealed), "token");
+    chooseDataFolder({});
+    setenv("HOME", home.c_str(), 1);
+    unsetenv("CAMELPLAYER_KEY");
+    std::filesystem::remove_all(dir);
+}
+
 TEST(SettingsBridge, AFolderChosenOnADriveNotConnectedIsNoDataFolder) {
     ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacMissing", 1), 0);
     const char* measured = std::getenv("CAMELPLAYER_DATA");
@@ -422,5 +467,54 @@ TEST(SettingsBridge, AFolderChosenOnADriveNotConnectedIsNoDataFolder) {
     EXPECT_EQ(dataFolderChosen(), "");
     if (!kept.empty()) setenv("CAMELPLAYER_DATA", kept.c_str(), 1);
     unsetenv("CAMELPLAYER_KEY");
+    std::filesystem::remove_all(dir);
+}
+
+TEST(UpdateBridge, CancellingWhileThePackageIsUnpackedInstallsNothing) {
+    testutil::FakeHttp github;
+    const auto dir = testutil::tempDir() / "update-cancel";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::string temp = std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "";
+    setenv("CAMELPLAYER_UPDATE_URL", github.base().c_str(), 1);
+    setenv("TMPDIR", dir.c_str(), 1);
+    github.route("/zip",
+                 testutil::makePackage(dir / "source.dmg", {{testutil::packageEntry(updatefiles::kPlayer), "new"},
+                                                            {testutil::packageEntry(updatefiles::kManifest), "the list"}}));
+    github.route("/sums", server::update::sha256File(dir / "source.dmg") + "  package\n");
+    const server::update::Release release{"0.1.1", {}, "package", github.base() + "/zip", github.base() + "/sums"};
+    const Download whole;
+    EXPECT_TRUE(whole.run(release).value) << "not cancelled";
+    const Download download;
+    std::thread cancels([&] {
+        while (download.percent() < 100) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        download.cancel();
+    });
+    const auto prepared = download.run(release);
+    cancels.join();
+    EXPECT_FALSE(prepared.value);
+    EXPECT_EQ(prepared.fault.kind, FaultKind::Cancelled);
+    unsetenv("CAMELPLAYER_UPDATE_URL");
+    temp.empty() ? unsetenv("TMPDIR") : setenv("TMPDIR", temp.c_str(), 1);
+    std::filesystem::remove_all(dir);
+}
+
+TEST(UpdateBridge, ACheckKeepsADownloadWaitingToBeInstalled) {
+    const testutil::FakeHttp github;
+    const auto dir = testutil::tempDir() / "update-bridge";
+    std::filesystem::create_directories(dir);
+    const std::string temp = std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "";
+    setenv("CAMELPLAYER_UPDATE_URL", github.base().c_str(), 1);
+    setenv("CAMELPLAYER_DATA", dir.c_str(), 1);
+    setenv("TMPDIR", dir.c_str(), 1);
+    sameRelease();
+    const auto file = server::update::tempDirectory() / "download";
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file) << "files";
+    newerRelease();
+    EXPECT_TRUE(std::filesystem::exists(file));
+    unsetenv("CAMELPLAYER_UPDATE_URL");
+    unsetenv("CAMELPLAYER_DATA");
+    temp.empty() ? unsetenv("TMPDIR") : setenv("TMPDIR", temp.c_str(), 1);
     std::filesystem::remove_all(dir);
 }

@@ -392,7 +392,7 @@ std::vector<FileTag> libraryFields(const LibraryRow& row) {
 
 FileDetails readFileDetails(const std::string& pathUtf8, sqlite::Database* db) {
     FileDetails details;
-    const bool part = trackPart(pathFromUtf8(pathUtf8)).has_value(); // a track of a CUE sheet: what is read is its file
+    const bool part = trackPart(pathFromUtf8(pathUtf8)).has_value();
     const std::filesystem::path path = audioFileOf(pathFromUtf8(pathUtf8));
     std::optional<LibraryRow> row;
     if (db)
@@ -427,6 +427,10 @@ FileDetails readFileDetails(const std::string& pathUtf8, sqlite::Database* db) {
             }
             if (!details.bitrateKbps && details.lengthMs) details.bitrateKbps = uint32_t(*details.size * 8 / details.lengthMs);
         } catch (const std::exception& e) {
+            if (const auto* known = dynamic_cast<const audio::Error*>(&e))
+                details.cause = known->code() == audio::ErrorCode::UnsupportedStream ? FileDetails::Cause::Unsupported
+                                : known->code() == audio::ErrorCode::DecodeFailed    ? FileDetails::Cause::Damaged
+                                                                                     : FileDetails::Cause::Unopened;
             details.problem = FileDetails::Problem::Unreadable;
             details.reason = e.what();
             details.sections.clear();

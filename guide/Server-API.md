@@ -105,7 +105,7 @@ To cancel a call, send `{"cancel": 7}`. Its answer is then the error `cancelled`
 | `notAllowed` | The Server's settings do not allow it, such as online artist pictures while they are off. |
 | `cancelled` | The call was cancelled. |
 | `busy` | Too many calls are under way on this connection. |
-| `failed` | Anything else; `message` says what. |
+| `failed` | Anything else; `message` says what in English, for a log. `reason`, when there is one, names it for the user: `network`, `answer` (not what GitHub should answer), `download` (damaged), `write`, `read`, `copy`, `differs`, `notEmpty`, `choice` or `lost`. |
 
 A message that is not valid JSON, or that is neither a call nor a cancel, closes the connection with WebSocket status 1008. A frame that breaks RFC 6455 does too, and so does a message over 4 MB.
 

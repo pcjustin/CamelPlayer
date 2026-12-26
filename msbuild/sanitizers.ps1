@@ -97,6 +97,7 @@ function Test-Miri {
 }
 
 function Test-CargoFuzz([string] $Crate, [string] $Target, [int] $MaxLength, [string] $Seeds = '../../tests/fixtures') {
+    New-Item -ItemType Directory -Force (Join-Path $root "rust\$Crate\fuzz\corpus\$Target") | Out-Null
     Invoke-Logged "fuzz-$Target" 'cargo' @('+nightly', 'fuzz', 'run', $Target, '--sanitizer', 'none', '--target-dir',
         '../../build/cargo-fuzz', "fuzz/corpus/$Target", $Seeds, '--', "-max_total_time=$fuzzSeconds",
         '-timeout=10', '-rss_limit_mb=1500', "-max_len=$MaxLength") (Join-Path $root "rust\$Crate")
@@ -121,12 +122,12 @@ if ($Run -eq 'All') {
 if ($Run -ne 'Ubsan') { $checks['Suite under ASan'] = { Test-Asan } }
 if ($Run -ne 'Asan') { $checks['Suite under UBSan'] = { Test-Ubsan } }
 if ($Run -eq 'All') {
-    $checks['Fuzz the DTS frame reader'] = { Test-CargoFuzz 'dts_core' 'frames' 65536 }
     $checks['Fuzz the format probe'] = { Test-CargoFuzz 'camel_codecs' 'probe' 131072 }
     $checks['Fuzz the FLAC decoder'] = { Test-CargoFuzz 'camel_codecs' 'flac' 65536 'fuzz/seeds/flac' }
     $checks['Fuzz the WAVE and AIFF decoder'] = { Test-CargoFuzz 'camel_codecs' 'pcm' 4096 'fuzz/seeds/pcm' }
     $checks['Fuzz the DSF and DSDIFF reader'] = { Test-CargoFuzz 'camel_codecs' 'dsd' 16384 'fuzz/seeds/dsd' }
     $checks['Fuzz the MP4 reader and the ALAC decoder'] = { Test-CargoFuzz 'camel_codecs' 'alac' 16384 'fuzz/seeds/alac' }
+    $checks['Fuzz the AAC packet reader'] = { Test-CargoFuzz 'camel_codecs' 'aac' 16384 'fuzz/seeds/aac' }
     $checks['Fuzz the ADPCM decoder'] = { Test-CargoFuzz 'camel_codecs' 'adpcm' 4096 'fuzz/seeds/adpcm' }
     $checks['Fuzz the DTS decoder'] = { Test-CargoFuzz 'camel_codecs' 'dts' 16384 'fuzz/seeds/dts' }
     $checks['Fuzz the MP3 decoder'] = { Test-CargoFuzz 'camel_codecs' 'mp3' 16384 'fuzz/seeds/mp3' }

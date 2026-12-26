@@ -93,6 +93,7 @@ TEST(NetworkZonesTest, ThreePlayersPlayTheirOwnTracksAndFollowTheirOwnRemotesAnd
     settings = fromJson(toJson(settings));
     LocalServer server(settings);
     FinderOptions options;
+    options.addresses = [] { return std::vector{platform::kLoopbackAddress}; };
     options.searchHost = "127.0.0.1";
     options.searchPort = one.ssdpPort();
     options.moreSearchPorts = {two.ssdpPort(), three.ssdpPort()};
@@ -449,6 +450,7 @@ TEST_F(AirPlayZonesTest, AZoneOfAnotherKindOrPlayingApartIsNotGrouped) {
     ASSERT_TRUE(s.commandError);
     EXPECT_EQ(s.commandError->code, audio::ErrorCode::DeviceInUse);
     EXPECT_EQ(s.commandError->detail, "in use by Receiver B");
+    EXPECT_EQ(s.commandError->zone, zoneB);
     EXPECT_EQ(s.zones.size(), 3U);
     EXPECT_LT(nativeSettings(s.settings).airplayGroup.size(), 2U);
     server->shutdown();
@@ -549,6 +551,7 @@ TEST(NetworkZonesTest, APlayerBackUnderANewUdnWithItsMacKeepsItsZone) {
     settings = fromJson(toJson(settings));
     LocalServer server(settings);
     FinderOptions options;
+    options.addresses = [] { return std::vector{platform::kLoopbackAddress}; };
     options.searchHost = "127.0.0.1";
     options.searchPort = inUse.ssdpPort();
     options.moreSearchPorts = {first.ssdpPort(), lookalike.ssdpPort(), renewed.ssdpPort()};
@@ -624,6 +627,7 @@ TEST(NetworkZonesTest, AFadeCutShortLeavesThePlayerAtItsLevel) {
     settings = fromJson(toJson(settings));
     LocalServer server(settings);
     FinderOptions options;
+    options.addresses = [] { return std::vector{platform::kLoopbackAddress}; };
     options.searchHost = "127.0.0.1";
     options.searchPort = one.ssdpPort();
     options.notifyPort = 0;

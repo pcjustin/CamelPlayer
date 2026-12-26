@@ -86,7 +86,7 @@
                 </StackPanel>
             </InfoBar>
             <!-- Automatic updates (docs/Plan.md §8.6): offered here, downloaded and installed only after Update. -->
-            <InfoBar x:Name="UpdateBar" Severity="Informational" IsOpen="False" IsClosable="True">
+            <InfoBar x:Name="UpdateBar" Severity="Informational" IsOpen="False" IsClosable="True" Closed="OnUpdateBarClosed">
                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
                     <Button x:Name="UpdateInstallButton" Style="{StaticResource AccentButtonStyle}" Click="OnUpdateInstallClick" />
                     <Button x:Name="UpdateNotesButton" x:Uid="Update_Notes" Click="OnUpdateNotesClick" />
@@ -97,7 +97,7 @@
             </InfoBar>
         </StackPanel>
 
-        <NavigationView x:Name="Nav" Grid.Row="2" PaneDisplayMode="Left" OpenPaneLength="200" IsBackButtonVisible="Collapsed"
+        <NavigationView x:Name="Nav" Grid.Row="2" PaneDisplayMode="Left" OpenPaneLength="216" IsBackButtonVisible="Collapsed"
                         IsPaneToggleButtonVisible="False"
                         IsSettingsVisible="True" SelectionChanged="OnNavSelectionChanged" ItemInvoked="OnNavItemInvoked">
             <NavigationView.MenuItems>
@@ -151,12 +151,6 @@
                 <local:HomeView x:Name="Home" Visibility="Collapsed" />
                 <local:LibraryView x:Name="Library" Visibility="Collapsed" />
                 <local:PlaylistView x:Name="Playlists" Visibility="Collapsed" />
-
-                <!-- Pages of later versions (smart playlists) -->
-                <StackPanel x:Name="PlaceholderPanel" Spacing="8" Visibility="Collapsed">
-                    <TextBlock x:Name="PlaceholderTitle" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
-                    <TextBlock x:Uid="Placeholder_Text" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                </StackPanel>
 
                 <!-- Settings (docs/Plan.md §6, §8.2): one card per area; rarely changed timing values sit in expanders. -->
                 <!-- The title and the links to each card stay in place while the cards scroll. -->
@@ -228,7 +222,7 @@
                                 <TextBlock x:Uid="Settings_AnalysisNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button x:Uid="Settings_AddFolder" Click="OnAddFolderClick" Style="{StaticResource AccentButtonStyle}" />
-                                    <Button x:Uid="Settings_RemoveFolder" Click="OnRemoveFolderClick" />
+                                    <Button x:Name="RemoveFolderButton" x:Uid="Settings_RemoveFolder" IsEnabled="False" Click="OnRemoveFolderClick" />
                                     <Button x:Name="ScanNowButton" x:Uid="Settings_ScanNow" Click="OnScanNowClick" />
                                 </StackPanel>
                                 <StackPanel x:Name="FileCheckPanel" Spacing="8" Visibility="Collapsed">
@@ -387,6 +381,37 @@
                                         </StackPanel>
                                     </Expander>
                                     <TextBlock x:Uid="Settings_KsNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="CoreAudioGroup" Spacing="12">
+                                    <TextBlock Text="CoreAudio" Style="{StaticResource GroupHeaderStyle}" />
+                                    <ComboBox x:Name="CoreAudioShareCombo" x:Uid="Settings_WasapiShare" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioSharedQualityCombo" x:Uid="Settings_WasapiSharedQuality" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioRateCombo" x:Uid="Settings_FixedRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioMultipleCombo" x:Uid="Settings_UpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioQualityCombo" x:Uid="Settings_FilterQuality" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioPhaseCombo" x:Uid="Settings_FilterPhase" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioPassbandCombo" x:Uid="Settings_FilterPassband" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioModulatorCombo" x:Uid="Settings_Modulator" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioDsdUpsamplingCombo" x:Uid="Settings_DsdUpsampling" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioDsdMultipleCombo" x:Uid="Settings_DsdUpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ToggleSwitch x:Name="CoreAudioPcmAsDsdSwitch" x:Uid="Settings_PcmAsDsd" Toggled="OnSettingToggled" />
+                                    <ComboBox x:Name="CoreAudioPcmDsdRateCombo" x:Uid="Settings_PcmDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ToggleSwitch x:Name="CoreAudioDspOnDsdSwitch" x:Uid="Settings_DspOnDsd" Toggled="OnSettingToggled" />
+                                    <ComboBox x:Name="CoreAudioDsdCombo" x:Uid="Settings_DsdOutput" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioDsdRateCombo" x:Uid="Settings_DsdPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioMaxRateCombo" x:Uid="Settings_MaxPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <ComboBox x:Name="CoreAudioMaxDsdCombo" x:Uid="Settings_MaxDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
+                                    <Expander x:Uid="Settings_Advanced" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                        <StackPanel Spacing="12">
+                                            <NumberBox x:Name="CoreAudioPredecodeBox" x:Uid="Settings_Predecode" Width="320" HorizontalAlignment="Left" Minimum="1" Maximum="60"
+                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                                            <NumberBox x:Name="CoreAudioSilenceBox" x:Uid="Settings_FormatSilence" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="2000"
+                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                                            <NumberBox x:Name="CoreAudioReleaseBox" x:Uid="Settings_ReleaseAfterPause" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="3600"
+                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                                        </StackPanel>
+                                    </Expander>
                                 </StackPanel>
 
                                 <StackPanel x:Name="NetworkGroup" Spacing="12">
@@ -549,7 +574,7 @@
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <ComboBox x:Name="CrossfeedPresetCombo" x:Uid="Settings_CrossfeedPreset" Width="240"
                                               SelectionChanged="OnCrossfeedPresetChanged">
-                                        <x:String>Default</x:String>
+                                        <ComboBoxItem x:Uid="Settings_CrossfeedDefault" />
                                         <x:String>Chu Moy</x:String>
                                         <x:String>Jan Meier</x:String>
                                         <ComboBoxItem x:Uid="Settings_CrossfeedCustom" />
@@ -605,18 +630,6 @@
                                     <TextBlock x:Uid="Status_Details" Grid.Row="4" Style="{StaticResource StatusLabelStyle}" />
                                     <TextBlock x:Name="StatusDetailText" Grid.Row="4" Grid.Column="1" Style="{StaticResource StatusValueStyle}" />
                                 </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <Border x:Name="DecodersCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE9E9;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_Decoders" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <ComboBox x:Name="DecoderCombo" x:Uid="Settings_Decoder" Width="360" SelectionChanged="OnSettingChanged" />
-                                <ComboBox x:Name="WavDecoderCombo" x:Uid="Settings_WavDecoder" Width="360" SelectionChanged="OnSettingChanged" />
-                                <ComboBox x:Name="AiffDecoderCombo" x:Uid="Settings_AiffDecoder" Width="360" SelectionChanged="OnSettingChanged" />
                             </StackPanel>
                         </Border>
 
@@ -766,12 +779,12 @@
                                         <TextBlock x:Uid="Reset_PlaybackTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <TextBlock x:Uid="Reset_PlaybackText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
-                                    <Button Grid.Column="1" x:Uid="Reset_Button" HorizontalAlignment="Stretch" Tag="playback" Click="OnResetClick" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" x:Uid="Reset_PlaybackButton" HorizontalAlignment="Stretch" Tag="playback" Click="OnResetClick" VerticalAlignment="Center" />
                                     <StackPanel Grid.Row="1">
                                         <TextBlock x:Uid="Reset_InterfaceTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <TextBlock x:Uid="Reset_InterfaceText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
-                                    <Button Grid.Row="1" Grid.Column="1" x:Uid="Reset_Button" HorizontalAlignment="Stretch" Tag="interface" Click="OnResetClick" VerticalAlignment="Center" />
+                                    <Button Grid.Row="1" Grid.Column="1" x:Uid="Reset_InterfaceButton" HorizontalAlignment="Stretch" Tag="interface" Click="OnResetClick" VerticalAlignment="Center" />
                                     <StackPanel Grid.Row="2">
                                         <TextBlock x:Uid="Reset_LibraryTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <TextBlock x:Uid="Reset_LibraryText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -786,7 +799,7 @@
                                         <TextBlock x:Uid="Reset_StatisticsTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <TextBlock x:Uid="Reset_StatisticsText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
-                                    <Button Grid.Row="4" Grid.Column="1" x:Uid="Reset_Button" HorizontalAlignment="Stretch" Tag="statistics" Click="OnResetClick" VerticalAlignment="Center" />
+                                    <Button Grid.Row="4" Grid.Column="1" x:Uid="Reset_StatisticsButton" HorizontalAlignment="Stretch" Tag="statistics" Click="OnResetClick" VerticalAlignment="Center" />
                                     <StackPanel Grid.Row="5">
                                         <TextBlock x:Uid="Reset_AllTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <TextBlock x:Uid="Reset_AllText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -882,7 +895,7 @@
                             <FontIcon Glyph="&#xE711;" FontSize="14" />
                         </Button>
                     </Grid>
-                    <ListView x:Name="QueueList" AutomationProperties.LabeledBy="{x:Bind QueueTitle}" Grid.Row="1" SelectionMode="Extended" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
+                    <ListView x:Name="QueueList" ContextRequested="OnItemContextRequested" AutomationProperties.LabeledBy="{x:Bind QueueTitle}" Grid.Row="1" SelectionMode="Extended" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
                               DragItemsCompleted="OnQueueDragItemsCompleted" DoubleTapped="OnQueueDoubleTapped"
                               KeyDown="OnQueueKeyDown" PreviewKeyDown="OnQueuePreviewKeyDown">
                         <ListView.Resources>
@@ -1110,6 +1123,7 @@
                 <!-- An AirPlay receiver that left the group while the others play on. -->
                 <InfoBar x:Name="ReceiverBar" Severity="Warning" IsOpen="False" IsClosable="True" />
                 <InfoBar x:Name="SkipBar" Severity="Warning" IsOpen="False" IsClosable="True" />
+                <InfoBar x:Name="DamageBar" Severity="Warning" IsOpen="False" IsClosable="True" />
             </StackPanel>
             <Grid Grid.Row="1" ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
@@ -1120,7 +1134,13 @@
                 <Grid>
                     <Grid x:Name="WaveformLayer" Height="26" Margin="10,0,10,0" VerticalAlignment="Center" />
                     <Slider x:Name="PositionSlider" x:Uid="Player_Position" Minimum="0" Maximum="1" StepFrequency="0.1" IsThumbToolTipEnabled="False"
-                            VerticalAlignment="Center" ValueChanged="OnSliderValueChanged" PointerMoved="OnPositionPointerMoved" />
+                            VerticalAlignment="Center" ValueChanged="OnSliderValueChanged" PointerMoved="OnPositionPointerMoved">
+                        <Slider.Resources>
+                            <SolidColorBrush x:Key="SliderTrackValueFill" />
+                            <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" />
+                            <SolidColorBrush x:Key="SliderTrackValueFillPressed" />
+                        </Slider.Resources>
+                    </Slider>
                 </Grid>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                     <StackPanel x:Name="SleepPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Visibility="Collapsed">

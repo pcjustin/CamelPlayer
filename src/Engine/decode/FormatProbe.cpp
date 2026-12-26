@@ -8,13 +8,12 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "Common/AudioTypes.h"
-#include "Common/DecoderRegistry.h"
 #include "Common/TrackPart.h"
 #include "Common/platform/FileHandle.h"
 #include "Common/platform/Files.h"
@@ -145,19 +144,7 @@ std::optional<Box> findBox(const File& f, uint64_t begin, uint64_t end, const ch
 
 AudioFormat probeFormat(const std::filesystem::path& path) {
     if (const auto part = trackPart(path)) return probeFormat(part->file);
-    static std::once_flag once;
-    std::call_once(once, [] {
-        decoderRegistry().addProbe({"builtin", [](const std::filesystem::path& p) -> std::optional<std::string> {
-                                        const auto format = formatByContent(p);
-                                        return format ? std::optional<std::string>(formatId(*format)) : std::nullopt;
-                                    }});
-    });
-    for (const auto& probe : decoderRegistry().probes())
-        if (const auto id = probe.identify(path)) {
-            AudioFormat format{};
-            if (formatFromId(*id, format)) return format;
-            unsupported("format " + *id + " has no player support yet");
-        }
+    if (const auto format = formatByContent(path)) return *format;
     unsupported("unrecognized audio format");
 }
 
@@ -236,119 +223,23 @@ std::optional<EncoderTrim> itunesTrim(const File& f, const Box& moov) {
 
 } // namespace
 
-namespace {
-
-// The parts of an MP3's start, each from the first frame at `start`.
-bool lengthDeclaredAt(const File& f, uint64_t start) {
-    uint8_t h[10] = {};
-    if (!f.readAt(0, h, sizeof h)) return false;
-    if (tagIs(h + 4, "ftyp")) return true;
-    // The first MPEG frame carries the header after its side information (at most 32 bytes in).
-    uint8_t frame[4 + 32 + 4] = {};
-    if (!f.readAt(start, frame, sizeof frame) || !frameSync(frame)) return false;
-    for (size_t i = 4; i + 4 <= sizeof frame; i++)
-        if (tagIs(frame + i, "Xing") || tagIs(frame + i, "Info")) return true;
-    return false;
-}
-
-uint64_t vbriSamplesAt(const File& f, uint64_t start) {
+uint64_t vbriSamples(const std::filesystem::path& path) {
+    const File f(path);
     // The VBRI frame follows the header and 32 bytes of side information: version, delay, quality, bytes, frames.
     uint8_t frame[36 + 18] = {};
-    if (!f.readAt(start, frame, sizeof frame) || !frameSync(frame) || !tagIs(frame + 36, "VBRI")) return 0;
+    if (!f.readAt(mpegStart(f), frame, sizeof frame) || !frameSync(frame) || !tagIs(frame + 36, "VBRI")) return 0;
     const bool mpeg1 = ((frame[1] >> 3) & 3) == 3;
     const uint32_t frames = be32(frame + 36 + 14); // the VBRI frame counts itself
     return uint64_t(frames ? frames - 1 : 0) * (mpeg1 ? 1152 : 576);
 }
 
-uint64_t soundStartAt(const File& f, uint64_t start) {
-    uint8_t frame[40] = {};
-    if (!f.readAt(start, frame, sizeof frame) || !tagIs(frame + 36, "VBRI")) return start;
-    return start + mpegFrameLength(frame);
-}
-
-} // namespace
-
-bool lossyLengthDeclared(const std::filesystem::path& path) {
+uint32_t xingFrames(const std::filesystem::path& path) {
     const File f(path);
-    return lengthDeclaredAt(f, mpegStart(f));
-}
-
-uint64_t vbriSamples(const std::filesystem::path& path) {
-    const File f(path);
-    return vbriSamplesAt(f, mpegStart(f));
-}
-
-std::optional<XingToc> xingToc(const std::filesystem::path& path) {
-    const File f(path);
-    // The tag follows the side information (at most 32 bytes in): flags, then frames, bytes and the table as flagged.
-    uint8_t frame[4 + 32 + 8 + 8 + 100] = {};
-    const uint64_t start = mpegStart(f);
-    if (!f.readAt(start, frame, sizeof frame) || !frameSync(frame)) return std::nullopt;
-    for (size_t i = 4; i <= 36; i++) {
-        if (!tagIs(frame + i, "Xing")) continue;
-        if ((be32(frame + i + 4) & 7) != 7) return std::nullopt;
-        XingToc xing;
-        xing.at = start;
-        xing.frames = be32(frame + i + 8);
-        xing.bytes = be32(frame + i + 12);
-        std::copy_n(frame + i + 16, xing.toc.size(), xing.toc.begin());
-        if (!xing.frames || !xing.bytes) return std::nullopt;
-        return xing;
-    }
-    return std::nullopt;
-}
-
-double XingToc::byteShare(double share) const {
-    const double percent = std::min(99.999, 100.0 * share);
-    const auto entry = size_t(percent);
-    const double from = toc[entry];
-    const double to = entry + 1 < toc.size() ? toc[entry + 1] : 256.0;
-    return (from + (to - from) * (percent - double(entry))) / 256.0;
-}
-
-namespace {
-
-// The four bytes at each of `offsets`, zeros where the file has none. Read all at once: one at a time, each was a round
-// trip on a share, about a third of a second for a VBRI table on the NAS.
-std::vector<std::array<uint8_t, 4>> headersAt(const std::filesystem::path& path, const std::vector<uint64_t>& offsets) {
-    std::vector<std::array<uint8_t, 4>> headers(offsets.size());
-    std::vector<platform::FilePiece> pieces;
-    pieces.reserve(offsets.size());
-    for (size_t i = 0; i < offsets.size(); i++) pieces.push_back({offsets[i], headers[i]});
-    platform::readPiecesAtOnce(path, pieces);
-    for (size_t i = 0; i < pieces.size(); i++)
-        if (!pieces[i].readWhole) headers[i] = {};
-    return headers;
-}
-
-} // namespace
-
-std::optional<VbriIndex> vbriIndex(const std::filesystem::path& path) {
-    const File f(path);
-    const uint64_t start = mpegStart(f);
-    // After "VBRI": version, delay, quality, bytes, frames, then the table's entries, their scale, size and frames each.
-    uint8_t head[36 + 26] = {};
-    if (!f.readAt(start, head, sizeof head) || !frameSync(head) || !tagIs(head + 36, "VBRI")) return std::nullopt;
-    const auto be16 = [](const uint8_t* p) { return uint32_t(p[0]) << 8 | p[1]; };
-    const uint32_t entries = be16(head + 54), scale = be16(head + 56), size = be16(head + 58), step = be16(head + 60);
-    if (!entries || !scale || !size || size > 4 || !step) return std::nullopt;
-    std::vector<uint8_t> table(size_t(entries) * size);
-    if (!f.readAt(start + sizeof head, table.data(), table.size())) return std::nullopt;
-    std::vector<uint64_t> runs{start}; // where each run's first frame starts
-    for (uint32_t e = 0; e < entries; e++) {
-        uint64_t bytes = 0;
-        for (uint32_t b = 0; b < size; b++) bytes = bytes << 8 | table[size_t(e) * size + b];
-        runs.push_back(runs.back() + bytes * scale);
-    }
-    const auto headers = headersAt(path, runs);
-    VbriIndex index{step, {}};
-    for (size_t e = 0; e < runs.size(); e++) {
-        const uint32_t length = mpegFrameLength(headers[e].data());
-        if (!length) break;
-        index.offsets.push_back(runs[e] + length);
-    }
-    if (index.offsets.size() < 2) return std::nullopt;
-    return index;
+    uint8_t frame[4 + 32 + 12] = {};
+    if (!f.readAt(mpegStart(f), frame, sizeof frame) || !frameSync(frame)) return 0;
+    for (size_t i = 4; i <= 36; i++)
+        if (tagIs(frame + i, "Xing")) return (be32(frame + i + 4) & 1) ? be32(frame + i + 8) : 0;
+    return 0;
 }
 
 namespace {
@@ -418,17 +309,6 @@ uint64_t headerlessSamples(const std::filesystem::path& path) {
     return uint64_t(double(end - start) * double(all.frames) / double(all.bytes) * all.samples);
 }
 
-uint64_t mpegSoundStart(const std::filesystem::path& path) {
-    const File f(path);
-    return soundStartAt(f, mpegStart(f));
-}
-
-MpegLayout mpegLayout(const std::filesystem::path& path) {
-    const File f(path);
-    const uint64_t start = mpegStart(f);
-    return {soundStartAt(f, start), soundEnd(f), vbriSamplesAt(f, start), lengthDeclaredAt(f, start)};
-}
-
 std::optional<EncoderTrim> mp4EncoderTrim(const std::filesystem::path& path, uint32_t sampleRate) {
     const File f(path);
     uint8_t h[8];
@@ -447,23 +327,6 @@ std::optional<EncoderTrim> mp4EncoderTrim(const std::filesystem::path& path, uin
         break;
     }
     return itunesTrim(f, *moov);
-}
-
-std::optional<uint64_t> aiffSampleFrames(const std::filesystem::path& path) {
-    const File f(path);
-    uint8_t h[12];
-    if (!f.readAt(0, h, sizeof h) || !tagIs(h, "FORM") || !(tagIs(h + 8, "AIFF") || tagIs(h + 8, "AIFC"))) return std::nullopt;
-    for (uint64_t pos = 12; f.size() - pos >= 8;) {
-        uint8_t chunk[14];
-        if (!f.readAt(pos, chunk, 8)) return std::nullopt;
-        const uint64_t size = be32(chunk + 4);
-        if (tagIs(chunk, "COMM")) {
-            if (size < 6 || !f.readAt(pos + 8, chunk + 8, 6)) return std::nullopt;
-            return be32(chunk + 10);
-        }
-        pos += 8 + size + (size & 1); // chunks are padded to even sizes
-    }
-    return std::nullopt;
 }
 
 } // namespace camel::audio

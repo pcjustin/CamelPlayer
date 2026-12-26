@@ -2,9 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The DTS Coherent Acoustics core, written from ETSI TS 102 114 (clause 5, Annexes C and D; the 14-bit packing from
-//! V1.2.1 §5.3), frame by frame for the Engine's DTS stage, which finds the frames in a WAVE file's words.
-
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -19,7 +16,6 @@ pub const NO_SYNC: Error = Error::Corrupt(c"no DTS frame starts here");
 
 const SUBBANDS: usize = 32;
 const HISTORY: usize = 4;
-/// Bytes of a frame's container that hold its headers, in any packing.
 const HEADER_BYTES: usize = 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +26,6 @@ pub enum Packing {
     Little14,
 }
 
-/// WAVE speaker positions.
 const LEFT: u32 = 0x1;
 const RIGHT: u32 = 0x2;
 const CENTER: u32 = 0x4;
@@ -39,7 +34,6 @@ const BACK_LEFT: u32 = 0x10;
 const BACK_RIGHT: u32 = 0x20;
 const BACK_CENTER: u32 = 0x100;
 
-/// The channels of AMODE 0 to 9 in the order they are sent.
 fn arrangement(amode: u32) -> Option<&'static [u32]> {
     Some(match amode {
         0 => &[CENTER],
@@ -53,7 +47,6 @@ fn arrangement(amode: u32) -> Option<&'static [u32]> {
     })
 }
 
-/// The next frame at or after `start`, on a word boundary as the WAVE words hold it.
 pub fn find_sync(bytes: &[u8], start: usize) -> Option<(usize, Packing)> {
     let mut at = start + (start & 1);
     while at + 6 <= bytes.len() {
@@ -75,7 +68,6 @@ fn packing_of(b: &[u8]) -> Option<Packing> {
     }
 }
 
-/// The bits of the container's first `bytes` bytes, as a 16-bit big-endian stream would hold them.
 fn unpacked(container: &[u8], packing: Packing) -> Vec<u8> {
     let words = container.as_chunks::<2>().0.iter();
     match packing {
@@ -102,7 +94,6 @@ fn unpacked(container: &[u8], packing: Packing) -> Vec<u8> {
     }
 }
 
-/// What a frame's container takes for `size` bytes of the bitstream.
 fn container_bytes(size: usize, packing: Packing) -> usize {
     match packing {
         Packing::Big16 | Packing::Little16 => size,
@@ -165,7 +156,6 @@ impl Bits<'_> {
 
 const FIRST_BITS: u32 = 10;
 
-/// A book's codes of up to FIRST_BITS bits by a table of the next bits, the longer ones by a search.
 struct Huffman {
     first: Vec<(i16, u8)>,
     long: Vec<(u16, u8, i16)>,
@@ -208,17 +198,13 @@ fn books() -> &'static Books {
     })
 }
 
-/// Levels of ABITS 1 to 10, where SEL can name a Huffman book; above them the indexes are plain.
 const LEVELS: [u32; 10] = [3, 5, 7, 9, 13, 17, 25, 33, 65, 129];
-/// The Huffman books of each of those, the first of them in AUDIO_BOOKS.
 const BOOK_COUNT: [u32; 10] = [1, 3, 3, 3, 3, 7, 7, 7, 7, 7];
 const FIRST_BOOK: [usize; 10] = [0, 1, 4, 7, 10, 13, 20, 27, 34, 41];
-/// Bits of a four-sample block code of ABITS 1 to 7.
 const BLOCK_BITS: [u32; 7] = [7, 10, 12, 13, 15, 17, 19];
 const ADJUSTMENT: [f64; 4] = [1.0, 1.125, 1.25, 1.4375];
 
 pub struct FrameInfo {
-    /// What the frame takes in its packing.
     pub container_bytes: usize,
     pub sample_rate: u32,
 }
@@ -231,7 +217,6 @@ struct Header {
     sample_rate: u32,
     lossless: bool,
     dynamic_range: bool,
-    /// DSYNC ends every subsubframe, not only every subframe.
     aspf: bool,
     lfe: u32,
     history: bool,
@@ -239,7 +224,6 @@ struct Header {
     crc: bool,
     front_sum: bool,
     surround_sum: bool,
-    /// Bits before the primary audio coding header.
     bits: usize,
 }
 
@@ -264,8 +248,8 @@ fn header(bytes: &[u8]) -> Result<Header> {
     let rate = b.take(5)?;
     b.skip(1)?;
     let dynamic_range = b.take(1)? == 1;
-    b.skip(6)?; // TIMEF, AUXF, HDCD, EXT_AUDIO_ID
-    b.skip(1)?; // EXT_AUDIO
+    b.skip(6)?;
+    b.skip(1)?;
     let aspf = b.take(1)? == 1;
     let lfe = b.take(2)?;
     let history = b.take(1)? == 1;
@@ -273,10 +257,10 @@ fn header(bytes: &[u8]) -> Result<Header> {
         b.skip(16)?;
     }
     let perfect = b.take(1)? == 1;
-    b.skip(4 + 2 + 3)?; // VERNUM, CHIST, PCMR
+    b.skip(4 + 2 + 3)?;
     let front_sum = b.take(1)? == 1;
     let surround_sum = b.take(1)? == 1;
-    b.skip(4)?; // DIALNORM
+    b.skip(4)?;
     if blocks < 6 || size < 96 || sample_rate == 0 || lfe == 3 || arrangement(amode).is_none() {
         return Err(Error::Unsupported(
             c"a DTS frame of this kind is not decoded",
@@ -301,7 +285,6 @@ fn header(bytes: &[u8]) -> Result<Header> {
     })
 }
 
-/// The length and rate of the frame `bytes` starts with.
 pub fn frame_info(bytes: &[u8]) -> Result<FrameInfo> {
     let h = header(bytes)?;
     Ok(FrameInfo {
@@ -310,7 +293,6 @@ pub fn frame_info(bytes: &[u8]) -> Result<FrameInfo> {
     })
 }
 
-/// A decoded frame: interleaved samples at full scale ±1, the channels in WAVE order.
 pub struct Decoded {
     pub samples: Vec<f32>,
     pub channels: u32,
@@ -319,7 +301,6 @@ pub struct Decoded {
     pub sample_rate: u32,
 }
 
-/// What a frame carries on to the next: the prediction history and the filters.
 #[derive(Clone)]
 struct Channel {
     history: [[f64; HISTORY]; SUBBANDS],
@@ -349,14 +330,11 @@ impl State {
     }
 }
 
-/// One stream's decoding state: its frames go through one decoder in order, each carrying on the filters of the one
-/// before.
 #[derive(Default)]
 pub struct Decoder {
     state: Option<State>,
 }
 
-/// The primary audio coding header.
 struct Coding {
     subframes: usize,
     channels: usize,
@@ -435,7 +413,6 @@ fn coding(b: &mut Bits, h: &Header) -> Result<Coding> {
     Ok(c)
 }
 
-/// A scale factor index of `book`: a Huffman-coded difference added to `sum`, or the index itself.
 fn scale_index(b: &mut Bits, book: usize, sum: &mut i32) -> Result<i32> {
     match book {
         0..=4 => *sum += b.huffman(&books().scales[book])?,
@@ -460,12 +437,10 @@ impl Decoder {
         Self::default()
     }
 
-    /// Forgets the filters, as before a seek.
     pub fn reset(&mut self) {
         self.state = None;
     }
 
-    /// Decodes the frame `bytes` starts with; what follows it is ignored. On an error the filters are as they were.
     pub fn decode(&mut self, bytes: &[u8]) -> Result<Decoded> {
         let h = header(bytes)?;
         let container = container_bytes(h.size, h.packing);
@@ -530,10 +505,8 @@ impl Decoder {
     }
 }
 
-/// The scale of the filter bank's output, which C.3.6 leaves open, found against other decoders' output.
 const QMF_GAIN: f64 = 128.0 * std::f64::consts::SQRT_2;
 
-/// From the filter bank's output to full scale.
 const OUTPUT_SCALE: f64 = 1.0 / 8_388_608.0;
 
 fn subframe(
@@ -802,7 +775,6 @@ fn subframe(
     Ok(())
 }
 
-/// C.3.5, on the subband samples.
 fn sum_difference(
     subband: &mut [[[f64; 32]; SUBBANDS]; 5],
     active: &mut [usize; 5],
@@ -858,7 +830,6 @@ fn cos_mod() -> &'static [f64; 544] {
     })
 }
 
-/// C.3.6: 32 output samples from one sample of each subband.
 fn synthesize(
     channel: &mut Channel,
     input: &[f64; SUBBANDS],

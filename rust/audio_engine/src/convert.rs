@@ -94,7 +94,7 @@ const MAX_DSD_CHANNELS: usize = 8;
 /// surrounds at -3 dB, LFE dropped). 7: L R C LFE Cs Ls Rs; 8: L R C LFE Lb Rb Ls Rs. With a `mask`, by the speaker
 /// each channel names instead.
 fn downmix_matrix(channels: usize, mask: u32) -> Option<[Vec<f64>; 2]> {
-    if mask != 0 {
+    if mask != 0 && channels > 1 {
         return downmix_by_speaker(channels, mask);
     }
     let a = std::f64::consts::FRAC_1_SQRT_2;
@@ -498,6 +498,7 @@ impl Converter {
         frames: usize,
         dsp: &mut Dsp,
     ) -> Result<(), i32> {
+        dsp.started = true;
         let input = &samples[..frames * self.in_channels];
         let processes = self.processes(dsp);
         match self.mode {
@@ -572,6 +573,7 @@ impl Converter {
     /// Appends mixed float frames, which carry each track's gain already, through the DSP chain to the pending output,
     /// quantized as processed.
     pub(crate) fn emit_mixed(&mut self, floats: &mut [f64], dsp: &mut Dsp) -> Result<(), i32> {
+        dsp.started = true;
         self.quantize(floats, dsp, true)
     }
 
@@ -1696,6 +1698,13 @@ pub(crate) mod tests {
                 Some(ENGINE_E_UNSUPPORTED_FORMAT),
                 "{kind}"
             );
+        }
+    }
+
+    #[test]
+    fn mono_plays_on_both_sides_whatever_speaker_it_names() {
+        for mask in [0x1, 0x2, 0x4, 0x8, 0x40] {
+            assert_eq!(downmixed(mask, &[0.5]), [0.5, 0.5], "{mask:x}");
         }
     }
 }

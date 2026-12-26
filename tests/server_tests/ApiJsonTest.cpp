@@ -26,10 +26,9 @@ template <class T, class F> T throughText(const T& value, F decode) {
 Command fullCommand() {
     Command c;
     c.kind = CommandKind::QueueReplace;
-    c.source = TrackSource("C:/music/a.flac", {10, 2000}, DecoderKind::DrFlac);
+    c.source = TrackSource("C:/music/a.flac", {10, 2000});
     SettingsDto settings;
     settings.backend = Backend::Asio;
-    settings.decoderByFormat[AudioFormat::Mp3] = DecoderKind::Mpg123;
     settings.convertWhenUnsupported = true;
     settings.wasapi.fixedRate = 96000;
     settings.ks.mode = KsMode::Standard;
@@ -37,13 +36,14 @@ Command fullCommand() {
     settings.lastFileUtf8 = "C:/music/曲.flac";
     c.settings = settings;
     c.frame = 123456;
-    c.sources = {TrackSource("C:/music/b.wav"), TrackSource("C:/music/c.m4a", {0, std::nullopt}, DecoderKind::Symphonia)};
+    c.sources = {TrackSource("C:/music/b.wav"), TrackSource("C:/music/c.m4a", {5, std::nullopt})};
     c.index = 1;
     c.entryIds = {3, 1, 2};
     c.entryId = 7;
     c.rootId = 42;
     c.shuffle = true;
     c.repeat = RepeatMode::One;
+    c.automatic = {1};
     return c;
 }
 
@@ -53,7 +53,7 @@ Snapshot fullSnapshot() {
     s.command = {9, 2, 5};
     s.finished = {8, camel::server::Failure{audio::ErrorCode::AccessDenied, "the code is not the receiver's"}};
     s.queueEntryId = 3;
-    s.track = TrackSource("C:/music/a.dsf", {}, DecoderKind::DsdNexus);
+    s.track = TrackSource("C:/music/a.dsf");
     s.queue.revision = 5;
     s.queue.entries = {{3, TrackSource("C:/music/a.dsf")}, {4, TrackSource("C:/music/b.flac", {5, 6})}};
     s.queue.upcomingEntryId = 4;
@@ -78,11 +78,10 @@ Snapshot fullSnapshot() {
     plan.state = PipelineState::LossySource;
     p.plan = plan;
     p.md5 = Md5State::Verified;
-    p.skipped = TrackSkipped{2, "Surround mix", ErrorCode::FormatNotSupported, "6 channels"};
+    p.skipped = TrackSkipped{
+        2, "Surround mix", ErrorCode::FormatNotSupported, "6 channels", AudioFormat::Flac, SourceInfo{48000, 6, 24, 960000, {}}};
     p.backend = Backend::Ks;
-    p.decoder = DecoderKind::DsdNexus;
     p.activeBackend = Backend::Ks;
-    p.activeDecoder = DecoderKind::DsdNexus;
     p.outputMode = "KS · WaveRT event";
     p.outputDetail = "period 10 ms";
     p.outputAdjustments = {"Fixed sample rate: requested 96000 Hz, using 44100 Hz"};
@@ -97,7 +96,7 @@ Snapshot fullSnapshot() {
     p.revision = 17;
     s.devices = {8, {{"w1", "Speakers"}}, {{"{CLSID}", "Chord ASIO"}}, {{"k|1", "DAVE"}, {"k|2", "Cirrus"}}};
     s.devices.airplay = {{"800A805D016B", "DMP-A6"}, {"GROUP", "主臥", "refused"}};
-    s.commandError = Failure{ErrorCode::FormatNotSupported, "no bit-perfect format"};
+    s.commandError = Failure{ErrorCode::FormatNotSupported, "no bit-perfect format", "wasapi:speakers"};
     s.controlPanelOpened = false;
     s.settings.backend = Backend::Wasapi;
     s.settings.wasapi.shared = true;
@@ -113,11 +112,20 @@ TEST(ApiJson, CommandSurvivesTheRoundTripWithStringIds) {
     EXPECT_EQ(throughText(Command{}, commandFromJson), Command{});
     const json j = toJson(c);
     EXPECT_EQ(j["kind"], "queueReplace");
-    EXPECT_EQ(j["source"]["decoder"], "drflac");
+    EXPECT_TRUE(j["source"]["decoder"].is_null());
     EXPECT_EQ(j["repeat"], "one");
     EXPECT_EQ(j["settings"]["backend"], "asio");
     EXPECT_TRUE(j["sources"][0]["decoder"].is_null());
     EXPECT_TRUE(j["sources"][1]["end"].is_null());
+}
+
+TEST(ApiJson, DecoderNamesOfEarlierVersionsAreReadPast) {
+    const Command c = fullCommand();
+    json j = toJson(c);
+    for (const char* name : {"symphonia", "drflac", "sndfile", "drwav", "mpg123", "dsdnexus", "camel"}) {
+        j["source"]["decoder"] = name;
+        EXPECT_EQ(commandFromJson(j), c) << name;
+    }
 }
 
 // A Server of 0.6.1 sends no skipped track; a Control point of a later version still reads its snapshots.
@@ -127,6 +135,17 @@ TEST(ApiJson, ASnapshotWithoutASkippedTrackIsRead) {
     const auto s = snapshotFromJson(j);
     EXPECT_FALSE(s.playback.skipped);
     EXPECT_EQ(s.playback.pathUtf8, "C:/music/a.dsf");
+}
+
+TEST(ApiJson, ASkippedTrackWithoutItsFormatIsRead) {
+    json j = toJson(fullSnapshot());
+    j["playback"]["skipped"].erase("format");
+    j["playback"]["skipped"].erase("source");
+    const auto s = snapshotFromJson(j);
+    ASSERT_TRUE(s.playback.skipped);
+    EXPECT_EQ(s.playback.skipped->title, "Surround mix");
+    EXPECT_FALSE(s.playback.skipped->format);
+    EXPECT_FALSE(s.playback.skipped->source);
 }
 
 TEST(ApiJson, SnapshotAndEventSurviveTheRoundTrip) {
@@ -143,6 +162,9 @@ TEST(ApiJson, SnapshotAndEventSurviveTheRoundTrip) {
     EXPECT_EQ(j["playback"]["format"], "dsd");
     EXPECT_EQ(j["playback"]["md5"], "verified");
     EXPECT_EQ(j["playback"]["skipped"]["code"], "formatNotSupported");
+    EXPECT_EQ(j["playback"]["decoder"], "symphonia");
+    EXPECT_EQ(j["playback"]["activeDecoder"], "symphonia");
+    EXPECT_TRUE(toJson(Snapshot{})["playback"]["activeDecoder"].is_null());
     EXPECT_EQ(j["settings"]["closeAction"], "exit");
     EXPECT_EQ(throughText(CommandStamp{1, 2, 3}, commandStampFromJson), (CommandStamp{1, 2, 3}));
 }
@@ -161,7 +183,6 @@ TEST(ApiJson, ADevicesModelSurvivesTheRoundTrip) {
     EXPECT_EQ(throughText(s, snapshotFromJson).devices.network, s.devices.network);
 }
 
-// A Mac's CoreAudio devices and settings reach a Control point; a Server without CoreAudio is still read.
 TEST(ApiJson, CoreAudioDevicesAndSettingsSurviveTheRoundTrip) {
     Snapshot s = fullSnapshot();
     s.devices.coreaudio = {{"BuiltInSpeakerDevice", "MacBook Speakers"}};
@@ -309,13 +330,24 @@ TEST(ApiJson, MalformedInputIsRefused) {
     bad["frame"] = -1;
     EXPECT_THROW(commandFromJson(bad), std::invalid_argument);
     bad = j;
-    bad["source"]["decoder"] = "winamp";
-    EXPECT_THROW(commandFromJson(bad), std::invalid_argument);
-    bad = j;
     bad["shuffle"] = "yes";
     EXPECT_THROW(commandFromJson(bad), std::invalid_argument);
     json snapshot = toJson(fullSnapshot());
     snapshot["playback"]["source"]["md5"] = "xyz";
     EXPECT_THROW(snapshotFromJson(snapshot), std::invalid_argument);
     EXPECT_THROW(snapshotFromJson(json::array()), std::invalid_argument);
+}
+
+TEST(ApiJson, ACommandAndAZoneWithoutASleepTimerAreRead) {
+    json command = toJson(fullCommand());
+    command.erase("sleep");
+    EXPECT_FALSE(commandFromJson(command).sleep);
+    Snapshot s = fullSnapshot();
+    s.zones.emplace_back().id = "wasapi:";
+    json snapshot = toJson(s);
+    ASSERT_EQ(snapshot["zones"].size(), 1u);
+    snapshot["zones"][0].erase("sleep");
+    const auto read = snapshotFromJson(snapshot);
+    ASSERT_EQ(read.zones.size(), 1u);
+    EXPECT_FALSE(read.zones[0].sleep);
 }

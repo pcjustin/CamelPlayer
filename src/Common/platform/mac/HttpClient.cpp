@@ -6,6 +6,8 @@
 
 #include <curl/curl.h>
 
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <exception>
 #include <memory>
@@ -50,7 +52,6 @@ public:
         curl_easy_setopt(handle_.get(), CURLOPT_USERAGENT, userAgent.c_str());
         curl_easy_setopt(handle_.get(), CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
         curl_easy_setopt(handle_.get(), CURLOPT_PROTOCOLS_STR, "http,https");
-        // WinHTTP's default redirect policy: up to 10, never from HTTPS down to HTTP.
         curl_easy_setopt(handle_.get(), CURLOPT_FOLLOWLOCATION, 1L);
         curl_easy_setopt(handle_.get(), CURLOPT_MAXREDIRS, 10L);
         curl_easy_setopt(handle_.get(), CURLOPT_REDIR_PROTOCOLS_STR,
@@ -96,12 +97,11 @@ int whileNotCancelled(void* cancelled, curl_off_t, curl_off_t, curl_off_t, curl_
 }
 
 bool equalsIgnoringCase(std::string_view text, std::string_view lower) {
-    return text.size() == lower.size() && curl_strnequal(text.data(), lower.data(), lower.size());
+    return std::ranges::equal(text, lower, [](unsigned char a, unsigned char b) { return std::tolower(a) == b; });
 }
 
 } // namespace
 
-// As WinHttpCrackUrl takes them: http and https only, user info up to the last '@' of the authority, a numeric port.
 std::optional<UrlParts> partsOfUrl(const std::string& url) {
     const size_t schemeEnd = url.find("://");
     if (schemeEnd == std::string::npos) return std::nullopt;
@@ -167,6 +167,7 @@ LanHttpReply requestOnLan(const LanHttpRequest& lan) {
         return true;
     };
     const Easy easy(lan.url, lan.userAgent, transfer);
+    curl_easy_setopt(easy.get(), CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(easy.get(), CURLOPT_PROXY, "");
     curl_easy_setopt(easy.get(), CURLOPT_CUSTOMREQUEST, lan.method.c_str());
     if (lan.method == "HEAD") curl_easy_setopt(easy.get(), CURLOPT_NOBODY, 1L);

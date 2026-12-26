@@ -24,10 +24,10 @@
 #include <taglib/tpropertymap.h>
 
 #include "Common/util/FolderWalk.h"
+#include "Server/Library/LibraryBrowse.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
 #include "Server/Library/LibraryText.h"
-#include "Common/DecoderRegistry.h"
 #include "Common/Version.h"
 #include "Engine/decode/IDecoder.h"
 #include "Engine/decode/FormatProbe.h"
@@ -35,6 +35,10 @@
 #include "LameFixture.h"
 #include "Common/platform/Paths.h"
 #include "TestUtil.h"
+#if defined(__APPLE__)
+#include "Server/Library/LibraryIdentity.h"
+#include "MacDiskImage.h"
+#endif
 
 using namespace camel::server;
 namespace fs = std::filesystem;
@@ -75,6 +79,28 @@ protected:
         return false;
     }
 };
+
+TEST_F(LibraryScannerTest, AnUntitledTrackIsFoundAndSortedByItsFilesName) {
+    const auto file = audio("Quiet Harbour.flac");
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    ASSERT_EQ(count(store, "SELECT COUNT(*) FROM tracks WHERE coalesce(title,'')=''"), 1);
+    const auto found = searchLibrary(store, "Quiet Harbour", 0, 10).tracks;
+    ASSERT_EQ(found.tracks.size(), 1U);
+    EXPECT_EQ(found.tracks.front().title, "Quiet Harbour");
+    EXPECT_EQ(searchLibrary(store, "qu", 0, 10).tracks.total, 1);
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT title_sort FROM tracks");
+    ASSERT_TRUE(row.step());
+    EXPECT_EQ(row.blob(0), librarySortKey("Quiet Harbour", "zh-TW"));
+
+    fs::rename(file, file.parent_path() / "Loud Station.flac");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    EXPECT_EQ(searchLibrary(store, "Quiet Harbour", 0, 10).tracks.total, 0);
+    EXPECT_EQ(searchLibrary(store, "Loud Station", 0, 10).tracks.total, 1);
+}
 
 TEST_F(LibraryScannerTest, NormalizesAliasesAndOverlappingRootsInBothOrders) {
     audio();
@@ -136,13 +162,37 @@ TEST_F(LibraryScannerTest, ASpelledPathMatchesTheStoredKey) {
     ASSERT_TRUE(stored.step());
     EXPECT_EQ(camel::utf8Of(spelledLibraryPath(file)), stored.text(0));
     EXPECT_EQ(spelledLibraryPath(file), canonicalLibraryPath(file));
+#if defined(_WIN32)
     EXPECT_EQ(spelledLibraryPath(dir / "music" / "ALBUM" / ".." / "album" / "One.FLAC"), canonicalLibraryPath(file));
+#endif
     EXPECT_EQ(spelledLibraryPath(canonicalLibraryPath(file)), canonicalLibraryPath(file));
 #if defined(_WIN32)
     EXPECT_EQ(spelledLibraryPath(LR"(\\Tachikoma\Music/日本\A\..\B.mp3)"), fs::path(LR"(\\?\unc\tachikoma\music\日本\b.mp3)"));
     EXPECT_EQ(spelledLibraryPath(L"C:/Music/A.flac"), fs::path(LR"(\\?\c:\music\a.flac)"));
 #endif
 }
+
+#ifndef _WIN32
+TEST_F(LibraryScannerTest, KeysKeepTheSpellingOnDisk) {
+    const auto folder = dir / "music" / "Mixed Case";
+    fs::create_directories(folder);
+    fs::copy_file(testutil::testFile("16-44.1k"), folder / "Track One.flac");
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "MUSIC");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    auto reader = store.openReader();
+    const auto text = [&](const std::string& sql) {
+        auto row = reader.prepare(sql);
+        return row.step() ? row.text(0) : std::string{};
+    };
+    EXPECT_EQ(text("SELECT path FROM roots WHERE id=" + std::to_string(root)), camel::utf8Of(dir / "music"));
+    const auto file = folder / "Track One.flac";
+    EXPECT_EQ(text("SELECT path FROM files WHERE kind='audio'"), camel::utf8Of(file));
+    EXPECT_EQ(canonicalLibraryPath(dir / "music" / "mixed case" / "track one.flac"), file);
+    EXPECT_EQ(spelledLibraryPath(file), file);
+}
+#endif
 
 // A queued library file shows under the spelling the scan stored, which is the one on disk, without asking the disk.
 TEST_F(LibraryScannerTest, AStoredPathKeepsTheOnDiskSpelling) {
@@ -486,13 +536,13 @@ TEST_F(LibraryScannerTest, IndexesSidecarsAndEnforcesContentAndDepthScope) {
 TEST_F(LibraryScannerTest, FlacMetadataDoesNotOpenAPlaybackDecoder) {
     using namespace camel::audio;
     audio();
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(testutil::testFile("16-44.1k"));
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
     std::atomic<int> opens = 0;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
         ++opens;
-        return original(path, format, bits);
+        return original(path, format);
     });
     LibraryStore store(dir / "db");
     LibraryScanner scanner(store);
@@ -570,7 +620,7 @@ TEST_F(LibraryScannerTest, Mp3MetadataUsesDeclaredLengthsAndEstimatesTheRestWith
 #endif
         EXPECT_EQ(estimated, !header);
         // Playback learns the exact length by the end of the file.
-        auto decoder = openDecoder(DecoderKind::Mpg123, path);
+        auto decoder = openDecoder(path);
         std::vector<int32_t> buffer(size_t(4096) * 2);
         while (decoder->read(buffer.data(), 4096)) {
         }
@@ -720,7 +770,8 @@ TEST_F(LibraryScannerTest, AnAllTagsRereadKeepsIdentityAndFingerprint) {
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto title = [&] {
-        auto row = store.openReader().prepare("SELECT title FROM tracks");
+        auto reader = store.openReader();
+        auto row = reader.prepare("SELECT title FROM tracks");
         return row.step() ? row.text(0) : std::string{};
     };
     const std::string tagged = title();
@@ -748,7 +799,8 @@ TEST_F(LibraryScannerTest, AFileRefusedBeforeIsReadAgainOncePerVersion) {
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
     // The Server records its own version, which a project without CAMEL_VERSION would spell as the macro's name.
-    auto stored = store.openReader().prepare("SELECT value FROM app_state WHERE key LIKE 'library_refused_read:%'");
+    auto reader = store.openReader();
+    auto stored = reader.prepare("SELECT value FROM app_state WHERE key LIKE 'library_refused_read:%'");
     ASSERT_TRUE(stored.step());
     EXPECT_TRUE(std::regex_match(stored.text(0), std::regex(R"(\d+\.\d+\.\d+)"))) << stored.text(0);
     const auto refuse = [&](const char* version) {
@@ -923,7 +975,7 @@ TEST_F(LibraryScannerTest, AacMetadataUsesContainerTimingWithoutDecodingAudio) {
     const auto path = dir / "music" / "album" / "track.m4a";
     testutil::copyFixture("aac-short.m4a", path);
     const auto expected = probeAacInfo(path);
-    EXPECT_EQ(expected.totalFrames, openDecoder(DecoderKind::Symphonia, path)->info().totalFrames);
+    EXPECT_EQ(expected.totalFrames, openDecoder(path)->info().totalFrames);
     std::ifstream input(path, std::ios::binary);
     std::vector<char> bytes((std::istreambuf_iterator<char>(input)), {});
     input.close();
@@ -1051,19 +1103,17 @@ TEST_F(LibraryScannerTest, CancellationAfterAPublishedBatchRetainsUnseenFiles) {
 }
 
 TEST_F(LibraryScannerTest, SlowDirectoryDoesNotBlockCompletedWorkers) {
-    auto decoder = camel::audio::openDecoder(camel::audio::DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    auto& registry = camel::audio::decoderRegistry();
-    const auto id = camel::audio::decoderId(camel::audio::DecoderKind::Sndfile);
-    const auto opener = registry.find(id).value().open;
-    auto restore = wil::scope_exit([&] { registry.setOpener(id, opener); });
+    auto decoder = camel::audio::openDecoder(testutil::testFile("16-44.1k"));
+    const auto opener = camel::audio::decoderOpener();
+    auto restore = wil::scope_exit([&] { camel::audio::setDecoderOpenerForTest(opener); });
     std::promise<void> release, started;
     auto gate = release.get_future().share();
-    registry.setOpener(id, [&, opener](const fs::path& path, std::string_view format, uint32_t bits) {
+    camel::audio::setDecoderOpenerForTest([&, opener](const fs::path& path, camel::audio::AudioFormat format) {
         if (path.filename() == "slow.wav") {
             started.set_value();
             gate.wait();
         }
-        return opener(path, format, bits);
+        return opener(path, format);
     });
     fs::create_directory(dir / "music" / "00-slow");
     using namespace camel::audio::testaudio;
@@ -1090,23 +1140,22 @@ TEST_F(LibraryScannerTest, SlowDirectoryDoesNotBlockCompletedWorkers) {
 TEST_F(LibraryScannerTest, SlowFileDoesNotBlockPublishingOtherFilesInTheSameDirectory) {
     using namespace camel::audio;
     using namespace camel::audio::testaudio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(testutil::testFile("16-44.1k"));
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
     std::promise<void> started, release;
     const auto gate = release.get_future().share();
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
         if (path.filename() == "slow.wav") {
             started.set_value();
             gate.wait();
         }
-        return original(path, format, bits);
+        return original(path, format);
     });
     const auto folder = dir / "music" / "album";
     writeWav(folder / "slow.wav", makeSignal({"short", 44100, 16, 2, 0.1}), 44100, 16, 2);
     for (int i = 0; i < 600; ++i) std::ofstream(folder / (std::to_string(i) + ".lrc")) << "lyrics";
     LibraryStore store(dir / "db");
-    // Several workers: Low's one would wait on the slow file wherever the folder lists it.
     store.setScanSpeed(camel::ScanSpeed::High);
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(dir / "music");
@@ -1132,15 +1181,15 @@ TEST_F(LibraryScannerTest, FingerprintsDeferDuringAScanAndResumeAfterItFinishes)
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(testutil::testFile("16-44.1k"));
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
     std::promise<void> started, release;
     const auto gate = release.get_future().share();
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
         started.set_value();
         gate.wait();
-        return original(path, format, bits);
+        return original(path, format);
     });
     writeWav(folder / "slow.wav", makeSignal({"short", 44100, 16, 2, 0.1}), 44100, 16, 2);
     auto job = std::async(std::launch::async, [&] { return scanner.scan(root); });
@@ -1426,6 +1475,148 @@ TEST_F(LibraryScannerTest, MonitorScansChangesAndReconnectsAnOfflineRoot) {
     EXPECT_EQ(count(store), 1);
 }
 
+TEST_F(LibraryScannerTest, AStorageBackBeforeTheNextCheckIsWatchedAgain) {
+    audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    std::atomic<int> checks = 0;
+    LibraryMonitor::Options options;
+    options.pollInterval = std::chrono::milliseconds(0);
+    options.offlineInterval = std::chrono::seconds(4);
+    options.coalesce = std::chrono::milliseconds(100);
+    options.reachable = [&](const fs::path&) {
+        ++checks;
+        return true;
+    };
+    LibraryMonitor monitor(store, options);
+    ASSERT_TRUE(waitFor([&] { return count(store) == 1; }));
+    ASSERT_TRUE(waitFor([&] { return checks >= 2; }));
+    fs::rename(dir / "music", dir / "away");
+    EXPECT_FALSE(scanner.scan(root).online);
+    ASSERT_TRUE(waitFor([&] { return count(store, "SELECT online FROM roots") == 0; }));
+    fs::rename(dir / "away", dir / "music");
+    ASSERT_TRUE(waitFor([&] { return count(store, "SELECT online FROM roots") == 1; }));
+    audio("two.flac");
+    EXPECT_TRUE(waitFor([&] { return count(store) == 2; }, std::chrono::seconds(10)));
+}
+
+TEST_F(LibraryScannerTest, AStorageAwayForAMomentIsStillWatched) {
+    audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    scanner.addRoot(dir / "music");
+    LibraryMonitor::Options options;
+    options.pollInterval = std::chrono::milliseconds(0);
+    options.offlineInterval = std::chrono::seconds(1);
+    options.coalesce = std::chrono::milliseconds(500);
+    LibraryMonitor monitor(store, options);
+    ASSERT_TRUE(waitFor([&] { return count(store) == 1; }));
+    fs::rename(dir / "music", dir / "away");
+    fs::rename(dir / "away", dir / "music");
+    std::this_thread::sleep_for(std::chrono::seconds(3));
+    audio("two.flac");
+    EXPECT_TRUE(waitFor([&] { return count(store) == 2; }, std::chrono::seconds(10)));
+}
+
+TEST_F(LibraryScannerTest, AnotherMountOfItsStorageKeepsEveryRecord) {
+    audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto file = count(store, "SELECT id FROM files WHERE available=1");
+    store.write([](sqlite::Database& db) { db.exec("UPDATE files SET volume_serial=volume_serial+1"); }).get();
+    const auto report = scanner.scan(root);
+    ASSERT_TRUE(report.complete);
+    EXPECT_EQ(report.updated, 0);
+    EXPECT_EQ(report.moved, 0);
+    EXPECT_EQ(count(store, "SELECT id FROM files"), file);
+}
+
+TEST_F(LibraryScannerTest, AnEmptyFolderWhereTheStorageWasLosesNoFile) {
+    const auto file = audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto key = "library_storage:" + std::to_string(root);
+    const auto keep = [&](const std::string& storage) {
+        std::string before;
+        store
+            .write([&](sqlite::Database& db) {
+                auto row = db.prepare("SELECT value FROM app_state WHERE key=?");
+                if (row.bind(1, key).step()) before = row.text(0);
+                db.prepare("INSERT OR REPLACE INTO app_state(key,value) VALUES(?,?)").bind(1, key).bind(2, storage).run();
+            })
+            .get();
+        return before;
+    };
+    const auto storage = keep("another storage");
+    fs::remove(file);
+    const auto report = scanner.scan(root);
+    EXPECT_FALSE(report.complete);
+    EXPECT_EQ(report.diagnostics.size(), 1u);
+    EXPECT_EQ(count(store), 1);
+    keep(storage);
+    EXPECT_TRUE(scanner.scan(root).complete);
+    EXPECT_EQ(count(store), 0);
+}
+
+#if defined(__APPLE__)
+TEST_F(LibraryScannerTest, AStorageUnmountedAndMountedAgainKeepsItsFiles) {
+    testutil::MacDiskImage other(dir / "other", "APFS");
+    testutil::MacDiskImage disk(dir / "disk", "APFS");
+    ASSERT_TRUE(other.mounted && disk.mounted);
+    fs::copy_file(testutil::testFile("16-44.1k"), disk.root / "one.flac");
+    const auto volume = [&] { return library::fileVersion(disk.root / "one.flac").volume; };
+    const auto before = volume();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(disk.root);
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto file = count(store, "SELECT id FROM files WHERE kind='audio' AND available=1");
+    ASSERT_TRUE(disk.detach());
+    EXPECT_FALSE(scanner.scan(root).complete);
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE kind='audio' AND available=1"), 1);
+    ASSERT_TRUE(other.detach());
+    ASSERT_TRUE(disk.attach());
+    RecordProperty("volumeChanged", volume() != before);
+    const auto report = scanner.scan(root);
+    EXPECT_TRUE(report.complete);
+    EXPECT_EQ(report.updated, 0);
+    EXPECT_EQ(count(store, "SELECT id FROM files WHERE kind='audio'"), file);
+}
+
+TEST_F(LibraryScannerTest, AFolderRenamedOnlyInCaseIsListedOnce) {
+    audio();
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto file = count(store, "SELECT id FROM files WHERE available=1");
+    const auto music = camel::pathFromUtf8([&] {
+        auto db = store.openReader();
+        auto row = db.prepare("SELECT path FROM roots");
+        row.step();
+        return row.text(0);
+    }());
+    fs::rename(music / "album", music / "ALBUM");
+    const auto report = scanner.scan(root, {}, {music / "ALBUM", music / "album"});
+    EXPECT_TRUE(report.complete) << (report.diagnostics.empty() ? "" : report.diagnostics.front());
+    EXPECT_EQ(count(store), 1);
+    EXPECT_EQ(count(store, "SELECT id FROM files WHERE available=1"), file);
+}
+
+TEST_F(LibraryScannerTest, FoldersThatDifferOnlyInCaseAreToldApart) {
+    const testutil::MacDiskImage disk(dir / "disk", "Case-sensitive APFS");
+    ASSERT_TRUE(disk.mounted);
+    for (const auto* name : {"Music", "music", "MUSIC"}) fs::create_directory(disk.root / name);
+    for (const auto* name : {"Music", "music", "MUSIC"})
+        EXPECT_EQ(camel::platform::spellingOnDisk(disk.root / name).filename(), name);
+}
+#endif
+
 TEST_F(LibraryScannerTest, PeriodicScanRunsWithoutANotification) {
     audio();
     LibraryStore store(dir / "db");
@@ -1467,8 +1658,12 @@ TEST_F(LibraryScannerTest, AStorageThatMissedAnEditIsScannedSooner) {
         ASSERT_TRUE(waitFor([&] { return count(store, "SELECT COUNT(*) FROM roots WHERE last_scan IS NOT NULL") == 1; }));
         const auto one = storedTime("one.flac");
         edit("one.flac");
-        monitor.scanAll(); // nothing names the edit, and the next scan is hours away
-        ASSERT_TRUE(waitFor([&] { return storedTime("one.flac") != one; }));
+        const auto found = [&] { return storedTime("one.flac") != one; };
+        const auto scanNowFindsIt = [&] {
+            monitor.scanAll();
+            return waitFor(found, std::chrono::seconds(2));
+        };
+        ASSERT_TRUE(waitFor(scanNowFindsIt));
         const auto two = storedTime("two.flac");
         edit("two.flac");
         EXPECT_TRUE(waitFor([&] { return storedTime("two.flac") != two; }));
@@ -1483,13 +1678,13 @@ TEST_F(LibraryScannerTest, AStorageThatMissedAnEditIsScannedSooner) {
 
 TEST_F(LibraryScannerTest, AReachableRootIsOnlineBeforeItsScanFinishes) {
     using namespace camel::audio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(testutil::testFile("16-44.1k"));
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
     std::atomic<bool> release = false;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
         while (!release) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        return original(path, format, bits);
+        return original(path, format);
     });
     fs::create_directories(dir / "music" / "album");
     testaudio::writeWav(dir / "music" / "album" / "a.wav", testaudio::makeSignal({"short", 44100, 16, 2, 0.1}), 44100, 16, 2);
@@ -1507,13 +1702,13 @@ TEST_F(LibraryScannerTest, AReachableRootIsOnlineBeforeItsScanFinishes) {
 
 TEST_F(LibraryScannerTest, AlbumsAppearWithEachBatchOfAFirstScan) {
     using namespace camel::audio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(testutil::testFile("16-44.1k"));
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
     std::atomic<bool> release = false;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
         while (path.filename() == L"late.wav" && !release) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        return original(path, format, bits);
+        return original(path, format);
     });
     const auto signal = testaudio::makeSignal({"short", 44100, 16, 2, 0.01});
     fs::create_directories(dir / "music" / "first");
@@ -1545,13 +1740,13 @@ TEST_F(LibraryScannerTest, AlbumsAppearWithEachBatchOfAFirstScan) {
 
 TEST_F(LibraryScannerTest, AnotherRootIsAddedAndScannedWhileALongScanRuns) {
     using namespace camel::audio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(testutil::testFile("16-44.1k"));
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
     std::atomic<bool> release = false;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
         while (path.filename() == L"late.wav" && !release) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        return original(path, format, bits);
+        return original(path, format);
     });
     const auto signal = testaudio::makeSignal({"short", 44100, 16, 2, 0.01});
     fs::create_directories(dir / "music" / "late");
@@ -1590,18 +1785,18 @@ TEST_F(LibraryScannerTest, AnUnchangedTrackWithoutAnAlbumIsGroupedByTheNextScan)
 
 TEST_F(LibraryScannerTest, PlaybackReducesDirectoryWorkersAndPauseRestoresConcurrency) {
     using namespace camel::audio;
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k"));
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(testutil::testFile("16-44.1k"));
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
     std::atomic<int> active = 0, maximum = 0;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
         const auto workers = ++active;
         auto done = wil::scope_exit([&] { --active; });
         int previous = maximum.load();
         while (workers > previous && !maximum.compare_exchange_weak(previous, workers)) {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(75));
-        return original(path, format, bits);
+        return original(path, format);
     });
     bool playing = true;
     LibraryStore store(dir / "db");
@@ -1708,7 +1903,6 @@ TEST_F(LibraryScannerTest, AnAlbumIsAddedWhenAScanFirstFindsIt) {
         ASSERT_TRUE(SetFileTime(file.get(), &old, nullptr, &old));
     }
 #else
-    // A modification time before the birth time moves the birth time back with it.
     fs::last_write_time(later, fs::last_write_time(later) - std::chrono::hours(24 * 365 * 25));
 #endif
     ASSERT_TRUE(scanner.scan(root).complete);
@@ -1746,7 +1940,8 @@ TEST_F(LibraryScannerTest, AFolderScanReconcilesOnlyThatSubtree) {
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto scanned = count(store, "SELECT last_scan FROM roots");
-    auto row = store.openReader().prepare("SELECT path FROM roots");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
     const fs::path stored = camel::pathFromUtf8(row.text(0));
 
@@ -1808,7 +2003,6 @@ private:
 #else
 constexpr fs::perms FILE_LIST_DIRECTORY = fs::perms::owner_read;
 
-// Takes `access` from the owner's permissions on `path` until it goes out of scope.
 class Denied {
 public:
     Denied(fs::path path, fs::perms access) : path_(std::move(path)), kept_(fs::status(path_).permissions()) {
@@ -1867,7 +2061,8 @@ TEST_F(LibraryScannerTest, AFolderThatCannotBeCheckedKeepsItsFiles) {
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
     ASSERT_EQ(count(store), 1);
-    auto row = store.openReader().prepare("SELECT path FROM roots");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
     const fs::path stored = camel::pathFromUtf8(row.text(0));
     {
@@ -1899,7 +2094,8 @@ TEST_F(LibraryScannerTest, AScanOfAFolderThatIsAwayKeepsItsName) {
     const auto root = scanner.addRoot(music);
     ASSERT_TRUE(scanner.scan(root).complete);
     const auto shown = [&] {
-        auto row = store.openReader().prepare("SELECT display,location FROM roots");
+        auto reader = store.openReader();
+        auto row = reader.prepare("SELECT display,location FROM roots");
         row.step();
         return std::pair{row.text(0), row.text(1)};
     };

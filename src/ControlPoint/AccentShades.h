@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -115,6 +116,15 @@ inline Rgb textOnAccent(Rgb accent, bool dark) {
     const Rgb black{0, 0, 0}, white{255, 255, 255};
     const bool winuiReads = dark ? (fill + 0.05) / 0.05 >= 4.5 : 1.05 / (fill + 0.05) >= 4.5;
     return dark == winuiReads ? black : white;
+}
+
+inline Rgb playedBeside(Rgb rest, Rgb accent, bool dark) {
+    const auto shades = accentShades(accent);
+    for (std::ptrdiff_t i = dark ? 5 : 2; i >= 0 && i < std::ssize(shades); i += dark ? 1 : -1) {
+        const Rgb c = shades[size_t(i)];
+        if (std::max({std::abs(c.r - rest.r), std::abs(c.g - rest.g), std::abs(c.b - rest.b)}) >= 32) return c;
+    }
+    return dark ? Rgb{255, 255, 255} : Rgb{0, 0, 0};
 }
 
 } // namespace ui

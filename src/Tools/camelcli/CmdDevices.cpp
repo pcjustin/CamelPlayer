@@ -34,23 +34,10 @@ void printList(const char* title, const std::vector<DeviceEntry>& list) {
         std::printf("  [%zu] %s\n      id: %s\n", i, list[i].name.c_str(), list[i].id.c_str());
 }
 
-// The decoder `s` selects for `file`, by its contents.
-const char* decoderLabel(const Settings& s, const std::filesystem::path& file) {
-    const auto format = probeFormat(file);
-    return decodersFor(format).empty() ? "none" : decoderName(decoderFor(s.decoderByFormat, format));
-}
-
-// Applies --backend/--decoder/--device/--ks-mode/--format/--buffer options on top of the saved settings.
 Settings settingsFromArgs(const Args& args) {
     Settings s = readSettingsForTool(settingsPath());
     if (auto v = option(args, "--backend")) {
         if (!backendFromId(*v, s.backend)) throw std::runtime_error("unknown backend");
-    }
-    if (auto v = option(args, "--decoder")) {
-        DecoderKind decoder = DecoderKind::Sndfile;
-        if (!decoderFromId(*v, decoder)) throw std::runtime_error("unknown decoder");
-        for (const auto format : kAllFormats) // every format this decoder reads
-            if (supports(format, decoder)) s.decoderByFormat[format] = decoder;
     }
     if (auto v = option(args, "--device")) {
         if (!isLocalOutput(s.backend)) throw std::runtime_error("--device works with --backend wasapi, asio, ks or coreaudio");
@@ -59,7 +46,7 @@ Settings settingsFromArgs(const Args& args) {
                                         : s.backend == Backend::Asio      ? listAsioDrivers()
                                         : s.backend == Backend::CoreAudio ? listCoreAudioDevices()
                                                                           : listKsPins();
-        std::string id = *v == "default" ? "" : *v; // "default": follow the system default (WASAPI, CoreAudio)
+        std::string id = *v == "default" ? "" : *v;
         const auto digit = [](unsigned char c) { return std::isdigit(c) != 0; };
         if (!id.empty() && std::all_of(id.begin(), id.end(), digit) && std::stoul(id) < list.size()) id = list[std::stoul(id)].id;
         if (s.backend == Backend::Wasapi)
@@ -144,7 +131,7 @@ int cmdPlay(const Args& args) {
     auto files = positional(args);
     if (files.empty()) {
         std::puts(
-            "usage: play <file.flac> [--backend wasapi|asio|ks|coreaudio] [--decoder id] [--device n|id] [--ks-mode "
+            "usage: play <file.flac> [--backend wasapi|asio|ks|coreaudio] [--device n|id] [--ks-mode "
             "auto|rtevent|rtpoll|standard]\n"
             "            [--format 16|24|24in32|32] [--shared 0|1] [--dsd native|dop|pcm] [--dsd-rate 88200|176400|352800]\n"
             "            [--convert-dsd 0|1] [--rate Hz] [--poll-buffer ms] [--mmcss proaudio|playback|disabled]\n"
@@ -154,7 +141,7 @@ int cmdPlay(const Args& args) {
     }
     Settings s = settingsFromArgs(args);
     const auto file = pathFromUtf8(files[0]);
-    std::printf("backend %s, decoder %s\n", backendName(s.backend), decoderLabel(s, file));
+    std::printf("backend %s\n", backendName(s.backend));
     PlaybackEngine engine(s);
     engine.openAndPlay(file);
     engine.waitIdle();
@@ -162,7 +149,7 @@ int cmdPlay(const Args& args) {
         auto snap = engine.snapshot();
         if (snap.source) engine.seek(secondsToFrames(std::stod(*v), snap.source->sampleRate));
     }
-    double limit = option(args, "--seconds") ? std::stod(*option(args, "--seconds")) : 1e9;
+    double limit = option(args, "--seconds") ? std::stod(option(args, "--seconds").value()) : 1e9;
     const auto started = std::chrono::steady_clock::now();
     EngineSnapshot snap;
     for (;;) {
@@ -215,11 +202,11 @@ private:
 int cmdPlayQueue(const Args& args) {
     const auto files = positional(args);
     if (files.empty()) {
-        std::puts("usage: play-queue <file.flac>... [--backend wasapi|asio|ks|coreaudio] [--decoder id] [--device n|id]");
+        std::puts("usage: play-queue <file.flac>... [--backend wasapi|asio|ks|coreaudio] [--device n|id]");
         return 2;
     }
     const Settings s = settingsFromArgs(args);
-    std::printf("backend %s, decoder %s\n", backendName(s.backend), decoderLabel(s, pathFromUtf8(files[0])));
+    std::printf("backend %s\n", backendName(s.backend));
     std::atomic<int> opens = 0;
     server::LocalServer server(
         s, {}, [&](const Settings& settings) { return std::make_unique<CountingOutput>(createOutput(settings), opens); });
@@ -252,12 +239,10 @@ int cmdPlayQueue(const Args& args) {
     return snap.playback.error ? 1 : 0;
 }
 
-// capture <file> <out.raw> [--decoder id] [--accept 16,24,24in32,32]: runs the engine into CaptureOutput and
-// compares the captured bytes with the libFLAC reference decode.
 int cmdCapture(const Args& args) {
     auto pos = positional(args);
     if (pos.size() < 2) {
-        std::puts("usage: capture <file.flac> <out.raw> [--decoder id] [--accept 16,24,24in32,32]");
+        std::puts("usage: capture <file.flac> <out.raw> [--accept 16,24,24in32,32]");
         return 2;
     }
     Settings s = settingsFromArgs(args);
@@ -309,8 +294,8 @@ int cmdCapture(const Args& args) {
     std::vector<int32_t> got(count);
     unpackSamples(bytes.data(), count, ref.info.bitsPerSample, type, got.data());
     bool same = got == ref.samples;
-    std::printf("%s: %s via %s as %s, %zu samples captured, reference %zu -> %s\n", pos[0].c_str(), decoderLabel(s, file),
-                "capture", sampleTypeName(type), count, ref.samples.size(), same ? "BIT-IDENTICAL" : "DIFFERENT");
+    std::printf("%s: %s as %s, %zu samples captured, reference %zu -> %s\n", pos[0].c_str(), "capture", sampleTypeName(type),
+                count, ref.samples.size(), same ? "BIT-IDENTICAL" : "DIFFERENT");
     return same ? 0 : 1;
 }
 
@@ -331,7 +316,7 @@ int cmdGenTestAudio(const Args& args) {
     }
     auto pos = positional(args);
     std::filesystem::path dir = pos.empty() ? std::filesystem::path(L"build\\testaudio") : pathFromUtf8(pos[0]);
-    double seconds = option(args, "--seconds") ? std::stod(*option(args, "--seconds")) : 10.0;
+    double seconds = option(args, "--seconds") ? std::stod(option(args, "--seconds").value()) : 10.0;
     for (auto& p : testaudio::generateAll(dir, seconds))
         std::printf("%s  %llu bytes\n", utf8Of(p).c_str(), (unsigned long long)std::filesystem::file_size(p));
     return 0;

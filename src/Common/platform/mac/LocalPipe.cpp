@@ -22,7 +22,6 @@ namespace camel::platform {
 
 namespace {
 
-// The thread each open pipe belongs to, so that joinEndingItsPipeWaits can end the waits of one thread.
 struct Owners {
     std::mutex mutex;
     std::map<int, std::thread::id> pipes;
@@ -40,7 +39,6 @@ int fdOf(void* handle) {
 
 } // namespace
 
-// Where Discord and its client libraries look, in their order.
 std::string localPipeName(const std::string& name) {
     std::string folder = "/tmp";
     for (const char* variable : {"XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"})
@@ -105,12 +103,10 @@ std::optional<size_t> LocalPipe::bytesWaitingUnlessClosed() const {
     pollfd one{fdOf(handle_), POLLIN, 0};
     const int readable = poll(&one, 1, 0);
     if (readable == 0) return 0;
-    // Readable with nothing to read is the other end closed; bytes may also have come since they were counted.
     if (readable < 0 || ioctl(fdOf(handle_), FIONREAD, &bytes) != 0 || bytes == 0) return std::nullopt;
     return size_t(bytes);
 }
 
-// Like Windows' CancelSynchronousIo loop, the thread gets a moment to end by itself first.
 void joinEndingItsPipeWaits(std::jthread& thread) {
     const auto id = thread.get_id();
     auto& all = owners();

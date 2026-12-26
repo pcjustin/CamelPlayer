@@ -129,3 +129,21 @@ TEST_F(DuplicateTracksTest, AHiddenCopyShowsAgainOnceTheCopyKeptIsGone) {
     const auto health = libraryHealth(store);
     EXPECT_EQ(health.duplicatesCount, 1) << "the two left are duplicates again";
 }
+
+TEST_F(DuplicateTracksTest, KeepingAnotherCopyAfterwardsShowsThatOne) {
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
+    const auto copies = libraryHealth(store).duplicates.at(0).copies;
+    const auto hideAllBut = [&](int64_t kept) {
+        std::vector<int64_t> others;
+        for (const auto& copy : copies)
+            if (copy.track.id != kept) others.push_back(copy.track.id);
+        hideDuplicates(store, kept, others);
+    };
+    hideAllBut(copies[0].track.id);
+    hideAllBut(copies[1].track.id);
+    EXPECT_EQ(trackCount(store), 3);
+    const auto health = libraryHealth(store);
+    for (const auto& copy : health.duplicates.at(0).copies) EXPECT_EQ(copy.hidden, copy.track.id != copies[1].track.id);
+}

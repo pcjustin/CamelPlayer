@@ -31,4 +31,12 @@ inline std::wstring formatText(std::optional<camel::audio::AudioFormat> format, 
     return text + std::format(L"{:.1f} kHz", double(samplesPerSecond) / 1000.0);
 }
 
+inline std::wstring decibels(double value, int decimals) {
+    return std::format(L"{:+.{}f} dB", value, decimals);
+}
+
+inline std::wstring peak(double value) {
+    return std::format(L"{:.6f}", value);
+}
+
 } // namespace ui

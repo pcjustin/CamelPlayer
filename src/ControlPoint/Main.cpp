@@ -18,6 +18,9 @@
 #include <future>
 #include <iterator>
 
+#include <nlohmann/json.hpp>
+
+#include "InstanceName.h"
 #include "TrayIcon.h"
 #include "UiText.h"
 #include "Server/Api/ServerApi.h"
@@ -32,6 +35,7 @@
 #include "Common/util/FolderWalk.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
+#include "Common/util/ReasonedError.h"
 #include "Common/platform/win/StartWithWindows.h"
 #include "Common/platform/win/WideText.h"
 #include "Common/Version.h"
@@ -74,8 +78,9 @@ void applySavedLanguage() {
     std::ifstream in(camel::settingsPath(), std::ios::binary);
     if (!in) return;
     try {
-        const auto language = camel::fromJson(std::string(std::istreambuf_iterator<char>(in), {})).language;
+        const auto language = nlohmann::json::parse(in).value("language", std::string());
         if (language.empty()) return;
+        ui::useSystemTextIn(language);
         winrt::Microsoft::Windows::Globalization::ApplicationLanguages::PrimaryLanguageOverride(winrt::to_hstring(language));
         ui::reloadText();
     } catch (const std::exception& e) {
@@ -106,6 +111,19 @@ bool askToRetry(const wchar_t* titleKey, const wchar_t* textKey, const std::wstr
     return SUCCEEDED(TaskDialogIndirect(&config, &chosen, nullptr, nullptr)) && chosen == IDRETRY;
 }
 
+void tell(const std::wstring& text, PCWSTR icon) {
+    const auto close = ui::tr(L"Error_LibraryClose");
+    const TASKDIALOG_BUTTON button{IDCLOSE, close.c_str()};
+    TASKDIALOGCONFIG config{.cbSize = sizeof(TASKDIALOGCONFIG)};
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
+    config.pszWindowTitle = L"CamelPlayer";
+    config.pszMainIcon = icon;
+    config.pszContent = text.c_str();
+    config.cButtons = 1;
+    config.pButtons = &button;
+    TaskDialogIndirect(&config, nullptr, nullptr, nullptr);
+}
+
 // Settings › Reset and data leaves the folder chosen in kMovePending and restarts: the data is copied there and checked
 // before the Server opens it, and the old folder goes only once the choice is kept. Returns what to log.
 std::string applyPendingMove(const std::filesystem::path& data) {
@@ -123,8 +141,8 @@ std::string applyPendingMove(const std::filesystem::path& data) {
         if (camel::chooseDataFolder(to))
             return "data folder: using the data in " + camel::toUtf8(to.wstring()) + ", " + camel::toUtf8(data.wstring()) +
                    " left as it was";
-        const auto text = ui::format(L"Move_Failed", {to.wstring(), L"the choice cannot be written to the registry"});
-        MessageBoxW(nullptr, text.c_str(), L"CamelPlayer", MB_ICONWARNING | MB_OK);
+        const auto text = ui::format(L"Move_Failed", {to.wstring(), std::wstring(ui::tr(L"Reason_choice"))});
+        tell(std::wstring(text), TD_WARNING_ICON);
         return "data folder: not using " + camel::toUtf8(to.wstring()) + ": the choice cannot be written to the registry";
     }
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -135,40 +153,31 @@ std::string applyPendingMove(const std::filesystem::path& data) {
         progress->SetLine(2, to.c_str(), TRUE, nullptr);
         progress->StartProgressDialog(nullptr, nullptr, PROGDLG_NOCANCEL | PROGDLG_AUTOTIME, nullptr);
     }
-    auto failure = camel::copyData(data, to, [&](uint64_t done, uint64_t total) {
-        if (progress) progress->SetProgress64(done, total);
-    });
+    std::string reason;
+    auto failure = camel::copyData(
+        data, to,
+        [&](uint64_t done, uint64_t total) {
+            if (progress) progress->SetProgress64(done, total);
+        },
+        &reason);
     if (!failure && !camel::chooseDataFolder(to)) {
         camel::removeEntries(to);
+        reason = "choice";
         failure = "the choice cannot be written to the registry";
     }
     if (progress) progress->StopProgressDialog();
     progress = nullptr;
     if (SUCCEEDED(com)) CoUninitialize();
     if (failure) {
-        const auto text = ui::format(L"Move_Failed", {to.wstring(), camel::toWide(*failure)});
-        MessageBoxW(nullptr, text.c_str(), L"CamelPlayer", MB_ICONWARNING | MB_OK);
+        const auto text =
+            ui::format(L"Move_Failed", {to.wstring(), std::wstring(ui::tr(camel::toWide(camel::failureKey(reason)).c_str()))});
+        tell(std::wstring(text), TD_WARNING_ICON);
         return "data folder: not moved to " + camel::toUtf8(to.wstring()) + ": " + *failure;
     }
     std::string moved = "data folder: moved from " + camel::toUtf8(data.wstring()) + " to " + camel::toUtf8(to.wstring());
     for (const auto& name : camel::removeEntries(data)) moved += "; could not remove " + camel::toUtf8(name.native());
     std::filesystem::remove(data, error);
     return moved;
-}
-
-// One instance per data folder: the user's own, or each folder CAMELPLAYER_DATA names, so two copies with folders of
-// their own run side by side (docs/Plan.md §17.8).
-std::wstring instanceName() {
-    std::wstring name = L"Local\\CamelPlayer.Instance";
-    if (GetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr, 0) == 0) return name;
-    uint64_t hash = 1469598103934665603ULL;
-    for (const wchar_t c : camel::dataDirectory().wstring()) {
-        hash ^= uint64_t(towlower(c));
-        hash *= 1099511628211ULL;
-    }
-    wchar_t suffix[24];
-    swprintf(suffix, std::size(suffix), L".%016llx", static_cast<unsigned long long>(hash));
-    return name + suffix;
 }
 
 enum class Unreached : uint8_t { Retry, PlayHere, Control, Close };
@@ -344,7 +353,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         const auto chosen =
             GetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr, 0) ? std::filesystem::path() : camel::chosenDataFolder();
         if (chosen.empty()) {
-            MessageBoxW(nullptr, ui::tr(L"Error_NoDataFolder").c_str(), L"CamelPlayer", MB_ICONERROR | MB_OK);
+            tell(std::wstring(ui::tr(L"Error_NoDataFolder")), TD_ERROR_ICON);
             return 1;
         }
         if (!askToRetry(L"Error_DataFolderMissingTitle", L"Error_DataFolderMissing", chosen.wstring())) return 1;
@@ -353,7 +362,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     const bool background = camel::startup::isBackgroundStart(camel::toUtf8(commandLine));
     // One instance per Windows user (docs/Plan.md §8.4), decided before the Server opens the library: a second launch
     // shows the running instance's window, even from the notification area, and exits; a background start just exits.
-    const auto instanceMutex = instanceName();
+    const auto instanceMutex = ui::instanceName();
     HANDLE instance = CreateMutexW(nullptr, FALSE, instanceMutex.c_str());
     // After a full reset or a change of role the previous instance is still exiting; wait for it rather than activating it.
     if (instance && GetLastError() == ERROR_ALREADY_EXISTS &&
@@ -367,7 +376,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     if (instance && GetLastError() == ERROR_ALREADY_EXISTS) {
         for (int attempt = 0; attempt < 50 && camel::startup::launchFor(background, true) == camel::startup::Launch::ShowRunning;
              ++attempt) { // the first instance may still be starting
-            if (const HWND tray = FindWindowW(ui::TrayIcon::kWindowClass, nullptr)) {
+            if (const HWND tray = FindWindowW(ui::TrayIcon::kWindowClass, instanceMutex.c_str())) {
                 DWORD process = 0;
                 GetWindowThreadProcessId(tray, &process);
                 AllowSetForegroundWindow(process);
@@ -423,11 +432,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (!askToRetry(L"Error_SettingsUnavailableTitle", L"Error_SettingsUnavailable", camel::toWide(e.what()))) return 1;
         } catch (const std::exception& e) {
             camel::log::error("cannot open the data: %s", e.what());
+            applySavedLanguage();
             const bool newer =
                 dynamic_cast<const camel::NewerSettingsError*>(&e) || dynamic_cast<const camel::server::NewerLibraryError*>(&e);
             const auto text =
                 newer ? ui::tr(L"Error_NewerData") : ui::format(L"Error_DataFailed", {camel::toWide(e.what()), logs.wstring()});
-            MessageBoxW(nullptr, text.c_str(), L"CamelPlayer", MB_ICONERROR | MB_OK);
+            tell(std::wstring(text), TD_ERROR_ICON);
             return 1;
         }
     }
@@ -444,6 +454,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     }
     try {
         const auto s = server->snapshot().settings;
+        ui::useSystemTextIn(s.language);
         if (!s.language.empty()) // "" = follow Windows (docs/Plan.md §8.5)
             winrt::Microsoft::Windows::Globalization::ApplicationLanguages::PrimaryLanguageOverride(
                 winrt::to_hstring(s.language));

@@ -36,6 +36,7 @@
 #include "ThemeBrush.h"
 #include "CaptionButtons.h"
 #include "FilePicker.h"
+#include "FormatText.h"
 #include "UiText.h"
 #include "WindowClose.h"
 #include "WindowPlace.h"
@@ -79,6 +80,15 @@ const wchar_t* dspNodeKey(DspNode node) {
         return L"Dsp_NodeMono";
     default:
         return L"Dsp_NodeConvolution";
+    }
+}
+
+winrt::fire_and_forget cleanUpdateFiles() {
+    co_await resume_background();
+    try {
+        update::cleanTemp(camel::dataDirectory());
+    } catch (const std::exception& e) {
+        camel::log::warn("cleaning after an update: %s", e.what());
     }
 }
 
@@ -129,6 +139,7 @@ hstring decibels(double db) {
 hstring outputModeText(const std::string& mode) {
     static constexpr std::pair<std::string_view, const wchar_t*> kWords[] = {
         {"WASAPI shared", L"SignalPath_ModeShared"}, {"WASAPI exclusive", L"SignalPath_ModeExclusive"},
+        {"CoreAudio shared", L"Mac_ModeShared"},     {"CoreAudio exclusive", L"Mac_ModeExclusive"},
         {"event", L"SignalPath_ModeEvent"},          {"polling", L"SignalPath_ModePolling"},
         {"WaveRT event", L"KsMode_RtEvent"},         {"WaveRT polling", L"KsMode_RtPoll"},
         {"standard streaming", L"KsMode_Standard"},  {"native DSD", L"Dsd_Native"}};
@@ -315,6 +326,7 @@ void MainWindow::InitializeComponent() {
         ui::showAccent(ui::parseAccent(shownAccent_)); // Windows' accent changed under the one chosen
         colorCaptionButtons();
         repaintTheme();
+        ui::recolourAnimatedIcons(Content());
         fileDetails_.setTheme(Content().as<FrameworkElement>().ActualTheme());
     });
     ui::setFileDetailsOpener([this](const std::string& path, hstring const& title) { showFileDetails(path, title); });
@@ -464,18 +476,23 @@ void MainWindow::InitializeComponent() {
         return [this, tag = shownTag_] { returnToPage(tag); };
     };
     get_self<HomeView>(Home())->attach(
-        server_,
-        {[this, leaveHome](int64_t album, hstring const& title) {
-             get_self<LibraryView>(Library())->showAlbum(album, title, leaveHome());
-         },
-         [this, leaveHome](hstring const& artist) { get_self<LibraryView>(Library())->showArtist(artist, leaveHome()); },
-         [this](hstring const& list, hstring const& title, ui::BrowseFetch fetch) { viewAll(list, title, std::move(fetch)); },
-         [this](Command command) { submitCommand(std::move(command)); }, [this] { showPage(L"listening"); }});
+        server_, {[this, leaveHome](int64_t album, hstring const& title) {
+                      get_self<LibraryView>(Library())->showAlbum(album, title, leaveHome());
+                  },
+                  [this, leaveHome](hstring const& artist) { get_self<LibraryView>(Library())->showArtist(artist, leaveHome()); },
+                  [this](hstring const& list, hstring const& title, ui::BrowseFetch fetch, bool byTime) {
+                      viewAll(list, title, std::move(fetch), byTime);
+                  },
+                  [this](Command command) { submitCommand(std::move(command)); }, [this] { showPage(L"listening"); }});
     std::ifstream queueState(camel::dataDirectory() / L"queue-panel-open");
     queueState >> queueOpen_;
     QueueList().ItemsSource(*queueItems_);
     updateQueuePanel();
-    Nav().SizeChanged([this](auto&&, auto&&) { fitNavigationPane(); });
+    Nav().SizeChanged([this](auto&&, auto&&) {
+        DispatcherQueue().TryEnqueue(Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [weak = get_weak()] {
+            if (const auto self = weak.get(); self && self->server_) self->fitNavigationPane();
+        });
+    });
     if (camel::measure::measuring()) {
         camel::log::info("measure: main window built %.0f ms after process start", camel::measure::sinceProcessStart());
         Media::CompositionTarget::Rendering([this](auto&&, auto&&) { recordFrame(); });
@@ -580,7 +597,10 @@ void MainWindow::InitializeComponent() {
     updateTimer_.Interval(std::chrono::seconds(10)); // the startup check waits until startup work has settled
     updateTimer_.Tick([this](auto&&, auto&&) {
         updateTimer_.Interval(std::chrono::hours(24));
-        if (settings_.checkUpdates) checkForUpdates(false);
+        if (settings_.checkUpdates)
+            checkForUpdates(false);
+        else if (!std::exchange(tempCleaned_, true))
+            cleanUpdateFiles();
     });
     updateTimer_.Start();
     AppWindow().Changed([this](auto&&, auto&&) {
@@ -596,8 +616,8 @@ void MainWindow::InitializeComponent() {
             openNowPlaying(ui::NowPlayingState::Open);
     });
     // Closing the bar brings no new snapshot, so the dot that keeps a playback error is shown here.
-    ErrorBar().Closed(
-        [this](auto&&, auto&&) { ErrorDot().Visibility(shown_.playback.error ? Visibility::Visible : Visibility::Collapsed); });
+    ErrorBar().Closed([this](auto&&, auto&&) { showErrorDot(); });
+    SkipBar().Closed([this](auto&&, auto&&) { showErrorDot(); });
     AppWindow().Closing([this](auto&&, Microsoft::UI::Windowing::AppWindowClosingEventArgs const& e) {
         if (nowPlaying_ == ui::NowPlayingState::FullScreen) openNowPlaying(ui::NowPlayingState::Open);
         if (!inTray_) keepPlace();
@@ -824,15 +844,8 @@ void MainWindow::refreshFromServer() {
     applySnapshot(snapshot);
     showSleep(snapshot);
     // Another computer's Server answers only while it is connected (docs/Plan.md §17.8).
-    try {
-        showScanProgress();
-        showLoudnessProgress();
-        showDiscordStatus();
-    } catch (const std::exception& e) {
-        if (!std::exchange(refreshFailed_, true)) camel::log::warn("the Server does not answer: %s", e.what());
-        return;
-    }
-    refreshFailed_ = false;
+    if (server_->link() != IServer::Link::Connected) return;
+    refreshProgress();
     // Who is paired and connected, while Settings shows it.
     if (SettingsPanel().Visibility() == Visibility::Visible && ++fileCheckTicks_ >= 8) {
         fileCheckTicks_ = 0;
@@ -844,13 +857,44 @@ void MainWindow::refreshFromServer() {
     }
 }
 
-void MainWindow::showScanProgress() {
-    LibraryScanProgress progress;
+winrt::fire_and_forget MainWindow::refreshProgress() {
+    if (progressReading_) co_return;
+    progressReading_ = true;
+    const auto weak = get_weak();
+    const auto server = server_;
+    const bool settingsShown = SettingsPanel().Visibility() == Visibility::Visible;
+    winrt::apartment_context foreground;
+    co_await winrt::resume_background();
+    std::optional<LibraryScanProgress> scan;
+    std::optional<LoudnessProgress> loudness;
+    std::optional<DiscordStatus> discord;
+    std::string failure;
     try {
-        progress = server_->libraryScanProgress();
+        scan = server->libraryScanProgress();
     } catch (const std::exception&) {
-        return; // no library configured
+        scan.reset();
     }
+    try {
+        if (settingsShown) loudness = server->loudnessProgress();
+        discord = server->discordStatus();
+    } catch (const std::exception& e) {
+        failure = e.what();
+    }
+    co_await foreground;
+    const auto self = weak.get();
+    if (!self) co_return;
+    self->progressReading_ = false;
+    if (scan) self->showScanProgress(*scan);
+    if (loudness) {
+        self->loudness_ = loudness;
+        self->showLoudnessProgress();
+    }
+    if (discord) self->showDiscordStatus(*discord);
+    if (!std::exchange(self->refreshFailed_, !failure.empty()) && !failure.empty())
+        camel::log::warn("the Server does not answer: %s", failure.c_str());
+}
+
+void MainWindow::showScanProgress(const LibraryScanProgress& progress) {
     // A scan already running leaves Scan now unavailable until it ends.
     ScanNowButton().IsEnabled(progress.scans == 0);
     std::wstring text;
@@ -879,8 +923,11 @@ uint64_t MainWindow::submitCommand(Command command) {
         repeatedPlay_.other();
     }
     const bool settings = command.kind == CommandKind::ApplySettings;
+    const auto kind = command.kind;
+    const auto folder = kind == CommandKind::AddLibraryRoot ? command.path : std::string();
     const auto stamp = ui::submitChecked(*server_, std::move(command));
     if (!stamp) return 0;
+    ownWork_.submitted(stamp->id, kind, folder);
     cursor_.expect(*stamp);
     if (settings) settingsStamp_ = stamp->id;
     return stamp->id;
@@ -902,6 +949,11 @@ void MainWindow::showOutputsOf(const SettingsDto& server) {
     case ui::OutputsRefill::None:
         break;
     }
+}
+
+void MainWindow::showErrorDot() {
+    const bool told = ErrorBar().IsOpen() || (SkipBar().IsOpen() && ui::errorIsTheSkips(shown_.playback));
+    ErrorDot().Visibility(shown_.playback.error && !told ? Visibility::Visible : Visibility::Collapsed);
 }
 
 void MainWindow::applySnapshot(const Snapshot& snapshot) {
@@ -951,11 +1003,11 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     showChanges(snapshot);
     // A setting changed on another computer shows on every page open (docs/Plan.md §17.8), once the Server has taken
     // what this window sent; one being edited here is left to its page.
-    if (snapshot.settings != serverSettings_) {
+    if (snapshot.settings != serverSettings_ && snapshot.command.id >= settingsStamp_ && !eqTimer_.IsRunning()) {
         serverSettings_ = snapshot.settings;
-        if (snapshot.settings != settings_ && snapshot.command.id >= settingsStamp_ && !editingOutput_ && !eqTimer_.IsRunning()) {
+        if (snapshot.settings != settings_) {
             settings_ = snapshot.settings;
-            populateSettings();
+            if (!editingOutput_) populateSettings();
         }
     }
     if (snapshot.playback.receivers != receivers_) {
@@ -970,19 +1022,24 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         ReceiverBar().Message(why.empty() ? ui::errorTitle(left->code) : why);
         ReceiverBar().IsOpen(true);
     }
-    if (snapshot.selectedZone != skipZone_) {
-        skipZone_ = snapshot.selectedZone;
-        shownSkipped_.reset();
+    if (skipsTold_.take(snapshot.selectedZone, snapshot.playback)) {
+        const auto& skipped = *snapshot.playback.skipped;
+        const auto refused = ui::refusedFormat(skipped);
+        SkipBar().Title(ui::format(L"Playback_Skipped", {std::wstring(ui::utf8(skipped.title))}));
+        SkipBar().Message(refused ? ui::format(L"Error_FormatRefused", {*refused}) : ui::errorTitle(skipped.code));
+        SkipBar().IsOpen(true);
+        if (ui::errorIsTheSkips(snapshot.playback)) ErrorBar().IsOpen(false);
     }
-    if (const auto& skipped = snapshot.playback.skipped; skipped && shownSkipped_ != skipped->serial) {
-        if (shownSkipped_) {
-            SkipBar().Title(ui::format(L"Playback_Skipped", {std::wstring(ui::utf8(skipped->title))}));
-            SkipBar().Message(ui::errorTitle(skipped->code));
-            SkipBar().IsOpen(true);
-        }
-        shownSkipped_ = skipped->serial;
-    } else if (!shownSkipped_) {
-        shownSkipped_ = 0;
+    if (const auto& p = snapshot.playback; shownDamage_ != std::pair(p.pathUtf8, p.damage)) {
+        shownDamage_ = {p.pathUtf8, p.damage};
+        std::wstring at;
+        const uint32_t rate = p.source ? p.source->sampleRate : 0;
+        for (size_t i = 0; rate && i < std::min<size_t>(p.damage.size(), 5); ++i)
+            at += (i ? L", " : L"") + ui::formatTime(double(p.damage[i]) / rate);
+        const auto name = std::filesystem::path(ui::utf8(p.pathUtf8).c_str()).stem().wstring();
+        DamageBar().Title(ui::format(L"Playback_Damaged", {name}));
+        DamageBar().Message(ui::format(L"Playback_DamagedAt", {at}));
+        DamageBar().IsOpen(!p.damage.empty());
     }
     const auto& s = snapshot.playback;
     if (artworkPath_ != s.pathUtf8) {
@@ -1005,7 +1062,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     const Symbol symbol = s.state == PlaybackState::Playing || s.bufferingSeconds ? Symbol::Pause : Symbol::Play;
     if (PlayPauseIcon().Symbol() != symbol) PlayPauseIcon().Symbol(symbol);
     const hstring action = tr(symbol == Symbol::Pause ? L"Tip_Pause" : L"Tip_Play");
-    const hstring playTip = s.error     ? ui::errorTitle(*s.error)
+    const hstring playTip = s.error     ? ui::errorTitle(*s.error, s.errorDetail, snapshot.settings.backend)
                             : buffering ? ui::format(L"State_Buffering", {std::to_wstring(*s.bufferingSeconds)})
                             : waiting   ? tr(L"State_WaitingForPlayer")
                                         : action;
@@ -1114,7 +1171,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
 
     // Bit-perfect indicator and signal path (docs/Plan.md §5.2, §16.2)
     bool dspActive = false;
-    const hstring decoder = ui::utf8(decoderName(s.decoder));
+    const hstring decoder = ui::utf8(kDecoderName);
     if (s.output && s.source) {
         // A lossy source has no PCM depth of its own; its decoded output is passed on unchanged (docs/Plan.md §5.2).
         // Processing outranks the lossy-source badge, which must not hide it.
@@ -1172,10 +1229,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
                        s.source->sampleRate / 1000.0, bits, s.source->channels);
         const PathState sourceState = lossy ? PathState::Lossy : PathState::BitPerfect;
         add(tr(L"SignalPath_File"), text, sourceState);
-        // The WAVE decoders read a DTS-CD bitstream that the Rust DTS core then decodes.
-        const hstring reader =
-            s.format == AudioFormat::Dts ? ui::format(L"SignalPath_DtsCore", {std::wstring(decoder)}) : decoder;
-        add(tr(L"SignalPath_Decoder"), lossy ? reader + L" · " + to_hstring(bits) + L"-bit PCM" : reader, sourceState);
+        add(tr(L"SignalPath_Decoder"), lossy ? decoder + L" · " + to_hstring(bits) + L"-bit PCM" : decoder, sourceState);
         stage = PathStage::Processing;
         if (plan.duplicate) add(tr(L"SignalPath_Duplicate"), L"2 ch", PathState::BitPerfect);
         if (plan.downmix) add(tr(L"SignalPath_Downmix"), to_hstring(s.source->channels) + L"→2 ch", PathState::Processed);
@@ -1197,8 +1251,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         // The track's ReplayGain, the chain's nodes in order, then the volume; raw DSD bypasses them all.
         if (!raw) {
             if (plan.gainDb != 0.0) {
-                swprintf_s(text, L"%+.1f dB", plan.gainDb);
-                add(tr(L"SignalPath_ReplayGain"), text, PathState::Processed);
+                add(tr(L"SignalPath_ReplayGain"), hstring(ui::decibels(plan.gainDb, 1)), PathState::Processed);
             }
             for (const auto node : plan.dsp)
                 add(tr(node == DspNode::Eq          ? L"SignalPath_Eq"
@@ -1278,7 +1331,8 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
                 clock == s.members.end() ? hstring{} : memberLabel(snapshot, clock->id) + L" · " + tr(L"SignalPath_GroupClock"));
             for (const auto& member : s.members)
                 if (!member.clock)
-                    add(tr(L"SignalPath_Device"), member.lost ? ui::errorTitle(*member.lost) : tr(L"SignalPath_DriftCorrection"),
+                    add(tr(L"SignalPath_Device"),
+                        member.lost ? ui::errorTitle(*member.lost, member.detail, s.backend) : tr(L"SignalPath_DriftCorrection"),
                         PathState::Processed, memberLabel(snapshot, member.id));
         }
         if (s.backend == Backend::Network && !settings_.network.gapless)
@@ -1341,7 +1395,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     // Errors: open the bar once per new problem so a dismissed bar stays closed
     if (s.revision != shownRevision_) {
         shownRevision_ = s.revision;
-        if (s.error) {
+        if (s.error && !ui::errorIsTheSkips(s)) {
             showError(*s.error, s.errorDetail, snapshot.settings.backend);
         } else if (!s.receiverAsking.empty()) {
             showReceiverAsking();
@@ -1356,12 +1410,15 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
             ErrorBar().IsOpen(false);
         }
     }
-    ErrorDot().Visibility(s.error && !ErrorBar().IsOpen() ? Visibility::Visible : Visibility::Collapsed);
+    showErrorDot();
 
     if (snapshot.command.id != shownCommandId_) {
         shownCommandId_ = snapshot.command.id;
-        if (snapshot.commandError)
+        if (ownWork_.asked(snapshot.command.id) && snapshot.commandError) {
             showError(snapshot.commandError->code, snapshot.commandError->detail, snapshot.settings.backend);
+            if (const auto& holder = snapshot.commandError->zone; !holder.empty())
+                ErrorBar().Title(ui::format(L"Zone_InUseBy", {std::wstring(zoneName(snapshot, holder))}));
+        }
     }
     // A pairing, a code shown or a change of the library ends after its command, and says how here.
     if (snapshot.finished.command != shownFinishedId_) {
@@ -1370,8 +1427,8 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
             const auto done = std::move(pairing_->done);
             pairing_.reset();
             done(snapshot.finished.failure);
-        } else if (snapshot.finished.failure) {
-            showError(snapshot.finished.failure->code, snapshot.finished.failure->detail, snapshot.settings.backend);
+        } else if (const auto failed = ownWork_.failed(snapshot.finished)) {
+            showFailedWork(*failed, snapshot.settings.backend);
         }
     }
 
@@ -1448,14 +1505,20 @@ void MainWindow::showReceiverAsking() {
 // A network player's reason, or a known one of a device, is said whole in its title; the engine's English detail stays
 // in the log.
 void MainWindow::showError(ErrorCode code, const std::string& detail, Backend backend) {
-    const hstring reason = backend == Backend::HQPlayer ? ui::hqplayerErrorTitle(code)
-                           : isNetworkPlayer(backend)   ? ui::playerErrorTitle(code, detail)
-                                                        : ui::deviceErrorTitle(code, detail);
+    const hstring reason = ui::backendErrorTitle(code, detail, backend);
     ErrorBar().Severity(InfoBarSeverity::Warning);
     ErrorBar().IsClosable(true);
     ErrorBar().Title(reason.empty() ? ui::errorTitle(code) : reason);
-    ErrorBar().Message(reason.empty() ? ui::utf8(detail) : hstring{});
+    ErrorBar().Message(reason.empty() && !ui::errorSaysEnough(code) ? ui::utf8(detail) : hstring{});
     ErrorBar().IsOpen(true);
+}
+
+void MainWindow::showFailedWork(const ui::FailedWork& work, Backend backend) {
+    showError(work.failure.code, work.failure.detail, backend);
+    if (work.folder.empty()) return;
+    ErrorBar().Title(tr(L"ServerFolder_NotAdded"));
+    if (work.failure.code == ErrorCode::FileOpen)
+        ErrorBar().Message(ui::format(L"ServerFolder_Unreadable", {std::wstring(ui::utf8(work.folder))}));
 }
 
 // Requested ≠ active values and a missing saved device stay visible for as long as they apply.
@@ -1465,10 +1528,9 @@ void MainWindow::showStatusNotices(const PlaybackSnapshot& s) {
         hstring title, message;
     };
     std::vector<Notice> notices;
-    if (s.error == ErrorCode::DeviceNotFound)
-        notices.push_back({InfoBarSeverity::Error, tr(L"Status_NotConnected"), ui::utf8(s.errorDetail)});
+    if (s.error == ErrorCode::DeviceNotFound) notices.push_back({InfoBarSeverity::Error, tr(L"Status_NotConnected"), hstring{}});
     for (const auto& adjustment : s.outputAdjustments)
-        notices.push_back({InfoBarSeverity::Warning, tr(L"Status_Adjusted"), ui::utf8(adjustment)});
+        notices.push_back({InfoBarSeverity::Warning, tr(L"Status_Adjusted"), ui::adjustmentText(adjustment)});
     std::wstring key;
     for (const auto& notice : notices) key += std::wstring(notice.title) + L"\n" + std::wstring(notice.message) + L"\n";
     if (key == shownNotices_) return;
@@ -1503,7 +1565,7 @@ void MainWindow::selectPage(hstring const& tag) {
 }
 
 // "View all" on Home or Listening opens the full list in the library pages; Back returns to that page.
-void MainWindow::viewAll(hstring const& list, hstring const& title, ui::BrowseFetch fetch) {
+void MainWindow::viewAll(hstring const& list, hstring const& title, ui::BrowseFetch fetch, bool byTime) {
     auto server = server_;
     const auto back = [this, tag = shownTag_] { returnToPage(tag); };
     clearSelection(Nav());
@@ -1530,7 +1592,9 @@ void MainWindow::viewAll(hstring const& list, hstring const& title, ui::BrowseFe
     } else if (list == L"topArtists") {
         view->showArtistList(title, std::move(fetch), back);
     } else {
-        view->showTrackList(title, std::move(fetch), back);
+        const bool history = list == L"history";
+        view->showTrackList(title, std::move(fetch), back, history ? L"Home_DatePlayedColumn" : L"Library_SortAlbum",
+                            history || byTime ? L"Home_ListenedColumn" : L"Home_PlaysColumn");
     }
 }
 
@@ -1550,7 +1614,7 @@ void MainWindow::showPage(hstring const& tag) {
     Library().Visibility(library ? Visibility::Visible : Visibility::Collapsed);
     auto view = get_self<LibraryView>(Library());
     if (library)
-        view->show(tag, PlaceholderTitle().Text());
+        view->show(tag, pageTitle_);
     else
         view->hide();
     const std::wstring_view page(tag);
@@ -1563,8 +1627,6 @@ void MainWindow::showPage(hstring const& tag) {
         playlistView->showPlaylist(std::stoll(std::wstring(page.substr(9))));
     else
         playlistView->hide();
-    const bool placeholder = !library && !playlists && tag != L"settings" && !home;
-    PlaceholderPanel().Visibility(placeholder ? Visibility::Visible : Visibility::Collapsed);
     if (tag == L"settings") {
         refreshRoots();
         refreshFileCheck();
@@ -1609,6 +1671,7 @@ void MainWindow::showRoots(ListView const& list) {
 // The switch shows what the folder chosen is read as; a Server of 0.6.1 reads every folder its own way, without one.
 void MainWindow::OnRootSelected(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&) {
     const int index = RootList().SelectedIndex();
+    RemoveFolderButton().IsEnabled(index >= 0);
     const bool shown = index >= 0 && size_t(index) < roots_.size() && server_ && server_->serves("oneAtATime");
     OneAtATimePanel().Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
     if (!shown) return;
@@ -1880,7 +1943,7 @@ void MainWindow::OnWindowKeyDown(Windows::Foundation::IInspectable const&, Input
     if (const auto control = focused.try_as<Control>();
         key == VirtualKey::Space && control && control.FocusState() != FocusState::Pointer &&
         (focused.try_as<Primitives::ButtonBase>() || focused.try_as<ToggleSwitch>() || focused.try_as<ComboBox>() ||
-         focused.try_as<Primitives::SelectorItem>()))
+         focused.try_as<Primitives::SelectorItem>() || focused.try_as<NavigationViewItem>()))
         return;
     const bool control = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
     if (GetKeyState(VK_MENU) < 0 || GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) return;
@@ -1997,12 +2060,11 @@ void MainWindow::OnPaneToggleRequested(TitleBar const&, Windows::Foundation::IIn
 // Back sits in the title bar, as in other Windows apps, while a library page has somewhere to return to.
 void MainWindow::addSettingsLinks() {
     const std::pair<const wchar_t*, FrameworkElement> cards[] = {
-        {L"Settings_Library/Text", LibraryCard()},     {L"Settings_Outputs/Text", OutputsCard()},
-        {L"Settings_Playback/Text", PlaybackCard()},   {L"Settings_Dsp/Text", VolumeCard()},
-        {L"Settings_Status/Text", StatusCard()},       {L"Settings_Decoders/Text", DecodersCard()},
-        {L"Settings_Interface/Text", InterfaceCard()}, {L"Settings_Hotkeys/Text", HotkeysCard()},
-        {L"Settings_Computers/Text", ComputersCard()}, {L"Reset_Title/Text", ResetCard()},
-        {L"Settings_About/Text", AboutCard()},
+        {L"Settings_Library/Text", LibraryCard()},   {L"Settings_Outputs/Text", OutputsCard()},
+        {L"Settings_Playback/Text", PlaybackCard()}, {L"Settings_Dsp/Text", VolumeCard()},
+        {L"Settings_Status/Text", StatusCard()},     {L"Settings_Interface/Text", InterfaceCard()},
+        {L"Settings_Hotkeys/Text", HotkeysCard()},   {L"Settings_Computers/Text", ComputersCard()},
+        {L"Reset_Title/Text", ResetCard()},          {L"Settings_About/Text", AboutCard()},
     };
     for (const auto& [title, card] : cards) {
         HyperlinkButton link;
@@ -2265,7 +2327,6 @@ std::function<void()> MainWindow::openLibraryOverPage() {
     const hstring tag = shownTag_;
     clearSelection(Nav());
     SettingsPanel().Visibility(Visibility::Collapsed);
-    PlaceholderPanel().Visibility(Visibility::Collapsed);
     Home().Visibility(Visibility::Collapsed);
     Playlists().Visibility(Visibility::Collapsed);
     get_self<PlaylistView>(Playlists())->hide();
@@ -2632,7 +2693,7 @@ void MainWindow::OnNavSelectionChanged(NavigationView const&, NavigationViewSele
     if (!item) return;
     SearchBox().Text(L"");
     const hstring tag = unbox_value_or<hstring>(item.Tag(), L"albums");
-    PlaceholderTitle().Text(unbox_value_or<hstring>(item.Content(), L""));
+    pageTitle_ = unbox_value_or<hstring>(item.Content(), L"");
     showPage(tag);
 }
 
@@ -2669,6 +2730,7 @@ void MainWindow::changeLanguage() {
             camel::log::warn("language override failed: 0x%08X", static_cast<unsigned>(e.code()));
             return;
         }
+        ui::useSystemTextIn(self->settings_.language);
         ui::reloadText();
         self->replaceOnceIdle(self->server_);
     });
@@ -2679,11 +2741,19 @@ void MainWindow::changeLanguage() {
 winrt::fire_and_forget MainWindow::replaceOnceIdle(std::shared_ptr<camel::server::IServer> server) {
     const auto weak = get_weak();
     winrt::apartment_context foreground;
-    co_await winrt::resume_background();
-    server->waitIdle();
-    co_await foreground;
+    for (bool idle = false, told = false; !idle;) {
+        co_await winrt::resume_background();
+        try {
+            server->waitIdle();
+            idle = true;
+        } catch (const std::exception& e) {
+            if (!std::exchange(told, true)) camel::log::warn("the window waits for the Server: %s", e.what());
+        }
+        if (!idle) co_await winrt::resume_after(std::chrono::seconds(1));
+        co_await foreground;
+        if (const auto self = weak.get(); !self || self->exiting_) co_return;
+    }
     const auto self = weak.get();
-    if (!self) co_return;
     self->replaced_ = true;
     self->exiting_ = true;
     self->tray_.reset();
@@ -2766,8 +2836,7 @@ void MainWindow::OnDiscordToggled(Windows::Foundation::IInspectable const&, Rout
 }
 
 // Whether Discord is reached and how far the cover tunnel is, so a missing activity can be explained.
-void MainWindow::showDiscordStatus() {
-    const auto status = server_->discordStatus();
+void MainWindow::showDiscordStatus(const DiscordStatus& status) {
     std::wstring text;
     if (status.connection == DiscordConnection::Connected)
         text = std::wstring(tr(L"Discord_Connected"));

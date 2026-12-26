@@ -75,15 +75,18 @@ TEST(DataMove, ACopyThatFailsIsRemovedAgain) {
 #if defined(_WIN32)
     const HANDLE held = CreateFileW((f.data / L"library.db").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     ASSERT_NE(held, INVALID_HANDLE_VALUE);
-    const auto failure = camel::copyData(f.data, to);
+    std::string reason;
+    const auto failure = camel::copyData(f.data, to, {}, &reason);
     CloseHandle(held);
 #else
     fs::permissions(f.data / L"library.db", fs::perms::none);
-    const auto failure = camel::copyData(f.data, to);
+    std::string reason;
+    const auto failure = camel::copyData(f.data, to, {}, &reason);
     fs::permissions(f.data / L"library.db", fs::perms::owner_read | fs::perms::owner_write);
 #endif
     ASSERT_TRUE(failure);
     EXPECT_NE(failure->find("library.db"), std::string::npos) << *failure;
+    EXPECT_EQ(reason, "copy");
     EXPECT_FALSE(fs::exists(to));
     EXPECT_EQ(readText(f.data / L"library.db"), f.library);
     EXPECT_EQ(readText(f.data / L"settings.json"), "settings");
@@ -94,7 +97,9 @@ TEST(DataMove, ACopyIntoAFolderThatIsNoLongerEmptyIsRefused) {
     DataFixture f(L"data-move-not-empty");
     const auto to = f.dir / L"chosen";
     writeText(to / L"mine.txt", "mine");
-    EXPECT_TRUE(camel::copyData(f.data, to));
+    std::string reason;
+    EXPECT_TRUE(camel::copyData(f.data, to, {}, &reason));
+    EXPECT_EQ(reason, "notEmpty");
     EXPECT_EQ(readText(to / L"mine.txt"), "mine");
     EXPECT_FALSE(fs::exists(to / L"settings.json"));
 }

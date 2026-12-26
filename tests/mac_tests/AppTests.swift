@@ -4,6 +4,8 @@
 
 import AppKit
 import CamelServer
+import Network
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -37,6 +39,121 @@ final class AppTests: XCTestCase {
         trail.open(.person(Person(name: "Three")))
         trail.choose(.tag(.home))
         XCTAssertFalse(trail.canGoBack, "choosing a page starts afresh")
+    }
+
+    func testThePagesOfAnAlbumThatIsNoMoreAreLeft() {
+        var trail = Trail()
+        trail.choose(.album(1, title: "One"))
+        trail.open(.album(2, title: "Two"))
+        trail.open(.search("three"))
+        XCTAssertEqual(trail.albums, [1, 2])
+        trail.forget([2])
+        XCTAssertEqual(trail.page, .search("three"))
+        trail.goBack()
+        XCTAssertEqual(trail.page, .album(1, title: "One"))
+        trail.forget([1])
+        XCTAssertEqual(trail.page, .tag(.albums))
+        XCTAssertFalse(trail.canGoBack)
+    }
+
+    func testARowIsReadOutWithItsAlbumAndLength() {
+        XCTAssertEqual(Row(title: "One", subtitle: "Two", detail: "Three", trailing: "3:20").spoken(playing: false, paused: false, Words(language: "en")),
+                       "One, Two, Three, 3:20")
+    }
+
+    func testThePlayButtonNamesAPlayersOwnReason() {
+        var playback = Server.PlaybackSnapshot()
+        playback.error = .init(.DeviceInUse)
+        let words = Words(language: "en")
+        XCTAssertEqual(PlayState(playback, .Network, words).tip, words("Error_PlayerInUse"))
+        XCTAssertEqual(PlayState(playback, .CoreAudio, words).tip, words("Error_DeviceInUse"))
+    }
+
+    func testAGroupsLostMemberIsToldWithItsOwnReason() {
+        var member = Server.GroupMemberState(), zone = Server.ZoneSnapshot()
+        member.lost = .init(.DeviceInUse)
+        zone.backend = .Network
+        zone.playback.members.push_back(member)
+        let words = Words(language: "en")
+        XCTAssertEqual(Zones(Server.Snapshot(), words).detail(zone), words("Zone_MemberLost", "", words("Error_PlayerInUse")))
+    }
+
+    func testEscapeCancelsAQuestionWhoseReturnDoesToo() async {
+        _ = NSApplication.shared
+        var taken = false
+        let press = Timer(timeInterval: 0.2, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                              characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+                taken = NSApp.modalWindow?.performKeyEquivalent(with: escape) == true
+                if !taken { NSApp.abortModal() }
+            }
+        }
+        RunLoop.main.add(press, forMode: .modalPanel)
+        let yes = await Dialog.ask("Delete?", primary: "Delete", cancel: "取消", safe: true)
+        XCTAssertTrue(taken)
+        XCTAssertFalse(yes)
+    }
+
+    func testQuittingIsNotHeldBackByASheet() async {
+        final class Asked: NSObject, NSApplicationDelegate {
+            let asked: XCTestExpectation
+            init(_ asked: XCTestExpectation) { self.asked = asked }
+            func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+                asked.fulfill()
+                return .terminateCancel
+            }
+        }
+        let app = NSApplication.shared, before = app.delegate, delegate = Asked(expectation(description: "asked to quit"))
+        app.delegate = delegate
+        let window = NSWindow(contentViewController: NSHostingController(
+            rootView: Color.clear.frame(width: 300, height: 200).sheet(isPresented: .constant(true)) { Text("Stopped").padding() }))
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        for _ in 0..<100 where window.attachedSheet == nil { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotNil(window.attachedSheet)
+        AppModel().quit()
+        await fulfillment(of: [delegate.asked], timeout: 5)
+        app.delegate = before
+        window.attachedSheet.map(window.endSheet)
+        window.close()
+    }
+
+    func testARowsMarksSayWhatTheyMean() {
+        let model = AppModel(), look = Look(theme: .light, accent: Look.systemAccent), words = model.words
+        func tips(_ style: RowStyle, _ change: (inout Row) -> Void) -> [String] {
+            var row = Row(title: "One")
+            change(&row)
+            let view = RowView(frame: NSRect(x: 0, y: 0, width: 900, height: 40))
+            view.show(row, RowContext(model: model, look: look, style: style))
+            return view.tips
+        }
+        XCTAssertEqual(tips(.queue) { $0.automatic = true }, [words("Queue_AutomaticIcon.ToolTipService.ToolTip")])
+        XCTAssertEqual(tips(.entries) { $0.unavailable = true }, [words("Playlist_UnavailableIcon.ToolTipService.ToolTip")])
+        XCTAssertEqual(tips(.played) { $0.unavailable = true }, [words("Home_UnavailableIcon.ToolTipService.ToolTip")])
+        XCTAssertEqual(tips(.entries) { _ in }, [])
+    }
+
+    func testAButtonsTooltipIsAppKits() {
+        func tips(_ view: NSView) -> [String] { [view.toolTip].compactMap { $0 } + view.subviews.flatMap(tips) }
+        func shown(_ text: String) -> [String] {
+            let host = NSHostingView(rootView: Button("Play") {}.help(text))
+            host.frame = NSRect(x: 0, y: 0, width: 100, height: 40)
+            host.layoutSubtreeIfNeeded()
+            return tips(host)
+        }
+        XCTAssertEqual(shown("Plays the album"), ["Plays the album"])
+        XCTAssertEqual(shown(""), [])
+    }
+
+    func testThePlayedListsColumnsAreNamedAfterWhatTheyShow() {
+        for (language, date, heard, plays) in [("en", "Date played", "Listened", "Plays"), ("zh-Hant", "播放日期", "聆聽時間", "播放次數")] {
+            let words = Words(language: language)
+            func names(_ list: PlayedList, _ byTime: Bool) -> [String] { list.columns(byTime: byTime).suffix(2).map { words($0) } }
+            XCTAssertEqual(names(.history, false), [date, heard])
+            XCTAssertEqual(names(.topTracks, false), [words("Library_SortAlbum"), plays])
+            XCTAssertEqual(names(.topTracks, true), [words("Library_SortAlbum"), heard])
+        }
     }
 
     func testARowsTimeAndAvatar() {
@@ -88,10 +205,100 @@ final class AppTests: XCTestCase {
         XCTAssertNil(rows[2])
     }
 
+    func testAHeartGivesWayToWhatIsReadLater() {
+        let rows = RowStore([Row(file: 1)])
+        rows.mark([1], favorite: true)
+        XCTAssertEqual(rows.all, [Row(file: 1, favorite: true)])
+        rows.all = [Row(file: 1)]
+        XCTAssertEqual(rows[0]?.favorite, false)
+    }
+
+    func testAnActionIsForTheRowsShownWhenItWasOffered() async throws {
+        actor Library {
+            var revision: UInt64 = 1, first: Int64 = 0
+            func change(_ revision: UInt64) { (self.revision, first) = (revision, first - 1) }
+            func page(_ offset: Int, _ limit: Int) -> RowPage<Row> {
+                RowPage(revision: revision, total: 300,
+                        rows: (offset..<min(300, offset + limit)).map { Row(id: Int64($0) + first, file: Int64($0) + first + 10) })
+            }
+        }
+        let library = Library(), rows = RowStore { offset, limit, _ in await library.page(offset, limit) }
+        rows.refresh()
+        try await eventually("the first page") { rows.loaded }
+        await library.change(1)
+        let shown = try await Selection(store: rows, indexes: [3]).rows()
+        XCTAssertEqual(shown.map(\.id), [3])
+
+        let offered = Selection(store: rows, indexes: [3, 4])
+        await library.change(2)
+        rows.refresh()
+        try await eventually("the new revision") { rows[3]?.id == 1 }
+        let acted = try await offered.rows()
+        XCTAssertEqual(acted.map(\.id), [3, 4])
+    }
+
+    func testAFilesNameInAWindowsPath() {
+        XCTAssertEqual(fileTitle("/Music/A/01 x.flac"), "01 x")
+        XCTAssertEqual(fileTitle("C:\\Music\\A\\01 x.flac"), "01 x")
+        XCTAssertEqual(fileTitle("\\\\NAS\\Music\\01 x.flac"), "01 x")
+        XCTAssertEqual(fileTitle("/Music/AC\\DC.flac"), "AC\\DC")
+        XCTAssertEqual(fileTitle("AC\\DC.flac"), "AC\\DC")
+    }
+
+    func testAPlaylistShortenedElsewhereKeepsAnEntrysMenuToIt() async throws {
+        let model = AppModel()
+        await model.open()
+        let link = try XCTUnwrap(model.link)
+        for name in ["one", "two", "three"] { FileManager.default.createFile(atPath: folder.appending(path: name + ".flac").path, contents: Data()) }
+        let list = folder.appending(path: "list.m3u8")
+        try Data("one.flac\ntwo.flac\nthree.flac\n".utf8).write(to: list)
+        let id = try await link.read { bridge, _ in bridge.importPlaylist(std.string(list.path)) }.playlist
+        let store = PlaylistStore(id, link, model.words), other = PlaylistStore(id, link, model.words)
+        await store.read()
+        await other.read()
+        XCTAssertEqual(store.rows.total, 3)
+        let last = store.ids([2]), gone = store.ids([0])
+        other.remove([0])
+        try await eventually("the playlist without its first entry") { other.rows.total == 2 }
+        for _ in 0..<100 where store.rows.total == 3 {
+            await store.read()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(store.rows.total, 2)
+        XCTAssertEqual(store.places(last), [1])
+        XCTAssertEqual(store.places(gone), [])
+        store.remove(store.places(gone))
+        XCTAssertEqual(store.rows.total, 2)
+        store.remove(store.places(last))
+        XCTAssertEqual(store.rows.all.map(\.title), ["two"])
+        await store.read()
+        await model.close()
+    }
+
     func testEveryPageHasItsNameInBothLanguages() {
         for words in [Words(language: "en"), Words(language: "zh-Hant")] {
             for tag in PageTag.allCases { XCTAssertNotEqual(words(tag.title), tag.title) }
         }
+    }
+
+    func testTheNotesOfAReleaseShowNoMarkdown() throws {
+        let words = Words(language: "zh-Hant")
+        let notes = releaseNotes("0.6.4\n\nAdded:\n\n- **Mono:** see `library.db`\r\n- Two", "0.6.4", words)
+        XCTAssertEqual(notes.string, words("Update_NotesLink") + "\n\n0.6.4\n\nAdded:\n\n•\tMono: see library.db\n•\tTwo")
+        func traits(_ part: String) throws -> NSFontDescriptor.SymbolicTraits {
+            let at = (notes.string as NSString).range(of: part).location
+            return try XCTUnwrap(notes.attribute(.font, at: at, effectiveRange: nil) as? NSFont).fontDescriptor.symbolicTraits
+        }
+        XCTAssertTrue(try traits("Mono:").contains(.bold))
+        XCTAssertTrue(try traits("0.6.4").contains(.bold))
+        XCTAssertFalse(try traits("see").contains(.bold))
+        XCTAssertTrue(try traits("library.db").contains(.monoSpace))
+        XCTAssertEqual(notes.attribute(.link, at: 0, effectiveRange: nil) as? URL,
+                       URL(string: "https://github.com/pcjustin/CamelPlayer/releases/tag/v0.6.4"))
+
+        let changelog = try String(contentsOf: URL(filePath: #filePath).appending(path: "../../../CHANGELOG.md").standardized, encoding: .utf8)
+        let whole = releaseNotes(changelog, "0.6.4", words).string
+        for mark in ["**", "`", "\n- ", "\n#"] { XCTAssertFalse(whole.contains(mark), mark) }
     }
 
     func testSpaceAndTheArrowsGoToATextBeingEdited() throws {
@@ -132,6 +339,85 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(second.look.theme, .black)
         XCTAssertEqual(second.words.language, "en")
         await second.close()
+    }
+
+    func testWhyAnUpdateDidNotComeStaysUntilItIsClosed() async throws {
+        let assets = ["", "-SHA256SUMS"].map { sums in
+            #"{"name":"CamelPlayer-9.9.9-macos-arm64\#(sums.isEmpty ? ".dmg" : sums + ".txt")","browser_download_url":"http://127.0.0.1:1/"}"#
+        }
+        let release = #"{"tag_name":"v9.9.9","body":"","assets":[\#(assets.joined(separator: ","))]}"#
+        let options = NWParameters.tcp
+        options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let feed = try NWListener(using: options)
+        feed.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+                let answer = "HTTP/1.1 200 OK\r\nContent-Length: \(release.utf8.count)\r\nConnection: close\r\n\r\n" + release
+                connection.send(content: Data(answer.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        feed.start(queue: .global())
+        defer { feed.cancel() }
+        while (feed.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        setenv("CAMELPLAYER_UPDATE_URL", "http://127.0.0.1:\(feed.port!.rawValue)", 1)
+        defer { unsetenv("CAMELPLAYER_UPDATE_URL") }
+
+        for (result, title) in [("cancelled", "Update_CancelledTitle"), ("undone", "Update_FailedTitle")] {
+            try Data("\(result) 9.9.9".utf8).write(to: folder.appending(path: "update-result"))
+            let model = AppModel()
+            await model.open()
+            let reason = model.words(title, "9.9.9"), offer = model.words("Update_AvailableTitle", "9.9.9")
+            XCTAssertEqual(model.updates.line?.title, reason)
+            await model.updates.check(asked: false)
+            XCTAssertEqual(model.updates.line?.title, reason)
+            model.updates.close()
+            XCTAssertEqual(model.updates.line?.title, offer)
+            model.updates.close()
+            XCTAssertNil(model.updates.line)
+            await model.close()
+        }
+
+        try Data("cancelled 9.9.9".utf8).write(to: folder.appending(path: "update-result"))
+        let model = AppModel()
+        await model.open()
+        await model.updates.check(asked: true)
+        XCTAssertEqual(model.updates.line?.title, model.words("Update_AvailableTitle", "9.9.9"))
+        await model.close()
+    }
+
+    func testAnotherDevicesPauseIsToldUntilTheMusicPlaysAgain() {
+        let model = AppModel()
+        var zone = Server.ZoneSnapshot(), told = Server.Snapshot()
+        (zone.id, told.selectedZone) = ("a", "a")
+        func take() {
+            told.zones = .init([zone])
+            model.computers.take(told)
+        }
+        zone.playback.state = .Playing
+        take()
+        (zone.change.serial, zone.change.device, zone.change.name, zone.change.kind) = (1, "phone", "Phone", "paused")
+        zone.playback.state = .Paused
+        take()
+        XCTAssertEqual(model.computers.said, model.words("Change_paused", "Phone", ""))
+        zone.playback.state = .Playing
+        take()
+        XCTAssertNil(model.computers.said)
+    }
+
+    func testANoticeOpenAsTheLanguageChangesIsClosedAndAStandingErrorToldAnew() {
+        let model = AppModel()
+        var told = Server.Snapshot()
+        (told.playback.revision, told.playback.error) = (1, .init(.FileOpen))
+        model.alerts.take(told, model.words)
+        model.computers.said = "Paused by Phone."
+        let before = model.alerts.error?.title
+        model.change { $0.language = model.words.language == "en" ? "zh-TW" : "en-US" }
+        XCTAssertNil(model.computers.said)
+        XCTAssertNil(model.alerts.error)
+        model.alerts.take(told, model.words)
+        XCTAssertNotNil(model.alerts.error)
+        XCTAssertNotEqual(model.alerts.error?.title, before)
+        model.change { $0.language = "" }
     }
 
     func testALibraryThatCannotBeOpenedIsToldAndTriedAgain() async throws {

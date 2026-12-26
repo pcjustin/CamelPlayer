@@ -23,7 +23,6 @@ impl Source for Bytes {
     }
 }
 
-// FLAC: a decode, a seek to where the last bytes say, and a decode from there.
 fuzz_target!(|data: &[u8]| {
     let Some((file, target)) = data.split_last_chunk::<2>() else {
         return;
@@ -33,7 +32,6 @@ fuzz_target!(|data: &[u8]| {
     };
     let mut out = vec![0; 4096 * stream.info().channels as usize];
     for _ in 0..2 {
-        // A few bytes may stand for hours of silence.
         for _ in 0..64 {
             if !matches!(stream.read(&mut out), Ok(1..)) {
                 break;

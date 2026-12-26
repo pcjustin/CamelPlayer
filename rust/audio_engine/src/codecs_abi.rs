@@ -2,14 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// C ABI of rust/camel_codecs, which allows no unsafe code. Keep in sync with codecs_abi.h.
-
 use std::ffi::{c_char, c_void, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::{mem, ptr, slice};
 
 use camel_codecs::{
-    open, probe, Encoding, Error, Format, Impulse, Refused, Result, Source, Stream, StreamInfo,
+    open, probe, AacPackets, Encoding, Error, Format, Impulse, Refused, Result, Source, Stream,
+    StreamInfo,
 };
 
 const CODEC_OK: i32 = 0;
@@ -31,7 +30,6 @@ pub struct CodecSource {
 
 #[repr(C)]
 pub struct CodecInfo {
-    /// Set by the caller to the size it allocated.
     struct_size: u32,
     sample_rate: u32,
     channels: u32,
@@ -44,14 +42,12 @@ pub struct CodecInfo {
 }
 
 pub struct CodecStream {
-    /// None once a panic left it in an unknown state.
     stream: Option<Box<dyn Stream>>,
     channels: usize,
 }
 
 struct CallerSource(CodecSource);
 
-// SAFETY: the caller lets any thread read, one at a time (codecs_abi.h).
 unsafe impl Send for CallerSource {}
 
 impl Source for CallerSource {
@@ -63,7 +59,6 @@ impl Source for CallerSource {
         let Some(read_at) = self.0.read_at else {
             return Err(Error::Io);
         };
-        // SAFETY: `out` is writable for its length, and the caller keeps `context` until codec_close.
         let got = unsafe { read_at(self.0.context, offset, out.as_mut_ptr(), out.len()) };
         match usize::try_from(got) {
             Ok(got) if got <= out.len() => Ok(got),
@@ -73,7 +68,6 @@ impl Source for CallerSource {
     }
 }
 
-// A format's number in codecs_abi.h is its place here, from 1.
 const FORMATS: [Format; 9] = [
     Format::Flac,
     Format::Alac,
@@ -112,7 +106,6 @@ unsafe fn answer(
     code
 }
 
-// Runs `work` on the stream, which a panic ends.
 unsafe fn on_stream(
     stream: *mut CodecStream,
     why: *mut *const c_char,
@@ -176,9 +169,6 @@ unsafe fn describe_stream(found: &StreamInfo, info: *mut CodecInfo) {
     };
 }
 
-/// # Safety
-/// `source` points to a `CodecSource` as codecs_abi.h describes it, or is null, `format` to a writable place, and `why`
-/// to `why_size` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn codec_probe(
     source: *const CodecSource,
@@ -213,9 +203,6 @@ pub unsafe extern "C" fn codec_probe(
     code
 }
 
-/// # Safety
-/// `source` points to a `CodecSource` as codecs_abi.h describes it, `stream` and `info` to writable places, and `why` to
-/// one or is null.
 #[no_mangle]
 pub unsafe extern "C" fn codec_open(
     source: *const CodecSource,
@@ -250,8 +237,6 @@ pub unsafe extern "C" fn codec_open(
     )
 }
 
-/// # Safety
-/// `stream` comes from `codec_open` and is not used afterwards, or is null.
 #[no_mangle]
 pub unsafe extern "C" fn codec_close(stream: *mut CodecStream) {
     if !stream.is_null() {
@@ -259,9 +244,6 @@ pub unsafe extern "C" fn codec_close(stream: *mut CodecStream) {
     }
 }
 
-/// # Safety
-/// `stream` comes from `codec_open`, or is null; `out` holds `frames` whole frames, and `got` and `why` are writable, or
-/// null for `why`.
 #[no_mangle]
 pub unsafe extern "C" fn codec_read(
     stream: *mut CodecStream,
@@ -275,8 +257,6 @@ pub unsafe extern "C" fn codec_read(
     })
 }
 
-/// # Safety
-/// As `codec_read`.
 #[no_mangle]
 pub unsafe extern "C" fn codec_read_float(
     stream: *mut CodecStream,
@@ -290,8 +270,6 @@ pub unsafe extern "C" fn codec_read_float(
     })
 }
 
-/// # Safety
-/// `stream` comes from `codec_open`, or is null, and `why` is writable or null.
 #[no_mangle]
 pub unsafe extern "C" fn codec_seek(
     stream: *mut CodecStream,
@@ -303,9 +281,28 @@ pub unsafe extern "C" fn codec_seek(
     })
 }
 
-/// # Safety
-/// `source` points to a `CodecSource` as codecs_abi.h describes it, or is null, `info`, `got` and `why` to writable
-/// places, the last or null, and `out` to `samples` samples, or is null.
+#[no_mangle]
+pub unsafe extern "C" fn codec_damage(
+    stream: *mut CodecStream,
+    out: *mut u64,
+    capacity: usize,
+    count: *mut usize,
+) -> i32 {
+    if count.is_null() || (out.is_null() && capacity > 0) {
+        return CODEC_E_ARG;
+    }
+    *count = 0;
+    on_stream(stream, ptr::null_mut(), |decoder, _| {
+        let damage = decoder.damage();
+        *count = damage.len();
+        let given = damage.len().min(capacity);
+        if given > 0 {
+            slice::from_raw_parts_mut(out, given).copy_from_slice(&damage[..given]);
+        }
+        Ok(())
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn codec_impulse(
     source: *const CodecSource,
@@ -342,12 +339,106 @@ pub unsafe extern "C" fn codec_impulse(
     )
 }
 
+#[repr(C)]
+pub struct CodecPacketsInfo {
+    struct_size: u32,
+    sample_rate: u32,
+    channels: u32,
+    config_size: u32,
+    config: [u8; 64],
+    total_frames: u64,
+    estimated_frames: u64,
+}
+
+pub struct CodecPackets(Option<AacPackets>);
+
+#[no_mangle]
+pub unsafe extern "C" fn codec_packets_open(
+    source: *const CodecSource,
+    packets: *mut *mut CodecPackets,
+    info: *mut CodecPacketsInfo,
+    why: *mut *const c_char,
+) -> i32 {
+    let Some(source) = source.as_ref() else {
+        return answer(Err((CODEC_E_ARG, c"no source")), why);
+    };
+    if packets.is_null()
+        || info.is_null()
+        || (*info).struct_size < mem::size_of::<CodecPacketsInfo>() as u32
+    {
+        return answer(Err((CODEC_E_ARG, c"no place for the packets")), why);
+    }
+    *packets = ptr::null_mut();
+    let source = CallerSource(*source);
+    let opened = catch_unwind(AssertUnwindSafe(|| {
+        let found = AacPackets::open(Box::new(source)).map_err(describe)?;
+        let mut config = [0; 64];
+        let size = found.config().len().min(config.len());
+        config[..size].copy_from_slice(&found.config()[..size]);
+        *info = CodecPacketsInfo {
+            struct_size: mem::size_of::<CodecPacketsInfo>() as u32,
+            sample_rate: found.sample_rate(),
+            channels: found.channels(),
+            config_size: size as u32,
+            config,
+            total_frames: found.frames().unwrap_or(u64::MAX),
+            estimated_frames: found.estimated_frames(),
+        };
+        *packets = Box::into_raw(Box::new(CodecPackets(Some(found))));
+        Ok(())
+    }));
+    answer(
+        opened.unwrap_or(Err((CODEC_E_PANIC, c"the packet reader failed"))),
+        why,
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn codec_packets_close(packets: *mut CodecPackets) {
+    if !packets.is_null() {
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(Box::from_raw(packets))));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn codec_packets_read(
+    packets: *mut CodecPackets,
+    packet: u32,
+    out: *mut u8,
+    capacity: usize,
+    got: *mut usize,
+    why: *mut *const c_char,
+) -> i32 {
+    let Some(opened) = packets.as_mut() else {
+        return answer(Err((CODEC_E_ARG, c"no packets")), why);
+    };
+    if out.is_null() || got.is_null() || capacity > isize::MAX as usize {
+        return answer(Err((CODEC_E_ARG, c"no buffer")), why);
+    }
+    *got = 0;
+    let Some(reader) = opened.0.as_mut() else {
+        return answer(
+            Err((CODEC_E_PANIC, c"the packet reader failed earlier")),
+            why,
+        );
+    };
+    let out = slice::from_raw_parts_mut(out, capacity);
+    let read = catch_unwind(AssertUnwindSafe(|| reader.read(packet, out)));
+    let result = match read {
+        Ok(read) => read.map(|bytes| *got = bytes).map_err(describe),
+        Err(_) => {
+            opened.0 = None;
+            Err((CODEC_E_PANIC, c"the packet reader failed"))
+        }
+    };
+    answer(result, why)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use camel_codecs::StreamInfo;
 
-    // Stereo of three frames; its fourth is damaged and its tenth panics.
     struct Fake(StreamInfo, u64);
 
     impl Stream for Fake {
@@ -494,7 +585,7 @@ mod tests {
             assert_eq!(open(ptr::null(), 1, &mut info), CODEC_E_ARG);
             assert_eq!(open(&source, 0, &mut info), CODEC_E_ARG);
             assert_eq!(open(&source, 1, ptr::null_mut()), CODEC_E_ARG);
-            assert_eq!(open(&source, 9, &mut info), CODEC_E_UNSUPPORTED); // AAC, which stays with Symphonia
+            assert_eq!(open(&source, 9, &mut info), CODEC_E_UNSUPPORTED);
             info.struct_size = 4;
             assert_eq!(open(&source, 1, &mut info), CODEC_E_ARG);
             assert!(stream.is_null());

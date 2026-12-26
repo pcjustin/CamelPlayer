@@ -1,6 +1,6 @@
 # Test fixtures
 
-Encoded audio the tests read, so that neither the build nor the tests need FFmpeg. Every file was written by FFmpeg 9.0.2. "The test signal" is `makeSignal` in `src/Tools/testaudio/TestAudio.cpp`, a deterministic sine and noise that reaches every bit.
+Encoded audio the tests read, so that neither the build nor the tests need FFmpeg. Every file was written by FFmpeg 9.0.2 unless told below. "The test signal" is `makeSignal` in `src/Tools/testaudio/TestAudio.cpp`, a deterministic sine and noise that reaches every bit.
 
 | File | What it carries | Bytes | SHA-256 |
 |---|---|---|---|
@@ -9,17 +9,24 @@ Encoded audio the tests read, so that neither the build nor the tests need FFmpe
 | `aac-loud.m4a` | The same M4A at 1.6 times the level, clipped to 24 bits before encoding | 90,065 | `495e023c41aa8c874afc1a7ac2bb8c17ac8568f8d8cd9cbe968ceef2843116a1` |
 | `aac-short.m4a` | AAC-LC, 256 kbit/s, M4A, 0.1 s of the test signal, 44.1 kHz stereo | 3,961 | `ba0ae0933f95b37e80e9f2e9857603eba273a4df25c5664980daf25a83ed6305` |
 | `aac-short.aac` | The same as ADTS | 3,173 | `b9ebcc13ef02061695c6078ecd4772cdbbef8f9dee84d78379eb06ea0a3afc48` |
+| `aac-six.m4a` | AAC-LC, 256 kbit/s, M4A, 0.5 s of six tones, 5.1 at 48 kHz: L 300, R 400, C 500, LFE 50, Ls 600, Rs 700 Hz | 18,423 | `f6993adaaacbf207e3da34700c2ae970d9b864349aaa26031b7af025d3540213` |
+| `aac-22k-mono.m4a` | AAC-LC, 32 kbit/s, M4A, 0.5 s of a 440 Hz tone, 22.05 kHz mono, without noise substitution | 2,679 | `1c29dee6ff0c9f270ad107c1eaeb0b6c07bd01cd301692a12ea7c7e3f9da3e87` |
+| `aac-22k-mono.f32` | Symphonia 0.6.1's decode of it, trimmed: 32-bit little-endian float | 44,100 | `e336bd39913e3b1a4710db9e8f9712f6d92e9afc2187e715c21c83f7453a406c` |
+| `aac-fragmented.m4a` | The first 0.25 s of the packets of `aac.m4a` in movie fragments of 50 ms | 8,857 | `3ab82413f8385ea509f5121c126f6f3cf9b0ac93d9108eee0067f8533d213420` |
 | `alac-16-44.1k.m4a` | ALAC, 0.5 s of the test signal, 16-bit, 44.1 kHz stereo | 83,850 | `1e7cbcf6f39ec05cbc7df46225a35d37b4aaacddf614be3aaaf38cba3b633345` |
 | `alac-24-96k.m4a` | ALAC, 0.25 s of the test signal, 24-bit, 96 kHz stereo | 138,393 | `c9451b62358cd4c7eec83d64b9d481cc9dd06d8feecfae0b240419121649389e` |
 | `alac-24-192k.m4a` | ALAC, 0.25 s of the test signal, 24-bit, 192 kHz stereo | 275,472 | `bd733b6f2171045acbfa4dc9b38eb83fd2132bb18dfa9ec1e33dbb8e9440db8a` |
 | `alac-short.m4a` | ALAC, 0.1 s of the test signal, 16-bit, 44.1 kHz stereo | 17,417 | `768ddfe046842bfb758e9b01a0e996db68277ca0522b2585c4d9c2a0f219b9c5` |
 | `dts-cd.wav` | DTS-CD: 0.5 s of six tones, 5.1 at 1234.8 kbit/s, 14-bit words in 44.1 kHz 16-bit stereo WAVE | 88,108 | `301cbd7493ddee9a28adb312e322fad9b8e419b156c6957d80171abd513f491f` |
 | `dts-cd.f32` | FFmpeg's decode of that stream: 32-bit little-endian float, interleaved L R C LFE Ls Rs | 528,384 | `df8dbcc0303b4a55ee8309cf1b0957b53ea136fdb3d1b48dd71867b8cc32e0c9` |
+| `dts-51-lfe.bin` | DTS core, 16-bit big-endian: 10 frames of 5.1 at 48 kHz | 10,240 | `66a05fbbded0aec7d329940a4fd24a31eb15a0d45f2998dc0a5c06d0a96195d9` |
+| `dts-51-lfe.s32` | FFmpeg's decode of it: 32-bit little-endian integers, interleaved as above | 122,880 | `4a8151f03a851204481ea0b2443bc98d422426d29a3de32b1ea0b94063e580d1` |
+| `dts-stereo.bin` | DTS core, 16-bit big-endian: 5 stereo frames | 5,120 | `8d4dd33e58cf969bf4d7fdd3c9fc60f1f92764546d7156c705bbb3dbac5becd3` |
 | `mp3-joint.mp3` | MP3 by LAME 3.100, `-m j -b 128`: 0.3 s of a 440 Hz tone with 3 kHz clicks every 0.09 s and a 660 + 5100 Hz pair, 44.1 kHz stereo; long, start, short and stop blocks | 5,850 | `091375938cc438355ec484e7a1df4fd1d1e7070f87611936a7c5deb5c7ffa0aa` |
 | `mp3-joint.f32` | mpg123 1.33.7's decode of it with `--no-gapless -e f32`: every frame after the Info frame, 32-bit little-endian float, interleaved | 119,808 | `95939959df29e705e31596e9192f51f68f630371a778146769891691f48c9f59` |
 | `mp3-mpeg2-mono.mp3` | MP3 by LAME 3.100, `-m m -b 32`: 0.3 s of a 330 Hz tone with 2.5 kHz clicks every 0.07 s, MPEG-2 at 22.05 kHz mono, frames too short for an Info frame | 1,463 | `e225477a4c81b49ca273df4ffd8cb3b1944a15037bf88de3ac484f15e6af3fb0` |
 | `mp3-mpeg2-mono.f32` | mpg123 1.33.7's decode of it, as above | 32,256 | `d19c9777b09b67898f7304a55723015a61f9d22a637644c77d73b4657a9c8edc` |
 
-`dts-cd.f32` is FFmpeg's decode as the DTS tests stored it, compared with `dts_core` at -100 dBFS. The MP3 files' signals came from FFmpeg 8.1's `aevalsrc` on the Mac, and the decodes against which CamelPlayer's MP3 decoder is checked from the mpg123 command. The tests' ADPCM files are written by libsndfile while they run, and their FLAC, WAV, AIFF and MP3 files by libFLAC, CamelPlayer's own writers and LAME.
+`dts-cd.f32` is FFmpeg's decode as the DTS tests stored it, compared with the decoder at -100 dBFS. The files `dts-51-lfe` and `dts-stereo` come from oxideav-dts (MIT, `third_party/licenses/adapted/oxideav-dts.txt`). `aac-22k-mono.f32` was stored from the decoder CamelPlayer used before it was removed. `aac-six.m4a`, `aac-22k-mono.m4a` and `aac-fragmented.m4a` were written by FFmpeg 9.1's own encoder and muxer. The MP3 files' signals came from FFmpeg 8.1's `aevalsrc` on the Mac, and the decodes against which CamelPlayer's MP3 decoder is checked from the mpg123 command. The tests' ADPCM files are written by libsndfile while they run, and their FLAC, WAV, AIFF and MP3 files by libFLAC, CamelPlayer's own writers and LAME.
 
 To write them again, restore the generator from commit `5c308e3`, where it is `tests/fixtures/generator` with its own `vcpkg.json` and `build.cmd`; its `vcpkg install` was never run. AAC and ALAC files depend on the encoder's version, so new ones can differ from the hashes above. Update this list with them.

@@ -29,14 +29,25 @@ std::optional<std::string> quickTunnelUrl(std::string_view line);
 class CoverTunnel {
 public:
     struct Options {
-        std::filesystem::path executable; // cloudflared.exe, downloaded here the first time it is needed
+        std::filesystem::path executable;
         // A pinned release, checked against its SHA-256 before it ever runs.
+#if defined(_WIN32)
         std::string downloadUrl =
             "https://github.com/cloudflare/cloudflared/releases/download/2026.10.7/cloudflared-windows-amd64.exe";
         std::string sha256 = "2493dbc168923bb3e59e5e7716f71deced92992eea9acd6e9d74f84ac7751343";
+        std::string archiveSha256;
+#else
+        std::string downloadUrl =
+            "https://github.com/cloudflare/cloudflared/releases/download/2026.10.7/cloudflared-darwin-arm64.tgz";
+        std::string sha256 = "2136431d5eb467bf447d2ee514b713e192719b143aec1d9e09bf7dc290d5bb12";
+        std::string archiveSha256 = "3586ccf397e98e5f437e60e7c307ca6ac463e110580503af8bb8e6f9ebf831bd";
+#endif
         // The command line running the tunnel to http://127.0.0.1:<port>; tests run a stand-in.
         std::function<std::string(const std::filesystem::path& executable, uint16_t port)> command;
         std::chrono::milliseconds idle = std::chrono::minutes(10), restart{3000};
+        std::chrono::milliseconds settle = std::chrono::seconds(10);
+        std::chrono::milliseconds offerAgain = std::chrono::seconds(45);
+        std::function<bool(const std::string& address, const std::stop_token& stop)> answers;
     };
     enum class State : uint8_t { Off, Downloading, Starting, Ready, Failed };
     struct Status {
@@ -71,7 +82,10 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable_any changed_;
     bool enabled_ = false, playing_ = false, verified_ = false;
-    std::chrono::steady_clock::time_point idleSince_, startAt_;
+    std::chrono::steady_clock::time_point idleSince_, startAt_, readyAt_;
+    std::optional<std::chrono::steady_clock::time_point> offerAgainAt_;
+    bool fetched_ = false;
+    int unanswered_ = 0;
     uint64_t version_ = 0;
     Status status_;
     std::string tunnel_; // https://<name>.trycloudflare.com once cloudflared reports it

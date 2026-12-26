@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Raw DSD playback (docs/Plan.md §5.3, §5.8): DSF read by DSD Nexus reaches a simulated device as native DSD or DoP,
-// bit for bit, with format-correct silence and continuous DoP markers; carrier rates are never assumed.
 #include <gtest/gtest.h>
 
 #include <bit>
@@ -152,14 +150,8 @@ TEST(DsdPlayback, DopCarriesRawDsdWithContinuousMarkersInEveryContainer) {
         EXPECT_EQ(played.plan->dsd, DsdPath::Dop);
         EXPECT_EQ(played.plan->format, (DeviceFormat{176400, 2, type}));
         EXPECT_EQ(played.plan->state, PipelineState::BitPerfect);
-        EXPECT_EQ(played.snapshot.decoder, DecoderKind::DsdNexus);
         expectDop(played, raw);
     }
-    Settings camel;
-    camel.decoderByFormat[AudioFormat::Dsd] = DecoderKind::Camel;
-    const auto played = play(file, camel, [](const DeviceFormat& f) { return dopDevice(f, SampleType::Int24); });
-    EXPECT_EQ(played.snapshot.decoder, DecoderKind::Camel);
-    expectDop(played, raw);
 }
 
 // Raw DSD bypasses every PCM node (docs/Plan.md §5.9), even nodes that would change PCM.

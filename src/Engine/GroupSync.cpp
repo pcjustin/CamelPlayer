@@ -25,8 +25,8 @@ constexpr double kIntegralGain = 0.01;
 constexpr double kMaxCorrection = 1e-3; // the ratio stays within 1000 ppm of 1
 constexpr double kIgnoreBeyond = 5.0;   // seconds apart: not the same moment of the track, as a repeat starting
 constexpr int64_t kStaleClockNs = 500'000'000;
-constexpr size_t kChunk = 512;        // input frames pulled from the follower's Engine at a time
-constexpr size_t kOutFrames = 32768;  // resampled frames held, more than any device asks for at once
+constexpr size_t kChunk = 512; // input frames pulled from the follower's Engine at a time
+constexpr size_t kOutFrames = 32768;
 constexpr size_t kMostSkipped = 8192; // frames of a jump ahead dropped in one render, so a jump spans several
 
 int64_t steadyNow() {
@@ -275,18 +275,19 @@ private:
     size_t follow(const GroupClock& clock, IRenderSource& source, uint8_t* dst, size_t frames) noexcept {
         const uint32_t channels = format_.channels, bpf = format_.bytesPerFrame();
         skippable_ = kMostSkipped;
-        while (outFrames_ - outRead_ < frames && outFrames_ < kOutFrames)
-            if (!refill(source)) {
-                std::memset(dst, 0, frames * bpf);
-                keepToClock(clock);
-                return 0;
-            }
-        const size_t take = std::min(outFrames_ - outRead_, frames);
-        fromDoubles(out_.data() + outRead_ * channels, take * channels, format_.type, dst);
-        outRead_ += take;
-        if (take < frames) std::memset(dst + take * bpf, 0, (frames - take) * bpf);
+        size_t given = 0;
+        while (given < frames) {
+            const size_t piece = std::min(frames - given, kOutFrames / 2);
+            bool filled = true;
+            while (filled && outFrames_ - outRead_ < piece) filled = refill(source);
+            if (!filled) break;
+            fromDoubles(out_.data() + outRead_ * channels, piece * channels, format_.type, dst + given * bpf);
+            outRead_ += piece;
+            given += piece;
+        }
+        if (given < frames) std::memset(dst + given * bpf, 0, (frames - given) * bpf);
         keepToClock(clock);
-        return take;
+        return given;
     }
 
     // Resamples the next frames of the Engine, or silence the controller adds, after what is held; false when the Engine

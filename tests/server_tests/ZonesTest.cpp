@@ -28,6 +28,7 @@
 #include "Engine/SamplePacker.h"
 #include "Engine/SlowSource.h"
 #include "OutputBridge/CaptureOutput.h"
+#include "OutputBridge/IOutput.h"
 #include "Server/Api/ApiJson.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryStore.h"
@@ -679,6 +680,35 @@ TEST_F(ZonesTest, EachZonesShuffleAndRepeatAreItsOwnAndSurviveARestart) {
     EXPECT_EQ(of(after, 1).queue.repeat, RepeatMode::Off);
 }
 
+TEST_F(ZonesTest, ChoosingAnotherZoneLeavesItsShuffleAndRepeatAlone) {
+    start(2, {}, true);
+    const auto choose = [&](size_t number) {
+        const auto now = server->snapshot();
+        Settings s = nativeSettings(now.settings);
+        selectOutput(s, Backend::Wasapi, device(number), now.devices);
+        Command apply;
+        apply.kind = CommandKind::ApplySettings;
+        apply.settings = settingsDto(s);
+        return send(std::move(apply));
+    };
+    send(shuffle(1, true));
+    send(repeat(1, RepeatMode::One));
+    const auto chosen = choose(2);
+    ASSERT_EQ(chosen.selectedZone, zone(2));
+    const auto settings = nativeSettings(chosen.settings);
+    EXPECT_FALSE(settings.shuffle);
+    EXPECT_EQ(settings.repeat, RepeatMode::Off);
+    EXPECT_FALSE(savedOutput(settings, 2).zone.shuffle);
+    EXPECT_EQ(savedOutput(settings, 2).zone.repeat, RepeatMode::Off);
+    EXPECT_EQ(savedOutput(settings, 1).zone.repeat, RepeatMode::One);
+    restart();
+    const auto after = server->snapshot();
+    EXPECT_FALSE(of(after, 2).queue.shuffle);
+    EXPECT_EQ(of(after, 2).queue.repeat, RepeatMode::Off);
+    EXPECT_TRUE(of(after, 1).queue.shuffle);
+    EXPECT_EQ(of(after, 1).queue.repeat, RepeatMode::One);
+}
+
 TEST_F(ZonesTest, EachZoneCrossfadesByItsOwnSetting) {
     start(2, [](Settings& s) { s.outputs[1].zone.crossfade = {true, 1.0}; });
     const std::vector one{track(2, 2.0), track(2, 2.5)};
@@ -760,6 +790,26 @@ TEST_F(ZonesTest, EveryZonesQueueComesBackPausedAtTheNextStart) {
         EXPECT_EQ(is.playback.state, PlaybackState::Paused) << zone(i);
         EXPECT_GE(is.playback.position + 4410, was.playback.position) << zone(i);
     }
+}
+
+TEST_F(ZonesTest, AnEmptiedQueueStaysEmptyThoughItsFirstWriteFailed) {
+    start(1, {}, true);
+    const auto change = [&](const char* sql) {
+        sqlite::Database db(dir / "data" / "library.db");
+        db.exec(sql);
+    };
+    const auto rows = [&] { return LibraryStore(dir / "data").openReader().scalar("SELECT count(*) FROM queue"); };
+    send(play(1, {track(1, 1.0), track(1, 5.0)}));
+    send(command(CommandKind::Stop, 1));
+    std::this_thread::sleep_for(500ms);
+    change("CREATE TRIGGER refuse BEFORE DELETE ON queue BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+    Command remove = command(CommandKind::QueueRemove, 1);
+    for (const auto& entry : of(server->snapshot(), 1).queue.entries) remove.entryIds.push_back(entry.id);
+    EXPECT_TRUE(of(send(remove), 1).queue.entries.empty());
+    std::this_thread::sleep_for(500ms);
+    change("DROP TRIGGER refuse");
+    server.reset();
+    EXPECT_EQ(rows(), 0);
 }
 
 TEST_F(ZonesTest, TheQueueSavedBeforeZonesComesBackInTheZoneOfTheOutputInUse) {
@@ -910,7 +960,7 @@ namespace {
 SavedOutput enabled(Backend backend, const std::string& id, const std::string& name) {
     SavedOutput output;
     output.backend = backend;
-    output.id = output.wasapi.deviceId = output.asio.driverClsid = output.ks.deviceId = id;
+    output.id = output.wasapi.deviceId = output.asio.driverClsid = output.ks.deviceId = output.coreaudio.deviceId = id;
     output.name = name;
     output.enabled = true;
     output.zone.autoplay = false;
@@ -1057,6 +1107,109 @@ TEST_F(ZonesTest, TheWindowsDefaultMovingOntoAHeldDevicePausesTheZoneFollowingIt
     EXPECT_EQ(in(server->snapshot(), wDave).playback.state, PlaybackState::Playing);
 }
 
+TEST_F(ZonesTest, AnotherDefaultPlaysAtItsOwnLevelAtOnce) {
+    localDevices = daveAndCirrus();
+    start(0, [](Settings& s) {
+        SavedOutput cirrus = enabled(Backend::Wasapi, "w-cirrus", "Cirrus"), dave = enabled(Backend::Wasapi, "w-dave", "DAVE");
+        cirrus.volumeMode = dave.volumeMode = VolumeMode::Software;
+        cirrus.volumeDb = -10;
+        dave.volumeDb = -40;
+        outputsOf(s, {enabled(Backend::Wasapi, "", "Default"), cirrus, dave}, Backend::Wasapi, "");
+    });
+    ASSERT_EQ(send(refresh()).settings.volume.db, -10);
+    {
+        std::scoped_lock lock(mutex);
+        localDevices->defaultWasapi = "w-dave";
+    }
+    server->defaultOutputChanged();
+    EXPECT_TRUE(waitFor([](const Snapshot& s) { return s.settings.volume.db == -40; }, 900ms));
+    EXPECT_EQ(server->snapshot().settings.followedDefault, "w-dave");
+}
+
+TEST_F(ZonesTest, TheDefaultDevicesZonePlaysAtItsLevelAfterARestart) {
+    localDevices = daveAndCirrus();
+    start(
+        0,
+        [](Settings& s) {
+            SavedOutput cirrus = enabled(Backend::Wasapi, "w-cirrus", "Cirrus"),
+                        dave = enabled(Backend::Wasapi, "w-dave", "DAVE");
+            cirrus.volumeMode = dave.volumeMode = VolumeMode::Software;
+            cirrus.volumeDb = -80;
+            cirrus.volumeMuted = true;
+            dave.volumeDb = -40;
+            outputsOf(s, {enabled(Backend::Wasapi, "", "Default"), cirrus, dave}, Backend::Wasapi, "w-dave");
+        },
+        true);
+    send(refresh());
+    restart();
+    send(refresh());
+    const auto followed = zoneId(Backend::Wasapi, "");
+    send(playIn(followed, track(1, 6.0)));
+    ASSERT_TRUE(waitFor([&](const Snapshot& s) { return playing(in(s, followed)) && in(s, followed).playback.plan; }));
+    EXPECT_TRUE(in(server->snapshot(), followed).playback.plan->muted);
+}
+
+TEST_F(ZonesTest, TheDefaultDevicesZoneTakesTheNewDefaultsLevel) {
+    localDevices = daveAndCirrus();
+    start(0, [](Settings& s) {
+        SavedOutput cirrus = enabled(Backend::Wasapi, "w-cirrus", "Cirrus"), dave = enabled(Backend::Wasapi, "w-dave", "DAVE");
+        SavedOutput other = enabled(Backend::Ks, "k-dave", "DAVE KS");
+        cirrus.volumeMode = dave.volumeMode = VolumeMode::Software;
+        cirrus.volumeDb = -10;
+        dave.volumeDb = -40;
+        outputsOf(s, {enabled(Backend::Wasapi, "", "Default"), cirrus, dave, other}, Backend::Ks, "k-dave");
+    });
+    send(refresh());
+    {
+        std::scoped_lock lock(mutex);
+        localDevices->defaultWasapi = "w-dave";
+    }
+    send(refresh());
+    const auto followed = zoneId(Backend::Wasapi, "");
+    send(playIn(followed, track(1, 6.0)));
+    ASSERT_TRUE(waitFor([&](const Snapshot& s) { return playing(in(s, followed)) && in(s, followed).playback.plan; }));
+    EXPECT_EQ(in(server->snapshot(), followed).playback.plan->volumeDb, -40);
+}
+
+TEST_F(ZonesTest, TheCoreAudioDefaultsZoneTakesItsDevicesLevel) {
+    localDevices = daveAndCirrus();
+    localDevices->coreaudio = {{"c-speakers", "MacBook Air Speakers"}, {"c-lg", "LG UltraFine"}};
+    localDevices->defaultCoreAudio = "c-lg";
+    start(0, [](Settings& s) {
+        SavedOutput lg = enabled(Backend::CoreAudio, "c-lg", "LG UltraFine");
+        lg.volumeMode = VolumeMode::Software;
+        lg.volumeDb = -30;
+        outputsOf(s, {enabled(Backend::CoreAudio, "", "Default"), lg, enabled(Backend::Wasapi, "w-dave", "DAVE")},
+                  Backend::Wasapi, "w-dave");
+    });
+    send(refresh());
+    const auto followed = zoneId(Backend::CoreAudio, "");
+    send(playIn(followed, track(1, 6.0)));
+    ASSERT_TRUE(waitFor([&](const Snapshot& s) { return playing(in(s, followed)) && in(s, followed).playback.plan; }));
+    EXPECT_EQ(in(server->snapshot(), followed).playback.plan->volumeDb, -30);
+}
+
+TEST_F(ZonesTest, TheDefaultDevicesZoneHasItsLevelBeforeDevicesAreListed) {
+#if defined(__APPLE__)
+    constexpr auto backend = Backend::CoreAudio;
+    const auto device = camel::audio::defaultCoreAudioDevice();
+#else
+    constexpr auto backend = Backend::Wasapi;
+    const auto device = camel::audio::defaultWasapiDevice();
+#endif
+    if (device.empty()) GTEST_SKIP() << "this computer has no default device";
+    start(0, [&](Settings& s) {
+        SavedOutput behind = enabled(backend, device, "Default's own");
+        behind.volumeMode = VolumeMode::Software;
+        behind.volumeMuted = true;
+        outputsOf(s, {enabled(backend, "", "Default"), behind, enabled(Backend::Ks, "k-dave", "DAVE KS")}, Backend::Ks, "k-dave");
+    });
+    const auto followed = zoneId(backend, "");
+    send(playIn(followed, track(1, 6.0)));
+    ASSERT_TRUE(waitFor([&](const Snapshot& s) { return playing(in(s, followed)) && in(s, followed).playback.plan; }));
+    EXPECT_TRUE(in(server->snapshot(), followed).playback.plan->muted);
+}
+
 TEST_F(ZonesTest, OtherZonesPlayOnWhileTheOutputInUseChanges) {
     start(3);
     send(play(1, {track(1, 6.0)}));
@@ -1135,6 +1288,23 @@ TEST_F(ZonesTest, ASecondZoneOnASlowShareLeavesTheFirstItsReadsAndBuffersOnWhatI
     EXPECT_FALSE(of(s, 1).playback.bufferingSeconds);
     EXPECT_EQ(of(s, 1).playback.underruns, 0U);
     EXPECT_FALSE(of(s, 1).playback.error);
+}
+
+TEST_F(ZonesTest, PlayPauseWhileBufferingStopsTheWait) {
+    const auto file = testutil::generatedFile({"zone-share-first", 384000, 24, 2, 30.0});
+    setSlowShareForTest(file.parent_path(), double(std::filesystem::file_size(file)) / 30.0 * 0.5);
+    struct Restore {
+        ~Restore() { setSlowShareForTest({}, 0); }
+    } restore;
+    start(1);
+    send(play(1, {file}));
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return of(s, 1).playback.bufferingSeconds.has_value(); }));
+    send(command(CommandKind::TogglePause, 1));
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return !of(s, 1).playback.bufferingSeconds; }));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    const auto s = server->snapshot();
+    EXPECT_EQ(of(s, 1).playback.state, PlaybackState::Paused);
+    EXPECT_FALSE(of(s, 1).playback.bufferingSeconds);
 }
 
 // While the DSP stage cannot keep up with two zones upsampling, the one started last pauses with the notice and the other
@@ -1453,6 +1623,112 @@ TEST_F(ZonesTest, AMemberLostLeavesTheOthersPlayingAndTheClockPassesOn) {
     EXPECT_TRUE(waitFor([&](const Snapshot& now) {
         return of(now, 1).playback.state == PlaybackState::Playing && of(now, 1).playback.position > at + 22050;
     })) << "the next member plays on as the clock";
+}
+
+TEST_F(ZonesTest, AnotherClockPlaysOnInTheSameTrack) {
+    start(2);
+    send(play(1, {track(1, 0.3)}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return ended(of(now, 1)); }));
+    send(groupOf(1, {2}));
+    const auto first = track(1, 20.0);
+    const auto entry = of(send(play(1, {first, track(2, 20.0)})), 1).queueEntryId;
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
+    const auto playsOn = [&](size_t clock) {
+        ASSERT_TRUE(waitFor([&](const Snapshot& now) {
+            const auto& members = of(now, 1).playback.members;
+            return members.size() == 2 && members[clock].clock;
+        }));
+        const uint64_t at = of(server->snapshot(), 1).playback.position;
+        EXPECT_TRUE(waitFor([&](const Snapshot& now) { return of(now, 1).playback.position > at + 22050; }, 3s));
+        EXPECT_EQ(of(server->snapshot(), 1).queueEntryId, entry);
+        EXPECT_EQ(of(server->snapshot(), 1).playback.pathUtf8, utf8Of(first));
+    };
+    auto settings = nativeSettings(server->snapshot().settings);
+    setLocalGroupClock(settings, zone(1), zone(2));
+    Command apply;
+    apply.kind = CommandKind::ApplySettings;
+    apply.settings = settingsDto(settings);
+    send(apply);
+    playsOn(1);
+    fail(2);
+    playsOn(0);
+}
+
+TEST_F(ZonesTest, AMemberLostPlaysAgainWithTheNextTrackOnceItsDeviceIsBack) {
+    start(2);
+    send(groupOf(1, {2}));
+    send(play(1, {track(1, 20.0)}));
+    const auto lost = [&](bool is) {
+        return waitFor([&](const Snapshot& now) {
+            const auto& members = of(now, 1).playback.members;
+            return playing(of(now, 1), 0.5) && members.size() == 2 && members[1].lost.has_value() == is;
+        });
+    };
+    ASSERT_TRUE(lost(false));
+    fail(2);
+    ASSERT_TRUE(lost(true));
+    const int before = opened(2);
+    send(play(1, {track(1, 20.0)}));
+    EXPECT_TRUE(lost(false));
+    EXPECT_EQ(opened(2), before + 1);
+}
+
+TEST_F(ZonesTest, AMemberThatJoinsATrackPlaysTheNextOneGaplessly) {
+    start(2);
+    send(play(1, {track(1, 4.0), track(1, 5.0)}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
+    const auto first = of(server->snapshot(), 1).queueEntryId;
+    send(groupOf(1, {2}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return of(now, 1).queueEntryId != first && playing(of(now, 1), 1.0); }));
+    EXPECT_EQ(opened(2), 1);
+    EXPECT_EQ(closed(2), 0);
+}
+
+TEST_F(ZonesTest, AMemberThatHasToBufferJoinsTheClockWhereItIsByThen) {
+    const auto file = testutil::generatedFile({"zone-share-first", 384000, 24, 2, 30.0});
+    setSlowShareForTest(file.parent_path(), double(std::filesystem::file_size(file)) / 30.0 * 1.8);
+    struct Restore {
+        ~Restore() { setSlowShareForTest({}, 0); }
+    } restore;
+    start(2);
+    send(play(1, {file}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
+    send(groupOf(1, {2}));
+    bool heard = false;
+    for (int i = 0; i < 30 && !heard; ++i) {
+        std::this_thread::sleep_for(500ms);
+        heard = std::ranges::count_if(captured(2), [](int32_t sample) { return sample != 0; }) > 768000;
+    }
+    EXPECT_TRUE(heard);
+    EXPECT_EQ(of(server->snapshot(), 1).playback.state, PlaybackState::Playing);
+}
+
+TEST_F(ZonesTest, ASleepTimerFadesEveryMemberOfAGroup) {
+    start(2, [](Settings& s) {
+        s.volume = {VolumeMode::Software, -6.0, false};
+        for (auto& output : s.outputs) std::tie(output.volumeMode, output.volumeDb) = std::tuple(VolumeMode::Software, -6.0);
+    });
+    send(groupOf(1, {2}));
+    send(play(1, {track(1, 11.0), track(1, 5.0)}));
+    Command sleep;
+    sleep.kind = CommandKind::SetSleepTimer;
+    sleep.zone = zone(1);
+    sleep.sleep = SleepRequest{SleepKind::AfterTrack};
+    send(sleep);
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return of(s, 1).playback.state == PlaybackState::Paused; }));
+    for (const size_t member : {1, 2}) {
+        const auto samples = captured(member);
+        const size_t from = size_t(std::ranges::find_if(samples, [](int32_t sample) { return sample != 0; }) - samples.begin());
+        const auto level = [&](double second) {
+            const size_t at = from + size_t(second * 44100) * 2;
+            if (at + 8820 > samples.size()) return 0.0;
+            double sum = 0;
+            for (size_t i = at; i < at + 8820; ++i) sum += std::abs(double(samples[i]));
+            return sum / 8820;
+        };
+        ASSERT_GT(level(1.0), 1000.0) << member;
+        EXPECT_LT(level(9.8), level(1.0) / 2) << member;
+    }
 }
 
 // The clock chosen in the group's menu, which the settings keep.

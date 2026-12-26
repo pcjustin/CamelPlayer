@@ -6,18 +6,6 @@ use std::ffi::c_void;
 
 use crate::{CamelTrackSourceV1, ENGINE_E_DECODE, ENGINE_E_SEEK, ENGINE_E_SOURCE_IO};
 
-// 1 was FFmpeg and is not used again.
-pub const DECODER_SYMPHONIA: u32 = 2;
-pub const DECODER_DR_FLAC: u32 = 3;
-pub const DECODER_SNDFILE: u32 = 4;
-pub const DECODER_DR_WAV: u32 = 5;
-pub const DECODER_MPG123: u32 = 6;
-// 7 and 9 were dr_mp3 and minimp3, removed, and are not used again.
-pub const DECODER_DSD_NEXUS: u32 = 8;
-pub const DECODER_CAMEL: u32 = 10;
-/// Numbers from here on select a decoder the host registered at runtime; the Engine passes them through.
-pub const DECODER_REGISTERED_BASE: u32 = 0x10000;
-
 pub const HOST_OK: i32 = 0;
 pub const HOST_E_IO: i32 = -1;
 pub const HOST_E_FORMAT: i32 = -2;
@@ -56,7 +44,6 @@ pub struct CamelSourceInfoV1 {
 
 pub type DecoderOpenV1 = unsafe extern "C" fn(
     context: *mut c_void,
-    decoder_kind: u32,
     path_utf8: *const u8,
     path_length_bytes: u64,
     out_decoder: *mut *mut c_void,
@@ -76,6 +63,14 @@ pub type DecoderCloseV1 = unsafe extern "C" fn(context: *mut c_void, decoder: *m
 pub type DecoderLengthV1 =
     unsafe extern "C" fn(context: *mut c_void, decoder: *mut c_void, total_frames: *mut u64) -> i32;
 
+pub type DecoderDamageV1 = unsafe extern "C" fn(
+    context: *mut c_void,
+    decoder: *mut c_void,
+    out: *mut u64,
+    capacity: u64,
+    count: *mut u64,
+) -> i32;
+
 #[repr(C)]
 pub struct CamelDecoderHostV1 {
     pub struct_size: u32,
@@ -87,6 +82,7 @@ pub struct CamelDecoderHostV1 {
     pub close: Option<DecoderCloseV1>,
     /// Asked while a source opened without its length plays; None when no decoder learns one later.
     pub length: Option<DecoderLengthV1>,
+    pub damage: Option<DecoderDamageV1>,
 }
 
 #[derive(Clone, Copy)]
@@ -97,6 +93,7 @@ pub(crate) struct DecoderHost {
     seek: DecoderSeekV1,
     close: DecoderCloseV1,
     length: Option<DecoderLengthV1>,
+    damage: Option<DecoderDamageV1>,
 }
 
 impl DecoderHost {
@@ -108,6 +105,7 @@ impl DecoderHost {
             seek: host.seek?,
             close: host.close?,
             length: host.length,
+            damage: host.damage,
         })
     }
 
@@ -125,6 +123,7 @@ pub(crate) struct DecoderSource {
     end_frame: Option<u64>,
     integrity_status: u32,
     full_coverage_possible: bool,
+    pub(crate) damage: Vec<u64>,
     /// Set by the engine once the output format is known; turns decoded frames into device bytes.
     pub(crate) converter: Option<crate::convert::Converter>,
     /// The track's ReplayGain as a factor, 1 for none.
@@ -137,27 +136,9 @@ pub(crate) struct DecoderSource {
     pub(crate) held: Vec<u8>,
 }
 
-pub(crate) fn is_decoder_kind(decoder_kind: u32) -> bool {
-    matches!(
-        decoder_kind,
-        DECODER_SYMPHONIA
-            | DECODER_DR_FLAC
-            | DECODER_SNDFILE
-            | DECODER_DR_WAV
-            | DECODER_MPG123
-            | DECODER_DSD_NEXUS
-            | DECODER_CAMEL
-    ) || decoder_kind >= DECODER_REGISTERED_BASE
-}
-
 impl DecoderSource {
-    pub(crate) unsafe fn open(
-        source: &CamelTrackSourceV1,
-        decoder_kind: u32,
-        host: DecoderHost,
-    ) -> Result<Self, i32> {
-        if !is_decoder_kind(decoder_kind)
-            || source.path_utf8.is_null()
+    pub(crate) unsafe fn open(source: &CamelTrackSourceV1, host: DecoderHost) -> Result<Self, i32> {
+        if source.path_utf8.is_null()
             || source.path_length_bytes == 0
             || source.path_length_bytes > 32_768
             || source.path_length_bytes > usize::MAX as u64
@@ -194,7 +175,6 @@ impl DecoderSource {
         let mut decoder = std::ptr::null_mut();
         let open_status = (host.open)(
             host.context(),
-            decoder_kind,
             path.as_ptr(),
             path.len() as u64,
             &mut decoder,
@@ -264,6 +244,7 @@ impl DecoderSource {
             start_frame: source.start_frame,
             end_frame,
             integrity_status: unchecked_status(&info),
+            damage: Vec::new(),
             full_coverage_possible,
             converter: None,
             gain: 10f64.powf(source.gain_db / 20.0),
@@ -295,6 +276,7 @@ impl DecoderSource {
                         &mut frames_read,
                     )
                 };
+                self.learn_damage();
                 if status != HOST_OK || frames_read != 0 {
                     self.integrity_status = FLAC_INTEGRITY_FAILED;
                     return Err(if status == HOST_OK {
@@ -327,6 +309,7 @@ impl DecoderSource {
             self.integrity_status = FLAC_INTEGRITY_FAILED;
             return Err(crate::ENGINE_E_DECODE);
         }
+        self.learn_damage();
         if frames_read == 0 {
             self.learn_length();
             if self.info.total_frames != 0 && self.position != self.info.total_frames {
@@ -351,9 +334,44 @@ impl DecoderSource {
         Ok(frames_read)
     }
 
-    /// A decoder may open without the source's length and learn it while it plays, as mpg123 does from its scan of an
-    /// MP3; from then on the length bounds reads and seeks like one known at open. A length short of the frames
-    /// already read is not believed.
+    fn learn_damage(&mut self) {
+        let Some(damage) = self.host.damage else {
+            return;
+        };
+        let decoder = self.decoder as *mut c_void;
+        let mut count = 0;
+        if unsafe {
+            damage(
+                self.host.context(),
+                decoder,
+                std::ptr::null_mut(),
+                0,
+                &mut count,
+            )
+        } != HOST_OK
+            || count == self.damage.len() as u64
+        {
+            return;
+        }
+        let mut found = vec![0; count.min(1 << 16) as usize];
+        let status = unsafe {
+            damage(
+                self.host.context(),
+                decoder,
+                found.as_mut_ptr(),
+                found.len() as u64,
+                &mut count,
+            )
+        };
+        if status == HOST_OK {
+            found.truncate(count as usize);
+            self.damage = found;
+            if !self.damage.is_empty() && self.integrity_status != FLAC_INTEGRITY_UNAVAILABLE {
+                self.integrity_status = FLAC_INTEGRITY_FAILED;
+            }
+        }
+    }
+
     fn learn_length(&mut self) {
         if self.info.total_frames != 0 {
             return;
@@ -459,26 +477,4 @@ fn map_host_status(status: i32) -> i32 {
 }
 
 const _: () = assert!(std::mem::size_of::<CamelSourceInfoV1>() == 56);
-const _: () = assert!(std::mem::size_of::<CamelDecoderHostV1>() == 56);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accepts_built_in_and_registered_decoder_numbers_only() {
-        for kind in 1..=DECODER_CAMEL {
-            assert_eq!(is_decoder_kind(kind), ![1, 7, 9].contains(&kind), "{kind}");
-        }
-        for kind in [
-            DECODER_REGISTERED_BASE,
-            DECODER_REGISTERED_BASE + 7,
-            u32::MAX,
-        ] {
-            assert!(is_decoder_kind(kind), "{kind}");
-        }
-        for kind in [0, DECODER_CAMEL + 1, DECODER_REGISTERED_BASE - 1] {
-            assert!(!is_decoder_kind(kind), "{kind}");
-        }
-    }
-}
+const _: () = assert!(std::mem::size_of::<CamelDecoderHostV1>() == 64);

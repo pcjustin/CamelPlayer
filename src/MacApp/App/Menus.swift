@@ -5,17 +5,14 @@
 import AppKit
 import SwiftUI
 
-/// An entry of a context menu or of a button's.
 struct MenuEntry {
     var title = ""
     var icon: Icon?
     var checked = false
     var enabled = true
     var children: [MenuEntry]?
-    /// Shown beside it, with ⌘; what has the keyboard takes the key itself.
     var key = ""
     var action: (@MainActor () -> Void)?
-    /// Asked as the menu opens; the entry shows once it holds.
     private(set) var condition: (@MainActor () async -> Bool)?
 
     init(title: String = "", icon: Icon? = nil, checked: Bool = false, enabled: Bool = true, children: [MenuEntry]? = nil,
@@ -33,7 +30,6 @@ struct MenuEntry {
     static var separator: MenuEntry { MenuEntry() }
 }
 
-/// A menu item that does its own work.
 @MainActor
 private final class ActingItem: NSMenuItem {
     private let act: @MainActor () -> Void
@@ -75,7 +71,6 @@ extension NSMenu {
 }
 
 extension Icon {
-    /// For a menu, which tints it.
     var image: NSImage {
         let icon = self
         let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { rect in
@@ -89,7 +84,6 @@ extension Icon {
     }
 }
 
-/// A button whose menu opens beneath it, or above.
 struct MenuButton<Label: View, Style: ButtonStyle>: View {
     let style: Style
     var above = false
@@ -113,10 +107,14 @@ struct MenuButton<Label: View, Style: ButtonStyle>: View {
     }
 }
 
-/// A question over the window.
 @MainActor
 enum Dialog {
-    /// `safe` makes Cancel the answer to Return.
+    @discardableResult static func show(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) })
+        else { return alert.runModal() }
+        return await alert.beginSheetModal(for: window)
+    }
+
     static func ask(_ title: String, _ text: String = "", primary: String, cancel: String, safe: Bool = false,
                     accessory: NSView? = nil, set: ((NSButton) -> Void)? = nil) async -> Bool {
         let alert = NSAlert()
@@ -124,59 +122,70 @@ enum Dialog {
         alert.informativeText = text
         let yes = alert.addButton(withTitle: primary), no = alert.addButton(withTitle: cancel)
         no.keyEquivalent = safe ? "\r" : "\u{1b}"
-        if safe { yes.keyEquivalent = "" }
+        if safe {
+            yes.keyEquivalent = ""
+            let escape = NSButton(title: "", target: no, action: #selector(NSButton.performClick))
+            (escape.keyEquivalent, escape.isBordered, escape.frame) = ("\u{1b}", false, .zero)
+            escape.setAccessibilityElement(false)
+            alert.window.contentView?.addSubview(escape)
+        }
         alert.accessoryView = accessory
         set?(yes)
-        if let accessory { alert.window.initialFirstResponder = accessory }
-        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return false }
-        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+        if let accessory { alert.window.initialFirstResponder = accessory as? NSControl ?? accessory.subviews.first }
+        return await show(alert) == .alertFirstButtonReturn
     }
 
     static func tell(_ title: String, _ text: String, close: String, accessory: NSView? = nil) async {
         let alert = NSAlert()
         (alert.messageText, alert.informativeText, alert.accessoryView) = (title, text, accessory)
         alert.addButton(withTitle: close)
-        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return }
-        await alert.beginSheetModal(for: window)
+        _ = await show(alert)
     }
 
-    /// A text of any length, such as a release's notes.
-    static func read(_ title: String, _ text: String, close: String) async {
+    static func read(_ title: String, _ text: NSAttributedString, close: String) async {
         let scroll = NSTextView.scrollableTextView(), alert = NSAlert()
         scroll.frame = NSRect(x: 0, y: 0, width: 460, height: 300)
         if let view = scroll.documentView as? NSTextView {
-            (view.string, view.isEditable, view.font) = (text, false, .systemFont(ofSize: NSFont.systemFontSize))
+            view.textStorage?.setAttributedString(text)
+            view.isEditable = false
             view.textContainerInset = NSSize(width: 4, height: 8)
         }
         (alert.messageText, alert.accessoryView) = (title, scroll)
         alert.addButton(withTitle: close)
-        guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible) else { return }
-        await alert.beginSheetModal(for: window)
+        _ = await show(alert)
     }
 
-    /// A line of text, or nothing when it was cancelled. `usable` says whether the primary button takes what is typed.
     static func text(_ title: String, _ text: String = "", label: String, value: String = "", placeholder: String = "",
-                     primary: String, cancel: String, usable: @escaping @Sendable (String) -> Bool = { _ in true }) async -> String? {
+                     primary: String, cancel: String, refused: String = "",
+                     usable: @escaping @Sendable (String) -> Bool = { _ in true }) async -> String? {
         let field = NSTextField(string: value)
         field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
         field.placeholderString = placeholder
         field.setAccessibilityLabel(label)
+        let why = NSTextField(labelWithString: refused)
+        why.textColor = .systemRed
+        why.frame = NSRect(x: 0, y: 0, width: 260, height: 18)
+        let both = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: refused.isEmpty ? 24 : 46))
+        field.frame.origin.y = both.frame.height - 24
+        both.subviews = refused.isEmpty ? [field] : [field, why]
         var watching: NSObjectProtocol?
         defer { watching.map(NotificationCenter.default.removeObserver) }
         let said = text.isEmpty ? label : "\(text)\n\n\(label)"
-        let yes = await ask(title, said, primary: primary, cancel: cancel, accessory: field) { button in
-            button.isEnabled = usable(value)
+        let yes = await ask(title, said, primary: primary, cancel: cancel, accessory: both) { button in
+            let check = { @MainActor @Sendable [weak button] in
+                let taken = usable(field.stringValue)
+                button?.isEnabled = taken
+                why.isHidden = taken || field.stringValue.trimmed.isEmpty
+            }
+            check()
             watching = NotificationCenter.default.addObserver(
                 forName: NSControl.textDidChangeNotification, object: field, queue: .main
-            ) { [weak button] _ in
-                MainActor.assumeIsolated { button?.isEnabled = usable(field.stringValue) }
-            }
+            ) { _ in MainActor.assumeIsolated { check() } }
         }
         return yes ? field.stringValue : nil
     }
 }
 
-/// Tells a screen reader that something is done.
 @MainActor
 func announce(_ text: String) {
     guard let window = NSApp.mainWindow else { return }

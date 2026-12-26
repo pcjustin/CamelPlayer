@@ -14,13 +14,12 @@
 
 namespace ui {
 
-inline bool movesOnlyThePosition(const camel::server::Snapshot& snapshot, const camel::server::Snapshot& shown) {
-    const auto &now = snapshot.playback, &before = shown.playback;
-    return snapshot.queueEntryId == shown.queueEntryId && snapshot.queue.revision == shown.queue.revision &&
-           snapshot.queue.marks == shown.queue.marks && snapshot.queue.upcomingEntryId == shown.queue.upcomingEntryId &&
-           snapshot.devices.revision == shown.devices.revision && snapshot.commandError == shown.commandError &&
-           snapshot.finished == shown.finished && now.revision == before.revision && now.state == before.state &&
-           now.pathUtf8 == before.pathUtf8 && now.total == before.total && now.underruns == before.underruns;
+inline bool movesOnlyThePosition(const camel::server::Snapshot& snapshot, camel::server::Snapshot shown) {
+    if (snapshot.zones.size() != shown.zones.size()) return false;
+    shown.revision = snapshot.revision;
+    shown.playback.position = snapshot.playback.position;
+    for (size_t i = 0; i < shown.zones.size(); ++i) shown.zones[i].playback.position = snapshot.zones[i].playback.position;
+    return shown == snapshot;
 }
 
 class SnapshotForward {

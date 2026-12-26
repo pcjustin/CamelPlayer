@@ -33,7 +33,6 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-/// Every frame of `file`, header frames too, decoded on their own.
 fn frames(file: &[u8], mut decoder: Decoder) -> Vec<f32> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -73,7 +72,6 @@ fn read_all(stream: &mut dyn Stream) -> Vec<f32> {
     }
 }
 
-// LAME's joint stereo with every window shape, and MPEG-2 mono at 22.05 kHz, against mpg123's float decode.
 #[test]
 fn lame_files_decode_as_mpg123_does() {
     for (file, decode) in [(JOINT, JOINT_DECODE), (MPEG2, MPEG2_DECODE)] {
@@ -115,7 +113,6 @@ fn the_stream_trims_as_lame_declares_and_seeks_exactly() {
     assert!(worst(&read_all(stream.as_mut()), &floats(MPEG2_DECODE)) < 1e-5);
 }
 
-// What is cut off or appended after encoding leaves the header's count wrong: the file plays to its end, behind tags.
 #[test]
 fn a_file_cut_short_or_appended_to_plays_what_it_holds() {
     let cut = [&JOINT[..JOINT.len() - 700], b"TAG", &[0; 125]].concat();
@@ -128,12 +125,9 @@ fn a_file_cut_short_or_appended_to_plays_what_it_holds() {
     let mut stream = open(Box::new(Bytes(longer))).unwrap();
     assert_eq!(stream.info().frames, None);
     let all = read_all(stream.as_mut());
-    // The second file's Info frame plays as the silence it holds; the MPEG-2 frames are not this stream's.
     assert_eq!(all.len(), (14976 + 1152 + 14976 - 1105) * 2);
 }
 
-// A LAME tag named in another case or by another encoder whose CRC holds, and a header whose byte count is off but
-// whose frames are all there, still trim as mpg123 does.
 #[test]
 fn the_padding_goes_when_the_counted_frames_are_all_there() {
     let info = JOINT.windows(4).position(|w| w == b"Info").unwrap();
@@ -207,6 +201,21 @@ fn no_flipped_bit_or_cut_panics() {
 }
 
 #[test]
+fn a_seek_past_a_free_format_frame_does_not_panic() {
+    let mut file = MPEG2.to_vec();
+    let mut at = 0;
+    for _ in 0..4 {
+        at += Header::parse(file[at..at + 4].try_into().unwrap())
+            .unwrap()
+            .length();
+    }
+    file[at + 2] &= 0x0C;
+    if let Ok(mut stream) = open(Box::new(Bytes(file))) {
+        let _ = stream.seek(10 * 576);
+    }
+}
+
+#[test]
 fn every_book_is_a_complete_prefix_code() {
     let kraft = |lengths: &mut dyn Iterator<Item = u8>| {
         lengths.map(|l| 0.5f64.powi(i32::from(l))).sum::<f64>()
@@ -223,4 +232,180 @@ fn every_book_is_a_complete_prefix_code() {
         assert!(long.is_sorted() && short.is_sorted());
         assert_eq!((long[22], short[13]), (576, 192));
     }
+}
+
+#[derive(Default)]
+struct Writer {
+    bits: Vec<bool>,
+}
+
+impl Writer {
+    fn put(&mut self, value: u32, count: u32) {
+        self.bits
+            .extend((0..count).rev().map(|bit| value >> bit & 1 == 1));
+    }
+}
+
+fn frame_with_windows_apart(mode: u8) -> Vec<u8> {
+    let mut out = Writer::default();
+    out.put(0, 9 + 3 + 8);
+    for _ in 0..2 {
+        for short in [true, false] {
+            out.put(3, 12);
+            out.put(1, 9);
+            out.put(210, 8);
+            out.put(0, 4);
+            out.put(u32::from(short), 1);
+            if short {
+                out.put(2, 2);
+                out.put(0, 1);
+                out.put(1, 5);
+                out.put(0, 5 + 9);
+            } else {
+                out.put(1, 5);
+                out.put(0, 10 + 7);
+            }
+            out.put(0, 3);
+        }
+    }
+    for _ in 0..4 {
+        out.put(0b010, 3);
+    }
+    let mut frame = vec![0xFF, 0xFB, 0x90, mode << 6];
+    frame.extend(out.bits.chunks(8).map(|byte| {
+        byte.iter()
+            .enumerate()
+            .fold(0, |all, (at, &bit)| all | u8::from(bit) << (7 - at))
+    }));
+    frame.resize(417, 0);
+    frame
+}
+
+#[test]
+fn joint_stereo_frames_coded_left_and_right_may_differ_in_windows() {
+    let decode = |mode| {
+        let (mut decoder, mut out) = (Decoder::new(), Vec::new());
+        decoder
+            .decode(&frame_with_windows_apart(mode), &mut out)
+            .unwrap();
+        assert!(!decoder.damaged, "{mode}");
+        out
+    };
+    let stereo = decode(0);
+    assert!(stereo.iter().any(|&sample| sample != 0.0));
+    assert_eq!(decode(1), stereo);
+}
+
+fn frame_with_a_pair(gain: u32, big_values: u32, quads: u32, stuffing: u32) -> Vec<u8> {
+    let mut out = Writer::default();
+    out.put(0, 9 + 3 + 8);
+    for granule in 0..4 {
+        let first = u32::from(granule == 0);
+        out.put(first * (big_values * 3 + stuffing), 12);
+        out.put(first * big_values, 9);
+        out.put(gain, 8);
+        out.put(0, 4 + 1);
+        out.put(1, 5);
+        out.put(0, 10 + 7 + 2);
+        out.put(quads, 1);
+    }
+    if big_values > 0 {
+        out.put(0b010, 3);
+    }
+    out.put(!0, stuffing);
+    let mut frame = vec![0xFF, 0xFB, 0x90, 0];
+    frame.extend(out.bits.chunks(8).map(|byte| {
+        byte.iter()
+            .enumerate()
+            .fold(0, |all, (at, &bit)| all | u8::from(bit) << (7 - at))
+    }));
+    frame.resize(417, 0);
+    frame
+}
+
+#[test]
+fn stuffing_shorter_than_a_quad_is_no_damage() {
+    for (big_values, stuffing) in [(1, 1), (1, 2), (1, 3), (0, 2)] {
+        let decode = |stuffing| {
+            let (mut decoder, mut out) = (Decoder::new(), Vec::new());
+            let frame = frame_with_a_pair(210, big_values, 1, stuffing);
+            decoder.decode(&frame, &mut out).unwrap();
+            assert!(!decoder.damaged, "{big_values} {stuffing}");
+            out
+        };
+        assert_eq!(decode(stuffing), decode(0));
+    }
+}
+
+#[test]
+fn frames_lost_to_their_headers_keep_their_places_in_a_constant_bitrate() {
+    let whole: Vec<u8> = (0..220)
+        .flat_map(|n| frame_with_a_pair(150 + n % 90, 1, 0, 0))
+        .collect();
+    let decode = |file: &[u8], from: u64| {
+        let mut stream = open(Box::new(Bytes(file.to_vec()))).unwrap();
+        stream.seek(from).unwrap();
+        (read_all(stream.as_mut()), stream.damage())
+    };
+    let sound = decode(&whole, 0).0;
+    let mut file = whole.clone();
+    for n in [10, 11, 40] {
+        file[n * 417..n * 417 + 4].fill(0);
+    }
+    let (all, damage) = decode(&file, 0);
+    assert_eq!(damage, [10 * 1152, 40 * 1152]);
+    assert_eq!(all.len(), sound.len());
+    assert!(
+        all[..10 * 2304] == sound[..10 * 2304]
+            && all[13 * 2304..40 * 2304] == sound[13 * 2304..40 * 2304]
+    );
+    assert!(all[42 * 2304..] == sound[42 * 2304..]);
+    assert!(all[11 * 2304..12 * 2304]
+        .iter()
+        .all(|&sample| sample == 0.0));
+    for frame in [10, 11, 12, 39, 41, 150, 219] {
+        let at = frame * 1152 + 7;
+        assert!(decode(&file, at).0 == all[at as usize * 2..], "{frame}");
+    }
+}
+
+#[test]
+fn a_frame_lost_to_its_header_is_recorded_and_its_bytes_are_not_taken_from_others() {
+    let mut file = JOINT.to_vec();
+    file[4178..4182].fill(0);
+    let mut stream = open(Box::new(Bytes(file))).unwrap();
+    let mut all = Vec::new();
+    let mut buffer = [0.0; 2000];
+    while let Ok(frames @ 1..) = stream.read_float(&mut buffer) {
+        all.extend_from_slice(&buffer[..frames * 2]);
+    }
+    let end = 10 * 1152 - 1105;
+    assert!(all[(end - 96) * 2..end * 2]
+        .iter()
+        .all(|&sample| sample == 0.0));
+    assert_eq!(stream.damage(), [9 * 1152 - 1105]);
+    let after = all[end * 2..].to_vec();
+    stream.seek(end as u64).unwrap();
+    let frames = stream.read_float(&mut buffer).unwrap();
+    assert_eq!(buffer[..frames * 2], after[..frames * 2]);
+}
+
+#[test]
+fn a_file_joined_behind_a_large_tag_plays_on() {
+    let tag = [b"ID3\x04\0\0", &[0, 6, 13, 32][..], &vec![0; 100_000]].concat();
+    let joined = [JOINT, &tag, JOINT].concat();
+    let mut stream = open(Box::new(Bytes(joined))).unwrap();
+    assert_eq!(
+        read_all(stream.as_mut()).len(),
+        (14976 + 1152 + 14976 - 1105) * 2
+    );
+    assert_eq!(stream.damage(), [0; 0]);
+
+    let zeroed = [JOINT, &vec![0; 100_000], JOINT].concat();
+    let mut stream = open(Box::new(Bytes(zeroed))).unwrap();
+    assert_eq!(
+        read_all(stream.as_mut()).len(),
+        (14976 + 1152 + 14976 - 1105) * 2
+    );
+    assert_eq!(stream.damage(), [14976 - 1105]);
 }

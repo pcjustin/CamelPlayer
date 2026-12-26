@@ -71,20 +71,26 @@ TEST_F(PlatformFolderWatch, ChangesAnywhereBelowAreNamedWithTheirKind) {
 TEST_F(PlatformFolderWatch, MoreChangesThanAreKeptNameNothingAndTheWatchGoesOn) {
     platform::FolderWatch watch(folder());
     ASSERT_TRUE(watch.start());
-    write(folder() / "first", "");
-    const auto first = waitFor(watch);
-    ASSERT_TRUE(first);
-    EXPECT_FALSE(first->named.empty());
+    const auto namesANewFile = [&](const std::string& name) {
+        for (int i = 0; i < 5; i++) {
+            const auto file = name + std::to_string(i);
+            write(folder() / file, "");
+            if (sees(watch, file, Kind::Appeared)) return true;
+        }
+        return false;
+    };
+    EXPECT_TRUE(namesANewFile("first"));
     for (int i = 0; i < 1000; i++) write(folder() / (std::string(100, 'n') + std::to_string(i)), "");
-    ASSERT_TRUE(watch.start());
-    const auto overflowed = waitFor(watch);
-    ASSERT_TRUE(overflowed);
-    EXPECT_TRUE(overflowed->named.empty());
-    EXPECT_TRUE(overflowed->canBeWatchedOn);
+    auto changes = waitFor(watch);
+    while (changes && !changes->named.empty()) {
+        ASSERT_TRUE(watch.start());
+        changes = waitFor(watch);
+    }
+    ASSERT_TRUE(changes);
+    EXPECT_TRUE(changes->canBeWatchedOn);
     EXPECT_FALSE(watch.started());
     ASSERT_TRUE(watch.start());
-    write(folder() / "after", "");
-    EXPECT_TRUE(sees(watch, "after", Kind::Appeared));
+    EXPECT_TRUE(namesANewFile("after"));
 }
 
 TEST_F(PlatformFolderWatch, AMissingFolderCannotBeWatched) {

@@ -49,6 +49,10 @@ std::filesystem::path lowercasedPath(const std::filesystem::path& path) {
     return text;
 }
 
+std::filesystem::path pathKey(const std::filesystem::path& path) {
+    return lowercasedPath(path);
+}
+
 std::u16string katakanaAsHiragana(std::u16string_view text) {
     if (text.empty()) return {};
     const std::wstring source = wide(text);

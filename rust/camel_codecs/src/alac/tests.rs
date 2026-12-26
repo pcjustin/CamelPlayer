@@ -37,7 +37,6 @@ impl Writer {
     }
 }
 
-/// A packet of samples that are not compressed, each channel in ALAC's order.
 fn plain_packet(samples: &[Vec<i32>], bits: u32, packet_frames: usize) -> Vec<u8> {
     let mut out = Writer::default();
     let elements: &[usize] = match samples.len() {
@@ -52,7 +51,6 @@ fn plain_packet(samples: &[Vec<i32>], bits: u32, packet_frames: usize) -> Vec<u8
     };
     let mut channel = 0;
     for &count in elements {
-        // Filling and data, which are passed over.
         out.put(6, 3);
         out.put(2, 4);
         out.put(0xFFFF, 16);
@@ -98,7 +96,6 @@ fn cookie(packet_frames: u32, bits: u8, channels: u8, rate: u32) -> Vec<u8> {
     boxed(b"alac", &out)
 }
 
-/// A file of plain packets and its samples in WAVE's order.
 fn file(frames: usize, channels: usize, bits: u32, shape: &Movie) -> (Vec<u8>, Vec<i32>) {
     const PACKET: usize = 256;
     let mut next = numbers(3);
@@ -204,7 +201,6 @@ fn a_movie_of_any_shape_plays() {
             wave: true,
             ..Movie::default()
         },
-        // The whole track, in the movie's 1/600 of a second.
         Movie {
             edits: vec![(19, 0)],
             ..Movie::default()
@@ -214,7 +210,6 @@ fn a_movie_of_any_shape_plays() {
             wide: true,
             ..Movie::default()
         },
-        // Edits that are passed over: two that play, and one behind the end.
         Movie {
             edits: vec![(5, 0), (5, 1000)],
             ..Movie::default()
@@ -236,7 +231,6 @@ fn a_movie_of_any_shape_plays() {
     plays(&file, &wanted[1000..1000 + 3200], 2);
 }
 
-// Twice the sample rate, as some muxers count.
 #[test]
 fn times_finer_than_frames_are_counted_in_frames() {
     let edited = Movie {
@@ -292,19 +286,21 @@ fn what_is_not_played_is_refused() {
         assert!(matches!(refused(&cookie, 96_000), Error::Corrupt(_)));
     }
     assert!(matches!(open(b"\0\0\0\x08ftyp"), Err(Error::Corrupt(_))));
-    // A packet of nothing is no sound.
-    let mut empty = open(&movie_of(
-        &shape,
-        &cookie(256, 16, 2, 96_000),
-        96_000,
-        &[vec![0xFF; 9]],
-        &[(1, 9)],
-    ))
-    .unwrap();
-    assert!(matches!(empty.read(&mut [0; 64]), Err(Error::Corrupt(_))));
+    for first in [0xFF, 0x40, 0xA0] {
+        let mut empty = open(&movie_of(
+            &shape,
+            &cookie(256, 16, 2, 96_000),
+            96_000,
+            &[vec![first; 9]],
+            &[(1, 9)],
+        ))
+        .unwrap();
+        let mut out = [1; 64];
+        assert_eq!(empty.read(&mut out), Ok(9), "{first:x}");
+        assert_eq!((&out[..18], empty.damage()), (&[0; 18][..], vec![0]));
+    }
 }
 
-// Encoded by others; Symphonia decodes them to the same samples.
 #[test]
 fn compressed_files_give_the_samples_others_do() {
     let files: [(&[u8], u32, u32, usize, u64); 4] = [
@@ -365,7 +361,6 @@ fn damaged_files_do_no_harm() {
         let mut damaged = files[round % 2].clone();
         for _ in 0..1 + next() % 4 {
             let values = [next() as u8, 0, 1, 0x7F, 0xFF];
-            // The header more often than the sound.
             let most = if next().is_multiple_of(2) {
                 1500
             } else {

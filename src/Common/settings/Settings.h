@@ -16,12 +16,11 @@
 
 #include "Common/AudioFormat.h"
 #include "Common/AudioTypes.h"
-#include "Common/DecoderKind.h"
 
 namespace camel {
 
 enum class Backend : uint8_t { Wasapi, Asio, Ks, Network, AirPlay, HQPlayer, CoreAudio };
-const char* backendId(Backend b); // "wasapi" / "asio" / "ks" / "network" / "airplay" / "hqplayer" / "coreaudio"
+const char* backendId(Backend b);
 const char* backendName(Backend b);
 // This computer's outputs, which group with each other (docs/Plan.md §5.12).
 inline bool isLocalOutput(Backend b) {
@@ -139,9 +138,8 @@ struct WasapiSettings {
     bool operator==(const WasapiSettings&) const = default;
 };
 
-// WASAPI's settings that the Mac has a use for, with the same meanings and defaults.
 struct CoreAudioSettings {
-    std::string deviceId; // CoreAudio device UID (UTF-8); empty = follow the system default output
+    std::string deviceId;
     bool shared = false;
     ResampleQuality sharedResampleQuality = ResampleQuality::High;
     DsdOutput dsdOutput = DsdOutput::Dop;
@@ -250,18 +248,6 @@ struct AirPlayLevel {
     bool operator==(const AirPlayLevel&) const = default;
 };
 
-// Explicit per-format choices; a format without one uses its default (docs/Plan.md §3.1).
-template <class T> struct PerFormat {
-    std::array<std::optional<T>, std::size(audio::kAllFormats)> choices{};
-    std::optional<T>& operator[](audio::AudioFormat f) { return choices[size_t(f)]; }
-    const std::optional<T>& operator[](audio::AudioFormat f) const { return choices[size_t(f)]; }
-    bool operator==(const PerFormat&) const = default;
-};
-using DecoderByFormat = PerFormat<audio::DecoderKind>;
-
-// Precondition: audio::decodersFor(format) is not empty.
-audio::DecoderKind decoderFor(const DecoderByFormat& choices, audio::AudioFormat format);
-
 // Where the main window stood when it last closed, in screen pixels: its restored rectangle and whether it was maximized.
 struct WindowPlace {
     int32_t x = 0;
@@ -288,16 +274,12 @@ struct ControlledServer {
     bool operator==(const ControlledServer&) const = default;
 };
 
-// A global hotkey as RegisterHotKey takes it: MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4, MOD_WIN 8 and a virtual-key code;
-// key 0 leaves the action without a hotkey. On the Mac MOD_ALT is Option and MOD_WIN is Command.
 struct Hotkey {
     uint32_t modifiers = 0;
     uint32_t key = 0;
     bool operator==(const Hotkey&) const = default;
 };
 
-// Global hotkeys (docs/Plan.md §8.4): Alt+Home, Alt+Page Up and Alt+Page Down by default; Alt+Space and Alt+arrows
-// stay with every program (system menu, back and forward). On the Mac Option+Command with down, left and right.
 struct HotkeySettings {
 #if defined(__APPLE__)
     Hotkey playPause{9, 0x28};
@@ -375,9 +357,6 @@ struct ConvolutionSettings {
     bool operator==(const ConvolutionSettings&) const = default;
 };
 
-// Software volume (docs/Plan.md §5.9): Fixed by default, leaving the level to the DAC or amplifier.
-// Player is the output's own volume, a network player's or a CoreAudio device's, read from it and never stored
-// (docs/Plan.md §6).
 enum class VolumeMode : uint8_t { Fixed, Software, Player };
 
 struct VolumeSettings {
@@ -483,7 +462,7 @@ struct OutputDsp {
 // change.
 struct SavedOutput {
     Backend backend = Backend::Wasapi;
-    std::string id;       // as in the backend's settings; empty on WASAPI or CoreAudio follows the default, without parameters
+    std::string id;
     std::string name;     // as the device last called itself, for when it is not connected
     std::string model;    // a network player's maker and model as last seen, to know it again under a new UDN
     std::string mac;      // a network player's MAC address as last seen, which knows it again first
@@ -522,7 +501,6 @@ struct Settings {
     static constexpr int kSchemaVersion = 5;
 
     Backend backend = Backend::Wasapi;
-    DecoderByFormat decoderByFormat;
     // "Convert when unsupported" (docs/Plan.md §2, §5.3): resample, downmix, reduce depth or decode DTS instead of
     // skipping. On by default; the signal path then shows the conversion, and turning it off plays bit-perfect only.
     bool convertWhenUnsupported = true;
@@ -577,7 +555,7 @@ struct Settings {
     // choosing any of them again brings the group back.
     std::vector<std::string> airplayGroup;
     std::map<std::string, AirPlayLevel> airplayLevels; // by receiver, only the Server's
-    std::string followedDefault; // the device whose parameters are in `wasapi` or `coreaudio` while it follows the default
+    std::string followedDefault;
     std::filesystem::path lastFile;
     Role role = Role::Play;
     ControlledServer controlled;
@@ -591,7 +569,6 @@ struct Settings {
     bool adoptQueueChoices = false;
 };
 
-// A new settings file's: WASAPI following the Windows default, or CoreAudio following the system default on the Mac.
 Settings newSettings();
 
 // The DSP of the output in use, and putting another in its place, the EQ presets staying.
@@ -633,7 +610,6 @@ bool dspOnDsd(const Settings& s);
 uint32_t maxSampleRate(const Settings& s);
 uint32_t maxDsdByteRate(const Settings& s);
 const PlaybackTiming& timing(const Settings& s);
-// WASAPI or CoreAudio in shared mode, through the system mixer.
 bool sharedMode(const Settings& s);
 
 // %LOCALAPPDATA%\CamelPlayer (created on demand), or the folder the data was moved to: empty when it is missing as the

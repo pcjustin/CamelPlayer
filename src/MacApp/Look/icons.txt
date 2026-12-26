@@ -2,8 +2,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The Fluent UI System Icon that stands in on the Mac for each Segoe Fluent Icons glyph of the Windows app: the Segoe
-# code, the icon's name (its 20 size), its font, its code there, and WinUI's name of the symbol where the XAML uses one.
 E006 heart                      Regular 0F479 -
 E00B heart                      Filled  0F47D -
 E700 text_align_justify         Regular 0F560 -

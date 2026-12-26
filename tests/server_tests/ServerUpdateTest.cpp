@@ -21,6 +21,8 @@
 #include <thread>
 
 #include "Common/platform/Paths.h"
+#include "Common/util/Log.h"
+#include "Common/util/ReasonedError.h"
 #include "FakeHttp.h"
 #include "OutputBridge/CaptureOutput.h"
 #include "Server/Playback/LocalServer.h"
@@ -180,7 +182,6 @@ protected:
         return *points.back();
     }
 
-    // A release `version` on the fake GitHub, its package and sums checking out.
     void publish(const std::string& version) {
         const auto base = github.base();
         github.route("/repos/pcjustin/CamelPlayer/releases/latest",
@@ -290,6 +291,35 @@ TEST_F(ServerUpdateTest, AServerUpToDateHasNothingToInstall) {
     EXPECT_FALSE(installed);
 }
 
+TEST_F(ServerUpdateTest, AControlPointIsToldWhyTheServerFoundNoRelease) {
+    start(dir / "program");
+    auto& asking = connect();
+    github.route("/repos/pcjustin/CamelPlayer/releases/latest", "busy", 503);
+    try {
+        asking.serverUpdate();
+        FAIL();
+    } catch (const ReasonedError& e) {
+        EXPECT_EQ(e.reason, "answer") << e.what();
+    }
+}
+
+TEST_F(ServerUpdateTest, AnUpdateAskedForThatFailsIsLoggedByTheServer) {
+    start(dir / "program");
+    auto& asking = connect();
+    publish("0.6.1");
+    github.route("/sums", std::string(64, '0') + "  CamelPlayer-0.6.1-damaged\n");
+    log::init(dir / "logs", "update");
+    EXPECT_THROW(asking.updateServer(), ReasonedError);
+    log::init(testutil::tempDir() / "log-after-tests", "test");
+    std::string text;
+    for (const auto& entry : fs::directory_iterator(dir / "logs")) {
+        std::ifstream file(entry.path());
+        text.append(std::istreambuf_iterator<char>(file), {});
+    }
+    EXPECT_NE(text.find("[warn]"), std::string::npos) << text;
+    EXPECT_NE(text.find("updateServer: the checksum file does not list"), std::string::npos) << text;
+}
+
 // A Server in a folder only an administrator may change is updated at its own computer.
 TEST_F(ServerUpdateTest, AServerThatNeedsAnAdministratorIsNotUpdatedFromAfar) {
     if (elevated()) GTEST_SKIP() << "this process may change any folder";
@@ -308,4 +338,71 @@ TEST_F(ServerUpdateTest, AServerThatNeedsAnAdministratorIsNotUpdatedFromAfar) {
     EXPECT_THROW(asking.updateServer(), std::logic_error);
     std::lock_guard lock(mutex);
     EXPECT_FALSE(installed);
+}
+
+class ServerUpdateStoppedTest : public ServerUpdateTest {
+protected:
+    std::jthread updating;
+
+    void TearDown() override {
+        github.release();
+        if (updating.joinable()) updating.join();
+        ServerUpdateTest::TearDown();
+    }
+    void startUpdate() {
+        start(dir / "program");
+        fs::create_directories(dir / "program");
+        auto& asking = connect();
+        publish("0.6.1");
+        github.hold("/zip");
+        updating = std::jthread([&asking] {
+            try {
+                asking.updateServer();
+            } catch (const std::exception&) {
+            }
+        });
+        const auto deadline = std::chrono::steady_clock::now() + 10s;
+        const auto asked = [&] {
+            for (const auto& request : github.requests())
+                if (request.starts_with("GET /zip")) return true;
+            return false;
+        };
+        while (!asked() && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(10ms);
+        ASSERT_TRUE(asked());
+    }
+    bool installs() {
+        github.release();
+        std::this_thread::sleep_for(3s);
+        std::lock_guard lock(mutex);
+        return installed.has_value();
+    }
+};
+
+TEST_F(ServerUpdateStoppedTest, StoppingTheServerDoesNotWaitForTheDownload) {
+    startUpdate();
+    std::jthread late([&] {
+        std::this_thread::sleep_for(6s);
+        github.release();
+    });
+    const auto start = std::chrono::steady_clock::now();
+    access->stop();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 3s);
+}
+
+TEST_F(ServerUpdateStoppedTest, TurningControlOffCancelsTheUpdate) {
+    startUpdate();
+    Command off;
+    off.kind = CommandKind::ApplySettings;
+    off.settings = local->snapshot().settings;
+    off.settings->allowControl = false;
+    local->submit(off);
+    local->waitIdle();
+    std::this_thread::sleep_for(500ms);
+    EXPECT_FALSE(installs());
+}
+
+TEST_F(ServerUpdateStoppedTest, AnUpdateADeviceAskedForIsNotInstalledOnceItIsRevoked) {
+    startUpdate();
+    ASSERT_TRUE(access->revokeDevice(access->pairedDevices()[0]["id"].get<std::string>()));
+    EXPECT_FALSE(installs());
 }

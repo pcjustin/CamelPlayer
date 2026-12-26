@@ -6,7 +6,6 @@ import AppKit
 import CamelServer
 import UniformTypeIdentifiers
 
-/// A line over the page about what was just done, which closes by itself.
 struct Notice {
     enum Kind { case done, warning, failed }
 
@@ -19,19 +18,30 @@ struct Notice {
     let id = UUID()
 }
 
-/// An album and the question which others are the same one.
 struct Merging: Identifiable {
     let id: Int64
     let title: String
 }
 
-/// Rows of a listing an action is for, read when it runs.
 @MainActor
 struct Selection {
     let store: RowStore
-    let indexes: IndexSet
+    private let indexes: IndexSet
+    private let revision: UInt64?
+    private let held: [Row]?
 
-    func rows() async throws -> [Row] { try await store.rows(at: indexes) }
+    init(store: RowStore, indexes: IndexSet) {
+        (self.store, self.indexes, revision, held) = (store, indexes, store.revision, store.held(indexes))
+    }
+
+    init(all store: RowStore) {
+        (self.store, indexes, revision, held) = (store, IndexSet(0..<store.total), store.revision, nil)
+    }
+
+    func rows() async throws -> [Row] {
+        if let held { return held }
+        return try await store.rows(at: indexes, revision)
+    }
 }
 
 extension Server.PlaylistSource {
@@ -41,7 +51,6 @@ extension Server.PlaylistSource {
     }
 }
 
-// What the pages' lists and menus do.
 extension AppModel {
     var columns: Columns {
         dragged ?? Columns(title: settings.trackColumns.title, artist: settings.trackColumns.artist, album: settings.trackColumns.album)
@@ -52,25 +61,21 @@ extension AppModel {
         dragged = nil
     }
 
-    // MARK: The queue
-
     func queue(_ kind: Server.CommandKind, _ paths: [String], from index: Int = 0) {
         guard !paths.isEmpty else { return }
         var command = Server.Command()
         command.kind = kind
-        for path in paths { command.sources.push_back(Server.TrackSource(std.string(path), .init(), .init())) }
+        for path in paths { command.sources.push_back(Server.TrackSource(std.string(path), .init())) }
         command.index = UInt64(index)
         submit(command)
     }
 
-    /// What the rows hold, once read; a library changed since they were selected refuses them.
     func with(_ selection: Selection, _ act: ([Row]) async -> Void) async {
         do { await act(try await selection.rows()) } catch ServerFault.changed {
             show(Notice(kind: .warning, title: words("Library_SelectionChangedTitle"), message: words("Library_SelectionChangedText")))
         } catch { NSLog("CamelPlayer: the selection was not read: \(error)") }
     }
 
-    /// The tracks of the rows; a folder stands for those in it and below it.
     func queue(_ kind: Server.CommandKind, _ selection: Selection) {
         Task {
             await with(selection) { rows in
@@ -81,15 +86,13 @@ extension AppModel {
         }
     }
 
-    // MARK: Favorites and statistics
-
-    func setFavorite(_ favorite: Bool, files: [Int64]) {
+    func setFavorite(_ favorite: Bool, files: [Int64], refused: @escaping @MainActor () -> Void = {}) {
         guard !files.isEmpty else { return }
         var command = Server.Command()
         command.kind = .SetFavorite
         command.favorite = favorite
         for file in Set(files) { command.tracks.push_back(Server.LibraryTrackKey(file: file)) }
-        submit(command)
+        submit(command) { if $0 == nil { refused() } }
     }
 
     func setFavorite(_ favorite: Bool, albums: [Int64]) {
@@ -112,7 +115,7 @@ extension AppModel {
 
     func heart(_ row: Row, in store: RowStore) {
         store.mark([row.file], favorite: !row.favorite)
-        setFavorite(!row.favorite, files: [row.file])
+        setFavorite(!row.favorite, files: [row.file]) { store.mark([row.file], favorite: row.favorite) }
     }
 
     private func resetStatistics(_ rows: [Row]) async {
@@ -126,8 +129,6 @@ extension AppModel {
         for file in files { command.tracks.push_back(Server.LibraryTrackKey(file: file)) }
         submit(command)
     }
-
-    // MARK: Context menus
 
     func queueEntries(_ selection: Selection) -> [MenuEntry] {
         [MenuEntry(title: words("Library_MenuPlayNext"), icon: .next) { self.queue(.QueuePlayNext, selection) },
@@ -144,13 +145,14 @@ extension AppModel {
             await with(selection) { rows in
                 let files = rows.map(\.file).filter { $0 != 0 }
                 selection.store.mark(files, favorite: favorite)
-                setFavorite(favorite, files: files)
+                setFavorite(favorite, files: files) {
+                    for was in [true, false] { selection.store.mark(rows.filter { $0.favorite == was }.map(\.file), favorite: was) }
+                }
                 await reload()
             }
         }
     }
 
-    /// A list's tracks, opened on `row`.
     func trackMenu(_ row: Row, _ selection: Selection, resets: Bool = true) -> [MenuEntry] {
         queueEntries(selection) + [.separator] + playlistEntries(selection, \.trackSource) + [.separator] + trackMarks(selection)
             + (resets ? [MenuEntry(title: words("Library_MenuResetStatistics"), icon: .arrowClockwise) { [self] in
@@ -158,7 +160,6 @@ extension AppModel {
             }] : []) + detailsEntries(row)
     }
 
-    /// An album page's tracks, which may also go to another album or disc.
     func albumTrackMenu(_ row: Row, _ selection: Selection, title: String) -> [MenuEntry] {
         trackMenu(row, selection) + [
             .separator,
@@ -179,7 +180,6 @@ extension AppModel {
             } + [.separator] + albumEntries(row.id, row.title)
     }
 
-    /// What is put right by hand about an album.
     func albumEntries(_ album: Int64, _ title: String) -> [MenuEntry] {
         let fixes = Task { try? await link?.read { bridge, _ in bridge.albumFixes(album) } }
         return [
@@ -205,17 +205,13 @@ extension AppModel {
             }
     }
 
-    /// A genre or a year.
     func groupMenu(_ store: RowStore, _ indexes: IndexSet, years: Bool) -> [MenuEntry] {
         playlistEntries(Selection(store: store, indexes: indexes), years ? \.yearSource : \.genreSource)
     }
 
-    // MARK: Smart lists
-
-    /// Replaces the queue with the whole list: its tracks, or those of its albums in album order.
     func play(all rows: RowStore, albums: Bool, shuffled: Bool) {
         Task {
-            await with(Selection(store: rows, indexes: IndexSet(0..<rows.total))) { rows in
+            await with(Selection(all: rows)) { rows in
                 var paths = rows.map(\.value).filter { !$0.isEmpty }
                 if albums {
                     let ids = rows.map(\.id)
@@ -227,28 +223,26 @@ extension AppModel {
         }
     }
 
-    /// A playlist named after the list, holding what it lists now.
     func save(all rows: RowStore, albums: Bool, named name: String) {
         Task {
-            await with(Selection(store: rows, indexes: IndexSet(0..<rows.total))) {
+            await with(Selection(all: rows)) {
                 await add(Bridge.Sources($0.compactMap { albums ? $0.albumSource : $0.trackSource }), to: nil, named: name)
             }
         }
     }
 
-    // MARK: Albums put right by hand
-
-    /// Runs a change of the library's albums and has the page read itself again.
     func fix(_ done: String, _ change: @escaping @Sendable (Bridge.ServerBridge) -> Bridge.DoneOutcome, _ name: String = "") async {
         do {
             _ = try await link?.read { bridge, _ in change(bridge) }
             announce(words(done, name))
+            var gone: [Int64] = []
+            for album in trail.albums where (try? await link?.read({ $0.album(album, $1) }))?.tracks.empty() != false { gone.append(album) }
+            forget(albums: gone)
             reloads += 1
         } catch { NSLog("CamelPlayer: the album was not changed: \(error)") }
     }
 
     private func split(_ selection: Selection, from title: String) async {
-        // The album's own title would join the tracks to it again.
         let name = await Dialog.text(
             words("Library_SplitTitle"), words("Library_SplitNote"), label: words("Library_SplitName"), value: title,
             primary: words("Library_SplitPrimary"), cancel: words("Reset_Cancel")
@@ -275,8 +269,6 @@ extension AppModel {
         }
     }
 
-    // MARK: Playlists
-
     func show(_ notice: Notice) {
         self.notice = notice
         Task {
@@ -285,7 +277,6 @@ extension AppModel {
         }
     }
 
-    /// Entries that make a playlist of the rows or add them to one. `source` says which kind of thing a row is.
     func playlistEntries(_ selection: Selection, _ source: @escaping (Row) -> Server.PlaylistSource?) -> [MenuEntry] {
         func save(to playlist: Int64?, named name: String = "") async {
             await with(selection) { rows in
@@ -385,7 +376,6 @@ extension AppModel {
     func exportPlaylist(_ playlist: Int64, named name: String) async {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "m3u8")].compactMap(\.self)
-        // M3U and M3U8 are one type, whose own extension is m3u.
         panel.nameFieldStringValue = name.replacing("/", with: "-") + ".m3u8"
         panel.isExtensionHidden = false
         guard panel.runModal() == .OK, let file = panel.url?.path(percentEncoded: false), let link else { return }
@@ -395,33 +385,31 @@ extension AppModel {
         } catch { show(Notice(kind: .failed, title: words("Playlist_ExportFailed"), message: file)) }
     }
 
-    // MARK: Go to playing
-
-    /// The playing track where a list shows it, otherwise on its album's page.
     func goToPlaying() {
         guard let link, playing.file != 0 else { return }
-        let playing = playing, order = settings.libraryOrder
+        let playing = playing, order = settings.libraryOrder, page = trail.page
         Task {
             var place: Int64 = -1
-            switch trail.page {
+            switch page {
             case .tag(.albums), .albums, .genre, .year:
                 let sort = order.albumSort, down = order.albumsDescending
-                let filter = trail.page.filter
+                let filter = page.filter
                 place = (try? await link.read { $0.albumPosition(sort, down, filter.value, playing.album, $1) }) ?? -1
             case .tag(.folders), .folder:
                 let folders = playing.folders.isEmpty ? await folders(of: playing.file) : playing.folders
-                guard let last = folders.last, self.playing.file == playing.file else { return }
+                guard let last = folders.last, self.playing.file == playing.file, trail.page == page else { return }
                 self.playing.folders = folders
                 sought = playing.file
                 if !settings.folderTree { open(.folder(last)) }
                 return
             case .tag(.tracks), .tracks:
                 let sort = order.trackSort, down = order.tracksDescending
-                let filter = trail.page.filter
+                let filter = page.filter
                 place = (try? await link.read { $0.trackPosition(sort, down, filter.value, playing.file, $1) }) ?? -1
             default: break
             }
-            if place >= 0 { return show(Int(place), select: trail.page.listsTracks) }
+            guard trail.page == page else { return }
+            if place >= 0 { return show(Int(place), select: page.listsTracks) }
             guard playing.album > 0 else { return }
             open(.album(playing.album, title: playing.albumTitle))
             sought = playing.file
@@ -452,7 +440,6 @@ extension Person {
 }
 
 extension Page {
-    /// What the whole list behind a View all is of.
     var filter: Handed<Bridge.GroupFilter> {
         switch self {
         case .tracks(let person): Handed(value: .init(person.filter))

@@ -6,12 +6,10 @@ import AppKit
 import CamelServer
 import SwiftUI
 
-/// A line of text ready to draw, ending in "…" where it did not fit.
 struct DrawnLine {
     let line: CTLine
     let width: CGFloat
     let cut: Bool
-    /// An icon, whose contours smoothing would thicken unevenly.
     private var plain = false
 
     init(_ text: String, _ font: CTFont, _ color: NSColor, within room: CGFloat = .infinity) {
@@ -39,7 +37,6 @@ struct DrawnLine {
         plain = true
     }
 
-    /// In a flipped view, its middle at `y`.
     func draw(x: CGFloat, middle y: CGFloat, in context: CGContext) {
         var ascent: CGFloat = 0, descent: CGFloat = 0
         _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
@@ -55,14 +52,11 @@ extension TextStyle {
     var nsFont: NSFont { .systemFont(ofSize: size, weight: weight == .semibold ? .semibold : .regular) }
 }
 
-/// The proportions of the title, artist and album columns.
 struct Columns: Equatable {
     var title = 3.0, artist = 2.0, album = 2.0
 
     static let narrowest = 80.0
 
-    /// With the boundary after column `left` moved by `by` points, the columns being `widths` wide; a column keeps room for
-    /// a few characters.
     static func moved(_ widths: [CGFloat], _ left: Int, by: CGFloat) -> Columns? {
         let pair = widths[left] + widths[left + 1]
         guard pair >= 2 * narrowest else { return nil }
@@ -73,7 +67,6 @@ struct Columns: Equatable {
     }
 }
 
-/// Where a track list's columns lie, the same in its rows and its header.
 struct ColumnLayout {
     static let left: CGFloat = 16, right: CGFloat = 12, spacing: CGFloat = 16
     let title, artist, album, heart, trailing: CGRect
@@ -96,21 +89,16 @@ struct ColumnLayout {
 }
 
 struct RowStyle: Equatable {
-    /// A column before the title with the playing mark or an entry's warning.
     var status: CGFloat = 0
     var heart: CGFloat = 32
     var trailing: CGFloat = 72
     var avatar = false
     var playlist = false
-    /// An entry's title over its artist, with a button that removes it.
     var queue = false
-    /// A folder's subfolders and tracks with their pictures.
     var folders = false
-    /// A line of the folder tree.
     var tree = false
 
     static let tracks = RowStyle()
-    /// A period's plays, of tracks that may be gone.
     static let played = RowStyle(status: 20, heart: 0)
     static let found = RowStyle(heart: 0)
     static let groups = RowStyle(avatar: true)
@@ -126,26 +114,21 @@ struct RowStyle: Equatable {
 struct RowActions {
     var open: (Int, Row) -> Void
     var doubleClick = false
-    /// What a double click and Return do where a click does something else.
     var play: ((Int, Row) -> Void)?
-    /// Opens or closes the folder at the index, giving the row to go to.
     var fold: ((Int, Bool) -> Int?)?
     var menu: (Row, IndexSet) -> NSMenu? = { _, _ in nil }
     var heart: (Row) -> Void = { _ in }
     var artist: (String) -> Void = { _ in }
     var remove: ((IndexSet) -> Void)?
-    /// The rows go before the one now at the index.
     var move: ((IndexSet, Int) -> Void)?
 }
 
-/// Asks a list to bring a row to its top.
 struct Reveal: Equatable {
     var id = 0
     var index = 0
     var select = false
 }
 
-/// Where the list shown is scrolled, kept for Back.
 @MainActor
 final class ListPosition {
     var offset: () -> CGFloat = { 0 }
@@ -155,7 +138,6 @@ final class ListPosition {
         offset = { [weak scroll] in scroll?.contentView.bounds.minY ?? 0 }
     }
 
-    /// Once the rows are there and laid out.
     func apply(to scroll: NSScrollView) {
         guard restore > 0 else { return }
         scroll.layoutSubtreeIfNeeded()
@@ -166,8 +148,6 @@ final class ListPosition {
     }
 }
 
-/// A long list: one view a row, which draws its texts itself, as a text field a cell drops frames on a fast scroll
-/// (docs/reports/Mac-track-list-2026-12-19.md). `header` and `footer` scroll with the rows.
 struct RowTable: NSViewRepresentable {
     let model: AppModel
     let rows: RowStore
@@ -184,7 +164,7 @@ struct RowTable: NSViewRepresentable {
         let scroll = NSScrollView(), table = context.coordinator.table
         scroll.documentView = table
         scroll.hasVerticalScroller = true
-        scroll.scrollerStyle = .overlay // the column headers over the list are as wide as its rows
+        scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
         if !style.queue { model.position.follow(scroll) }
         context.coordinator.adopt(rows)
@@ -270,7 +250,6 @@ struct RowTable: NSViewRepresentable {
         }
 
         private var before: Int { parent.header == nil ? 0 : 1 }
-        /// The row of the listing at a row of the table.
         private func index(_ line: Int) -> Int? {
             let index = line - before
             return index >= 0 && index < rows.total ? index : nil
@@ -310,9 +289,6 @@ struct RowTable: NSViewRepresentable {
             scroll.reflectScrolledClipView(scroll.contentView)
         }
 
-        // MARK: The table's questions
-
-        /// Only a list with a header or footer has rows of other heights, which are asked for one by one.
         override func responds(to selector: Selector!) -> Bool {
             if selector == #selector(NSTableViewDelegate.tableView(_:heightOfRow:)) {
                 return MainActor.assumeIsolated { parent.header != nil || parent.footer != nil }
@@ -322,7 +298,6 @@ struct RowTable: NSViewRepresentable {
 
         private var heights: (header: CGFloat, footer: CGFloat) = (1, 1)
 
-        /// Gives the header and the footer the height their views take.
         func fit() {
             let width = table.bounds.width
             guard width > 0, parent.header != nil || parent.footer != nil else { return }
@@ -369,8 +344,6 @@ struct RowTable: NSViewRepresentable {
 
         func tableViewColumnDidResize(_: Notification) { fit() }
 
-        // MARK: What a click or a key does
-
         @objc private func clicked() {
             let selecting = NSApp.currentEvent?.modifierFlags.intersection([.command, .shift]).isEmpty == false
             if !parent.actions.doubleClick, !selecting { open(table.clickedRow) }
@@ -382,7 +355,6 @@ struct RowTable: NSViewRepresentable {
 
         private func play(_ line: Int) { if let index = index(line), let row = rows[index] { parent.actions.play?(index, row) } }
 
-        /// A screen reader's press, which also plays a track a click only selects.
         func press(_ line: Int) {
             if parent.actions.play != nil, let index = index(line), rows[index]?.folder == false { play(line) } else { open(line) }
         }
@@ -393,14 +365,12 @@ struct RowTable: NSViewRepresentable {
 
         func artist(_ name: String) { parent.actions.artist(name) }
 
-        /// On the rows selected when the one clicked is among them, otherwise on it alone.
         func menu(_ line: Int) -> NSMenu? {
             guard let index = index(line), let row = rows[index] else { return nil }
             let selected = indexes(table.selectedRowIndexes)
             return parent.actions.menu(row, selected.contains(index) ? selected : [index])
         }
 
-        /// Whether the list took the key.
         func key(_ event: NSEvent) -> Bool {
             let selected = indexes(table.selectedRowIndexes)
             guard let first = selected.first else { return false }
@@ -423,14 +393,12 @@ struct RowTable: NSViewRepresentable {
             return true
         }
 
-        /// ⌘I shows the file of the first track selected.
         func showDetails() -> Bool {
-            guard let first = indexes(table.selectedRowIndexes).first, let row = rows[first], row.value.hasPrefix("/") else { return false }
+            guard let first = indexes(table.selectedRowIndexes).first, let row = rows[first], row.value.hasPrefix("/") || row.file != 0 else { return false }
             parent.model.showDetails(row)
             return true
         }
 
-        /// Moves the selected rows one place, gathered together as dragging them leaves them.
         func step(_ step: Int) {
             let selected = indexes(table.selectedRowIndexes)
             if let target = steppedTarget(selected, step, of: rows.total) { move(selected, to: target) }
@@ -442,8 +410,6 @@ struct RowTable: NSViewRepresentable {
             table.selectRowIndexes(IndexSet(first + before..<first + before + selected.count), byExtendingSelection: false)
             table.scrollRowToVisible(first + before)
         }
-
-        // MARK: Dragging rows to another place
 
         func tableView(_: NSTableView, pasteboardWriterForRow line: Int) -> (any NSPasteboardWriting)? {
             guard parent.actions.move != nil, index(line) != nil else { return nil }
@@ -523,7 +489,6 @@ struct RowTable: NSViewRepresentable {
     }
 }
 
-/// What every row of a list is drawn with.
 @MainActor
 struct RowContext: Equatable {
     let playing: Playing
@@ -548,7 +513,6 @@ private final class PlainRowView: NSTableRowView {
     override func drawSelection(in _: NSRect) {}
 }
 
-/// One row of a list, drawing its own texts, heart and marks.
 final class RowView: NSTableRowView {
     enum Role: Equatable { case text, heart, remove, name(String) }
 
@@ -556,8 +520,7 @@ final class RowView: NSTableRowView {
         let role: Role
         let rect: CGRect
         let line: DrawnLine
-        var whole = ""
-        /// How far above the middle of the row its middle is.
+        var tip = ""
         var rise: CGFloat = 0
     }
 
@@ -611,8 +574,6 @@ final class RowView: NSTableRowView {
         return row.folder ? playing.folders.contains(row.id) : row.file != 0 && row.file == playing.file
     }
 
-    // MARK: Layout
-
     private func arrange() {
         parts = []
         needsDisplay = true
@@ -628,14 +589,17 @@ final class RowView: NSTableRowView {
                                   trailing: max(style.trailing, trailing.width))
         func add(_ line: DrawnLine, _ x: CGFloat, _ role: Role = .text, _ whole: String = "") {
             parts.append(Part(role: role, rect: CGRect(x: x, y: 0, width: line.width, height: bounds.height), line: line,
-                              whole: line.cut ? whole : ""))
+                              tip: line.cut ? whole : ""))
         }
         let mark = DrawnLine(context.playing.paused ? Icon.pause : .speaker2, size: 14, accent)
         if style.status > 0 {
             if playing { add(mark, ColumnLayout.left) }
-            else if row.unavailable { add(DrawnLine(.warning, size: 14, look.nsColor(.systemFillColorCaution)), ColumnLayout.left) }
+            else if row.unavailable {
+                add(DrawnLine(.warning, size: 14, look.nsColor(.systemFillColorCaution)), ColumnLayout.left)
+                parts[0].tip = context.words(style.heart > 0 ? "Playlist_UnavailableIcon.ToolTipService.ToolTip"
+                                                             : "Home_UnavailableIcon.ToolTipService.ToolTip")
+            }
         }
-        // The title takes the columns the row leaves empty, as on an album with one artist.
         var title = layout.title
         if style.playlist || row.subtitle.isEmpty && row.detail.isEmpty { title.size.width = layout.album.maxX - title.minX }
         if style.playlist {
@@ -673,11 +637,14 @@ final class RowView: NSTableRowView {
 
     private func arrangeEntry(_ row: Row, _ current: Bool, _ primary: NSColor, _ secondary: NSColor, _ accent: NSColor) {
         func add(_ line: DrawnLine, _ rect: CGRect, _ role: Role = .text, _ whole: String = "", rise: CGFloat = 0) {
-            parts.append(Part(role: role, rect: rect, line: line, whole: line.cut ? whole : "", rise: rise))
+            parts.append(Part(role: role, rect: rect, line: line, tip: line.cut ? whole : "", rise: rise))
         }
         func column(_ x: CGFloat, _ width: CGFloat) -> CGRect { CGRect(x: x, y: 0, width: width, height: bounds.height) }
         if current { add(DrawnLine(.speaker2, size: 14, accent), column(12, 20)) }
-        else if row.automatic { add(DrawnLine(.arrowShuffle, size: 12, secondary), column(12, 20)) }
+        else if row.automatic {
+            add(DrawnLine(.arrowShuffle, size: 12, secondary), column(12, 20))
+            parts[0].tip = context?.words("Queue_AutomaticIcon.ToolTipService.ToolTip") ?? ""
+        }
         var end = bounds.width - 12 - 32
         add(DrawnLine(.dismiss, size: 12, primary), column(end, 32), .remove)
         if row.favorite {
@@ -693,7 +660,7 @@ final class RowView: NSTableRowView {
 
     private func add(_ line: DrawnLine, _ x: CGFloat, _ whole: String = "", rise: CGFloat = 0) {
         parts.append(Part(role: .text, rect: CGRect(x: x, y: 0, width: line.width, height: bounds.height), line: line,
-                          whole: line.cut ? whole : "", rise: rise))
+                          tip: line.cut ? whole : "", rise: rise))
     }
 
     private func mark(_ size: CGFloat, _ color: NSColor) -> DrawnLine {
@@ -735,6 +702,8 @@ final class RowView: NSTableRowView {
         add(trailing, bounds.width - ColumnLayout.right - trailing.width)
     }
 
+    var tips: [String] { parts.map(\.tip).filter { !$0.isEmpty } }
+
     func role(at point: CGPoint) -> Role { parts.last { $0.role != .text && $0.rect.contains(point) }?.role ?? .text }
 
     private func hoverChanged(_ before: CGPoint?) {
@@ -742,11 +711,8 @@ final class RowView: NSTableRowView {
         if was != now { needsDisplay = true }
         guard (before == nil) != (pointer == nil) else { return }
         removeAllToolTips()
-        // The whole text of those cut short.
-        if pointer != nil { for part in parts where !part.whole.isEmpty { addToolTip(part.rect, owner: part.whole as NSString, userData: nil) } }
+        if pointer != nil { for part in parts where !part.tip.isEmpty { addToolTip(part.rect, owner: part.tip as NSString, userData: nil) } }
     }
-
-    // MARK: Drawing
 
     override func drawSelection(in _: NSRect) {}
 
@@ -815,13 +781,10 @@ final class RowView: NSTableRowView {
         Avatar.draw(row.title, picture, in: circle, font: TextStyle.bodyStrong.nsFont, drawing)
     }
 
-    // MARK: For a screen reader
-
     private func describe() {
         guard let row, let context else { return setAccessibilityLabel(nil) }
         let words = context.words
         setAccessibilityLabel(row.spoken(playing: isPlaying, paused: context.playing.paused, words))
-        setAccessibilityValue([row.detail, row.trailing].filter { !$0.isEmpty }.joined(separator: ", "))
         if context.style.tree {
             setAccessibilityDisclosureLevel(row.depth)
             setAccessibilityDisclosed(row.expanded)
@@ -855,10 +818,9 @@ final class RowView: NSTableRowView {
 }
 
 extension Row {
-    /// What a screen reader says for the row or the card.
     func spoken(playing: Bool, paused: Bool, _ words: Words) -> String {
         var said = [number.isEmpty ? title : "\(number) \(title)"]
-        if !subtitle.isEmpty { said.append(subtitle) }
+        said += [subtitle, detail, trailing].filter { !$0.isEmpty }
         if unavailable { said.append(words("Library_UnavailableMark")) }
         if current { said.append(words("Queue_CurrentMark")) }
         else if automatic { said.append(words("Queue_AutomaticMark")) }
@@ -868,7 +830,6 @@ extension Row {
 }
 
 extension Avatar {
-    /// An artist's picture in a circle, or their initial on their color.
     static func draw(_ name: String, _ picture: CGImage?, in circle: CGRect, font: NSFont, _ context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
@@ -884,7 +845,6 @@ extension Avatar {
 }
 
 extension CGImage {
-    /// Fills `rect` of a flipped view, keeping the proportions, what lies outside left to the clip.
     func fill(_ rect: CGRect, _ context: CGContext) {
         let scale = max(rect.width / CGFloat(width), rect.height / CGFloat(height))
         let size = CGSize(width: CGFloat(width) * scale, height: CGFloat(height) * scale)

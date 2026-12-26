@@ -7,20 +7,17 @@ import CamelServer
 import ServiceManagement
 import SwiftUI
 
-/// What another device did to the music the window follows, or to all of it; what was done before is passed over.
 struct Changes {
     private var known = false
     private var zone = std.string()
     private var change: UInt64 = 0, transfer: UInt64 = 0, notice: UInt64 = 0
 
-    /// The key of what to say, the change, and the zone or output it names.
     mutating func take(_ told: Server.Snapshot, own: String) -> (key: String, change: Server.ZoneChange, name: String)? {
         func find(_ id: std.string) -> Server.ZoneSnapshot? { told.zones.first { $0.id == id } }
         let followed = find(told.selectedZone), latest = followed?.change.serial ?? 0, own = std.string(own)
         var said: (key: String, change: Server.ZoneChange, name: String)?
         if known {
             if told.selectedZone != zone {
-                // The queue followed went to another zone, and the window with it.
                 if told.transfer.serial != transfer, told.transfer.from == zone, told.transfer.to == told.selectedZone,
                    let from = find(zone), from.change.device != own {
                     said = ("Change_moved", from.change, followed.map { String($0.name) } ?? "")
@@ -37,25 +34,26 @@ struct Changes {
     }
 }
 
-/// The other CamelPlayers on the network, and the one this Mac controls (docs/Plan.md §17.8).
 @MainActor
 @Observable
 final class Computers {
     private(set) var link = Bridge.LinkState.Connected
     var said: String?
     private(set) var others: [Server.FoundServer] = []
-    /// The CamelPlayer a start did not reach.
     var sought = ""
 
     @ObservationIgnored private unowned let model: AppModel
     @ObservationIgnored private var changes = Changes()
+    @ObservationIgnored private var pauseTold = false
     @ObservationIgnored private var finding = false
     @ObservationIgnored private var offered = false
 
     init(_ model: AppModel) { self.model = model }
 
     func take(_ told: Server.Snapshot) {
+        if pauseTold, told.zones.first(where: { $0.id == told.selectedZone })?.playback.state == .Playing { (said, pauseTold) = (nil, false) }
         guard let said = changes.take(told, own: model.link?.device ?? "") else { return }
+        pauseTold = said.key == "Change_paused" || said.key == "Change_stopped"
         let by = said.change.name.empty() ? model.settings.controlled.name : said.change.name
         self.said = model.words(said.key, String(by), said.name)
     }
@@ -66,7 +64,6 @@ final class Computers {
         guard link == .Connected else { return }
         let name = now.serverName
         if !name.isEmpty, name != String(model.settings.controlled.name) { model.change { $0.controlled.name = std.string(name) } }
-        // A Control point older than its Server offers to update itself.
         if !offered, now.serverVersion.compare(appVersion, options: .numeric) == .orderedDescending {
             offered = true
             Task { await model.updates.check(asked: true) }
@@ -84,13 +81,13 @@ final class Computers {
         }
     }
 
-    /// Neither this Mac's own nor the one it controls is offered.
     func find() async {
         if finding { return }
         finding = true
         defer { finding = false }
         guard let found = try? await ServerLink.answer({ _ in Bridge.findComputers() }) else { return }
-        let controlled = model.opening == .open && !model.elsewhere ? std.string() : model.settings.controlled.id
+        let offered = model.opening == .open && !model.elsewhere || link == .Refused
+        let controlled = offered ? std.string() : model.settings.controlled.id
         others = found.filter { $0.announced.id != controlled }
     }
 }
@@ -101,7 +98,6 @@ extension Server.FoundServer {
     }
 }
 
-/// "host" or "host:port", as typed.
 func typedAddress(_ text: String) -> camel.ControlledServer? {
     var target = camel.ControlledServer()
     var host = text.trimmed
@@ -114,7 +110,6 @@ func typedAddress(_ text: String) -> camel.ControlledServer? {
     return host.isEmpty ? nil : target
 }
 
-/// One level up, of a Windows computer's path or a Mac's: a drive goes to the drives, a share to its computer's shares.
 func folderAbove(_ path: String) -> String {
     var path = path
     while path.count > 3, path.hasSuffix("\\") || path.hasSuffix("/") { path.removeLast() }
@@ -124,33 +119,27 @@ func folderAbove(_ path: String) -> String {
     return above.count == 2 && above.hasSuffix(":") ? above + "\\" : above
 }
 
-/// A CamelPlayer to control being chosen, `preferred` already.
 struct PairAsk: Identifiable {
     var preferred = ""
     let id = UUID()
 }
 
 extension AppModel {
-    /// Another computer's CamelPlayer is controlled: its music, library and outputs are there.
     var elsewhere: Bool { opening == .open && link?.filesHere == false }
     var answers: Bool { computers.link == .Connected }
     var title: String { elsewhere ? words("Title_On", String(settings.controlled.name)) : "CamelPlayer" }
 
-    /// Whether the Server does what a later version of it added.
     func serves(_ feature: String) -> Bool { link?.serves(feature) ?? true }
 
-    /// What stops as CamelPlayer quits: nothing of the Server it controls.
     var zonesStopping: [String] { elsewhere ? [] : zonesPlaying }
 
     private func control(_ role: camel.Role, _ target: camel.ControlledServer) async {
         change { ($0.role, $0.controlled) = (role, target) }
-        _ = try? await link?.read { bridge, _ in bridge.waitIdle() }
+        await link?.waitIdle()
         restart()
     }
 
-    /// CamelPlayer starts again as a Control point, its own queues kept.
     func control(_ target: camel.ControlledServer) async {
-        // Paired again with the one it lost.
         if elsewhere, target.id == settings.controlled.id { return answers ? () : restart() }
         var text = words("Pair_SwitchText")
         let playing = zonesStopping, connected = link?.connected ?? []
@@ -165,7 +154,6 @@ extension AppModel {
                             primary: words("PlayHere_Button"), cancel: words("Reset_Cancel")) { await control(.Play, settings.controlled) }
     }
 
-    /// In place of a CamelPlayer that a start did not reach: this Mac's own, or another found, which must need no code.
     func startOver(_ found: Server.FoundServer? = nil) async {
         guard let found else {
             _ = Bridge.saveRole(.Play, settings.controlled)
@@ -181,7 +169,6 @@ extension AppModel {
         await open()
     }
 
-    /// Asks once to open at login, as CamelPlayer is controlled only while it runs.
     func allowControl() async {
         change { $0.allowControl = true }
         guard !elsewhere, SMAppService.mainApp.status != .enabled, !settings.startWithWindowsAsked else { return }
@@ -193,24 +180,17 @@ extension AppModel {
         change { $0.startWithWindowsAsked = true }
     }
 
-    /// Names the devices it cuts off, this one among them.
     func stopControl() async {
         let cut = ((try? await link?.read { bridge, _ in bridge.pairedDevices() }) ?? []).filter(\.connected).map(words.device)
         let text = cut.isEmpty ? words("Control_StopNone") : words("Control_StopCut", cut.joined(separator: "\n"))
-        if await Dialog.ask(words("Control_StopTitle"), text, primary: words("Control_StopButton"), cancel: words("Reset_Cancel"), safe: true) {
+        let title = elsewhere ? words("Control_StopTitleOn", String(settings.controlled.name)) : words("Control_StopTitle")
+        if await Dialog.ask(title, text, primary: words("Control_StopButton"), cancel: words("Reset_Cancel"), safe: true) {
             change { $0.allowControl = false }
         }
     }
 
-    /// The Server finds the release itself; what stops there is said first, and one that only an administrator may update
-    /// is left to its own computer.
     func updateServer() async {
         let words = words, name = String(settings.controlled.name), close = words("Update_Close")
-        func failed(_ error: any Error) async {
-            var detail = "\(error)"
-            if case .other(let text) = error as? ServerFault { detail = text }
-            await Dialog.tell(words("UpdateServer_FailedTitle", name), words("UpdateServer_Failed", name, detail), close: close)
-        }
         do {
             guard let update = try await link?.read({ bridge, _ in bridge.serverUpdate() }) else { return }
             let version = String(update.release)
@@ -227,8 +207,35 @@ extension AppModel {
             guard await Dialog.ask(words("UpdateServer_Title", name, version), text, primary: words("UpdateServer_Button"),
                                    cancel: words("Reset_Cancel")) else { return }
             _ = try await link?.read { bridge, _ in bridge.updateServer() }
-            await Dialog.tell(words("UpdateServer_Title", name, version), words("UpdateServer_Started", name, version), close: close)
-        } catch { await failed(error) }
+            let told = NSAlert(), title = words("UpdateServer_FailedTitle", name)
+            (told.messageText, told.informativeText) = (title, words("UpdateServer_Started", name, version))
+            told.addButton(withTitle: close)
+            Task {
+                guard let runs = await versionOnceBack() else { return }
+                let undone = runs.compare(version, options: .numeric) == .orderedAscending
+                let text = undone ? words("UpdateServer_Undone", name, runs, version) : words("UpdateServer_Done", name, runs)
+                if told.window.isVisible {
+                    told.informativeText = text
+                    told.layout()
+                } else if undone {
+                    await Dialog.tell(title, text, close: close)
+                }
+            }
+            await Dialog.show(told)
+        } catch {
+            await Dialog.tell(words("UpdateServer_FailedTitle", name), words("UpdateServer_Failed", name, words.why(error)), close: close)
+        }
+    }
+
+    private func versionOnceBack() async -> String? {
+        guard let asked = link else { return nil }
+        var lost = false
+        while link === asked {
+            let version = asked.serverVersion
+            if asked.state != .Connected { lost = true } else if lost, !version.isEmpty { return version }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return nil
     }
 }
 
@@ -236,9 +243,6 @@ extension Words {
     func device(_ device: Bridge.PairedDevice) -> String { device.own ? self("Paired_This", String(device.name)) : String(device.name) }
 }
 
-// MARK: Settings
-
-/// This computer and others: its role, who may control it and who does.
 struct ComputersSettings: View {
     let model: AppModel
     @Environment(\.look) private var look
@@ -301,6 +305,7 @@ struct ComputersSettings: View {
         Labelled(name: model.words(key)) {
             HStack(spacing: 8) {
                 TextField(model.words(key), text: text, prompt: Text(placeholder)).textFieldStyle(.roundedBorder).frame(width: 320)
+                    .accessibilityLabel(model.words(key))
                     .onSubmit(take)
                 Button(model.words("Settings_RenameDevice.Content"), action: take).buttonStyle(FilledButtonStyle())
             }
@@ -341,7 +346,6 @@ struct ComputersSettings: View {
         return words("Paired_ConnectedZone", name, Zones(model.shown, words).name(zone))
     }
 
-    /// The paired devices, read again while the card is shown.
     private func follow() async {
         (reach, devices) = (nil, nil)
         guard model.settings.allowControl, let link = model.link else { return }
@@ -352,7 +356,6 @@ struct ComputersSettings: View {
         }
     }
 
-    /// One that cannot be read, as while the Server is out of reach, leaves the list shown.
     private func read() async {
         if let found = try? await model.link?.read({ bridge, _ in bridge.pairedDevices() }) { devices = found }
     }
@@ -379,9 +382,7 @@ struct ComputersSettings: View {
             digits.sizeToFit()
             await Dialog.tell(words("Pairing_CodeTitle"), words("Pairing_CodeText"), close: words("Pairing_Done"), accessory: digits)
         } catch {
-            var detail = "\(error)"
-            if case .other(let text) = error as? ServerFault { detail = text }
-            await Dialog.tell(words("Pairing_CodeTitle"), words("Pairing_Failed", detail), close: words("Pairing_Done"))
+            await Dialog.tell(words("Pairing_CodeTitle"), words("Pairing_Failed", words.why(error)), close: words("Pairing_Done"))
         }
         await read()
     }
@@ -403,10 +404,7 @@ struct ComputersSettings: View {
     }
 }
 
-// MARK: Pairing
-
 extension View {
-    /// The pairing sheet, then the question of what controlling the one chosen stops.
     func pairs(_ model: AppModel, _ asked: Binding<PairAsk?>) -> some View { modifier(Pairs(model: model, asked: asked)) }
 }
 
@@ -424,8 +422,6 @@ private struct Pairs: ViewModifier {
     }
 }
 
-/// The CamelPlayers on the network, or a typed address. A code is asked for once the other needs one, and another name when
-/// a device paired with it has this Mac's.
 private struct PairSheet: View {
     let model: AppModel
     let preferred: String
@@ -437,7 +433,9 @@ private struct PairSheet: View {
     @State private var name = ""
     @State private var code = ""
     @State private var asksCode = false
+    @FocusState private var codeFocused: Bool
     @State private var working = false
+    @State private var connecting: Task<Void, Never>?
     @State private var problem = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.look) private var look
@@ -451,7 +449,7 @@ private struct PairSheet: View {
                 ScrollView {
                     VStack(spacing: 2) {
                         ForEach(found.map { (id: String($0.announced.id), text: "\($0.announced.name) · \($0.address):\($0.announced.port)") }, id: \.id) { server in
-                            Button { selected = server.id } label: {
+                            Button { (selected, address) = (server.id, "") } label: {
                                 Text(server.text).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 36)
                             }
                             .buttonStyle(SubtleButtonStyle(selected: server.id == selected))
@@ -464,13 +462,17 @@ private struct PairSheet: View {
             if looking || found.isEmpty { Note(words(looking ? "Pair_Looking" : "Pair_NoneFound")) }
             Button(words("Pair_LookAgain")) { Task { await look() } }.buttonStyle(FilledButtonStyle()).disabled(looking)
             field("Pair_Address", $address, placeholder: words("Pair_AddressPlaceholder"))
+                .onChange(of: address) { if !address.trimmed.isEmpty { selected = nil } }
             field("Pair_Name", $name)
-            if asksCode { field("Pair_Code", $code).onChange(of: code) { code = String(code.prefix(6)) } }
+            if asksCode {
+                field("Pair_Code", $code).focused($codeFocused).onAppear { codeFocused = true }
+                    .onChange(of: code) { code = String(code.prefix(6)) }
+            }
             if working { Note(words("Pair_Working")) } else if !problem.isEmpty {
                 Text(problem).foregroundStyle(look.color(.systemFillColorCritical)).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                Button(words("Pair_Connect")) { Task { await pair() } }
+                Button(words("Pair_Connect")) { connecting = Task { await pair() } }
                     .buttonStyle(FilledButtonStyle(accent: true)).keyboardShortcut(.defaultAction).disabled(working)
                 Button(words("Reset_Cancel")) { dismiss() }.buttonStyle(FilledButtonStyle()).keyboardShortcut(.cancelAction)
             }
@@ -485,22 +487,23 @@ private struct PairSheet: View {
             let own = model.settings.ownName
             name = String(own.empty() ? Bridge.computerName() : own)
             show(model.computers.others)
-            // One chosen in the zone picker is tried at once.
             if !preferred.isEmpty, selected == preferred { await pair() }
             await look()
         }
+        .onDisappear { connecting?.cancel() }
     }
 
     private func field(_ key: String, _ text: Binding<String>, placeholder: String = "") -> some View {
         Labelled(name: model.words(key)) {
             TextField(model.words(key), text: text, prompt: Text(placeholder)).textFieldStyle(.roundedBorder)
+                .accessibilityLabel(model.words(key))
         }
     }
 
     private func show(_ servers: [Server.FoundServer]) {
         found = servers
         let ids = servers.map { String($0.announced.id) }
-        if selected.map(ids.contains) != true { selected = ids.contains(preferred) ? preferred : ids.first }
+        if address.trimmed.isEmpty, selected.map(ids.contains) != true { selected = ids.contains(preferred) ? preferred : ids.first }
     }
 
     private func look() async {
@@ -527,6 +530,7 @@ private struct PairSheet: View {
         guard let paired = try? await ServerLink.answer({ _ in Bridge.pairWith(asked.value.0, asked.value.1, asked.value.2) }) else {
             return say(words("Pair_Unreached", "\(target.host):\(target.port)"))
         }
+        guard !Task.isCancelled else { return }
         switch String(paired.refused) {
         case "":
             chosen = paired.server
@@ -542,7 +546,7 @@ private struct PairSheet: View {
             asksCode = true
             let time = DateFormatter()
             (time.locale, time.dateFormat) = (Locale(identifier: "en_US_POSIX"), "HH:mm")
-            say(words("Pair_Stopped", time.string(from: Date(timeIntervalSince1970: Double(paired.until) / 1000))))
+            say(words("Pair_Stopped", time.string(from: Date(timeIntervalSince1970: Double(paired.until + 59999) / 1000))))
         case "wrongCode":
             asksCode = true
             say(words("Pair_WrongCode"))
@@ -559,9 +563,6 @@ private struct PairSheet: View {
     }
 }
 
-// MARK: Folders
-
-/// Adds music folders: this Mac's by its own panel, another computer's chosen among those its CamelPlayer reaches.
 struct AddFolderButton: View {
     let model: AppModel
     @State private var choosing = false
@@ -594,6 +595,7 @@ private struct ServerFolderSheet: View {
             Labelled(name: words("ServerFolder_Path")) {
                 HStack(spacing: 8) {
                     TextField(words("ServerFolder_Path"), text: $path, prompt: Text(words("ServerFolder_PathPlaceholder"))).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(words("ServerFolder_Path"))
                         .onSubmit { open(path.trimmed) }
                     Button(words("ServerFolder_Up")) { open(folderAbove(path.trimmed)) }.buttonStyle(FilledButtonStyle())
                 }

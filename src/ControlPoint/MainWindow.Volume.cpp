@@ -40,10 +40,14 @@ void MainWindow::showVolume() {
     const bool software = settings_.volume.mode == camel::VolumeMode::Software;
     const bool wantsPlayer = settings_.volume.mode == camel::VolumeMode::Player;
     const bool player = wantsPlayer && playerVolume_.has_value();
-    VolumeModeOwnItem().Content(box_value(tr(network ? L"Volume_ModePlayer" : L"Volume_ModeSoftware")));
-    // A Mac controlled from here may move its device's own level.
+    const auto rename = [this](ComboBoxItem const& item, const hstring& text) {
+        if (unbox_value_or<hstring>(item.Content(), L"") == text) return;
+        VolumeModeCombo().SelectedIndex(-1);
+        item.Content(box_value(text));
+    };
+    rename(VolumeModeOwnItem(), tr(network ? L"Volume_ModePlayer" : L"Volume_ModeSoftware"));
     const bool device = settings_.backend == Backend::CoreAudio;
-    VolumeModeHQPlayerItem().Content(box_value(tr(device ? L"Volume_ModeDevice" : L"Volume_ModeHQPlayerItem/Content")));
+    rename(VolumeModeHQPlayerItem(), tr(device ? L"Volume_ModeDevice" : L"Volume_ModeHQPlayerItem/Content"));
     VolumeModeHQPlayerItem().Visibility(hqplayer || device ? Visibility::Visible : Visibility::Collapsed);
     VolumeModeCombo().SelectedIndex(software ? 1 : wantsPlayer ? (network ? 1 : 2) : 0);
     VolumeNote().Text(tr(settings_.backend == Backend::AirPlay ? L"Volume_NoteAirPlay"
@@ -122,8 +126,8 @@ void MainWindow::enableDependentFields() {
 }
 
 void MainWindow::showLoudnessProgress() {
-    if (!server_ || SettingsPanel().Visibility() != Visibility::Visible) return;
-    const auto progress = server_->loudnessProgress();
+    if (!loudness_ || SettingsPanel().Visibility() != Visibility::Visible) return;
+    const auto progress = *loudness_;
     std::wstring text;
     if (progress.total > 0) {
         text = ui::format(L"Loudness_Progress", {ui::count(progress.analyzed), ui::count(progress.total)});
@@ -139,7 +143,7 @@ void MainWindow::showLoudnessProgress() {
 
 camel::VolumeMode MainWindow::chosenVolumeMode() {
     const int chosen = VolumeModeCombo().SelectedIndex();
-    if (chosen == 2) return camel::VolumeMode::Player; // HQPlayer's, or a Mac's device's
+    if (chosen == 2) return camel::VolumeMode::Player;
     if (chosen != 1) return camel::VolumeMode::Fixed;
     return camel::isNetworkPlayer(settings_.backend) ? camel::VolumeMode::Player : camel::VolumeMode::Software;
 }

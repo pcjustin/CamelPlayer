@@ -42,7 +42,6 @@ fn numbers(mut state: u32) -> impl FnMut() -> u32 {
     }
 }
 
-/// A chunk of a RIFF or an IFF file that says it holds `length` bytes.
 fn part(riff: bool, name: &[u8; 4], length: usize, body: &[u8]) -> Vec<u8> {
     let length = length as u32;
     let size = if riff {
@@ -99,7 +98,7 @@ fn common(channels: u16, frames: u32, bits: u16, codec: &[u8]) -> Vec<u8> {
     let mut out = channels.to_be_bytes().to_vec();
     out.extend(frames.to_be_bytes());
     out.extend(bits.to_be_bytes());
-    out.extend(b"\x40\x0E\xAC\x44\0\0\0\0\0\0"); // 44100
+    out.extend(b"\x40\x0E\xAC\x44\0\0\0\0\0\0");
     out.extend(codec);
     iff(b"COMM", &out)
 }
@@ -109,7 +108,6 @@ fn sound_of(offset: u32, body: &[u8]) -> Vec<u8> {
     iff(b"SSND", &[&offset, &[0; 4], body].concat())
 }
 
-/// Samples of `bits` bits and their bytes, the last first when `big`, with `unused` zero bytes below each.
 fn samples(count: usize, bits: u32, big: bool, unused: usize) -> (Vec<i32>, Vec<u8>) {
     let mut next = numbers(bits);
     let samples: Vec<i32> = (0..count).map(|_| next() as i32 >> (32 - bits)).collect();
@@ -177,7 +175,6 @@ fn every_wave_form_plays() {
             let list = riff(b"LIST", &[1; 70_001]);
             let file = [list, extensible(1, channels, bits as u16, 0, 0), data];
             plays(&wave_file(&file), bits, &wanted);
-            // in 32 bits, from their top
             let (wanted, bytes) = samples(N, bits, false, 4 - bits as usize / 8);
             let file = [
                 extensible(1, channels, 32, bits as u16, 0),
@@ -186,7 +183,6 @@ fn every_wave_form_plays() {
             plays(&wave_file(&file), bits, &wanted);
         }
     }
-    // Odd depths are told as the whole bytes that hold them.
     let (wanted, bytes) = samples(N, 24, false, 0);
     plays(
         &wave_file(&[plain(2, 20), riff(b"data", &bytes)]),
@@ -246,7 +242,6 @@ fn a_length_past_the_end_is_an_error_unless_it_stands_for_none() {
     let mut cut = open(&file(16_000)).unwrap();
     assert_eq!(cut.info().frames, Some(4000));
     assert_eq!(decode(&mut cut, 300), (wanted.clone(), Some(ENDS_EARLY)));
-    // Half a frame at the end is not played.
     let odd = wave_file(&[plain(2, 16), riff(b"data", &[&bytes[..], b"abc"].concat())]);
     plays(&odd, 16, &wanted);
 
@@ -438,4 +433,37 @@ fn damaged_headers_do_no_harm() {
             }
         }
     }
+}
+
+struct Largest(Bytes, std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Source for Largest {
+    fn size(&self) -> u64 {
+        self.0.size()
+    }
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize> {
+        self.1
+            .fetch_max(out.len(), std::sync::atomic::Ordering::Relaxed);
+        self.0.read_at(offset, out)
+    }
+}
+
+#[test]
+fn a_damaged_rate_reads_no_more_than_the_file() {
+    let sound = vec![1; 100_000];
+    let file = wave_file(&[
+        riff(b"fmt ", &format(1, 2, 100_000_000, 16)),
+        riff(b"data", &sound),
+    ]);
+    let size = file.len();
+    let largest = std::sync::Arc::default();
+    let mut pcm = Pcm::wave(Box::new(Largest(
+        Bytes(file),
+        std::sync::Arc::clone(&largest),
+    )))
+    .unwrap();
+    assert_eq!(decode(&mut pcm, 1000).0.len(), sound.len() / 2);
+    pcm.seek(20_000).unwrap();
+    assert_eq!(decode(&mut pcm, 1000).0.len(), sound.len() / 2 - 40_000);
+    assert!(largest.load(std::sync::atomic::Ordering::Relaxed) <= size);
 }

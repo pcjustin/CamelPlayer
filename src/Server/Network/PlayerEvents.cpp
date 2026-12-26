@@ -6,6 +6,7 @@
 #include "Common/util/AsciiCase.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <mutex>
 #include <optional>
@@ -23,8 +24,10 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr int kNotifyTimeoutMs = 2000;
+constexpr auto kNotifyLimit = std::chrono::seconds(5);
 // Nothing waits for the answer, which a Linkplay module takes 5 s to give; a subscription left behind just expires.
 constexpr int kUnsubscribeTimeoutMs = 300;
+constexpr auto kAcceptAgain = std::chrono::milliseconds(10);
 constexpr auto kRenewRetry = std::chrono::seconds(10); // after a renewal the player refused or did not answer
 
 uint64_t number(std::string_view text) {
@@ -45,7 +48,7 @@ std::optional<std::string> dechunked(std::string_view data) {
         if (error != std::errc() || end == data.data() + at) return std::nullopt;
         at = lineEnd + 2;
         if (size == 0) return body;
-        if (data.size() - at < size + 2) return std::nullopt;
+        if (data.size() - at < 2 || data.size() - at - 2 < size) return std::nullopt;
         body.append(data.substr(at, size_t(size)));
         at += size_t(size) + 2;
     }
@@ -65,6 +68,7 @@ struct PlayerEvents::Impl {
     platform::SocketsInUse sockets;
     LinkOptions options;
     platform::Socket listener = platform::kNoSocket;
+    std::atomic<bool> stoppingListener = false;
     std::string callback;
     // The addresses of the player's event URLs, the only hosts whose NOTIFY is taken; set before the listener runs.
     std::vector<std::string> playerHosts;
@@ -113,6 +117,7 @@ struct PlayerEvents::Impl {
     }
 
     void stopListening() {
+        stoppingListener = true;
         platform::closeSocket(listener);
         listening.join();
     }
@@ -127,6 +132,7 @@ struct PlayerEvents::Impl {
             throw std::runtime_error("cannot listen for the player's events");
         }
         listener = bound.socket;
+        stoppingListener = false;
         callback = bound.base + "/event";
     }
 
@@ -177,8 +183,17 @@ struct PlayerEvents::Impl {
         for (;;) {
             platform::Endpoint peer;
             const platform::Socket client = platform::acceptFrom(listener, &peer);
-            if (client == platform::kNoSocket) return;
-            platform::setReceiveTimeout(client, std::chrono::milliseconds(kNotifyTimeoutMs));
+            if (client == platform::kNoSocket) {
+                if (stoppingListener) return;
+                std::this_thread::sleep_for(kAcceptAgain);
+                continue;
+            }
+            // Another host on the network may have seen the SID; only the player's own address is believed.
+            if (!fromPlayer(peer.address)) {
+                platform::closeSocket(client);
+                continue;
+            }
+            const auto deadline = Clock::now() + kNotifyLimit;
             std::string request;
             char buffer[4096];
             size_t headEnd = std::string::npos;
@@ -186,6 +201,9 @@ struct PlayerEvents::Impl {
             bool chunked = false;
             std::optional<std::string> body;
             while (request.size() < upnp::kMaxMessageBytes) {
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+                if (left.count() <= 0) break;
+                platform::setReceiveTimeout(client, std::min(left, std::chrono::milliseconds(kNotifyTimeoutMs)));
                 const int read = platform::receiveSome(client, buffer, sizeof(buffer));
                 if (read <= 0) break;
                 request.append(buffer, size_t(read));
@@ -205,8 +223,7 @@ struct PlayerEvents::Impl {
             }
             if (headEnd != std::string::npos && !chunked) body = request.substr(headEnd + 4);
             bool accepted = false;
-            // Another host on the network may have seen the SID; only the player's own address is believed.
-            if (body && request.starts_with("NOTIFY ") && fromPlayer(peer.address)) {
+            if (body && request.starts_with("NOTIFY ")) {
                 const auto head = request.substr(0, headEnd);
                 std::scoped_lock lock(mutex);
                 received.push_back({http::headerValue(head, "SID"), std::move(*body)});

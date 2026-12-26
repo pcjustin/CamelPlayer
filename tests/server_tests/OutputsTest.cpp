@@ -687,6 +687,11 @@ TEST(OutputsTest, TwoEnabledOutputsOfOneNameAreFoundAndOfferedANumberedName) {
     const auto renamed = outputRows(s, catalog());
     EXPECT_FALSE(nameTaken(renamed, row(renamed, Backend::Network, "uuid:b")));
     EXPECT_FALSE(nameTaken(renamed, a));
+    renameOutput(s, Backend::Network, "uuid:b", std::string("DMP-A6 (") + backendName(Backend::Network) + ")", catalog());
+    const auto alike = outputRows(s, catalog());
+    EXPECT_TRUE(nameTaken(alike, row(alike, Backend::Network, "uuid:b")));
+    EXPECT_TRUE(nameTaken(alike, row(alike, Backend::Network, "uuid:a")));
+    renameOutput(s, Backend::Network, "uuid:b", "DMP-A6 (2)", catalog());
     // A third of that name is offered the next number.
     s.outputs.push_back(savedPlayer("uuid:c", "DMP-A6", "Eversolo DMP-A6", ""));
     const auto three = outputRows(s, catalog());
@@ -958,6 +963,22 @@ TEST(CoreAudioOutputsTest, FollowingTheDefaultUsesTheSetOfTheCurrentDefaultDevic
     EXPECT_EQ(saved(s, Backend::CoreAudio, "c-dave")->coreaudio.fixedRate, 192000U);
 }
 
+TEST(CoreAudioOutputsTest, AMacListsWindowsDefaultOnlyWhileItIsOnOrInUse) {
+    DeviceCatalog mac;
+    mac.revision = 1;
+    mac.coreaudio = {{"c-builtin", "MacBook Speakers"}};
+    mac.defaultCoreAudio = "c-builtin";
+    const auto listed = [&](const Settings& s) {
+        return std::ranges::any_of(outputRows(s, mac), [](const OutputRow& r) { return r.backend == Backend::Wasapi; });
+    };
+    Settings s;
+    s.backend = Backend::CoreAudio;
+    syncOutputs(s, mac);
+    EXPECT_FALSE(listed(s));
+    s.backend = Backend::Wasapi;
+    EXPECT_TRUE(listed(s));
+}
+
 TEST(CoreAudioOutputsTest, EachDeviceKeepsItsParametersThroughTheFile) {
     Settings s = fresh();
     selectOutput(s, Backend::CoreAudio, "c-dave", withCoreAudio());
@@ -984,7 +1005,6 @@ TEST(CoreAudioOutputsTest, EachDeviceKeepsItsParametersThroughTheFile) {
     EXPECT_EQ(read.coreaudio.dsdOutput, DsdOutput::Dop);
 }
 
-// Windows lists no CoreAudio device, and so no CoreAudio row.
 TEST(CoreAudioOutputsTest, ARowForTheDefaultOnlyWhereThereIsOne) {
     EXPECT_TRUE(
         std::ranges::none_of(outputRows(fresh(), catalog()), [](const OutputRow& r) { return r.backend == Backend::CoreAudio; }));

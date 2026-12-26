@@ -487,7 +487,7 @@ TEST(LibraryNas, DISABLED_ProfileFlacMetadataStages) {
         measure("identity", [&] { library::fileVersion(path); });
         measure("probe", [&] { EXPECT_EQ(camel::audio::probeFormat(path), camel::audio::AudioFormat::Flac); });
         measure("decoder", [&] {
-            const auto decoder = camel::audio::openDecoder(camel::audio::defaultDecoder(camel::audio::AudioFormat::Flac), path);
+            const auto decoder = camel::audio::openDecoder(path);
             EXPECT_GT(decoder->info().totalFrames, 0);
         });
         for (const bool properties : {true, false}) {
@@ -537,10 +537,6 @@ TEST(LibraryNas, DISABLED_ProfileMp3MetadataLengthPaths) {
     Json samples = Json::array();
     while (rows.step() && (declaredCount < 2 || scannedCount < 2)) {
         const fs::path path = camel::pathFromUtf8(rows.text(0));
-        const bool declared = camel::audio::lossyLengthDeclared(path);
-        auto& selected = declared ? declaredCount : scannedCount;
-        if (selected >= 2) continue;
-        std::cout << "MP3 profile: " << rows.text(0) << ", declared=" << declared << '\n' << std::flush;
 #if defined(_WIN32)
         IO_COUNTERS before{}, after{};
         GetProcessIoCounters(GetCurrentProcess(), &before);
@@ -552,9 +548,12 @@ TEST(LibraryNas, DISABLED_ProfileMp3MetadataLengthPaths) {
 #if defined(_WIN32)
         GetProcessIoCounters(GetCurrentProcess(), &after);
 #endif
-        EXPECT_EQ(estimated, !declared);
+        const bool declared = !estimated;
+        auto& selected = declared ? declaredCount : scannedCount;
+        if (selected >= 2) continue;
+        std::cout << "MP3 profile: " << rows.text(0) << ", declared=" << declared << '\n' << std::flush;
         const auto exact = [&] { // playback learns the exact length by the end of the file
-            auto decoder = camel::audio::openDecoder(camel::audio::DecoderKind::Mpg123, path);
+            auto decoder = camel::audio::openDecoder(path);
             std::vector<int32_t> samples(size_t(4096) * decoder->info().channels);
             while (decoder->read(samples.data(), 4096)) {
             }

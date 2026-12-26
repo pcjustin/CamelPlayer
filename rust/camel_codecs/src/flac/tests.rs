@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Streams written here use what an encoder seldom does; tests/engine_tests decodes libFLAC's.
-
 use super::*;
 
 struct Bytes(Vec<u8>);
@@ -63,10 +61,8 @@ enum Kind {
     Linear(Vec<i32>, u32),
 }
 
-/// How residuals are written.
 #[derive(Clone, Copy, Debug)]
 enum Coding {
-    /// Rice, its parameter less than the best by so much, in so many partitions (as a power of two).
     Rice(u32, u32),
     Escape,
 }
@@ -169,12 +165,10 @@ fn coded(number: u64) -> Vec<u8> {
     bytes
 }
 
-/// A file being written: channels of `samples`, frame by frame.
 struct File {
     bytes: Vec<u8>,
     depth: u32,
     samples: Vec<Vec<i32>>,
-    /// Where each frame begins: its sample and its offset behind the metadata.
     frames: Vec<(usize, usize)>,
     variable: bool,
     first_number: u64,
@@ -257,7 +251,6 @@ impl File {
         self.bytes.extend(out.bytes);
     }
 
-    /// The whole file; `points` are the seek table's samples and offsets.
     fn finish(&self, total: u64, blocks: [u16; 2], points: &[(u64, u64)]) -> Vec<u8> {
         let mut out = Writer::default();
         b"fLaC".iter().for_each(|&b| out.put(b as u64, 8));
@@ -289,7 +282,6 @@ impl File {
     }
 }
 
-/// Tones and noise; every value a multiple of 2 to the `wasted`.
 fn signal(channels: usize, frames: usize, depth: u32, wasted: u32) -> Vec<Vec<i32>> {
     let mut next = numbers(7 + depth);
     let full = ((1u32 << (depth - 1)) - 1) as f64;
@@ -310,7 +302,6 @@ fn signal(channels: usize, frames: usize, depth: u32, wasted: u32) -> Vec<Vec<i3
         .collect()
 }
 
-/// What a decode gives, `step` frames a read, and how it ends.
 fn decode(flac: &mut Flac, step: usize) -> (Vec<i32>, Option<Error>) {
     let channels = flac.info().channels as usize;
     let mut out = vec![0; step * channels];
@@ -351,7 +342,6 @@ fn every_subframe_coding_and_depth_decodes() {
             .into_iter()
             .enumerate()
             {
-                // The sum of two channels loses a wasted bit when halved.
                 let wasted = if stereo == Stereo::MidSide { 0 } else { wasted };
                 file.frame(
                     at * 240,
@@ -447,7 +437,7 @@ fn a_seek_gives_what_a_decode_from_the_start_has_there() {
             plain,
             file.finish(60_000, blocks, &right),
             file.finish(60_000, blocks, &wrong),
-            file.finish(0, blocks, &[]), // of unknown length
+            file.finish(0, blocks, &[]),
             file.finish(0, blocks, &right),
         ];
         for (index, bytes) in files.iter().enumerate() {
@@ -522,10 +512,8 @@ fn tags_before_and_bytes_between_and_behind_the_frames_are_passed_over() {
     assert_eq!(decode(&mut flac, 4096), (file.interleaved(), None));
     flac.seek(50 * 576 - 10).unwrap();
     let mut out = [0; 40];
-    assert_eq!(flac.read(&mut out), Ok(10));
     assert_eq!(flac.read(&mut out), Ok(20));
-    assert_eq!(out, file.interleaved()[50 * 576 * 2..][..40]);
-    // Of unknown length it ends with the last frame.
+    assert_eq!(out, file.interleaved()[(50 * 576 - 10) * 2..][..40]);
     let mut open_end = file.finish(0, [576, 576], &[]);
     open_end.extend(&junk);
     assert_eq!(
@@ -535,7 +523,7 @@ fn tags_before_and_bytes_between_and_behind_the_frames_are_passed_over() {
 }
 
 #[test]
-fn damage_gives_an_error_and_no_wrong_sample() {
+fn damage_is_silence_and_no_wrong_sample() {
     let (file, bytes) = long_file(false);
     let all = file.interleaved();
     let start = bytes.len() - file.bytes.len();
@@ -555,7 +543,24 @@ fn damage_gives_an_error_and_no_wrong_sample() {
         };
         let (got, error) = decode(&mut flac, 4096);
         assert!(error.is_some() || got.len() == all.len(), "round {round}");
-        assert_eq!(got, all[..got.len()], "round {round}");
+        assert!(round % 4 < 2 || error.is_none(), "round {round}: {error:?}");
+        assert_eq!(
+            flac.damage().is_empty(),
+            got == all[..got.len()],
+            "round {round}"
+        );
+        let channels = flac.info().channels as usize;
+        for (frame, (got, want)) in got.chunks(channels).zip(all.chunks(channels)).enumerate() {
+            let silent = got.iter().all(|&sample| sample == 0);
+            let damaged = flac
+                .damage()
+                .first()
+                .is_some_and(|&first| first <= frame as u64);
+            assert!(
+                got == want || silent && damaged,
+                "round {round}, frame {frame}"
+            );
+        }
         let _ = flac.seek(next() as u64 % 60_000);
         let _ = decode(&mut flac, 512);
     }
@@ -587,7 +592,7 @@ fn what_is_not_played_is_refused() {
         refused(32),
         Some(Error::Unsupported(c"FLAC of more than 24 bits"))
     );
-    assert_eq!(refused(16), Some(ENDS_EARLY)); // no frame
+    assert_eq!(refused(16), Some(ENDS_EARLY));
     assert_eq!(open(b"fLaC").err(), Some(ENDS_EARLY));
     assert_eq!(
         open(b"RIFF....").err(),
@@ -608,4 +613,123 @@ fn what_is_not_played_is_refused() {
             Some(Error::Unsupported(c"the channels or the depth change"))
         )
     );
+}
+
+#[test]
+fn a_seek_into_frames_that_are_gone_plays_silence_and_goes_on() {
+    let (file, bytes) = long_file(false);
+    let all = file.interleaved();
+    let start = bytes.len() - file.bytes.len();
+    for gone in [1, 3, 9] {
+        let mut damaged = bytes.clone();
+        for &(_, at) in &file.frames[50..50 + gone] {
+            damaged[start + at..start + at + 6].fill(0);
+        }
+        for into in [10, gone * 576 - 1] {
+            let mut flac = open(&damaged).unwrap();
+            let target = 50 * 576 + into;
+            assert_eq!(flac.seek(target as u64), Ok(()), "{gone} {into}");
+            let (got, error) = decode(&mut flac, 700);
+            assert_eq!(error, None);
+            let silent = (gone * 576 - into) * 2;
+            assert!(got[..silent].iter().all(|&sample| sample == 0));
+            assert!(got[silent..] == all[target * 2 + silent..], "{gone} {into}");
+        }
+    }
+}
+
+#[test]
+fn a_first_frame_that_is_damaged_leaves_the_others_in_their_places() {
+    for variable in [false, true] {
+        let (file, mut bytes) = long_file(variable);
+        let all = file.interleaved();
+        let start = bytes.len() - file.bytes.len();
+        let gone = file.frames[1].0;
+        bytes[start..start + 8].fill(0);
+        let mut flac = open(&bytes).unwrap();
+        let (got, error) = decode(&mut flac, 4096);
+        assert_eq!((got.len(), error), (all.len(), None));
+        assert!(got[..gone * 2].iter().all(|&sample| sample == 0));
+        assert!(got[gone * 2..] == all[gone * 2..]);
+        assert_eq!(flac.damage(), [0]);
+        for target in [5, 30_000] {
+            flac.seek(target as u64).unwrap();
+            assert!(decode(&mut flac, 4096) == (got[target * 2..].to_vec(), None));
+        }
+    }
+}
+
+struct Counted(Bytes, std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Source for Counted {
+    fn size(&self) -> u64 {
+        self.0.size()
+    }
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize> {
+        let count = self.0.read_at(offset, out)?;
+        self.1
+            .fetch_add(count, std::sync::atomic::Ordering::Relaxed);
+        Ok(count)
+    }
+}
+
+#[test]
+fn a_missing_frame_is_not_looked_for_through_the_file() {
+    let mut file = File::new(signal(2, 400_000, 24, 0), 24);
+    for from in (0..400_000).step_by(4000) {
+        file.frame(from, 4000, Stereo::Independent, &Kind::Verbatim, 0, RICE);
+    }
+    let mut bytes = file.finish(400_000, [4000, 4000], &[]);
+    let at = bytes.len() - file.bytes.len() + file.frames[3].1;
+    bytes[at..at + 8].fill(0);
+    let read = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut flac = Flac::open(Box::new(Counted(Bytes(bytes), read.clone()))).unwrap();
+    let mut out = vec![0; 8000];
+    let mut done = 0;
+    while done < 20_000 {
+        done += flac.read(&mut out).unwrap();
+    }
+    assert_eq!(flac.damage(), [12_000]);
+    let read = read.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(read < 400_000, "{read} bytes");
+}
+
+#[test]
+fn damage_that_runs_past_the_end_leaves_the_frame_behind_it() {
+    let mut samples = signal(1, 4 * 576, 16, 0);
+    samples[0][3 * 576..].fill(5);
+    let mut file = File::new(samples, 16);
+    for at in 0..3 {
+        file.frame(at * 576, 576, Stereo::Independent, &Kind::Fixed(1), 0, RICE);
+    }
+    file.frame(3 * 576, 576, Stereo::Independent, &Kind::Constant, 0, RICE);
+    let mut bytes = file.finish(4 * 576, [576, 576], &[]);
+    let at = bytes.len() - file.bytes.len() + file.frames[2].1;
+    let subframe = at + 4 + 1 + 2 + 1;
+    bytes[subframe] = 1 << 1;
+    let mut flac = open(&bytes).unwrap();
+    let (got, error) = decode(&mut flac, 4096);
+    assert_eq!((got.len(), error), (4 * 576, None));
+    assert!(got[2 * 576..3 * 576].iter().all(|&sample| sample == 0));
+    assert!(got[3 * 576..] == file.samples[0][3 * 576..]);
+    assert_eq!(flac.damage(), [2 * 576]);
+}
+
+#[test]
+fn a_number_far_ahead_does_not_stand_for_years_of_silence() {
+    let mut file = File::new(signal(1, 2 * 576, 16, 0), 16);
+    file.frame(0, 576, Stereo::Independent, &Kind::Fixed(1), 0, RICE);
+    file.first_number = (1 << 31) - 2;
+    file.frame(576, 576, Stereo::Independent, &Kind::Fixed(1), 0, RICE);
+    let mut flac = open(&file.finish(0, [576, 576], &[])).unwrap();
+    let mut out = [0; 48_000];
+    let mut frames = 0;
+    while frames < 48_000 * 60 {
+        match flac.read(&mut out) {
+            Ok(0) => break,
+            Ok(more) => frames += more,
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+    assert_eq!(frames, 576);
 }

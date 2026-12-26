@@ -19,17 +19,20 @@
 #include "Common/platform/Storage.h"
 #include "Common/util/AsciiCase.h"
 #include "Server/Library/LibraryStore.h"
+#include "Server/Library/LibraryText.h"
 
 namespace camel::server::library {
 namespace {
 
-bool sourceGone(const std::string& source, const std::string& destination, const std::string& root, const FileVersion& prior) {
+bool sourceGone(const std::string& source, const std::string& destination, const std::string& root, const FileVersion& prior,
+                bool listed) {
     const auto rootPath = pathFromUtf8(root);
     const platform::FileHandle rootFolder(rootPath, platform::OpenFor::Listing, platform::Links::OpenedThemselves);
     if (!rootFolder) return false;
     const auto resolved = rootFolder.finalPath();
     if (!resolved || !sameIgnoringAsciiCase(rootPath, *resolved) || !platform::isFolderItself(rootFolder)) return false;
     if (source == destination) return true;
+    if (!listed && foldedFileName(source) == foldedFileName(destination)) return true;
     const auto sourcePath = pathFromUtf8(source);
     const platform::FileHandle sourceFile(sourcePath, platform::OpenFor::Attributes, platform::Links::OpenedThemselves);
     if (!sourceFile) return platform::meansMissing(sourceFile.error());
@@ -222,12 +225,13 @@ size_t reconcileMoves(sqlite::Database& db, const std::vector<int64_t>& added) {
         }
         if (candidates.size() != 1) continue;
         const int64_t prior = candidates.front();
-        auto old = db.prepare("SELECT files.path,roots.path,files.size,files.mtime,volume_serial,file_index,created,volume_key "
-                              "FROM files JOIN roots ON roots.id=files.root_id WHERE files.id=? AND roots.removed IS NULL");
+        auto old = db.prepare(
+            "SELECT files.path,roots.path,files.size,files.mtime,volume_serial,file_index,created,volume_key,"
+            "files.available FROM files JOIN roots ON roots.id=files.root_id WHERE files.id=? AND roots.removed IS NULL");
         if (!old.bind(1, prior).step()) continue;
         try {
             if (fileVersion(pathFromUtf8(destination)) != currentVersion ||
-                !sourceGone(old.text(0), destination, old.text(1), storedVersion(old, 2)))
+                !sourceGone(old.text(0), destination, old.text(1), storedVersion(old, 2), old.integer(8) != 0))
                 continue;
         } catch (const std::exception&) {
             continue;
@@ -273,12 +277,19 @@ size_t reconcileMoves(sqlite::Database& db, const std::vector<int64_t>& added) {
         }
         try {
             if (fileVersion(pathFromUtf8(destination)) != storedVersion(next, 2) ||
-                !sourceGone(destination, destination, root, priorVersion))
+                !sourceGone(destination, destination, root, priorVersion, false))
                 continue;
         } catch (const std::exception&) {
             continue;
         }
         merge(db, prior, current);
+        db.prepare("DELETE FROM file_checks WHERE file_id=?").bind(1, prior).run();
+        const auto nextVersion = storedVersion(next, 2);
+        if (nextVersion.size != priorVersion.size || nextVersion.mtime != priorVersion.mtime)
+            db.prepare("UPDATE tracks SET rg_analysis_gain=NULL,rg_analysis_peak=NULL,rg_analysis_album_gain=NULL,"
+                       "rg_analysis_album_peak=NULL WHERE file_id=?")
+                .bind(1, prior)
+                .run();
         // Written anew, the file is added again; a move above keeps its added time.
         db.prepare("UPDATE files SET added=(SELECT added FROM files WHERE id=?) WHERE id=?")
             .bind(1, current)

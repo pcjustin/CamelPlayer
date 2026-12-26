@@ -6,11 +6,9 @@ import AppKit
 import CamelServer
 import Observation
 
-/// The track the playback bar shows.
 struct BarTrack: Equatable {
     var path = "", title = "", artist = "", album = ""
     var albumID: Int64 = 0
-    /// Its library file; 0 outside the library.
     var file: Int64 = 0
     var favorite = false
 
@@ -29,8 +27,13 @@ struct BarTrack: Equatable {
     }
 }
 
-/// What stands for the title of a track without one.
-func fileTitle(_ path: String) -> String { URL(filePath: path).deletingPathExtension().lastPathComponent }
+func fileTitle(_ path: String) -> String { URL(filePath: fileName(path)).deletingPathExtension().lastPathComponent }
+
+func fileName(_ path: String) -> String { pathParts(path).last ?? "" }
+
+func pathParts(_ path: String) -> [String] {
+    path.split(separator: path.hasPrefix("\\\\") || path.dropFirst().hasPrefix(":\\") ? "\\" : "/").map(String.init)
+}
 
 extension Server.PlaybackSnapshot {
     func seconds(_ frames: UInt64) -> Double {
@@ -39,14 +42,12 @@ extension Server.PlaybackSnapshot {
     }
 }
 
-/// How far the track is, apart from the rest of the bar as it changes several times a second.
 @MainActor
 @Observable
 final class PlayClock {
     private(set) var position = 0.0
     private(set) var total = 0.0
 
-    /// The seek the snapshots from before are passed over for.
     @ObservationIgnored private var sought: (command: UInt64, run: UInt64)?
 
     func take(_ snapshot: Server.Snapshot) {
@@ -64,7 +65,6 @@ final class PlayClock {
     }
 }
 
-/// The lines over the playback bar: what failed, what it waits for, a receiver that left and a track skipped.
 @MainActor
 @Observable
 final class Alerts {
@@ -78,7 +78,9 @@ final class Alerts {
     var error: Bar?
     var receiver: Bar?
     var skipped: Bar?
+    var damaged: Bar?
 
+    @ObservationIgnored private var own = ui.OwnWork()
     @ObservationIgnored private var zone = ""
     @ObservationIgnored private var revision: UInt64 = 0
     @ObservationIgnored private var command: UInt64 = 0
@@ -86,8 +88,8 @@ final class Alerts {
     @ObservationIgnored private var left: UInt64 = 0
     @ObservationIgnored private var skips: UInt64?
     @ObservationIgnored private var asking = ""
+    @ObservationIgnored private var damage: (path: String, count: Int) = ("", 0)
 
-    /// A receiver waits while it opens for the command just sent, so this is heard before that command is done.
     func hear(_ playback: Server.PlaybackSnapshot, _ words: Words) {
         let name = String(playback.receiverAsking)
         guard name != asking else { return }
@@ -95,16 +97,26 @@ final class Alerts {
         if !name.isEmpty { error = ask(words) } else if error?.kind == .told { error = nil }
     }
 
-    /// A line closed stays closed until there is something new.
+    func close() {
+        if error != nil { revision = .max }
+        (error, receiver, skipped, damaged) = (nil, nil, nil, nil)
+    }
+
+    func submitted(_ id: UInt64, _ command: Server.Command) {
+        own.submitted(id, command.kind, command.kind == .AddLibraryRoot ? command.path : "")
+    }
+
     func take(_ snapshot: Server.Snapshot, _ words: Words) {
         let playback = snapshot.playback, backend = snapshot.settings.backend
         func failed(_ failure: Server.Failure) { error = Bar(words, failure.code, String(failure.detail), backend) }
 
         let selected = String(snapshot.selectedZone), another = selected != zone
         if another { (zone, skips) = (selected, nil) }
+        let skip = playback.skipped.value
+        let standing = skip.map { playback.error.value == $0.code && playback.errorDetail == $0.detail } ?? false
         if another || playback.revision != revision {
             revision = playback.revision
-            if let code = playback.error.value {
+            if let code = playback.error.value, !standing {
                 error = Bar(words, code, String(playback.errorDetail), backend)
             } else if !asking.isEmpty {
                 error = ask(words)
@@ -116,23 +128,38 @@ final class Alerts {
         }
         if snapshot.command.id != command {
             command = snapshot.command.id
-            if let failure = snapshot.commandError.value { failed(failure) }
+            if own.asked(command), let failure = snapshot.commandError.value {
+                failed(failure)
+                if !failure.zone.empty() { error?.title = words("Zone_InUseBy", Zones(snapshot, words).holder(failure.zone)) }
+            }
         }
         if snapshot.finished.command != finished {
             finished = snapshot.finished.command
-            if let failure = snapshot.finished.failure.value { failed(failure) }
+            if let work = own.failed(snapshot.finished).value {
+                failed(work.failure)
+                if !work.folder.empty() {
+                    error?.title = words("ServerFolder_NotAdded")
+                    if work.failure.code == .FileOpen { error?.message = words("ServerFolder_Unreadable", String(work.folder)) }
+                }
+            }
         }
         if let gone = playback.receiverLeft.value, gone.serial != left {
             left = gone.serial
             receiver = Bar(title: words("Output_ReceiverLeft", String(gone.name)),
                            message: words.reason(gone.code, String(gone.detail), .AirPlay) ?? words.error(gone.code))
         }
-        // What was skipped before the window followed the zone is not told.
-        let serial = playback.skipped.value?.serial ?? 0
-        if let skip = playback.skipped.value, let skips, skips != serial {
-            skipped = Bar(title: words("Playback_Skipped", String(skip.title)), message: words.error(skip.code))
+        let serial = skip?.serial ?? 0
+        if let skip, serial != skips ?? (standing ? 0 : serial) {
+            skipped = Bar(title: words("Playback_Skipped", String(skip.title)), message: words.reason(skip))
+            if standing { error = nil }
         }
         skips = serial
+        let path = String(playback.pathUtf8), at = playback.damage.map { clock(Int64(playback.seconds($0) * 1000)) }
+        if path != damage.path || at.count != damage.count {
+            damage = (path, at.count)
+            damaged = at.isEmpty ? nil : Bar(title: words("Playback_Damaged", fileTitle(path)),
+                                             message: words("Playback_DamagedAt", at.prefix(5).joined(separator: ", ")))
+        }
     }
 
     private func ask(_ words: Words) -> Bar {
@@ -141,15 +168,38 @@ final class Alerts {
 }
 
 extension Alerts.Bar {
-    /// A player's reason, or a known one of a device, is said whole in the title.
     init(_ words: Words, _ code: camel.audio.ErrorCode, _ detail: String, _ backend: camel.Backend) {
         let reason = words.reason(code, detail, backend)
-        self.init(title: reason ?? words.error(code), message: reason == nil ? detail : "")
+        self.init(title: reason ?? words.error(code), message: reason == nil && (code == .Other || code == .DriverError) ? detail : "")
     }
 }
 
 extension Words {
     func error(_ code: camel.audio.ErrorCode) -> String { self(String(Bridge.errorKey(code))) }
+
+    func why(_ error: any Error) -> String {
+        if case .other(_, let why) = error as? ServerFault { self(why) } else { self("Reason_other") }
+    }
+
+    func unpaired(_ label: String, _ failure: Server.Failure) -> String {
+        failure.code == .AccessDenied ? self("AirPlay_PairWrong")
+            : self("AirPlay_PairFailed", label, failure.code == .DeviceNotFound ? error(failure.code) : self("Reason_other"))
+    }
+
+    func adjusted(_ sentence: std.string) -> String {
+        guard let found = camel.audio.adjustmentOf(sentence).value else { return String(sentence) }
+        func value(_ told: std.string) -> String {
+            let key = String(camel.audio.adjustmentValueKey(told))
+            return key.isEmpty ? String(told) : self(key)
+        }
+        let setting = self(String(found.setting))
+        return found.requested.empty() ? setting : self("Adjusted_Line", setting, value(found.requested), value(found.active))
+    }
+
+    func reason(_ skip: Server.TrackSkipped) -> String {
+        guard skip.code == .FormatNotSupported, let format = skip.format.value, let source = skip.source.value else { return error(skip.code) }
+        return self("Error_FormatRefused", String(Bridge.playingFormat(format, source, .init())) + " · \(source.channels) ch")
+    }
 
     func reason(_ code: camel.audio.ErrorCode, _ detail: String, _ backend: camel.Backend) -> String? {
         let key = String(Bridge.reasonKey(code, std.string(detail), backend))
@@ -157,36 +207,35 @@ extension Words {
     }
 }
 
-/// What the play button shows.
 struct PlayState: Equatable {
     var pauses = false
     var waits = false
     var error = false
     var action = "", tip = ""
-    /// Said to a screen reader as it changes.
     var said = ""
 
-    init(_ playback: Server.PlaybackSnapshot, _ words: Words) {
+    init(_ playback: Server.PlaybackSnapshot, _ backend: camel.Backend, _ words: Words) {
         let playing = playback.state == .Playing, buffering = playback.bufferingSeconds.value
         error = playback.error.value != nil
         let waiting = !error && buffering == nil && playing && playback.waitingForPlayer
         waits = !error && buffering != nil || waiting
         pauses = playing || buffering != nil
         action = words(pauses ? "Tip_Pause" : "Tip_Play")
-        tip = playback.error.value.map(words.error) ?? buffering.map { words("State_Buffering", "\($0)") }
+        tip = playback.error.value.map { words.reason($0, String(playback.errorDetail), backend) ?? words.error($0) }
+            ?? buffering.map { words("State_Buffering", "\($0)") }
             ?? (waiting ? words("State_WaitingForPlayer") : action)
         said = error || waits ? tip : words(playing ? "State_Playing" : playback.state == .Paused ? "State_Paused" : "State_Stopped")
     }
 }
 
-// What the playback bar does.
 extension AppModel {
     func seek(to seconds: Double) {
         guard let link, let rate = shown.playback.source.value?.sampleRate else { return }
         var command = Server.Command()
         command.kind = .Seek
         command.frame = UInt64(max(0, seconds) * Double(rate))
-        if let stamp = submit(command) { time.seek(to: seconds, stamp, run: link.snapshot.run) }
+        let run = link.snapshot.run
+        submit(command) { [time] in if let stamp = $0 { time.seek(to: seconds, stamp, run: run) } }
     }
 
     func shuffle() {
@@ -207,9 +256,6 @@ extension AppModel {
         if track.albumID > 0 { open(.album(track.albumID, title: track.album)) }
     }
 
-    // MARK: Volume
-
-    /// What the volume button's panel moves: nothing while the level is fixed or the player's cannot be read.
     enum Volume: Equatable { case fixed(title: String), software(Double, muted: Bool), player(Int, shown: String, muted: Bool) }
 
     var volume: Volume {
@@ -226,7 +272,6 @@ extension AppModel {
         }
     }
 
-    /// Moves the level by so many dB, or steps of a player's own.
     func turn(by step: Double) {
         switch volume {
         case .software(let db, _): setVolume(db + step)
@@ -264,8 +309,6 @@ extension AppModel {
         } else { change { $0.volume.muted.toggle() } }
     }
 
-    // MARK: Sleep timer
-
     var sleep: Server.SleepTimerState? { zone(String(shown.selectedZone))?.sleep.value }
 
     func setSleep(_ kind: Server.SleepKind?, minutes: Int = 0) {
@@ -275,7 +318,6 @@ extension AppModel {
         submit(command)
     }
 
-    /// `other` adds a time of one's own, which is asked for over the window.
     func sleepMenu(other: Bool) -> [MenuEntry] {
         var timers = [
             MenuEntry(title: words("Sleep_AfterTrack.Text")) { self.setSleep(.AfterTrack) },
@@ -289,7 +331,6 @@ extension AppModel {
         return timers + [.separator, MenuEntry(title: words("Sleep_Cancel.Text"), enabled: sleep != nil) { self.setSleep(nil) }]
     }
 
-    /// The play button's own menu.
     func playMenu() -> [MenuEntry] {
         [MenuEntry(title: words("Tip_Stop"), icon: .stop) { self.submit(.Stop) },
          MenuEntry(title: words("Sleep_Menu.Text"), icon: .weatherMoon, enabled: serves("sleepTimer"), children: sleepMenu(other: true))]
@@ -303,9 +344,6 @@ extension AppModel {
         if let minutes = minutes.flatMap({ Int($0.trimmed) }) { setSleep(.AtTime, minutes: minutes) }
     }
 
-    // MARK: DSP
-
-    /// Turns each step of the DSP on or off and switches EQ presets.
     func dspMenu(settings open: @escaping @MainActor () -> Void) -> [MenuEntry] {
         func toggle(_ title: String, _ on: Bool, enabled: Bool = true, _ flip: @escaping (inout Server.SettingsDto) -> Void) -> MenuEntry {
             MenuEntry(title: words(title), checked: on, enabled: enabled) { self.change(flip) }

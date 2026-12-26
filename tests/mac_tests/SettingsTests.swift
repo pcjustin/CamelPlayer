@@ -34,7 +34,7 @@ final class SettingsTests: XCTestCase {
         }
         var changes = Changes(), told = Server.Snapshot()
         (told.selectedZone, told.zones) = ("a", .init([zone("a", 3, "paused", by: "study"), zone("b", 0, "", by: "")]))
-        XCTAssertNil(changes.take(told, own: "me")) // before the window opened
+        XCTAssertNil(changes.take(told, own: "me"))
         told.zones = .init([zone("a", 4, "stopped", by: "study"), zone("b", 0, "", by: "")])
         XCTAssertEqual(changes.take(told, own: "me")?.key, "Change_stopped")
         XCTAssertNil(changes.take(told, own: "me"))
@@ -50,6 +50,23 @@ final class SettingsTests: XCTestCase {
         for key in ["paused", "stopped", "replaced", "transferred", "moved", "deleted", "statisticsReset", "libraryRebuilt", "playbackReset"] {
             XCTAssertNotEqual(words("Change_\(key)"), "Change_\(key)")
         }
+    }
+
+    func testAWindowsServersOutputsAreListed() {
+        var told = Server.Snapshot(), dac = Server.DeviceInfo()
+        told.settings.backend = .CoreAudio
+        (dac.id, dac.name) = ("c-builtin", "MacBook Speakers")
+        told.devices.coreaudio.push_back(dac)
+        XCTAssertFalse(Zones(told, words).outputs.contains { $0.backend == .Wasapi }, "of a Mac")
+        (dac.id, dac.name) = ("{0.0.0}", "DAC")
+        told.devices.coreaudio.clear()
+        told.devices.wasapi.push_back(dac)
+        XCTAssertEqual(Zones(told, words).outputs.filter { $0.backend == .Wasapi }.map { String($0.id) }.sorted(), ["", "{0.0.0}"])
+        var row = Server.OutputRow()
+        row.backend = .Wasapi
+        XCTAssertEqual(Zones(told, words).label(row), "Windows default device (WASAPI)")
+        row.backend = .CoreAudio
+        XCTAssertEqual(Zones(told, words).label(row), "Mac default output (CoreAudio)")
     }
 
     func testWhatAnOutputsChoicesLeaveToOthers() {

@@ -17,6 +17,7 @@
 #include "Common/platform/Paths.h"
 #include "Common/platform/Sockets.h"
 #include "Common/util/Log.h"
+#include "OutputBridge/OutputChoices.h"
 #include "Server/Support/Http.h"
 
 namespace camel::server {
@@ -42,6 +43,7 @@ constexpr size_t kDsfMetadata = 128;
 constexpr uint8_t kDsfSilence = 0x96; // the DSD idle pattern 0x69, least significant bit first
 constexpr size_t kWavHeader = 44;
 constexpr auto kPatience = milliseconds(1500);
+constexpr auto kAcceptAgain = milliseconds(10);
 constexpr uint64_t kNearStartMs = 2000, kNearEndMs = 3000, kClockSlackMs = 2000, kReportAgeMs = 1500;
 constexpr int64_t kSlowStartMs = 3000;
 constexpr auto kChangeSettles = milliseconds(3000);
@@ -203,12 +205,15 @@ struct Body {
     bool lengthKnown = false;
     std::vector<uint8_t> retained;
     uint64_t retainedFrom = 0; // offset of retained[0]
+    uint64_t silence = 0;
+    std::string tail;
     uint64_t framesWritten = 0;
     bool complete = false;
     bool rendered = false; // the source has rendered all of its track, which a told length can end before
     std::vector<uint8_t> dsfLeft, dsfRight;
 
-    uint64_t produced() const { return retainedFrom + retained.size(); }
+    uint64_t soundEnd() const { return retainedFrom + retained.size(); }
+    uint64_t produced() const { return soundEnd() + silence + tail.size(); }
 };
 
 class NetworkOutput final : public audio::IOutput {
@@ -325,8 +330,7 @@ public:
             std::scoped_lock lock(mutex_);
             if (!acceptor_.joinable()) return;
             closing_ = true;
-            for (const platform::Socket client : clients_) platform::closeSocket(client);
-            clients_.clear();
+            for (const platform::Socket client : clients_) platform::endBothWays(client);
             moved_.notify_all();
         }
         platform::closeSocket(listener_);
@@ -357,8 +361,7 @@ public:
         status.detail = player_->detail();
         status.heldFrames = held();
         status.waitingForPlayer = waitingForPlayer();
-        if (options_.gapless && !gapless_)
-            status.adjustments.emplace_back("this player cannot follow one track with the next without a gap");
+        if (options_.gapless && !gapless_) status.adjustments.emplace_back(audio::kNotGapless);
         return status;
     }
 
@@ -623,7 +626,14 @@ private:
         for (;;) {
             platform::Endpoint peer;
             const platform::Socket client = platform::acceptFrom(listener_, &peer);
-            if (client == platform::kNoSocket) return;
+            if (client == platform::kNoSocket) {
+                {
+                    std::scoped_lock lock(mutex_);
+                    if (closing_) return;
+                }
+                std::this_thread::sleep_for(kAcceptAgain);
+                continue;
+            }
             if (!fromPlayer(peer.address)) {
                 platform::closeSocket(client);
                 continue;
@@ -878,13 +888,20 @@ private:
             if (!body) return;
             if (offset < body->produced()) {
                 if (offset < body->retainedFrom) return;
-                const auto begin = size_t(offset - body->retainedFrom);
-                const auto size = std::min<size_t>({body->retained.size() - begin, size_t{256} * 1024, size_t(to - offset)});
-                chunk.assign(body->retained.begin() + std::ptrdiff_t(begin),
-                             body->retained.begin() + std::ptrdiff_t(begin + size));
+                const uint64_t most = std::min<uint64_t>(uint64_t{256} * 1024, to - offset);
+                if (const uint64_t silent = body->soundEnd(), after = silent + body->silence; offset >= after) {
+                    const auto begin = body->tail.begin() + std::ptrdiff_t(offset - after);
+                    chunk.assign(begin, begin + std::ptrdiff_t(std::min<uint64_t>(body->produced() - offset, most)));
+                } else if (offset >= silent) {
+                    chunk.assign(size_t(std::min(after - offset, most)),
+                                 format_.type == SampleType::Dsd8 ? kDsfSilence : uint8_t(0));
+                } else {
+                    const auto begin = body->retained.begin() + std::ptrdiff_t(offset - body->retainedFrom);
+                    chunk.assign(begin, begin + std::ptrdiff_t(std::min(silent - offset, most)));
+                }
                 lock.unlock();
                 if (!sendAll(client, reinterpret_cast<const char*>(chunk.data()), chunk.size())) return;
-                offset += size;
+                offset += chunk.size();
                 continue;
             }
             if (body->complete) return; // an unknown length ended here
@@ -1016,21 +1033,20 @@ private:
         if (body.lengthKnown && format_.type == SampleType::Dsd8 && body.framesWritten < body.totalFrames) {
             log::info("network player: %s ended %llu frames short of its length", utf8Of(body.track.file).c_str(),
                       static_cast<unsigned long long>(body.totalFrames - body.framesWritten));
-            for (uint64_t frame = body.framesWritten; frame < body.totalFrames; ++frame) {
-                body.dsfLeft.push_back(kDsfSilence);
-                body.dsfRight.push_back(kDsfSilence);
-                if (body.dsfLeft.size() == kDsfBlock) flushDsf(body);
+            if (!body.dsfLeft.empty()) {
+                body.dsfLeft.resize(kDsfBlock, kDsfSilence);
+                body.dsfRight.resize(kDsfBlock, kDsfSilence);
             }
         }
         flushDsf(body);
-        if (body.metadataAt && body.produced() == body.metadataAt) {
-            const std::string metadata = dsfMetadata();
-            body.retained.insert(body.retained.end(), metadata.begin(), metadata.end());
+        if (body.metadataAt) {
+            body.silence = body.metadataAt - std::min(body.metadataAt, body.produced());
+            body.tail = dsfMetadata();
         }
         if (body.lengthKnown && body.produced() < body.totalBytes) {
             log::info("network player: %s ended %llu bytes short of its length", utf8Of(body.track.file).c_str(),
                       static_cast<unsigned long long>(body.totalBytes - body.produced()));
-            body.retained.resize(body.retained.size() + size_t(body.totalBytes - body.produced()));
+            body.silence = body.totalBytes - body.produced();
         }
         if (!body.lengthKnown) body.totalBytes = body.produced();
         body.complete = true;

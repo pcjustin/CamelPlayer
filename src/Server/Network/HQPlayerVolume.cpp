@@ -63,6 +63,7 @@ struct HQPlayerVolume::Impl {
         {
             std::scoped_lock lock(mutex);
             stopping = true;
+            if (std::exchange(muted, false)) toWrite = keptDb;
         }
         wake.notify_all();
         working.join();
@@ -117,12 +118,17 @@ struct HQPlayerVolume::Impl {
         auto nextTry = Clock::now();
         auto nextRange = Clock::now();
         for (;;) {
+            bool ending = false;
             {
                 std::unique_lock lock(mutex);
                 wake.wait_for(lock, kTick, [&] { return stopping || toWrite; });
-                if (stopping) return;
+                ending = stopping;
             }
             try {
+                if (ending) {
+                    if (connected) write();
+                    return;
+                }
                 if (!connected) {
                     if (Clock::now() < nextTry) continue;
                     nextTry = Clock::now() + options.retryAfter;
@@ -137,6 +143,7 @@ struct HQPlayerVolume::Impl {
                 }
             } catch (const std::exception& e) {
                 log::info("HQPlayer volume: %s", e.what());
+                if (ending) return;
                 connected = false;
             }
         }

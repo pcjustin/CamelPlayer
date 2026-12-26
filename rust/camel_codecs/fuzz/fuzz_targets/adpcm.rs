@@ -23,7 +23,6 @@ impl Source for Bytes {
     }
 }
 
-// ADPCM, as WAVE and as AIFF-C: a decode, a seek to where the last bytes say, and a decode from there.
 fuzz_target!(|data: &[u8]| {
     let Some((file, target)) = data.split_last_chunk::<2>() else {
         return;

@@ -32,6 +32,7 @@ struct DumpRequest {
     const char* suffix;
     DWORD threadId;
     EXCEPTION_POINTERS* exception;
+    std::atomic<HANDLE> copy{nullptr};
 };
 
 BOOL CALLBACK dumpFromSnapshot(void*, const PMINIDUMP_CALLBACK_INPUT input, PMINIDUMP_CALLBACK_OUTPUT output) {
@@ -39,15 +40,19 @@ BOOL CALLBACK dumpFromSnapshot(void*, const PMINIDUMP_CALLBACK_INPUT input, PMIN
     return TRUE;
 }
 
-void endSnapshot(HPSS snapshot) {
+HANDLE copyOfProcessIn(HPSS snapshot) {
     PSS_VA_CLONE_INFORMATION clone{};
-    if (PssQuerySnapshot(snapshot, PSS_QUERY_VA_CLONE_INFORMATION, &clone, sizeof clone) == ERROR_SUCCESS && clone.VaCloneHandle)
-        TerminateProcess(clone.VaCloneHandle, 0);
+    return PssQuerySnapshot(snapshot, PSS_QUERY_VA_CLONE_INFORMATION, &clone, sizeof clone) == ERROR_SUCCESS ? clone.VaCloneHandle
+                                                                                                             : nullptr;
+}
+
+void endSnapshot(HPSS snapshot) {
+    if (HANDLE copy = copyOfProcessIn(snapshot)) TerminateProcess(copy, 0);
     PssFreeSnapshot(GetCurrentProcess(), snapshot);
 }
 
 DWORD WINAPI writeDump(void* parameter) {
-    const auto& request = *static_cast<const DumpRequest*>(parameter);
+    auto& request = *static_cast<DumpRequest*>(parameter);
     SYSTEMTIME t;
     GetLocalTime(&t);
     wchar_t path[std::size(g_longPathOfFolder) + 64];
@@ -63,6 +68,7 @@ DWORD WINAPI writeDump(void* parameter) {
                               PSS_CREATE_BREAKAWAY_OPTIONAL | PSS_CREATE_USE_VM_ALLOCATIONS;
     HPSS snapshot = nullptr;
     const bool snapped = PssCaptureSnapshot(GetCurrentProcess(), kCapture, CONTEXT_ALL, &snapshot) == ERROR_SUCCESS;
+    if (snapped) request.copy.store(copyOfProcessIn(snapshot));
     MINIDUMP_CALLBACK_INFORMATION fromSnapshot{dumpFromSnapshot, nullptr};
     MiniDumpWriteDump(snapped ? HANDLE(snapshot) : GetCurrentProcess(), GetCurrentProcessId(), f, type,
                       request.exception ? &info : nullptr, nullptr, snapped ? &fromSnapshot : nullptr);
@@ -80,7 +86,10 @@ void writeFatalReport(const char* suffix, EXCEPTION_POINTERS* exception, UINT ex
     DumpRequest request{suffix, GetCurrentThreadId(), exception};
     if (HANDLE writer = startWriterWithAStackOfItsOwn(request)) {
         const bool writerIsHeld = WaitForSingleObject(writer, g_fatalReportLimitMs) != WAIT_OBJECT_0;
-        if (writerIsHeld) TerminateProcess(GetCurrentProcess(), exitCode);
+        if (writerIsHeld) {
+            if (HANDLE copy = request.copy.load()) TerminateProcess(copy, 0);
+            TerminateProcess(GetCurrentProcess(), exitCode);
+        }
         CloseHandle(writer);
     }
 }

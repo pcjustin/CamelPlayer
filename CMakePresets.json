@@ -84,6 +84,15 @@
       "name": "macos-tsan",
       "inherits": "macos",
       "cacheVariables": { "CAMEL_SANITIZER": "thread" }
+    },
+    {
+      "name": "macos-fuzz",
+      "inherits": "macos",
+      "cacheVariables": {
+        "CAMEL_SANITIZER": "fuzzer",
+        "CMAKE_C_COMPILER": "/opt/homebrew/opt/llvm/bin/clang",
+        "CMAKE_CXX_COMPILER": "/opt/homebrew/opt/llvm/bin/clang++"
+      }
     }
   ]
 }

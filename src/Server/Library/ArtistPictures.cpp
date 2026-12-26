@@ -191,7 +191,8 @@ online::ArtistClues cluesOf(const LibraryStore& store, const std::string& name) 
     return clues;
 }
 
-std::optional<Local> localPicture(const LibraryStore& store, const std::string& name, const CancellationToken& token) {
+std::optional<Local> localPicture(const LibraryStore& store, const std::string& name, const CancellationToken& token,
+                                  bool& away) {
     std::vector<std::filesystem::path> images, tracks;
     {
         auto db = store.openReader();
@@ -206,12 +207,14 @@ std::optional<Local> localPicture(const LibraryStore& store, const std::string& 
         credited.bind(1, name);
         while (credited.step()) tracks.push_back(audioFileOf(pathFromUtf8(credited.text(0))));
     }
+    std::error_code error;
     for (const auto* wanted : {L"artist.jpg", L"artist.jpeg", L"artist.png", L"artist.webp"})
         for (const auto& image : images) {
             auto file = image.filename().wstring();
             std::transform(file.begin(), file.end(), file.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
             if (file != wanted || token.cancelled()) continue;
             if (auto bytes = readFile(image); !bytes.empty()) return Local{std::move(bytes), "folder"};
+            away = away || !std::filesystem::exists(image, error);
         }
     const auto embedded = makeEmbeddedArtistPictureProvider();
     for (const auto& track : tracks) {
@@ -224,6 +227,7 @@ std::optional<Local> localPicture(const LibraryStore& store, const std::string& 
         } catch (const std::exception&) {
             // An unreadable track is passed over.
         }
+        away = away || !std::filesystem::exists(track, error);
     }
     return std::nullopt;
 }
@@ -244,7 +248,8 @@ ArtistPicture lookUpArtistPicture(LibraryStore& store, const std::string& name, 
     r.checked = at;
     // The library was searched at the last lookup; a NAS takes seconds to read tracks again just to go online.
     const bool searched = row.outcome && at - row.checked < kRetryAfter;
-    if (auto local = searched ? std::nullopt : localPicture(store, name, token)) {
+    bool away = false;
+    if (auto local = searched ? std::nullopt : localPicture(store, name, token, away)) {
         try {
             r.found = squarePicture(local->bytes, kArtistPicturePixels);
             r.replaceFound = true;
@@ -269,6 +274,7 @@ ArtistPicture lookUpArtistPicture(LibraryStore& store, const std::string& name, 
             }
         }
     }
+    if (away && !r.replaceFound && r.outcome != "ambiguous") return row.picture;
     record(store, name, r);
     return artistPicture(store, name);
 }

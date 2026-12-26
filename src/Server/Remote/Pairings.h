@@ -70,6 +70,7 @@ private:
     std::filesystem::path file_;
     mutable std::mutex mutex_;
     std::vector<Stored> stored_;
+    bool owned_ = false;
     bool damaged_ = false;                                // a file it could not read: owned, so pairing needs a code
     std::optional<std::pair<std::string, int64_t>> code_; // the code and when it expires
     int wrong_ = 0;

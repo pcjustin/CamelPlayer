@@ -2,11 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// CamelPlayer's own decoders (rust/camel_codecs, docs/Plan.md §3.1, Rust codec set), which seek exactly, trim encoder
-// delay and give exact lengths themselves.
 #include "Engine/decode/DecoderImpl.h"
-
-#include <codecs_abi.h>
 
 #include <algorithm>
 #include <array>
@@ -15,8 +11,7 @@
 #include <string>
 #include <vector>
 
-#include "Common/platform/FileHandle.h"
-#include "Common/platform/Paths.h"
+#include "Engine/decode/CodecSource.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/Quantize.h"
 
@@ -47,42 +42,22 @@ uint32_t codecOf(AudioFormat format) {
     return 0;
 }
 
-void check(int32_t code, const char* why) {
-    if (code == CODEC_OK) return;
-    const auto kind = code == CODEC_E_IO            ? ErrorCode::FileOpen
-                      : code == CODEC_E_UNSUPPORTED ? ErrorCode::UnsupportedStream
-                      : code == CODEC_E_PAST_END    ? ErrorCode::SeekFailed
-                                                    : ErrorCode::DecodeFailed;
-    throw Error(kind, std::string("camel_codecs: ") + why);
-}
-
-int64_t readAt(void* context, uint64_t offset, uint8_t* out, size_t len) {
-    const auto got = static_cast<const platform::FileHandle*>(context)->readAt(offset, out, len);
-    return got ? int64_t(*got) : CODEC_E_IO;
-}
-
-CodecSource sourceOf(platform::FileHandle& file, const std::filesystem::path& path) {
-    const auto size = file.size();
-    if (!size) throw Error(ErrorCode::FileOpen, "cannot open " + utf8Of(path));
-    return {&file, *size, &readAt};
-}
-
 struct CloseCodec {
     void operator()(CodecStream* stream) const { codec_close(stream); }
 };
 
 class CamelCodec final : public IDecoder {
 public:
-    CamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits)
-        : file_(platform::pathOfAnyLength(path), platform::OpenFor::ScatteredReading) {
-        const CodecSource source = sourceOf(file_, path);
+    CamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits, bool scanning = false)
+        : file_(platform::pathOfAnyLength(path), platform::OpenFor::Reading) {
+        const CodecSource source = codecSource(file_, path);
         CodecInfo found{};
         found.struct_size = sizeof found;
         CodecStream* stream = nullptr;
         const char* why = "";
         const int32_t code = codec_open(&source, codecOf(format), &stream, &found, &why);
         stream_.reset(stream);
-        check(code, why);
+        checkCodec(code, why);
         float_ = found.encoding == CODEC_FLOAT;
         info_.sampleRate = found.sample_rate;
         info_.channels = found.channels;
@@ -90,11 +65,14 @@ public:
         info_.totalFrames = found.total_frames == UINT64_MAX ? 0 : found.total_frames;
         info_.channelMask = found.channel_mask;
         if (found.has_md5) info_.md5 = std::to_array(found.md5);
-        // An MP3 whose length is not exact is measured as it plays: estimated until then by its Xing table, read with its
-        // start, else from windows read across it.
         if (!info_.totalFrames && format == AudioFormat::Mp3) {
-            const auto xing = xingToc(path);
-            estimate_ = xing ? uint64_t(xing->frames) * (info_.sampleRate >= 32000 ? 1152 : 576) : headerlessSamples(path);
+            const auto known = scanning ? std::nullopt : libraryLength(path);
+            const auto xing = known ? 0 : xingFrames(path);
+            const auto vbri = known || xing ? 0 : vbriSamples(path);
+            estimate_ = known  ? known->frames
+                        : xing ? uint64_t(xing) * (info_.sampleRate >= 32000 ? 1152 : 576)
+                        : vbri ? vbri
+                               : headerlessSamples(path);
         }
     }
 
@@ -105,7 +83,8 @@ public:
         size_t got = 0;
         const char* why = "";
         if (!float_) {
-            check(codec_read(stream_.get(), dst, frames, &got, &why), why);
+            const int32_t code = codec_read(stream_.get(), dst, frames, &got, &why);
+            checkCodec(code, why);
             return counted(got, frames);
         }
         samples_.resize(frames * info_.channels);
@@ -119,7 +98,8 @@ public:
     size_t readFloat(float* dst, size_t frames) override {
         size_t got = 0;
         const char* why = "";
-        check(codec_read_float(stream_.get(), dst, frames, &got, &why), why);
+        const int32_t code = codec_read_float(stream_.get(), dst, frames, &got, &why);
+        checkCodec(code, why);
         return counted(got, frames);
     }
 
@@ -130,6 +110,15 @@ public:
         position_ = frame;
     }
 
+    std::vector<uint64_t> damage() const override {
+        size_t count = 0;
+        if (codec_damage(stream_.get(), nullptr, 0, &count) != CODEC_OK || !count) return {};
+        std::vector<uint64_t> damage(count);
+        if (codec_damage(stream_.get(), damage.data(), count, &count) != CODEC_OK) return {};
+        damage.resize(std::min(count, damage.size()));
+        return damage;
+    }
+
 private:
     size_t counted(size_t got, size_t asked) {
         position_ += got;
@@ -137,7 +126,7 @@ private:
         return got;
     }
 
-    platform::FileHandle file_; // the stream reads it until it closes
+    platform::FileHandle file_;
     std::unique_ptr<CodecStream, CloseCodec> stream_;
     SourceInfo info_;
     bool float_ = false;
@@ -150,12 +139,12 @@ private:
 
 std::optional<AudioFormat> formatByContent(const std::filesystem::path& path) {
     platform::FileHandle file(platform::pathOfAnyLength(path), platform::OpenFor::Reading);
-    const CodecSource source = sourceOf(file, path);
+    const CodecSource source = codecSource(file, path);
     uint32_t found = 0;
     char why[160] = "";
     const int32_t code = codec_probe(&source, &found, why, sizeof why);
     if (code == CODEC_E_UNSUPPORTED) throw Error(ErrorCode::UnsupportedStream, why);
-    check(code, why);
+    checkCodec(code, why);
     for (const AudioFormat format : kAllFormats)
         if (codecOf(format) == found) return format;
     return std::nullopt;
@@ -163,6 +152,14 @@ std::optional<AudioFormat> formatByContent(const std::filesystem::path& path) {
 
 std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits) {
     return std::make_unique<CamelCodec>(path, format, lossyBits);
+}
+
+SourceInfo probeMp3Info(const std::filesystem::path& path, bool& estimated) {
+    const CamelCodec decoder(path, AudioFormat::Mp3, 24, true);
+    auto info = decoder.info();
+    estimated = !info.totalFrames;
+    info.totalFrames = decoder.estimatedFrames();
+    return info;
 }
 
 } // namespace camel::audio

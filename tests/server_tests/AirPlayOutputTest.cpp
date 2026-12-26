@@ -123,6 +123,14 @@ protected:
         return waitFor([&] { return rtsp_.packetCount() >= count; });
     }
 
+    std::vector<std::string> levels() const {
+        std::vector<std::string> out;
+        for (const auto& request : rtsp_.requestsOf("SET_PARAMETER"))
+            if (const auto at = request.find("volume: "); at != std::string::npos)
+                out.push_back(request.substr(at + 8, request.find("\r\n", at) - at - 8));
+        return out;
+    }
+
     FakeRtsp rtsp_;
     std::vector<airplay::Speaker> others_;
     bool transient_ = false;
@@ -410,6 +418,30 @@ TEST_F(AirPlayOutputTest, AnAirPlay2ReceiverIsPairedThoughAirPlay1NeedsNoPairing
     EXPECT_GT(rtsp_.encryptedRequests(), 0);
     EXPECT_EQ(rtsp_.setups().size(), 2U);
     out->close();
+}
+
+TEST_F(AirPlayOutputTest, ARefusedSessionIsTriedOnceMorePaired) {
+    rtsp_.demandPairingForASession();
+    CountingSource source(44100);
+    {
+        auto out = output();
+        out->open(kCd, &source);
+        out->start();
+        EXPECT_TRUE(packets(10));
+        out->close();
+    }
+    EXPECT_GT(rtsp_.encryptedRequests(), 0);
+    EXPECT_EQ(rtsp_.count("ANNOUNCE"), 2);
+
+    rtsp_.demandPairingForASession("1234");
+    auto out = output();
+    try {
+        out->open(kCd, &source);
+        FAIL() << "opened though the receiver does not pair";
+    } catch (const audio::Error& e) {
+        EXPECT_EQ(e.code(), audio::ErrorCode::AccessDenied);
+    }
+    EXPECT_EQ(rtsp_.count("ANNOUNCE"), 3);
 }
 
 // A Mac asks its user before it answers the session's SETUP and answers 400 to a refusal; a 400 at once is the request's.
@@ -749,6 +781,57 @@ TEST_F(AirPlayOutputTest, TheReceiversVolumeIsSentAtTheStartAndWhenItChanges) {
     out->close();
 }
 
+TEST_F(AirPlayOutputTest, TheLevelIsSentAgainForAMomentAfterItIsSet) {
+    std::atomic<double> db = -20.1;
+    CountingSource source(44100);
+    auto out = output([&]() -> std::optional<double> { return db.load(); });
+    out->open(kCd, &source);
+    const auto keepsOn = [&](const std::string& level) {
+        if (!waitFor([&] { return std::ranges::count(levels(), level) >= 1; })) return false;
+        std::this_thread::sleep_for(1s);
+        const auto then = std::ranges::count(levels(), level);
+        return waitFor([&] { return std::ranges::count(levels(), level) > then; }, 400ms);
+    };
+    EXPECT_TRUE(keepsOn("-20.100000"));
+    db = -15.0;
+    EXPECT_TRUE(keepsOn("-15.000000"));
+    std::this_thread::sleep_for(1500ms);
+    const auto settled = levels().size();
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(levels().size(), settled);
+    out->close();
+}
+
+TEST_F(AirPlayOutputTest, AMuteIsSentAgainAfterAFaintLevelAtEachStart) {
+    CountingSource source(44100);
+    auto out = output([]() -> std::optional<double> { return airplay::kMutedDb; });
+    for (int start = 0; start < 2; ++start) {
+        out->open(kCd, &source);
+        out->start();
+        ASSERT_TRUE(waitFor([&] { return levels().size() > 1 && levels().back() == "-29.000000"; }));
+        ASSERT_TRUE(waitFor([&] { return levels().back() == "-144.000000"; }));
+        const auto settled = levels().size();
+        std::this_thread::sleep_for(1s);
+        EXPECT_EQ(levels().size(), settled);
+        out->close();
+    }
+}
+
+TEST_F(AirPlayOutputTest, AMuteWhilePlayingIsSentAtOnceWithNoFaintLevel) {
+    std::atomic<double> db = -20.1;
+    CountingSource source(kSecond * 20);
+    auto out = output([&]() -> std::optional<double> { return db.load(); });
+    out->open(kCd, &source);
+    out->start();
+    std::this_thread::sleep_for(1500ms);
+    db = airplay::kMutedDb;
+    ASSERT_TRUE(waitFor([&] { return levels().back() == "-144.000000"; }));
+    std::this_thread::sleep_for(1s);
+    EXPECT_EQ(std::ranges::count(levels(), "-29.000000"), 0);
+    EXPECT_EQ(levels().back(), "-144.000000");
+    out->close();
+}
+
 TEST_F(AirPlayOutputTest, AFixedVolumeSendsNoLevel) {
     CountingSource source(44100);
     auto out = output([]() -> std::optional<double> { return std::nullopt; });
@@ -993,7 +1076,8 @@ TEST_F(AirPlayStreamingTest, AReceiverLetInAgainPlaysAtThePlayItsRefusalAsksFor)
     ASSERT_TRUE(waitFor([&] {
         server->submit(refresh);
         server->waitIdle();
-        return server->snapshot().devices.airplay.empty(); // its access setting keeps it from this computer
+        const auto found = server->snapshot().devices.airplay;
+        return !found.empty() && found.front().unsupported == "home"; // its access setting keeps it from this computer
     }));
     server->submit(queue({file}));
     ASSERT_TRUE(waitFor([&] { return server->snapshot().playback.error.has_value(); }));
@@ -1022,8 +1106,9 @@ TEST_F(AirPlayStreamingTest, PlayToAMacThatRefusesThisComputerNamesItsSetting) {
         refresh.kind = CommandKind::RefreshDevices;
         server->submit(refresh);
         server->waitIdle();
-        return server->snapshot().devices.airplay.empty();
-    })) << "a receiver that refuses this computer is not offered";
+        const auto found = server->snapshot().devices.airplay;
+        return !found.empty() && found.front().unsupported == "refused";
+    })) << "the receiver in use says that it refuses this computer";
     const int pairings = rtsp_.count("POST");
     server->submit(queue({file}));
     ASSERT_TRUE(waitFor([&] { return server->snapshot().playback.error.has_value(); }, 20s));
@@ -1221,7 +1306,6 @@ TEST_F(AirPlayStreamingTest, OtherFormatsGoThroughTheConversionRule) {
     auto server = serverFor();
     server->submit(queue({file}));
     EXPECT_TRUE(waitFor([&] { return rtsp_.packetCount() > 10; })) << server->snapshot().playback.errorDetail;
-    // The Server publishes the open output a moment after the receiver hears it.
     EXPECT_TRUE(waitFor([&] { return server->snapshot().playback.activeBackend == Backend::AirPlay; }))
         << server->snapshot().playback.errorDetail;
     EXPECT_FALSE(server->snapshot().playback.bitPerfect());

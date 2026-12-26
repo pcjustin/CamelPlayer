@@ -7,7 +7,10 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
 namespace camel::audio {
 
@@ -39,6 +42,42 @@ inline ChannelChoice asioChannels(int left, int right, long outputs) {
 
 inline std::string requestedVsActive(const char* what, const std::string& requested, const std::string& active) {
     return std::string(what) + ": requested " + requested + ", using " + active;
+}
+
+inline constexpr char kNotGapless[] = "this player cannot follow one track with the next without a gap";
+
+struct Adjustment {
+    std::string setting;
+    std::string requested, active;
+};
+
+inline std::optional<Adjustment> adjustmentOf(const std::string& told) {
+    if (told == kNotGapless) return Adjustment{"Adjusted_NotGapless", {}, {}};
+    const std::string_view sentence = told;
+    constexpr std::pair<std::string_view, const char*> kSettings[] = {
+        {"Fixed sample rate", "Settings_FixedRate.Header"},  {"Upsampling", "Settings_FixedRate.Header"},
+        {"DSD upsampling", "Settings_DsdUpsampling.Header"}, {"WASAPI period", "Settings_Period.Header"},
+        {"WASAPI polling buffer", "Adjusted_PollBuffer"},    {"ASIO buffer", "Adjusted_AsioBuffer"},
+        {"ASIO output channels", "Adjusted_AsioChannels"},   {"KS WaveRT buffer", "Adjusted_KsBuffer"},
+        {"MMCSS task", "Settings_MmcssTask.Header"},         {"MMCSS priority", "Settings_MmcssPriority.Header"}};
+    constexpr std::string_view kRequested = ": requested ", kUsing = ", using ";
+    const auto requested = sentence.find(kRequested), active = sentence.find(kUsing);
+    if (requested == std::string_view::npos || active == std::string_view::npos || active < requested) return std::nullopt;
+    const auto* setting =
+        std::ranges::find(kSettings, sentence.substr(0, requested), &std::pair<std::string_view, const char*>::first);
+    if (setting == std::end(kSettings)) return std::nullopt;
+    const auto from = requested + kRequested.size();
+    const auto used = sentence.substr(active + kUsing.size());
+    return Adjustment{setting->second, std::string(sentence.substr(from, active - from)),
+                      std::string(used.substr(0, used.find(" (")))};
+}
+
+inline std::string adjustmentValueKey(const std::string& value) {
+    return value == "none"       ? "Mmcss_Disabled"
+           : value == "normal"   ? "Priority_Normal"
+           : value == "high"     ? "Priority_High"
+           : value == "critical" ? "Priority_Critical"
+                                 : "";
 }
 
 } // namespace camel::audio

@@ -19,7 +19,6 @@
 
 #include <future>
 
-#include "Common/DecoderRegistry.h"
 #include "Engine/decode/IDecoder.h"
 #include "Common/settings/Settings.h"
 #include "Common/platform/Paths.h"
@@ -178,14 +177,16 @@ TEST(ScanSpeed, RescanningAndScanNowAreTheUsersScansAndAnAddedFolderIsNot) {
 namespace {
 
 int64_t availableLike(LibraryStore& store, const char* name) {
-    auto row = store.openReader().prepare("SELECT COUNT(*) FROM files WHERE available=1 AND path LIKE ?");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT COUNT(*) FROM files WHERE available=1 AND path LIKE ?");
     row.bind(1, std::string("%") + name);
     row.step();
     return row.integer(0);
 }
 
 fs::path storedRoot(LibraryStore& store) {
-    auto row = store.openReader().prepare("SELECT path FROM roots");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
     row.step();
     return pathFromUtf8(row.text(0));
 }
@@ -279,19 +280,17 @@ TEST(ScanningByHand, ASecondRequestWhileAScanRunsStartsNothing) {
     const auto dir = freshDir("second-request");
     using namespace camel::audio;
     testaudio::writeWav(dir / "music" / "slow.wav", testaudio::makeSignal({"short", 44100, 16, 2, 0.1}), 44100, 16, 2);
-    openDecoder(DecoderKind::Sndfile, testutil::testFile("16-44.1k")); // fills the registry before its opener is replaced
-    const auto id = decoderId(DecoderKind::Sndfile);
-    const auto opener = decoderRegistry().find(id).value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener(id, opener); });
+    const auto opener = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(opener); });
     std::promise<void> release, started;
     auto gate = release.get_future().share();
     std::atomic<bool> first = true;
-    decoderRegistry().setOpener(id, [&, opener](const fs::path& path, std::string_view format, uint32_t bits) {
+    setDecoderOpenerForTest([&, opener](const fs::path& path, AudioFormat format) {
         if (path.filename() == "slow.wav" && first.exchange(false)) {
             started.set_value();
             gate.wait();
         }
-        return opener(path, format, bits);
+        return opener(path, format);
     });
     int64_t folder = 0;
     {

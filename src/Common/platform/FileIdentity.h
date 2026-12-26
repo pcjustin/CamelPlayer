@@ -21,12 +21,12 @@ struct FileVersion {
     std::vector<uint8_t> legacyIndex;
 
     bool operator==(const FileVersion& other) const {
-        return size == other.size && mtime == other.mtime && volume == other.volume && index == other.index &&
-               created == other.created && volumeKey == other.volumeKey;
+        return size == other.size && mtime == other.mtime && index == other.index && created == other.created &&
+               volumeKey == other.volumeKey;
     }
     bool sameFile(const FileVersion& other) const {
         if (other.created == 0 && other.index.size() == 8) return volume == other.volume && legacyIndex == other.index;
-        return volume == other.volume && index == other.index && created == other.created && volumeKey == other.volumeKey;
+        return index == other.index && created == other.created && volumeKey == other.volumeKey;
     }
 };
 

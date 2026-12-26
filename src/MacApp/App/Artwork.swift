@@ -5,16 +5,13 @@
 import AppKit
 import CamelServer
 
-/// The covers and pictures shown, read through the Server and kept while there is room.
 @MainActor
 final class Artwork {
     enum Source: Hashable {
         case album(Int64)
         case folder(Int64)
         case artist(String)
-        /// The file's own picture, or its album's cover.
         case track(String)
-        /// The same, large.
         case cover(String)
     }
 
@@ -29,7 +26,6 @@ final class Artwork {
 
     init() { kept.totalCostLimit = 96 << 20 }
 
-    /// What was shown for it last, at once.
     func last(_ source: Source) -> CGImage? { kept.object(forKey: key(source))?.image }
 
     func image(_ source: Source) async -> CGImage? {
@@ -71,7 +67,6 @@ final class Artwork {
     private nonisolated static func decode(_ path: String) async -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(URL(filePath: path) as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
-        // In the screen's own format, so drawing it on the main thread converts nothing.
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let bitmap = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)

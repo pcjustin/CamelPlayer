@@ -11,7 +11,7 @@ Every CamelPlayer file that can hold a comment starts with the MPL-2.0 header. F
 ## What a release contains
 
 - `CamelPlayer-<version>-win-x64.zip`: the program, `LICENSE.txt` (MPL-2.0), this guide, `dependencies.json` and the complete `licenses` folder.
-- `CamelPlayer-<version>-win-x64-third-party-source.zip`: the exact upstream source archives and vcpkg port trees (with their patches) of the LGPL and MPL libraries linked into the program, and the Symphonia crates. See [Source access and relinking](#source-access-and-relinking).
+- `CamelPlayer-<version>-win-x64-third-party-source.zip`: the exact upstream source archives and vcpkg port trees (with their patches) of the LGPL and MPL libraries linked into the program. See [Source access and relinking](#source-access-and-relinking).
 - `CamelPlayer-<version>-macos-arm64.dmg`: the Mac app, with the same files in its `Contents/Resources`. Its libraries are built from the same versions, sources and patches, so the third-party source zip is the Mac's as well.
 - CamelPlayer's own source is the repository at the release tag; GitHub's archive of the tag supplies it.
 
@@ -21,21 +21,18 @@ Built through vcpkg (`vcpkg.json`, triplet `x64-windows-static-md`). "Linked" li
 
 | Component | Package | Version | License | Use | Text |
 |---|---|---|---|---|---|
-| libsndfile | `libsndfile` | 1.2.2#2 | LGPL-2.1-or-later | linked | [Notice](third_party/licenses/native/libsndfile.txt) |
-| dr_flac / dr_wav | `drlibs` | 2026-10-30 | Unlicense OR MIT-0 | linked | [Notice](third_party/licenses/native/drlibs.txt) |
-| libFLAC | `libflac` | 1.5.0 | BSD-3-Clause | linked | [Notice](third_party/licenses/native/libflac.txt) |
-| libogg | `libogg` | 1.3.6#1 | BSD-3-Clause | linked | [Notice](third_party/licenses/native/libogg.txt) |
-| libvorbis | `libvorbis` | 1.3.7#4 | BSD-3-Clause | linked | [Notice](third_party/licenses/native/libvorbis.txt) |
-| Opus | `opus` | 1.6.1 | BSD-3-Clause | linked | [Notice](third_party/licenses/native/opus.txt) |
+| libsndfile | `libsndfile` | 1.2.2#2 | LGPL-2.1-or-later | tests only | [Notice](third_party/licenses/native/libsndfile.txt) |
+| libFLAC | `libflac` | 1.5.0 | BSD-3-Clause | tests only | [Notice](third_party/licenses/native/libflac.txt) |
+| libogg | `libogg` | 1.3.6#1 | BSD-3-Clause | tests only | [Notice](third_party/licenses/native/libogg.txt) |
+| libvorbis | `libvorbis` | 1.3.7#4 | BSD-3-Clause | tests only | [Notice](third_party/licenses/native/libvorbis.txt) |
+| Opus | `opus` | 1.6.1 | BSD-3-Clause | tests only | [Notice](third_party/licenses/native/opus.txt) |
 | zlib | `zlib` | 1.3.2#2 | Zlib | linked | [Notice](third_party/licenses/native/zlib.txt) |
 | WIL | `wil` | 1.0.260126.7 | MIT | linked | [Notice](third_party/licenses/native/wil.txt) |
 | nlohmann-json | `nlohmann-json` | 3.12.0#2 | MIT | linked | [Notice](third_party/licenses/native/nlohmann-json.txt) |
 | GoogleTest | `gtest` | 1.18.0 | BSD-3-Clause | tests only | [Notice](third_party/licenses/native/gtest.txt) |
-| mpg123 | `mpg123` | 1.33.7#1 | LGPL-2.1-or-later | linked | [Notice](third_party/licenses/native/mpg123.txt) |
 | LAME | `mp3lame` | 3.100#17 | LGPL-2.0-only | tests only | [Notice](third_party/licenses/native/mp3lame.txt) |
 | libsoxr | `soxr` | 0.1.3#9 | LGPL-2.1-or-later | linked | [Notice](third_party/licenses/native/soxr.txt) |
 | libebur128 | `libebur128` | 1.2.6#3 | MIT | linked | [Notice](third_party/licenses/native/libebur128.txt) |
-| DSD Nexus (libdsf, libdsdiff, libdst), shared `dsdnexus.dll` | `dsd-nexus` | 0.1.82 | LGPL-2.1-or-later | linked | [Notice](third_party/licenses/native/dsd-nexus.txt) |
 | SQLite (with FTS5) | `sqlite3` | 3.53.4#2 | Public domain (SQLite blessing) | linked | [Notice](third_party/licenses/native/sqlite3.txt) |
 | TagLib | `taglib` | 2.3.1 | LGPL-2.1-only OR MPL-1.1 | linked | [Notice](third_party/licenses/native/taglib.txt) |
 | UTF8-CPP | `utfcpp` | 4.2.1 | BSL-1.0 | linked | [Notice](third_party/licenses/native/utfcpp.txt) |
@@ -55,34 +52,14 @@ The ALAC decoder (`rust/camel_codecs/src/alac.rs`) is written after Apple's [ref
 
 The Mac build reads WinUI's colors, corner radii and type ramp from three files of [microsoft-ui-xaml](https://github.com/microsoft/microsoft-ui-xaml), commit `19dcc58`, kept unchanged in `third_party/winui`, and shows the [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) fonts, commit `acc9fda`, kept unchanged in `third_party/fluent-icons`. Both are copyright Microsoft Corporation, used under the MIT license ([WinUI notice](third_party/licenses/adapted/winui.txt), [icons notice](third_party/licenses/adapted/fluentui-system-icons.txt)). The Windows build uses neither.
 
-DTS is a trademark of its owner. CamelPlayer names the format only to describe it, and is neither licensed nor endorsed by that owner. The DTS core decoder (`rust/dts_core`) is a pinned copy of the decoder of oxideav-dts 0.0.2, commit `ec55712`, copyright Karpelès Lab Inc., used under the MIT license ([notice](third_party/licenses/adapted/oxideav-dts.txt)).
+DTS is a trademark of its owner. CamelPlayer names the format only to describe it, and is neither licensed nor endorsed by that owner. Two codebooks of the DTS core decoder (the VQ tables in `rust/camel_codecs/src/dts/tables.rs`), as data, and the test files `dts-51-lfe` and `dts-stereo` in `tests/fixtures` come from oxideav-dts 0.0.2, commit `ec55712`, copyright Karpelès Lab Inc., used under the MIT license ([notice](third_party/licenses/adapted/oxideav-dts.txt)).
 
 ## Rust components
 
-Locked in `rust/Cargo.lock` and linked into CamelPlayer.exe through the Rust Engine. Symphonia uses MPL-2.0 (full text in [MPL-2.0.txt](third_party/licenses/MPL-2.0.txt)). The other crates are used under their MIT option. Crate sources are at `https://static.crates.io/crates/<name>/<name>-<version>.crate` and match the checksums in Cargo.lock.
+The Rust Engine and decoders use no crates but CamelPlayer's own; the standard library is linked into CamelPlayer.exe with them.
 
-| Crate | Version | License | Text |
+| Component | Version | License | Text |
 |---|---|---|---|
-| `autocfg` | 1.5.1 | Apache-2.0 OR MIT | [Notices](third_party/licenses/rust/autocfg-1.5.1/) |
-| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust/bitflags-2.13.2/) |
-| `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT | [Notices](third_party/licenses/rust/bytemuck-1.25.2/) |
-| `extended` | 0.1.0 | MIT | [Notices](third_party/licenses/rust/extended-0.1.0/) |
-| `lazy_static` | 1.5.1 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust/lazy_static-1.5.1/) |
-| `log` | 0.4.34 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust/log-0.4.34/) |
-| `num-complex` | 0.4.6 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust/num-complex-0.4.6/) |
-| `num-traits` | 0.2.19 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust/num-traits-0.2.19/) |
-| `regex-lite` | 0.1.9 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust/regex-lite-0.1.9/) |
-| `smallvec` | 1.16.4 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust/smallvec-1.16.4/) |
-| `symphonia` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-0.6.1/) |
-| `symphonia-bundle-flac` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-bundle-flac-0.6.1/) |
-| `symphonia-codec-aac` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-codec-aac-0.6.1/) |
-| `symphonia-codec-alac` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-codec-alac-0.6.1/) |
-| `symphonia-codec-pcm` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-codec-pcm-0.6.1/) |
-| `symphonia-common` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-common-0.6.1/) |
-| `symphonia-core` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-core-0.6.1/) |
-| `symphonia-format-isomp4` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-format-isomp4-0.6.1/) |
-| `symphonia-format-riff` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-format-riff-0.6.1/) |
-| `symphonia-metadata` | 0.6.1 | MPL-2.0 | [Notices](third_party/licenses/rust/symphonia-metadata-0.6.1/) |
 | `Rust standard library` | 1.99.1 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust-runtime/) |
 
 ## Microsoft components
@@ -118,7 +95,6 @@ vcpkg host ports used while building the native libraries above. None is linked 
 | `vcpkg-msbuild` | 2023-08-08 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-msbuild/) |
 | `vcpkg-pkgconfig-get-modules` | 2024-04-03 | MIT | [Notices](third_party/licenses/build-tools/vcpkg-pkgconfig-get-modules/) |
 | `vcpkg-tool-meson` | 1.9.0#10 | MIT (port scripts) AND Apache-2.0 (Meson) | [Notices](third_party/licenses/build-tools/vcpkg-tool-meson/) |
-| `yasm` | 1.3.0#8 | BSD-2-Clause AND BSD-3-Clause AND (Artistic-1.0 OR GPL-2.0-only OR LGPL-2.0-only) (bitvect) | [Notices](third_party/licenses/build-tools/yasm/) |
 
 ## Online services
 
@@ -128,14 +104,14 @@ Discord Rich Presence is off until the user switches it on (Settings › Interfa
 
 ## Source access and relinking
 
-The LGPL libraries (libsndfile, mpg123, libsoxr, TagLib) are linked statically into CamelPlayer.exe; DSD Nexus is a separate DLL. Because CamelPlayer's complete source and build scripts are public, anyone can rebuild CamelPlayer against a modified version of any of them:
+The LGPL libraries (libsoxr, TagLib) are linked statically into CamelPlayer.exe. Because CamelPlayer's complete source and build scripts are public, anyone can rebuild CamelPlayer against a modified version of any of them:
 
 1. Get CamelPlayer's source at the release tag and `CamelPlayer-<version>-win-x64-third-party-source.zip` from the same release.
 2. Install Visual Studio 2026 with the C++ desktop workload and the Rust toolchain recorded in `third_party/licenses/rust-runtime/toolchain.txt`.
 3. Copy the library's `native/<name>/port` folder from the source zip into `third_party/vcpkg-ports/<name>`, which `vcpkg.json` already uses for overlay ports, and change its `portfile.cmake` to build your modified source (for example, point `SOURCE_PATH` at a local folder instead of the upstream download).
 4. Run `.\build.ps1 -Configuration Release`. The new CamelPlayer.exe and package contain your version of the library.
 
-For Symphonia (MPL-2.0), the source zip holds the exact crates; a modified crate can replace the locked one with a `[patch.crates-io]` entry in `rust/Cargo.toml`. The vcpkg port trees are also identified by the `port_source` tree hashes in the inventory, and the upstream archives by their SHA-512 checksums.
+The vcpkg port trees are also identified by the `port_source` tree hashes in the inventory, and the upstream archives by their SHA-512 checksums.
 
 ## Distribution status
 

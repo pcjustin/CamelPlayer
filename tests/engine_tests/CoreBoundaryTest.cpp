@@ -14,7 +14,6 @@
 #include <limits>
 #include <numeric>
 #include <string>
-#include <tuple>
 
 #include "Engine/decode/FlacStreamInfo.h"
 #include "Engine/FormatRule.h"
@@ -38,7 +37,6 @@ using namespace camel::audio;
 namespace {
 
 #if !defined(_WIN32)
-// RegisterHotKey's codes, which the settings keep on every system.
 constexpr uint32_t MOD_ALT = 1, MOD_SHIFT = 4, MOD_WIN = 8, VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_DOWN = 0x28;
 #endif
 
@@ -183,9 +181,6 @@ TEST(SettingsBoundary, UnknownIdsDoNotOverwriteOutputs) {
     Backend backend = Backend::Ks;
     EXPECT_FALSE(backendFromId("WASAPI", backend));
     EXPECT_EQ(backend, Backend::Ks);
-    DecoderKind decoder = DecoderKind::DrFlac;
-    EXPECT_FALSE(decoderFromId("unknown", decoder));
-    EXPECT_EQ(decoder, DecoderKind::DrFlac);
     EXPECT_FALSE(sampleTypeFromId("invalid"));
     for (auto type : {SampleType::Int16, SampleType::Int24, SampleType::Int24In32, SampleType::Int32, SampleType::Float32})
         EXPECT_EQ(sampleTypeFromId(sampleTypeId(type)), type);
@@ -202,46 +197,16 @@ TEST(SettingsBoundary, WrongTypesAndUnknownEnumsUseDefaults) {
     EXPECT_EQ(toJson(settings), toJson(Settings{}));
 }
 
-DecoderByFormat flacChoice(DecoderKind decoder) {
-    DecoderByFormat choices;
-    choices[AudioFormat::Flac] = decoder;
-    return choices;
-}
-
-TEST(SettingsMigration, GlobalDecoderChoiceBecomesTheFlacChoiceAndNewSettingsUseSndfile) {
-    for (const int schema : {1, 2})
-        for (const auto decoder : audio::decodersFor(AudioFormat::Flac)) {
-            const auto json =
-                R"({"schema":)" + std::to_string(schema) + R"(,"backend":"ks","decoder":")" + audio::decoderId(decoder) + R"("})";
-            const auto migrated = fromJson(json);
-            EXPECT_EQ(migrated.backend, Backend::Ks);
-            EXPECT_EQ(migrated.decoderByFormat, flacChoice(decoder));
-            const auto saved = toJson(migrated);
-            EXPECT_NE(saved.find(R"("schema": )" + std::to_string(Settings::kSchemaVersion)), std::string::npos);
-            EXPECT_EQ(saved.find(R"("decoder")"), std::string::npos);
-        }
-
-    EXPECT_EQ(Settings{}.decoderByFormat, DecoderByFormat{});
-    EXPECT_EQ(decoderFor(Settings{}.decoderByFormat, AudioFormat::Flac), DecoderKind::Sndfile);
-    EXPECT_EQ(fromJson(R"({"schema":2})").decoderByFormat, DecoderByFormat{});
-    EXPECT_EQ(fromJson(R"({"schema":3,"decoder":"drflac"})").decoderByFormat, DecoderByFormat{});
-}
-
-TEST(SettingsBoundary, RegistryDefaultsFollowThePlan) {
-    const DecoderByFormat none;
-    EXPECT_EQ(decoderFor(none, AudioFormat::Flac), DecoderKind::Sndfile);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Alac), DecoderKind::Symphonia);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Wav), DecoderKind::Sndfile);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Aiff), DecoderKind::Sndfile);
-    for (const auto format : kAllFormats) {
-        const auto decoders = decodersFor(format);
-        if (decoders.empty()) continue;
-        EXPECT_TRUE(supports(format, defaultDecoder(format))) << formatName(format);
+TEST(SettingsMigration, SavedDecoderChoicesAreIgnoredAndNotWrittenAgain) {
+    for (const char* choice : {R"("schema":1,"decoder":"drflac")", R"("schema":2,"decoder":"symphonia")",
+                               R"("schema":3,"decoderByFormat":{"flac":"camel","mp3":"mpg123","dsd":"dsdnexus","aiff":7})",
+                               R"("schema":4,"decoderByFormat":["flac"])"}) {
+        const auto migrated = fromJson(std::string("{") + choice + R"(,"backend":"ks"})");
+        EXPECT_EQ(migrated.backend, Backend::Ks) << choice;
+        const auto saved = toJson(migrated);
+        EXPECT_NE(saved.find(R"("schema": )" + std::to_string(Settings::kSchemaVersion)), std::string::npos) << choice;
+        EXPECT_EQ(saved.find("decoder"), std::string::npos) << choice;
     }
-    EXPECT_EQ(decoderFor(none, AudioFormat::Aac), DecoderKind::Symphonia);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Mp3), DecoderKind::Mpg123);
-    EXPECT_EQ(decoderFor(none, AudioFormat::Dsd), DecoderKind::DsdNexus);
-    EXPECT_EQ(decodersFor(AudioFormat::Dsd).size(), 2u);
 }
 
 TEST(SettingsBoundary, ConversionIsOnByDefaultWithHighQualityResampling) {
@@ -272,28 +237,6 @@ TEST(SettingsMigration, TheLossyOutputDepthChoiceIsDropped) {
     EXPECT_EQ(json.find("pcmBitsByFormat"), std::string::npos) << json;
 }
 
-TEST(SettingsBoundary, DecoderChoicesKeepOnlyIntegratedPairs) {
-    const auto settings = fromJson(R"({"schema":3,"decoderByFormat":{"flac":"symphonia","alac":"ffmpeg",
-        "ogg":"ffmpeg","mp3":"sndfile","wav":"drflac","aiff":7}})");
-    auto expected = flacChoice(DecoderKind::Symphonia);
-    EXPECT_EQ(settings.decoderByFormat, expected);
-    EXPECT_EQ(fromJson(R"({"schema":3,"decoderByFormat":{"flac":"mpg123"}})").decoderByFormat, DecoderByFormat{});
-    EXPECT_EQ(fromJson(R"({"schema":3,"decoderByFormat":["flac"]})").decoderByFormat, DecoderByFormat{});
-    // A choice of a decoder that MP3, AAC and ADPCM no longer have plays with the default.
-    const std::tuple<const char*, const char*, DecoderKind> alone[] = {
-        {"mp3", "ffmpeg", DecoderKind::Mpg123},    {"mp3", "symphonia", DecoderKind::Mpg123},
-        {"mp3", "drmp3", DecoderKind::Mpg123},     {"mp3", "minimp3", DecoderKind::Mpg123},
-        {"aac", "ffmpeg", DecoderKind::Symphonia}, {"adpcm", "ffmpeg", DecoderKind::Sndfile},
-        {"adpcm", "drwav", DecoderKind::Sndfile}};
-    for (const auto& [format, decoder, kept] : alone) {
-        const auto chosen =
-            fromJson(std::string(R"({"schema":3,"decoderByFormat":{")") + format + R"(":")" + decoder + R"("}})").decoderByFormat;
-        AudioFormat parsed{};
-        ASSERT_TRUE(formatFromId(format, parsed));
-        EXPECT_EQ(decoderFor(chosen, parsed), kept) << format << " " << decoder;
-    }
-}
-
 TEST(SettingsMigration, RejectsFutureSchemaVersions) {
     EXPECT_THROW(fromJson(R"({"schema":99})"), std::invalid_argument);
     EXPECT_THROW(fromJson(R"({"schema":"2"})"), std::invalid_argument);
@@ -305,14 +248,13 @@ TEST(SettingsMigration, LoadingV1PersistsTheMigratedSchema) {
         std::ofstream out(file, std::ios::binary | std::ios::trunc);
         out << R"({"schema":1,"decoder":"drflac"})";
     }
-    const auto settings = loadSettings(file);
-    EXPECT_EQ(decoderFor(settings.decoderByFormat, AudioFormat::Flac), DecoderKind::DrFlac);
+    loadSettings(file);
     std::ifstream in(file, std::ios::binary);
     std::stringstream contents;
     contents << in.rdbuf();
     in.close();
     EXPECT_NE(contents.str().find(R"("schema": )" + std::to_string(Settings::kSchemaVersion)), std::string::npos);
-    EXPECT_NE(contents.str().find(R"("flac": "drflac")"), std::string::npos);
+    EXPECT_EQ(contents.str().find("decoder"), std::string::npos);
     std::filesystem::remove(file);
 }
 
@@ -346,7 +288,6 @@ TEST(SettingsBoundary, ResettingOneGroupKeepsTheOther) {
     settings.asio.bufferSize = 2048;
     settings.wasapi.deviceId = "endpoint";
     settings.convertWhenUnsupported = false;
-    settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::DrFlac;
     settings.language = "zh-TW";
     settings.closeAction = CloseAction::Exit;
     settings.trayNoticeShown = settings.firstRunDone = true;
@@ -361,7 +302,6 @@ TEST(SettingsBoundary, ResettingOneGroupKeepsTheOther) {
     EXPECT_EQ(playback.asio, AsioSettings{});
     EXPECT_EQ(playback.wasapi, WasapiSettings{});
     EXPECT_TRUE(playback.convertWhenUnsupported);
-    EXPECT_FALSE(playback.decoderByFormat[AudioFormat::Flac]);
     EXPECT_EQ(playback.language, "zh-TW");
     EXPECT_EQ(playback.closeAction, CloseAction::Exit);
     EXPECT_TRUE(playback.trayNoticeShown && playback.firstRunDone);
@@ -492,7 +432,6 @@ TEST(SettingsBoundary, EverySettingIsInAResetGroupOrKeptOnPurpose) {
                                               "airplayLevels",
                                               "outputs",
                                               "parameters",
-                                              "decoderByFormat",
                                               "convertUnsupported",
                                               "convertDsdWhenUnsupported",
                                               "resampleQuality",
@@ -682,6 +621,16 @@ TEST(EqText, ReadsAutoEqAndEqualizerApoFilters) {
     EXPECT_TRUE(parseEqualizerApo("nothing to see\n").empty());
 }
 
+TEST(EqText, ACommandNamingBothChannelsAppliesToBoth) {
+    const auto channelsOf = [](const std::string& named) {
+        const auto bands = parseEqualizerApo("Channel: " + named + "\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\n");
+        return bands.empty() ? std::optional<EqChannels>() : bands.front().channels;
+    };
+    for (const auto* both : {"L R", "R L", "1 2", "ALL", "L ALL", "C"}) EXPECT_EQ(channelsOf(both), EqChannels::All) << both;
+    for (const auto* left : {"L", "1", "L C", "C L"}) EXPECT_EQ(channelsOf(left), EqChannels::Left) << left;
+    for (const auto* right : {"R", "2", "R C"}) EXPECT_EQ(channelsOf(right), EqChannels::Right) << right;
+}
+
 // A value written with a plus sign, as many presets write a boost, is read as the number it is, not passed over.
 TEST(EqText, AValueWithAPlusSignIsRead) {
     const auto bands = parseEqualizerApo("Preamp: +1.5 dB\n"
@@ -779,7 +728,6 @@ TEST(SettingsBoundary, AllFieldsAndModesSurvivePersistence) {
     for (auto mode : {KsMode::Auto, KsMode::WaveRtEvent, KsMode::WaveRtPoll, KsMode::Standard}) {
         Settings settings;
         settings.backend = Backend::Asio;
-        settings.decoderByFormat[AudioFormat::Flac] = DecoderKind::Sndfile;
         settings.language = "zh-TW";
         settings.lastFile = L"C:\\music\\album.flac";
         settings.wasapi = {"endpoint", true, ResampleQuality::Quick, false, WasapiPeriod::Custom, 12.5, SampleType::Int24In32};
@@ -884,7 +832,6 @@ TEST(SettingsBoundary, DsdOutputDefaultsToNativeOnAsioAndDopOnKs) {
     EXPECT_EQ(unknown.wasapi.dsdOutput, DsdOutput::Dop); // WASAPI has no native DSD
 }
 
-// CoreAudio keeps WASAPI's settings that the Mac uses, under the same names, and is the Mac's new default.
 TEST(SettingsBoundary, CoreAudioSettingsSurvivePersistenceAndDefaultAsWasapis) {
     Backend backend{};
     ASSERT_TRUE(backendFromId("coreaudio", backend));
@@ -936,7 +883,7 @@ TEST(SettingsBoundary, CoreAudioSettingsSurvivePersistenceAndDefaultAsWasapis) {
 
     EXPECT_TRUE(sharedMode(settings));
     EXPECT_EQ(resampleFilter(settings).quality, ResampleQuality::VeryHigh);
-    EXPECT_EQ(fixedRate(settings), 0u); // shared mode plays at the device's rate
+    EXPECT_EQ(fixedRate(settings), 0u);
     settings.coreaudio.shared = false;
     EXPECT_FALSE(sharedMode(settings));
     EXPECT_EQ(fixedRate(settings), 96000u);

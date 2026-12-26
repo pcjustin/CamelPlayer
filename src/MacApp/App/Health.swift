@@ -6,7 +6,6 @@ import AppKit
 import CamelServer
 import SwiftUI
 
-/// What of the library can be put right: missing covers, tags and numbers, files that do not read, and tracks held twice.
 struct HealthPage: View {
     let model: AppModel
     @State private var health: Handed<Server.LibraryHealth>?
@@ -16,6 +15,15 @@ struct HealthPage: View {
         let title: String
         var detail = ""
         var act: (() -> Void)?
+    }
+
+    private struct Numbered<Value>: Identifiable {
+        let id: String
+        let value: Value
+    }
+
+    private func numbered<Value>(_ key: String, _ values: [Value]) -> [Numbered<Value>] {
+        values.enumerated().map { Numbered(id: "\(key) \($0)", value: $1) }
     }
 
     var body: some View {
@@ -34,7 +42,7 @@ struct HealthPage: View {
                         section("Health_Unreadable", health.unreadableCount, health.unreadable.map(unreadable))
                         if !health.duplicates.empty() {
                             header("Health_Duplicates", health.duplicatesCount)
-                            ForEach(Array(health.duplicates.enumerated()), id: \.offset) { _, group in duplicates(group) }
+                            ForEach(numbered("Health_Duplicates", Array(health.duplicates))) { duplicates($0.value) }
                         }
                         if total == 0 { Text(words("Health_Nothing")).foregroundStyle(look.color(.textFillColorSecondary)) }
                     }
@@ -64,8 +72,6 @@ struct HealthPage: View {
         }
     }
 
-    // MARK: The lines
-
     private func album(_ found: Server.LibraryAlbumInFolder, _ detail: String) -> Line {
         let id = found.album.id, title = String(found.album.title)
         return Line(title: "\(title) — \(String(found.album.artist))", detail: detail) { model.open(.album(id, title: title)) }
@@ -75,7 +81,7 @@ struct HealthPage: View {
         let words = model.words, path = String(found.track.path), id = found.album, title = String(found.track.album)
         let lacks = [(found.title, "Health_Title"), (found.artist, "Health_Artist"), (found.albumName, "Health_Album")]
             .filter(\.0).map { words($0.1) }.joined(separator: words("Health_Separator"))
-        return Line(title: found.track.title.empty() ? URL(filePath: path).lastPathComponent : String(found.track.title),
+        return Line(title: found.track.title.empty() ? fileName(path) : String(found.track.title),
                     detail: words("Health_Lacks", lacks) + " · " + path, act: id == 0 ? nil : { model.open(.album(id, title: title)) })
     }
 
@@ -87,7 +93,6 @@ struct HealthPage: View {
         return album(found.album, parts.filter { !$0.isEmpty }.joined(separator: " · "))
     }
 
-    /// "3, 7", or "1-3, 2-7" where a disc other than the first has some.
     nonisolated static func numbers(_ gaps: [(disc: Int64, number: Int64)]) -> String {
         let discs = gaps.contains { $0.disc > 1 }
         return gaps.map { (discs ? "\($0.disc)-" : "") + "\($0.number)" }.joined(separator: ", ")
@@ -109,12 +114,13 @@ struct HealthPage: View {
             if lines.count < count {
                 Text(model.words("Health_Shown", String(lines.count), String(count))).foregroundStyle(look.color(.textFillColorSecondary))
             }
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+            ForEach(numbered(key, lines)) { row in
+                let line = row.value
                 Button { line.act?() } label: {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(line.title).lineLimit(1).help(line.title)
+                        Text(line.title).lineLimit(1).tooltip(line.title)
                         if !line.detail.isEmpty {
-                            Text(line.detail).lineLimit(1).help(line.detail).foregroundStyle(look.color(.textFillColorSecondary))
+                            Text(line.detail).lineLimit(1).tooltip(line.detail).foregroundStyle(look.color(.textFillColorSecondary))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 4)
@@ -123,8 +129,6 @@ struct HealthPage: View {
             }
         }
     }
-
-    // MARK: Tracks held twice
 
     private func duplicates(_ group: Server.LibraryDuplicateGroup) -> some View {
         let words = model.words, copies = Array(group.copies), ids = copies.map(\.track.id), settled = copies.contains(where: \.hidden)
@@ -136,7 +140,7 @@ struct HealthPage: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(what(copy))
-                        Text(path).lineLimit(1).help(path).foregroundStyle(look.color(.textFillColorSecondary))
+                        Text(path).lineLimit(1).tooltip(path).foregroundStyle(look.color(.textFillColorSecondary))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
                     if !settled {

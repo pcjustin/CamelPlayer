@@ -4,11 +4,11 @@
 
 use super::*;
 
-/// 14-bit little-endian frames, 6 channels, and FFmpeg's decode of them.
 const CD: &[u8] = include_bytes!("../../../../tests/fixtures/dts-cd.wav");
 const CD_DECODE: &[u8] = include_bytes!("../../../../tests/fixtures/dts-cd.f32");
-/// 16-bit big-endian stereo frames.
-const STEREO: &[u8] = include_bytes!("../../../dts_core/tests/fixtures/dts_5_frames.bin");
+const SURROUND: &[u8] = include_bytes!("../../../../tests/fixtures/dts-51-lfe.bin");
+const SURROUND_DECODE: &[u8] = include_bytes!("../../../../tests/fixtures/dts-51-lfe.s32");
+const STEREO: &[u8] = include_bytes!("../../../../tests/fixtures/dts-stereo.bin");
 
 fn decode_all(bytes: &[u8]) -> Result<Vec<Decoded>> {
     let mut decoder = Decoder::new();
@@ -54,7 +54,27 @@ fn a_dts_cd_decodes_as_ffmpeg_does() {
     assert!(worst < 1e-5, "{worst}");
 }
 
-/// `stream`, 16-bit big-endian, in each of the four packings; a 14-bit frame starts on a word.
+#[test]
+fn surround_at_48_khz_decodes_as_ffmpeg_does() {
+    let frames = decode_all(SURROUND).unwrap();
+    assert_eq!(frames.len(), 10);
+    for f in &frames {
+        assert_eq!(
+            (f.channels, f.channel_mask, f.sample_rate),
+            (6, 0x3f, 48000)
+        );
+    }
+    let ours = samples(&frames);
+    let reference = SURROUND_DECODE.as_chunks::<4>().0;
+    assert_eq!(ours.len(), reference.len());
+    let worst = ours
+        .iter()
+        .zip(reference)
+        .map(|(a, &b)| (f64::from(*a) - f64::from(i32::from_le_bytes(b)) / 2_147_483_648.0).abs())
+        .fold(0.0, f64::max);
+    assert!(worst < 1e-5, "{worst}");
+}
+
 fn packings(stream: &[u8]) -> [Vec<u8>; 4] {
     let words14 = |little: bool| {
         let mut out = Vec::new();
@@ -116,7 +136,7 @@ fn a_cut_or_damaged_frame_is_an_error_that_keeps_the_filters() {
         assert!(decoder.decode(&first[..len]).is_err(), "{len} bytes");
     }
     let mut damaged = first.to_vec();
-    damaged[size - 2] ^= 0xff; // in the last DSYNC
+    damaged[size - 2] ^= 0xff;
     assert!(decoder.decode(&damaged).is_err());
     assert_eq!(decoder.decode(second).unwrap().samples, expected);
 }

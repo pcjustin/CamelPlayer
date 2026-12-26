@@ -18,7 +18,9 @@
 #include "AppIcon.h"
 #include "ThemeBrush.h"
 #include "CaptionButtons.h"
+#include "FormatText.h"
 #include "UiText.h"
+#include "Common/util/Log.h"
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -90,7 +92,7 @@ hstring localTime(int64_t unixSeconds) {
 }
 
 void addGain(std::vector<std::pair<hstring, hstring>>& rows, hstring const& name, const std::optional<double>& value, bool peak) {
-    if (value) rows.emplace_back(name, peak ? printed(L"%.6f", *value) : printed(L"%+.2f dB", *value));
+    if (value) rows.emplace_back(name, hstring(peak ? ui::peak(*value) : ui::decibels(*value, 2)));
 }
 
 FileDetailsOpener& opener() {
@@ -132,16 +134,20 @@ void FileDetailsWindow::show(HWND owner, hstring const& title, ElementTheme them
     auto queue = window_.DispatcherQueue();
     std::thread([this, alive, generation, queue, read = std::move(read)] {
         FileDetails details;
+        hstring failure;
         try {
             details = read();
         } catch (const std::exception& e) {
             details.problem = FileDetails::Problem::Unreadable;
             details.reason = e.what();
+            failure = failureText(e);
         }
-        queue.TryEnqueue([this, alive, generation, details = std::move(details)]() mutable {
+        if (!details.reason.empty()) camel::log::warn("file details: %s", details.reason.c_str());
+        queue.TryEnqueue([this, alive, generation, details = std::move(details), failure]() mutable {
             const auto current = alive.lock();
             if (!current || *current != generation || !window_) return;
             details_ = std::move(details);
+            failure_ = failure;
             render();
         });
     }).detach();
@@ -360,8 +366,12 @@ void FileDetailsWindow::render() {
         problem.Severity(InfoBarSeverity::Warning);
         problem.IsClosable(false);
         problem.IsOpen(true);
-        problem.Message(d.problem == FileDetails::Problem::Missing ? tr(L"FileDetails_Missing")
-                                                                   : format(L"FileDetails_Unreadable", {wide(d.reason)}));
+        const auto* cause = d.cause == FileDetails::Cause::Unsupported ? L"Error_UnsupportedStream"
+                            : d.cause == FileDetails::Cause::Damaged   ? L"Error_DecodeFailed"
+                                                                       : L"Error_FileOpen";
+        problem.Message(d.problem == FileDetails::Problem::Missing
+                            ? tr(L"FileDetails_Missing")
+                            : format(L"FileDetails_Unreadable", {std::wstring(failure_.empty() ? tr(cause) : failure_)}));
         content_.Children().Append(problem);
     }
 

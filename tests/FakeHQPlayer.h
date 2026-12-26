@@ -75,12 +75,18 @@ public:
     std::atomic<int> ignorePlays = 0;
 
     FakeHQPlayer() {
-        listener_ = camel::platform::openTcp();
-        EXPECT_FALSE(camel::platform::bindTo(listener_, {camel::platform::kLoopbackAddress, 0}));
-        port_ = camel::platform::boundTo(listener_).value_or(camel::platform::Endpoint{}).port;
+        bool bound = false;
+        for (int attempt = 0; attempt < 50 && !bound; ++attempt) {
+            camel::platform::closeSocket(listener_);
+            camel::platform::closeSocket(discovery_);
+            listener_ = camel::platform::openTcp();
+            discovery_ = camel::platform::openUdp();
+            if (camel::platform::bindTo(listener_, {camel::platform::kLoopbackAddress, 0})) continue;
+            port_ = camel::platform::boundTo(listener_).value_or(camel::platform::Endpoint{}).port;
+            bound = !camel::platform::bindTo(discovery_, {camel::platform::kLoopbackAddress, port_});
+        }
+        EXPECT_TRUE(bound);
         camel::platform::listenAt(listener_, 8);
-        discovery_ = camel::platform::openUdp();
-        EXPECT_FALSE(camel::platform::bindTo(discovery_, {camel::platform::kLoopbackAddress, port_}));
         acceptor_ = std::thread([this] { accept(); });
         player_ = std::thread([this] { play(); });
         answerer_ = std::thread([this] { answer(); });

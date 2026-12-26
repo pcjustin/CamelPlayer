@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// CoreAudio output (docs/Task-breakdown.md MAC-R07) on a private aggregate device of the Mac's default output, which
-// this test creates and only this process sees; nothing is played. Hog mode needs a real device: CoreAudioHardwareTest.
 #if defined(__APPLE__)
 #include <gtest/gtest.h>
 
@@ -21,7 +19,6 @@ using namespace camel::audio;
 
 namespace {
 
-// A private aggregate of the default output device.
 class FakeDevice {
 public:
     FakeDevice() {
@@ -46,7 +43,6 @@ public:
         for (CFTypeRef ref : {CFTypeRef(description), CFTypeRef(isPrivate), CFTypeRef(subDevices), CFTypeRef(subDevice),
                               CFTypeRef(uid), CFTypeRef(subUid)})
             CFRelease(ref);
-        // The aggregate's streams appear shortly after it is created.
         for (int i = 0; i < 200 && !listed(); ++i) usleep(10000);
     }
     ~FakeDevice() {
@@ -103,7 +99,6 @@ TEST(CoreAudioOutput, AMissingDeviceIsNotReplaced) {
     }
 }
 
-// An aggregate device has no hog mode, so exclusive mode refuses it rather than playing it shared.
 TEST(CoreAudioOutput, AFakeDeviceIsListedWatchedAndPlayedSharedOnly) {
     std::atomic<bool> appeared = false;
     const auto watcher = watchAudioDevices([&] { appeared = true; });
@@ -132,7 +127,7 @@ TEST(CoreAudioOutput, AFakeDeviceIsListedWatchedAndPlayedSharedOnly) {
 
     shared->open(format, &source);
     EXPECT_EQ(shared->status().mode, "CoreAudio shared");
-    EXPECT_NE(shared->status().detail.find("float"), std::string::npos) << shared->status().detail;
+    EXPECT_TRUE(shared->status().detail.starts_with("physical ")) << shared->status().detail;
     shared->close();
 }
 

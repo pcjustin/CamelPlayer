@@ -13,7 +13,6 @@
 #include <numbers>
 #include <string>
 #include <thread>
-#include <tuple>
 #include <vector>
 
 #include "Engine/PlaybackEngine.h"
@@ -66,7 +65,7 @@ std::string stallTrace(PlaybackEngine& engine) {
            std::to_string(s.outputStatus.bufferFrames) + (s.error ? ", error " + s.errorDetail : "");
 }
 
-void expectPlaying(PlaybackEngine& engine, Backend backend, DecoderKind decoder, const char* phase) {
+void expectPlaying(PlaybackEngine& engine, Backend backend, const char* phase) {
     SCOPED_TRACE(phase);
     engine.waitIdle();
     auto snap = engine.snapshot();
@@ -75,7 +74,6 @@ void expectPlaying(PlaybackEngine& engine, Backend backend, DecoderKind decoder,
     ASSERT_TRUE(snap.output);
     ASSERT_TRUE(snap.source);
     EXPECT_EQ(snap.backend, backend);
-    EXPECT_EQ(snap.decoder, decoder);
     EXPECT_EQ(snap.output->sampleRate, snap.source->sampleRate);
     EXPECT_TRUE(snap.bitPerfect());
     const auto position = snap.position;
@@ -108,29 +106,25 @@ std::string listed(const std::vector<double>& times) {
 }
 } // namespace
 
-class HardwarePlayback : public ::testing::TestWithParam<std::tuple<int, DecoderKind>> {};
+class HardwarePlayback : public ::testing::TestWithParam<int> {};
 
 std::string hardwareCaseName(const ::testing::TestParamInfo<HardwarePlayback::ParamType>& info) {
-    const auto [routeIndex, decoder] = info.param;
-    return std::string(routes[routeIndex].device) + "_" + backendId(routes[routeIndex].backend) + "_" + decoderId(decoder);
+    const auto& route = routes[info.param];
+    return std::string(route.device) + "_" + backendId(route.backend);
 }
 
 // Opt in with --gtest_also_run_disabled_tests --gtest_filter=M0_21/*.
 TEST_P(HardwarePlayback, DISABLED_PlayPauseSeekStopAndSwitch) {
-    const auto [routeIndex, decoder] = GetParam();
-    const auto route = routes[routeIndex];
+    const auto route = routes[GetParam()];
     Settings settings;
-    settings.decoderByFormat[AudioFormat::Flac] = decoder;
     ASSERT_TRUE(selectDevice(settings, route.backend, route.device));
     const auto file = testutil::tempDir().parent_path().parent_path() / "testdata" / "Sample_BeeMoved_96kHz24bit.flac";
     ASSERT_TRUE(std::filesystem::exists(file));
     RecordProperty("device", route.device);
     RecordProperty("backend", backendName(route.backend));
-    RecordProperty("decoder", decoderName(decoder));
     PlaybackEngine engine(settings);
     engine.openAndPlay(file);
-    ASSERT_NO_FATAL_FAILURE(
-        expectPlaying(engine, settings.backend, decoderFor(settings.decoderByFormat, AudioFormat::Flac), "start"));
+    ASSERT_NO_FATAL_FAILURE(expectPlaying(engine, settings.backend, "start"));
     engine.pause();
     engine.waitIdle();
     ASSERT_EQ(engine.snapshot().state, PlayState::Paused);
@@ -139,30 +133,19 @@ TEST_P(HardwarePlayback, DISABLED_PlayPauseSeekStopAndSwitch) {
     std::this_thread::sleep_for(150ms);
     EXPECT_EQ(engine.snapshot().position, pausedPosition);
     engine.play();
-    ASSERT_NO_FATAL_FAILURE(
-        expectPlaying(engine, settings.backend, decoderFor(settings.decoderByFormat, AudioFormat::Flac), "resume"));
+    ASSERT_NO_FATAL_FAILURE(expectPlaying(engine, settings.backend, "resume"));
     const uint64_t target = 10ull * engine.snapshot().source->sampleRate;
     engine.seek(target);
     engine.waitIdle();
-    ASSERT_NO_FATAL_FAILURE(
-        expectPlaying(engine, settings.backend, decoderFor(settings.decoderByFormat, AudioFormat::Flac), "seek"));
+    ASSERT_NO_FATAL_FAILURE(expectPlaying(engine, settings.backend, "seek"));
     EXPECT_GE(engine.snapshot().position, target);
     EXPECT_LT(engine.snapshot().position, target + 2ull * engine.snapshot().source->sampleRate);
-    for (const auto nextDecoder : decodersFor(AudioFormat::Flac)) {
-        settings.decoderByFormat[AudioFormat::Flac] = nextDecoder;
-        const auto before = engine.snapshot().position;
-        engine.applySettings(settings);
-        ASSERT_NO_FATAL_FAILURE(
-            expectPlaying(engine, settings.backend, decoderFor(settings.decoderByFormat, AudioFormat::Flac), "decoder switch"));
-        EXPECT_GE(engine.snapshot().position, before);
-    }
     for (const auto nextRoute : routes) {
         if (std::string(nextRoute.device) != route.device || nextRoute.backend == route.backend) continue;
         ASSERT_TRUE(selectDevice(settings, nextRoute.backend, route.device));
         const auto before = engine.snapshot().position;
         engine.applySettings(settings);
-        ASSERT_NO_FATAL_FAILURE(
-            expectPlaying(engine, settings.backend, decoderFor(settings.decoderByFormat, AudioFormat::Flac), "backend switch"));
+        ASSERT_NO_FATAL_FAILURE(expectPlaying(engine, settings.backend, "backend switch"));
         EXPECT_GE(engine.snapshot().position, before);
     }
     engine.stop();
@@ -171,8 +154,7 @@ TEST_P(HardwarePlayback, DISABLED_PlayPauseSeekStopAndSwitch) {
     EXPECT_EQ(engine.snapshot().position, 0u);
     EXPECT_FALSE(engine.snapshot().output);
     engine.play();
-    ASSERT_NO_FATAL_FAILURE(
-        expectPlaying(engine, settings.backend, decoderFor(settings.decoderByFormat, AudioFormat::Flac), "replay"));
+    ASSERT_NO_FATAL_FAILURE(expectPlaying(engine, settings.backend, "replay"));
     engine.stop();
     engine.waitIdle();
 }
@@ -289,7 +271,4 @@ TEST(AsioResponseHardware, DISABLED_SeekChangeAndPauseOnTheChordInHighResolution
     measureResponse(files[0], files[1], kRate);
 }
 
-INSTANTIATE_TEST_SUITE_P(M0_21, HardwarePlayback,
-                         ::testing::Combine(::testing::Values(0, 1, 2, 3, 4),
-                                            ::testing::ValuesIn(decodersFor(AudioFormat::Flac))),
-                         hardwareCaseName);
+INSTANTIATE_TEST_SUITE_P(M0_21, HardwarePlayback, ::testing::Values(0, 1, 2, 3, 4), hardwareCaseName);

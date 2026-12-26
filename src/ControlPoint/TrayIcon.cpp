@@ -9,6 +9,8 @@
 #include <commctrl.h>
 #include <shellapi.h>
 
+#include "InstanceName.h"
+#include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
 
 namespace ui {
@@ -36,6 +38,21 @@ void drawMenusDark(bool dark) {
 
 } // namespace
 
+// One instance per data folder: the user's own, or each folder CAMELPLAYER_DATA names, so two copies with folders of
+// their own run side by side (docs/Plan.md §17.8).
+std::wstring instanceName() {
+    std::wstring name = L"Local\\CamelPlayer.Instance";
+    if (GetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr, 0) == 0) return name;
+    uint64_t hash = 1469598103934665603ULL;
+    for (const wchar_t c : camel::dataDirectory().wstring()) {
+        hash ^= uint64_t(towlower(c));
+        hash *= 1099511628211ULL;
+    }
+    wchar_t suffix[24];
+    swprintf(suffix, std::size(suffix), L".%016llx", static_cast<unsigned long long>(hash));
+    return name + suffix;
+}
+
 TrayIcon::TrayIcon(Handlers handlers, Texts texts) : handlers_(std::move(handlers)), texts_(std::move(texts)) {
     const HINSTANCE instance = GetModuleHandleW(nullptr);
     WNDCLASSEXW windowClass{sizeof windowClass};
@@ -43,8 +60,8 @@ TrayIcon::TrayIcon(Handlers handlers, Texts texts) : handlers_(std::move(handler
     windowClass.hInstance = instance;
     windowClass.lpszClassName = kWindowClass;
     RegisterClassExW(&windowClass);
-    window_ =
-        CreateWindowExW(WS_EX_TOOLWINDOW, kWindowClass, L"CamelPlayer", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, this);
+    window_ = CreateWindowExW(WS_EX_TOOLWINDOW, kWindowClass, instanceName().c_str(), WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
+                              instance, this);
     taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
     // A second launch runs unelevated like this one; let its show request through UIPI either way.
     ChangeWindowMessageFilterEx(window_, kShowMessage, MSGFLT_ALLOW, nullptr);

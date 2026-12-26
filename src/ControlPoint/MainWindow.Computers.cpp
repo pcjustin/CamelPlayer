@@ -96,6 +96,10 @@ std::wstring clockTime(int64_t ms) {
     return text;
 }
 
+hstring deviceTag(const nlohmann::json& device) {
+    return hstring(toWide(device.value("id", std::string()) + '\n' + device.value("name", std::string())));
+}
+
 std::wstring dateOf(int64_t ms) {
     const auto seconds = std::time_t(ms / 1000);
     std::tm local{};
@@ -103,6 +107,37 @@ std::wstring dateOf(int64_t ms) {
     wchar_t text[32];
     wcsftime(text, std::size(text), L"%Y-%m-%d", &local);
     return text;
+}
+
+winrt::fire_and_forget tellServerIsBack(std::weak_ptr<RemoteServer> server, ContentDialog told, std::wstring name,
+                                        std::string asked) {
+    constexpr auto kLookAgain = std::chrono::milliseconds(500);
+    winrt::apartment_context foreground;
+    const auto shown = ui::showDialog(told);
+    for (bool lost = false;;) {
+        co_await winrt::resume_after(kLookAgain);
+        co_await foreground;
+        const auto remote = server.lock();
+        if (!remote) co_return;
+        if (remote->link() != IServer::Link::Connected) {
+            lost = true;
+            continue;
+        }
+        const auto running = remote->serverVersion();
+        const bool notGreetedYet = running.empty();
+        if (notGreetedYet) continue;
+        const bool installed = update::parseVersion(running) >= update::parseVersion(asked);
+        if (!lost && !installed) continue;
+        const auto text = installed ? ui::format(L"UpdateServer_Done", {name, toWide(running)})
+                                    : ui::format(L"UpdateServer_Undone", {name, toWide(running), toWide(asked)});
+        if (shown.Status() == Windows::Foundation::AsyncStatus::Started) {
+            const auto body = told.Content().as<ScrollViewer>().Content().as<TextBlock>();
+            Automation::AutomationProperties::SetLiveSetting(body, Automation::Peers::AutomationLiveSetting::Polite);
+            setAnnounced(body, text);
+        } else if (!installed)
+            co_await ui::showDialog(textDialog(told.XamlRoot(), ui::format(L"UpdateServer_FailedTitle", {name}), text));
+        co_return;
+    }
 }
 
 void openSettingsPage(const wchar_t* uri) {
@@ -157,7 +192,8 @@ void showFound(const PairForm& form, std::vector<FoundServer> found) {
         form.servers.Items().Append(
             box_value(toWide(s.announced.name + " · " + s.address + ":" + std::to_string(s.announced.port))));
     const auto at = std::ranges::find(*form.found, chosen, [](const FoundServer& s) { return s.announced.id; });
-    if (!form.found->empty()) form.servers.SelectedIndex(at == form.found->end() ? 0 : int32_t(at - form.found->begin()));
+    if (!form.found->empty() && trimmed(form.address.Text()).empty())
+        form.servers.SelectedIndex(at == form.found->end() ? 0 : int32_t(at - form.found->begin()));
 }
 
 winrt::fire_and_forget lookForServers(PairForm form) {
@@ -253,13 +289,16 @@ winrt::fire_and_forget tryPairing(PairForm form, ContentDialog shown) {
         form.code.Visibility(Visibility::Visible);
         if (refused->code == "codeNeeded") {
             say(form, tr(L"Pair_CodeNeeded"));
+            form.code.Focus(FocusState::Programmatic);
         } else if (refused->code == "wrongCode") {
             say(form, tr(L"Pair_WrongCode"));
+            form.code.Focus(FocusState::Programmatic);
         } else if (refused->code == "stopped") {
-            say(form, ui::format(L"Pair_Stopped", {clockTime(refused->until)}));
+            say(form, ui::format(L"Pair_Stopped", {clockTime(refused->until + 59'999)}));
         } else if (refused->code == "nameTaken") {
             say(form, ui::format(L"Pair_NameTaken", {toWide(deviceName)}));
             form.name.Text(toWide(refused->suggestion));
+            form.name.Focus(FocusState::Programmatic);
             if (codeText.empty()) form.code.Visibility(Visibility::Collapsed);
         } else {
             say(form, ui::format(L"Pair_Unreached", {toWide(server.host)}));
@@ -406,7 +445,12 @@ void MainWindow::showChanges(const Snapshot& snapshot) {
     shownChange_ = latest;
     shownTransfer_ = snapshot.transfer.serial;
     shownNotice_ = snapshot.notice.serial;
+    if (pauseTold_ && followed && followed->playback.state == PlaybackState::Playing) {
+        ChangeBar().IsOpen(false);
+        pauseTold_ = false;
+    }
     if (!said) return;
+    pauseTold_ = followed && (followed->change.kind == "paused" || followed->change.kind == "stopped");
     ChangeBar().Message(*said);
     ChangeBar().IsOpen(true);
 }
@@ -535,9 +579,14 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
     RenamePanel().Visibility(ownName.empty() ? Visibility::Collapsed : Visibility::Visible);
     if (const auto root = Content().XamlRoot();
         !ownName.empty() && (!root || Input::FocusManager::GetFocusedElement(root) != DeviceNameBox()))
-        DeviceNameBox().Text(toWide(ownName));
+        if (const hstring name(toWide(ownName)); std::exchange(serverName_, name) != name) DeviceNameBox().Text(name);
     auto rows = PairedDeviceRows().Children();
-    rows.Clear();
+    const auto sameDevice = [](UIElement const& row, const nlohmann::json& device) {
+        const auto grid = row.try_as<Grid>();
+        return grid && unbox_value_or<hstring>(grid.Tag(), L"") == deviceTag(device);
+    };
+    const bool sameDevices = !devices.empty() && std::ranges::equal(rows, devices, sameDevice);
+    if (!sameDevices) rows.Clear();
     if (devices.empty()) {
         TextBlock none;
         none.Text(tr(L"Paired_None"));
@@ -546,13 +595,23 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         rows.Append(none);
     }
     const auto snapshot = server_->snapshot();
-    for (const auto& device : devices) {
+    for (uint32_t i = 0; i < devices.size(); ++i) {
+        const auto& device = devices[i];
         const auto id = device.value("id", std::string());
         auto name = toWide(device.value("name", std::string()));
         if (!self.empty() && id == self) name = std::wstring(ui::format(L"Paired_This", {name}));
         const bool connected = device.value("connected", false);
         const auto followed = std::ranges::find(snapshot.zones, device.value("zone", std::string()), &ZoneSnapshot::id);
+        const auto line = !connected ? ui::format(L"Paired_Since", {name, dateOf(device.value("paired", int64_t{0}))})
+                          : followed != snapshot.zones.end()
+                              ? ui::format(L"Paired_ConnectedZone", {name, std::wstring(zoneLabel(snapshot, *followed))})
+                              : ui::format(L"Paired_Connected", {name});
+        if (sameDevices) {
+            rows.GetAt(i).as<Grid>().Children().GetAt(0).as<TextBlock>().Text(line);
+            continue;
+        }
         Grid row;
+        row.Tag(box_value(deviceTag(device)));
         row.ColumnSpacing(12);
         row.ColumnDefinitions().Append(ColumnDefinition());
         ColumnDefinition button;
@@ -561,10 +620,7 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         TextBlock text;
         text.VerticalAlignment(VerticalAlignment::Center);
         text.TextWrapping(TextWrapping::Wrap);
-        text.Text(!connected ? ui::format(L"Paired_Since", {name, dateOf(device.value("paired", int64_t{0}))})
-                  : followed != snapshot.zones.end()
-                      ? ui::format(L"Paired_ConnectedZone", {name, std::wstring(zoneLabel(snapshot, *followed))})
-                      : ui::format(L"Paired_Connected", {name}));
+        text.Text(line);
         row.Children().Append(text);
         Button revoke;
         revoke.Content(box_value(tr(L"Paired_Revoke")));
@@ -646,7 +702,9 @@ winrt::fire_and_forget MainWindow::stopControl() {
     }
     co_await foreground;
     const auto text = cut.empty() ? tr(L"Control_StopNone") : ui::format(L"Control_StopCut", {lines(cut)});
-    auto dialog = question(ContentLayout().XamlRoot(), tr(L"Control_StopTitle"), text, tr(L"Control_StopButton"));
+    const auto title =
+        remote ? ui::format(L"Control_StopTitleOn", {toWide(settings_.controlled.name)}) : tr(L"Control_StopTitle");
+    auto dialog = question(ContentLayout().XamlRoot(), title, text, tr(L"Control_StopButton"));
     dialog.DefaultButton(ContentDialogButton::Close);
     if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) {
         populateComputers();
@@ -683,11 +741,13 @@ winrt::fire_and_forget MainWindow::OnShowPairingCodeClick(Windows::Foundation::I
     const auto pairing = devicePairing();
     if (!pairing) co_return;
     co_await winrt::resume_background();
-    std::string code, failure;
+    std::string code;
+    hstring failure;
     try {
         code = pairing->pairingCode();
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        log::warn("pairing code: %s", e.what());
     }
     co_await foreground;
     ContentDialog dialog;
@@ -704,7 +764,7 @@ winrt::fire_and_forget MainWindow::OnShowPairingCodeClick(Windows::Foundation::I
         content.Children().Append(digits);
     }
     TextBlock text;
-    text.Text(code.empty() ? ui::format(L"Pairing_Failed", {toWide(failure)}) : tr(L"Pairing_CodeText"));
+    text.Text(code.empty() ? ui::format(L"Pairing_Failed", {std::wstring(failure)}) : tr(L"Pairing_CodeText"));
     text.TextWrapping(TextWrapping::Wrap);
     content.Children().Append(text);
     dialog.Content(content);
@@ -811,18 +871,19 @@ winrt::fire_and_forget MainWindow::OnUpdateServerClick(Windows::Foundation::IIns
     UpdateServerButton().IsEnabled(false);
     co_await winrt::resume_background();
     nlohmann::json state;
-    std::string failure;
+    hstring failure;
     try {
         state = remote->serverUpdate();
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        log::warn("update of the Server: %s", e.what());
     }
     co_await foreground;
     UpdateServerButton().IsEnabled(true);
     const auto root = ContentLayout().XamlRoot();
     if (!failure.empty()) {
         co_await ui::showDialog(textDialog(root, ui::format(L"UpdateServer_FailedTitle", {name}),
-                                           ui::format(L"UpdateServer_Failed", {name, toWide(failure)})));
+                                           ui::format(L"UpdateServer_Failed", {name, std::wstring(failure)})));
         co_return;
     }
     const auto current = toWide(state.value("version", std::string()));
@@ -854,13 +915,20 @@ winrt::fire_and_forget MainWindow::OnUpdateServerClick(Windows::Foundation::IIns
     try {
         remote->updateServer();
     } catch (const std::exception& e) {
-        failure = e.what();
+        failure = ui::failureText(e);
+        log::warn("update of the Server: %s", e.what());
     }
     co_await foreground;
     UpdateServerButton().IsEnabled(true);
+    if (failure.empty()) {
+        tellServerIsBack(remote,
+                         textDialog(root, ui::format(L"UpdateServer_FailedTitle", {name}),
+                                    ui::format(L"UpdateServer_Started", {name, version})),
+                         name, toUtf8(version));
+        co_return;
+    }
     co_await ui::showDialog(textDialog(root, ui::format(L"UpdateServer_Title", {name, version}),
-                                       failure.empty() ? ui::format(L"UpdateServer_Started", {name, version})
-                                                       : ui::format(L"UpdateServer_Failed", {name, toWide(failure)})));
+                                       ui::format(L"UpdateServer_Failed", {name, std::wstring(failure)})));
 }
 
 void MainWindow::OnControlAnotherClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -941,6 +1009,18 @@ winrt::fire_and_forget MainWindow::chooseServerToControl(std::string preferred) 
                   access_,
                   preferred};
     again.Click([form](auto&&, auto&&) { lookForServers(form); });
+    address.TextChanged([list = make_weak(servers), found = form.found](auto&& typed, auto&&) {
+        const auto servers = list.get();
+        if (!servers) return;
+        if (!trimmed(typed.template as<TextBox>().Text()).empty())
+            servers.SelectedIndex(-1);
+        else if (servers.SelectedIndex() < 0 && !found->empty())
+            servers.SelectedIndex(0);
+    });
+    servers.SelectionChanged([typed = make_weak(address)](auto&& list, auto&&) {
+        const auto address = typed.get();
+        if (address && list.template as<ListView>().SelectedIndex() >= 0 && !trimmed(address.Text()).empty()) address.Text(L"");
+    });
     // One chosen in the zone picker is tried at once: a code is asked for only when it needs one.
     if (std::ranges::find(otherComputers_, preferred, [](const FoundServer& s) { return s.announced.id; }) !=
         otherComputers_.end()) {
@@ -957,8 +1037,6 @@ winrt::fire_and_forget MainWindow::chooseServerToControl(std::string preferred) 
     if (*chosen && chosen->value().id != controlledId) switchToControl(chosen->value());
 }
 
-// The drives, shares and folders of the Server's computer, as its Windows user reaches them; no password is asked for
-// or sent (docs/Plan.md §17.8).
 winrt::fire_and_forget MainWindow::chooseServerFolder() {
     auto strong = get_strong();
     ContentDialog dialog;

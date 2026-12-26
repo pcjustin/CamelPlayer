@@ -156,7 +156,9 @@ void validate(const Command& c) {
          c.kind != CommandKind::SetArtistFavorite) ||
         (!c.zone.empty() && !actsOnZone(c.kind) && c.kind != CommandKind::DeleteOutput && c.kind != CommandKind::GroupZones) ||
         ((c.kind == CommandKind::DeleteOutput || c.kind == CommandKind::GroupZones) && c.zone.empty()) ||
-        c.target.empty() == (c.kind == CommandKind::Transfer) || (!c.zones.empty() && c.kind != CommandKind::GroupZones))
+        c.target.empty() == (c.kind == CommandKind::Transfer) || (!c.zones.empty() && c.kind != CommandKind::GroupZones) ||
+        (!c.automatic.empty() && c.kind != CommandKind::QueueAdd) ||
+        std::ranges::any_of(c.automatic, [&](uint64_t at) { return at >= c.sources.size(); }))
         throw std::invalid_argument("invalid Server command payload");
     if (std::ranges::any_of(c.artists, [](const LibraryGroupFilter& a) {
             return (a.field != LibraryGroupField::Artist && a.field != LibraryGroupField::Composer) || a.value.empty() ||
@@ -194,12 +196,9 @@ PlaybackSnapshot playback(const audio::EngineSnapshot& s) {
     p.output = s.output;
     p.plan = s.plan;
     p.md5 = s.md5;
+    p.damage = s.damage;
     p.backend = s.backend;
-    p.decoder = s.decoder;
-    if (s.output) {
-        p.activeBackend = s.backend;
-        p.activeDecoder = s.decoder;
-    }
+    if (s.output) p.activeBackend = s.backend;
     p.outputMode = s.outputStatus.mode;
     p.outputDetail = s.outputStatus.detail;
     p.outputAdjustments = s.outputStatus.adjustments;
@@ -222,15 +221,11 @@ std::vector<DeviceInfo> devices(const std::vector<audio::DeviceEntry>& entries) 
 
 } // namespace
 
-TrackSource::TrackSource(std::string pathUtf8, FrameRange range, std::optional<audio::DecoderKind> decoder)
-    : pathUtf8_(std::move(pathUtf8)), range_(range), decoder_(decoder) {
+TrackSource::TrackSource(std::string pathUtf8, FrameRange range) : pathUtf8_(std::move(pathUtf8)), range_(range) {
     if (pathUtf8_.empty() || pathUtf8_.find('\0') != std::string::npos || validUtf8(pathUtf8_) != pathUtf8_)
         throw std::invalid_argument("TrackSource requires a nonempty UTF-8 path");
     if (range_.endExclusive && *range_.endExclusive <= range_.first)
         throw std::invalid_argument("TrackSource range must be nonempty");
-    if (decoder_ &&
-        std::find(std::begin(audio::kAllDecoders), std::end(audio::kAllDecoders), *decoder_) == std::end(audio::kAllDecoders))
-        throw std::invalid_argument("invalid TrackSource decoder");
 }
 
 bool actsOnZone(CommandKind kind) {
@@ -302,6 +297,7 @@ public:
           }),
           airplayPairings_(std::make_shared<AirPlayPairings>(
               settingsFile_.empty() ? std::filesystem::path() : settingsFile_.parent_path() / L"airplay-pairings.dat")) {
+        askDefaultDevices();
         syncZones();
         for (auto& zone : zones_) refreshZoneState(*zone);
         collectZones();
@@ -361,10 +357,6 @@ public:
                 std::lock_guard lock(loudnessMutex_);
                 return loudnessSettings_;
             };
-            loudness.decoders = [this] {
-                std::lock_guard lock(loudnessMutex_);
-                return loudnessDecoders_;
-            };
             loudness.queued = [this] {
                 std::lock_guard lock(loudnessMutex_);
                 return queuedFiles_;
@@ -381,10 +373,6 @@ public:
             };
             loudness_ = std::make_unique<LoudnessAnalyzer>(*library_, std::move(loudness));
             FileChecker::Options check;
-            check.decoders = [this] {
-                std::lock_guard lock(loudnessMutex_);
-                return loudnessDecoders_;
-            };
             check.playback = [this] { return playbackReads(); };
             fileChecker_ = std::make_unique<FileChecker>(*library_, std::move(check));
             pictureFinder_ = std::jthread([this](const std::stop_token& stop) { findArtistPicturesInBackground(stop); });
@@ -415,7 +403,7 @@ public:
         // Discord's cover comes from the file or its folder, as the playback bar's does, at 512 px; cloudflared lives in
         // the data folder, so without one there are no covers.
         discord_ = std::make_unique<DiscordPresence>(
-            settingsFile_.empty() ? std::filesystem::path() : settingsFile_.parent_path() / L"tools" / L"cloudflared.exe",
+            settingsFile_.empty() ? std::filesystem::path() : cloudflaredIn(settingsFile_.parent_path()),
             [](const std::string& path, const CancellationToken& token) -> std::vector<uint8_t> {
                 const std::filesystem::path file = audioFileOf(pathFromUtf8(path));
                 ArtworkQuery query;
@@ -660,6 +648,7 @@ public:
     void setAirPlayFinderOptions(const AirPlayFinderOptions& options) { airplayFinderOptions_ = options; }
     void setHQPlayerFinderOptions(const hqplayer::FinderOptions& options) { hqplayerFinderOptions_ = options; }
     void setLocalDevices(std::function<LocalDevices()> list) { localDevices_ = std::move(list); }
+    void defaultOutputChanged() { defaultOutputChanged_ = true; }
     BackgroundPace backgroundPace(const std::filesystem::path& storage) const {
         return server::backgroundPace(playbackReads(), storage);
     }
@@ -860,8 +849,7 @@ private:
     void transfer(Zone& from, Zone& to) {
         if (&from == &to) throw std::invalid_argument("a zone cannot take its own queue");
         if (const Zone* holder = holderFor(to); holder && holder != &from) {
-            state_.commandError = Failure{audio::ErrorCode::DeviceInUse,
-                                          "in use by " + (holder->state.name.empty() ? holder->id : holder->state.name)};
+            state_.commandError = heldBy(*holder);
             return;
         }
         from.engine->waitIdle();
@@ -929,15 +917,19 @@ private:
 
     static bool holdsDevice(const Zone& z) { return z.engine->snapshot().output.has_value(); }
 
+    static Failure heldBy(const Zone& z) {
+        return {audio::ErrorCode::DeviceInUse, "in use by " + (z.state.name.empty() ? z.id : z.state.name), z.id};
+    }
+
     // The zone holding z's device: the first to have opened it, which keeps it until it stops or lets it go after a
     // pause (docs/Plan.md §6).
     const Zone* holderFor(const Zone& z) const {
         const Zone* holder = nullptr;
         for (const auto& zone : zones_) {
             if (zone.get() == &z || !zone->holdingSince || !sharesDevice(z, *zone)) continue;
-            if (!holder || *zone->holdingSince < *holder->holdingSince) holder = zone.get();
+            if (!holder || zone->holdingSince.value() < holder->holdingSince.value()) holder = zone.get();
         }
-        if (holder && z.holdingSince && *z.holdingSince <= *holder->holdingSince) return nullptr;
+        if (holder && z.holdingSince && *z.holdingSince <= holder->holdingSince.value()) return nullptr;
         if (!holder)
             for (const auto& zone : zones_)
                 if (zone.get() != &z && sharesDevice(z, *zone) && holdsDevice(*zone)) return zone.get();
@@ -948,8 +940,7 @@ private:
     bool mayPlay(const Zone& z) {
         const Zone* holder = holderFor(z);
         if (!holder) return true;
-        state_.commandError =
-            Failure{audio::ErrorCode::DeviceInUse, "in use by " + (holder->state.name.empty() ? holder->id : holder->state.name)};
+        state_.commandError = heldBy(*holder);
         return false;
     }
 
@@ -1243,8 +1234,7 @@ private:
             const auto held =
                 local ? (other->groupKeys.size() > 1 ? other->groupKeys : std::vector{other->id}) : airplayGroup(*other);
             if (std::ranges::any_of(outputs, [&](const std::string& o) { return std::ranges::find(held, o) != held.end(); })) {
-                state_.commandError = Failure{audio::ErrorCode::DeviceInUse,
-                                              "in use by " + (other->state.name.empty() ? other->id : other->state.name)};
+                state_.commandError = heldBy(*other);
                 return;
             }
         }
@@ -1254,8 +1244,7 @@ private:
                 const auto zone = std::ranges::find(zones_, member, &Zone::id);
                 const Zone* holder = zone == zones_.end() ? nullptr : holderFor(**zone);
                 if (!holder || holder == &z) continue;
-                state_.commandError = Failure{audio::ErrorCode::DeviceInUse,
-                                              "in use by " + (holder->state.name.empty() ? holder->id : holder->state.name)};
+                state_.commandError = heldBy(*holder);
                 return;
             }
         if (local) {
@@ -1329,7 +1318,7 @@ private:
         if (z.engine->snapshot().state == audio::PlayState::Stopped && !z.q.entries.empty() &&
             (!current || z.q.policy.unavailable(current->entryId))) {
             const auto next = z.q.policy.next(false);
-            if (!next) throw std::invalid_argument("queue entries are unavailable");
+            if (!next) throw unreachable(z, current ? current->entryId : z.q.entries.front().id);
             startEntry(z, *next, true);
         } else
             z.engine->play();
@@ -1368,6 +1357,12 @@ private:
             settings_.adoptQueueChoices = false;
     }
 
+    static void writeWhole(Zone& z) {
+        z.saved = {};
+        z.saved.entries = z.saved.order = {0};
+        z.savedRows.clear();
+    }
+
     // Waits for the zone's last write, which a move of its rows must follow.
     static void finishWrite(Zone& z) {
         if (!z.sessionWrite.valid()) return;
@@ -1375,6 +1370,7 @@ private:
             z.sessionWrite.get();
         } catch (const std::exception& e) {
             log::warn("session: %s", e.what());
+            writeWhole(z);
         }
     }
 
@@ -1413,7 +1409,7 @@ private:
             // The saved on-disk spelling is kept while it still names this file; a moved file plays from its new key.
             const bool spelled =
                 platform::sameIgnoringCase(pathFromUtf8(item.source.pathUtf8()), platform::usualSpelling(pathFromUtf8(key)));
-            if (!spelled) entry.source = TrackSource(files.text(2), item.source.range(), item.source.decoder());
+            if (!spelled) entry.source = TrackSource(files.text(2), item.source.range());
             if (files.integer(7)) entry.title = files.text(3); // an untitled track shows its file name, as before the restart
             entry.artist = files.text(4);
             entry.album = files.text(5);
@@ -1470,8 +1466,7 @@ private:
                 z.sessionWrite.get();
             } catch (const std::exception& e) {
                 log::warn("session: %s", e.what());
-                z.saved = {}; // nothing of it is in the database: the next save writes it all
-                z.savedRows.clear();
+                writeWhole(z);
             }
         }
         const auto playback = z.engine->snapshot();
@@ -1566,7 +1561,7 @@ private:
                 reorderQueue(z, c.entryIds);
                 break;
             case CommandKind::QueueAdd:
-                appendQueue(z, c.sources, false);
+                appendQueue(z, c.sources, false, c.automatic);
                 break;
             case CommandKind::QueuePlayNext:
                 appendQueue(z, c.sources, true);
@@ -1578,6 +1573,7 @@ private:
                 clearQueue(z);
                 break;
             case CommandKind::QueueSelect:
+                if (z.q.policy.unavailable(c.entryId)) throw unreachable(z, c.entryId);
                 startEntry(z, z.q.policy.select(c.entryId), true);
                 break;
             case CommandKind::Next:
@@ -1637,7 +1633,8 @@ private:
                     resumeRestored(z, z.q.restored->position);
                 else if (z.engine->snapshot().state == audio::PlayState::Stopped)
                     resumePlayback(z);
-                else if (z.engine->snapshot().state == audio::PlayState::Playing || mayPlay(z))
+                else if (const auto now = z.engine->snapshot();
+                         now.state == audio::PlayState::Playing || now.bufferingSeconds || mayPlay(z))
                     z.engine->togglePause();
                 break;
             case CommandKind::Stop:
@@ -1654,13 +1651,13 @@ private:
                 break;
             case CommandKind::SetPlayerVolume:
                 if (z.volume)
-                    z.volume->setLevel(*c.playerVolume);
+                    z.volume->setLevel(c.playerVolume.value());
                 else if (receiverVolumeWanted(z))
                     changeReceiverLevel(z, [&](AirPlayLevel& level) { level.level = *c.playerVolume; });
                 break;
             case CommandKind::SetPlayerMute:
                 if (z.volume)
-                    z.volume->setMuted(*c.playerMute);
+                    z.volume->setMuted(c.playerMute.value());
                 else if (receiverVolumeWanted(z))
                     changeReceiverLevel(z, [&](AirPlayLevel& level) { level.muted = *c.playerMute; });
                 break;
@@ -1709,20 +1706,13 @@ private:
                     const auto lastFile = settings_.lastFile;
                     const bool adoptOutputSets = settings_.adoptOutputSets;
                     const bool adoptQueueChoices = settings_.adoptQueueChoices;
-                    const auto queueChoices = std::pair{settings_.shuffle, settings_.repeat};
-                    const auto outputs = settings_.outputs;
+                    const Settings before = settings_;
+                    const auto& outputs = before.outputs;
                     auto airplayLevels = std::move(settings_.airplayLevels);
-                    settings_ = nativeSettings(*c.settings);
+                    settings_ = c.reset ? resetPlayback(settings_) : nativeSettings(*c.settings);
                     settings_.airplayLevels = std::move(airplayLevels);
                     // Shuffle and repeat are the queues', which only queue commands change.
-                    std::tie(settings_.shuffle, settings_.repeat) = queueChoices;
-                    for (auto& output : settings_.outputs)
-                        if (const auto was = std::ranges::find_if(
-                                outputs, [&](const SavedOutput& o) { return o.backend == output.backend && o.id == output.id; });
-                            was != outputs.end()) {
-                            output.zone.shuffle = was->zone.shuffle;
-                            output.zone.repeat = was->zone.repeat;
-                        }
+                    keepEveryQueuesChoices(settings_, before);
                     settings_.adoptQueueChoices = adoptQueueChoices;
                     for (const auto& output : outputs)
                         if (std::ranges::none_of(settings_.outputs, [&](const SavedOutput& o) {
@@ -1816,7 +1806,6 @@ private:
             for (auto& zone : zones_) waitForEngine(*zone);
     }
 
-    // Returns the entry of the source at `selected`.
     uint64_t replaceQueue(Zone& z, const std::vector<TrackSource>& sources, size_t selected = 0) {
         z.q.libraryEntries.clear();
         auto entries = buildQueueEntries(z, cutSources(sources, selected));
@@ -1834,37 +1823,50 @@ private:
             z.q.track.reset();
             z.q.restored.reset();
             z.chain.clear();
-            throw std::invalid_argument("queue entry is unavailable");
+            throw unreachable(z, ids[selected]);
         }
         return ids[selected];
     }
 
-    // The tracks a CUE sheet cuts `file` into, in order; nothing for any other file.
-    std::vector<TrackSource> tracksOfCut(int64_t file, std::optional<audio::DecoderKind> decoder) {
+    std::vector<TrackSource> tracksOfCut(int64_t file) {
         std::vector<TrackSource> tracks;
         auto rows = libraryReader_.value().prepare("SELECT path FROM files WHERE parent_id=? AND available=1 ORDER BY subsong");
         rows.bind(1, file);
-        while (rows.step()) tracks.emplace_back(rows.text(0), FrameRange{}, decoder);
+        while (rows.step()) tracks.emplace_back(rows.text(0));
         return tracks;
     }
 
-    // Whole files the library has cut give their tracks; `selected` follows the source it pointed at.
-    std::vector<TrackSource> cutSources(const std::vector<TrackSource>& sources, size_t& selected) {
+    std::vector<TrackSource> cutSources(const std::vector<TrackSource>& sources, size_t& selected,
+                                        std::vector<bool>* marks = nullptr) {
         if (!library_) return sources;
         std::vector<TrackSource> out;
         out.reserve(sources.size());
+        std::vector<bool> outMarks;
         size_t chosen = selected;
         try {
             if (!libraryReader_) libraryReader_.emplace(library_->openReader());
+            auto& reader = *libraryReader_;
             std::unordered_map<std::string, int64_t> cut;
-            auto rows = libraryReader_->prepare("SELECT path,id FROM files WHERE available=1 AND id IN (SELECT parent_id FROM "
-                                                "files WHERE parent_id IS NOT NULL AND available=1)");
+            auto rows = reader.prepare("SELECT path,id FROM files WHERE available=1 AND id IN (SELECT parent_id FROM "
+                                       "files WHERE parent_id IS NOT NULL AND available=1)");
             while (rows.step()) cut.emplace(rows.text(0), rows.integer(1));
             if (cut.empty()) return sources;
             for (size_t i = 0; i < sources.size(); ++i) {
                 if (i == selected) chosen = out.size();
-                const auto found = cut.find(utf8Of(spelledLibraryPath(pathFromUtf8(sources[i].pathUtf8()))));
-                auto tracks = found == cut.end() ? std::vector{sources[i]} : tracksOfCut(found->second, sources[i].decoder());
+                const auto given = pathFromUtf8(sources[i].pathUtf8());
+                auto found = cut.find(utf8Of(spelledLibraryPath(given)));
+                if (found == cut.end() && i == selected) {
+                    auto known = reader.prepare("SELECT 1 FROM files WHERE path=? AND available=1");
+                    if (!known.bind(1, utf8Of(spelledLibraryPath(given))).step()) {
+                        try {
+                            found = cut.find(utf8Of(canonicalLibraryPath(given)));
+                        } catch (const std::exception& e) {
+                            log::warn("library queue source: %s", e.what());
+                        }
+                    }
+                }
+                auto tracks = found == cut.end() ? std::vector{sources[i]} : tracksOfCut(found->second);
+                if (marks) outMarks.insert(outMarks.end(), tracks.size(), (*marks)[i]);
                 std::ranges::move(tracks, std::back_inserter(out));
             }
         } catch (const std::exception& e) {
@@ -1872,11 +1874,10 @@ private:
             return sources;
         }
         selected = chosen;
+        if (marks) *marks = std::move(outMarks);
         return out;
     }
 
-    // Entries of files a CUE sheet has cut since they were queued become their tracks. The one being played stays whole
-    // until another is current; one only restored goes on in the track it was left in.
     void expandCut(Zone& z) {
         std::unordered_set<int64_t> cut;
         auto parents =
@@ -1887,7 +1888,7 @@ private:
             !z.q.restored && current != z.q.libraryEntries.end() && cut.contains(current->second.file))
             if (const auto playback = z.engine->snapshot();
                 playback.state == audio::PlayState::Stopped && playback.trackEnds == z.seenTrackEnds)
-                z.q.restored = currentTrack(z, playback); // stopped, it starts as one just restored does
+                z.q.restored = currentTrack(z, playback);
         std::vector<std::pair<uint64_t, int64_t>> whole;
         for (const auto& [id, binding] : z.q.libraryEntries)
             if (binding.file && cut.contains(binding.file) && (id != z.q.entryId || z.q.restored))
@@ -1897,7 +1898,7 @@ private:
         for (const auto& [id, file] : whole) {
             const auto at = std::ranges::find(z.q.entries, id, &QueueEntry::id);
             if (at == z.q.entries.end() || (id == z.q.entryId && !z.q.restored)) continue;
-            auto entries = buildQueueEntries(z, tracksOfCut(file, at->source.decoder()));
+            auto entries = buildQueueEntries(z, tracksOfCut(file));
             if (entries.empty()) continue;
             auto& restored = z.q.restored;
             std::vector<uint64_t> ids;
@@ -1995,7 +1996,8 @@ private:
         }
     }
 
-    void appendQueue(Zone& z, const std::vector<TrackSource>& sources, bool playNext) {
+    void appendQueue(Zone& z, const std::vector<TrackSource>& sources, bool playNext,
+                     const std::vector<uint64_t>& automatic = {}) {
         // The user's tracks play next, so automatic entries that have not started yet go (docs/Plan.md §8.1).
         const auto playing =
             std::find_if(z.q.entries.begin(), z.q.entries.end(), [&](const QueueEntry& e) { return e.id == z.q.entryId; });
@@ -2004,7 +2006,10 @@ private:
             if (it->automatic) pending.push_back(it->id);
         if (!pending.empty()) removeQueue(z, pending);
         size_t none = 0;
-        auto entries = buildQueueEntries(z, cutSources(sources, none));
+        std::vector<bool> marks(sources.size());
+        for (const auto at : automatic) marks[at] = true;
+        auto entries = buildQueueEntries(z, cutSources(sources, none, &marks));
+        for (size_t i = 0; i < entries.size(); ++i) entries[i].automatic = marks[i];
         std::vector<uint64_t> ids;
         ids.reserve(entries.size());
         for (const auto& e : entries) ids.push_back(e.id);
@@ -2139,6 +2144,10 @@ private:
         return *std::find_if(z.q.entries.begin(), z.q.entries.end(), [&](const QueueEntry& e) { return e.id == id; });
     }
 
+    audio::Error unreachable(const Zone& z, uint64_t id) const {
+        return {audio::ErrorCode::FileOpen, entry(z, id).source.pathUtf8()};
+    }
+
     // Library sources arrive as lowercase index keys; the file opens and shows under its on-disk spelling, which is
     // set once, when the entry is first opened. The scan stored it, so a share is asked only for a file it did not: a
     // NAS busy reading the playing file took most of a second to answer, before the next track could open.
@@ -2149,7 +2158,7 @@ private:
             binding->second.spelled = true;
             auto spelled = libraryReader_ ? libraryStoredPath(*libraryReader_, binding->second.file) : std::nullopt;
             if (!spelled) spelled = libraryDisplayPath(queued.source.pathUtf8());
-            queued.source = TrackSource(*spelled, queued.source.range(), queued.source.decoder());
+            queued.source = TrackSource(*spelled, queued.source.range());
             z.queueChanged = true;
         }
         return queued.source;
@@ -2160,7 +2169,7 @@ private:
     // crossfade is on (docs/Plan.md §5.4); restarting the same entry does not.
     void startEntry(Zone& z, const QueuePosition& position, bool play, bool afterEnd = false) {
         if (play && !afterEnd && !mayPlay(z)) play = false;
-        if (z.q.policy.unavailable(position.entryId)) throw std::invalid_argument("queue entry is unavailable");
+        if (z.q.policy.unavailable(position.entryId)) throw unreachable(z, position.entryId);
         z.q.restored.reset();
         if (!afterEnd) z.q.failuresInARow = 0;
         z.engine->waitIdle();
@@ -2176,11 +2185,11 @@ private:
         z.q.entryId = position.entryId;
         if (&z == &selected()) settings_.lastFile = path;
         if (play && manualChange && z.settings.crossfade.enabled)
-            z.engine->crossfadeTo(path, source.decoder(), gainFor(z, position.entryId));
+            z.engine->crossfadeTo(path, gainFor(z, position.entryId));
         else if (play)
-            z.engine->openAndPlay(path, source.decoder(), gainFor(z, position.entryId), afterEnd);
+            z.engine->openAndPlay(path, gainFor(z, position.entryId), afterEnd);
         else
-            z.engine->load(path, source.decoder(), gainFor(z, position.entryId));
+            z.engine->load(path, gainFor(z, position.entryId));
         waitForEngine(z); // the next snapshot pairs this entry with its own playback state
         persistSoon();
     }
@@ -2205,13 +2214,12 @@ private:
         persistSoon();
     }
 
-    // mpg123 scans the whole stream while it plays, so its length, once known, replaces a scan-time estimate.
     void recordPlaybackLength(Zone& z) {
         if (!library_ || !z.q.entryId) return;
         const auto binding = z.q.libraryEntries.find(z.q.entryId);
         if (binding == z.q.libraryEntries.end() || !binding->second.file || binding->second.lengthRecorded) return;
         const auto playback = z.engine->snapshot();
-        if (!playback.source || !playback.source->totalFrames || playback.decoder != audio::DecoderKind::Mpg123 ||
+        if (!playback.source || !playback.source->totalFrames || playback.format != audio::AudioFormat::Mp3 ||
             playback.file != pathFromUtf8(entry(z, z.q.entryId).source.pathUtf8()))
             return;
         binding->second.lengthRecorded = true;
@@ -2286,13 +2294,6 @@ private:
         if (playback.transitions != z.seenTransitions) return; // committed on the next pass
         if (playback.queuedFiles == 0) z.chain.clear();        // a restarted stream forgets queued files
         if (!playback.output || !z.q.entryId || !z.q.track) return;
-        // Opening the next file while mpg123 scans this one would wait behind the scan's reads, and this thread with it,
-        // which holds back every command: it waits for the scan, or for the last seconds of the track.
-        if (playback.decoder == audio::DecoderKind::Mpg123 && playback.source && !playback.source->totalFrames) {
-            constexpr uint64_t kLastSeconds = 20;
-            const uint64_t left = playback.total > playback.position ? playback.total - playback.position : 0;
-            if (left > kLastSeconds * playback.source->sampleRate) return;
-        }
         // Predicting copies the policy, which is costly for a large queue; it is redone only when its inputs changed.
         const QueueCheck check{z.q.policy.revision(), z.q.entryId, {z.chain.begin(), z.chain.end()}, playback.nextSlotFree};
         if (check == z.checked) return;
@@ -2315,11 +2316,10 @@ private:
         if (attempt == z.attempted) return;
         z.attempted = attempt;
         const auto& source = playable(z, upcoming->entryId);
-        if (source.decoder() != z.q.track->decoder()) return;
         const auto from = z.chain.empty() ? z.q.entryId : z.chain.back();
         shareLibraryLength(z, upcoming->entryId);
         const std::filesystem::path file = pathFromUtf8(source.pathUtf8());
-        if (z.engine->queueNext(file, source.decoder(), gainFor(z, upcoming->entryId), crossfadeMs(z, from, upcoming->entryId))) {
+        if (z.engine->queueNext(file, gainFor(z, upcoming->entryId), crossfadeMs(z, from, upcoming->entryId))) {
             z.chain.push_back(upcoming->entryId);
             std::lock_guard lock(readsMutex_);
             z.queuedRead = file;
@@ -2356,7 +2356,7 @@ private:
         if (playing == keptAwake_) return;
         keptAwake_ = playing;
         platform::keepSystemAwakeFromThisThread(playing);
-        log::info(playing ? "power: Windows kept from sleeping while zones play" : "power: Windows may sleep again");
+        log::info(playing ? "power: this computer kept from sleeping while zones play" : "power: this computer may sleep again");
     }
 
     bool anyZonePlaying() const {
@@ -2413,9 +2413,6 @@ private:
         return replayGainDb(z.settings.replayGain, loudness, album);
     }
 
-    // What the audio analysis reads from another thread: the ReplayGain and waveform settings, the decoders, the files of
-    // the current and next queue entries, which it analyzes first, and the playing track and the next for their waveforms.
-    // Every zone's, the selected zone's first.
     void shareLoudnessInputs() {
         std::vector<int64_t> files;
         std::vector<LoudnessAnalyzer::PlayingTrack> playing;
@@ -2435,7 +2432,6 @@ private:
         if (library_) library_->setScanSpeed(settings_.scanSpeed);
         std::lock_guard lock(loudnessMutex_);
         loudnessSettings_ = settings_.replayGain;
-        loudnessDecoders_ = settings_.decoderByFormat;
         queuedFiles_ = std::move(files);
         waveformSettings_ = settings_.waveform;
         playingTracks_ = std::move(playing);
@@ -2450,8 +2446,12 @@ private:
         if (playback.error) {
             if (!trackLocal(*playback.error)) return;
             z.q.policy.markFailed(z.q.entryId);
-            z.skipped = TrackSkipped{z.skipped ? z.skipped->serial + 1 : 1, skippedTitle(z, z.q.entryId), *playback.error,
-                                     playback.errorDetail};
+            z.skipped = TrackSkipped{z.skipped ? z.skipped->serial + 1 : 1,
+                                     skippedTitle(z, z.q.entryId),
+                                     *playback.error,
+                                     playback.errorDetail,
+                                     playback.format,
+                                     playback.source};
             z.queueChanged = true;
             ++z.q.failuresInARow;
         } else {
@@ -2467,9 +2467,10 @@ private:
 
     // The entry's title, else its file's name.
     std::string skippedTitle(const Zone& z, uint64_t id) const {
-        const auto& skipped = entry(z, id);
-        if (!skipped.title.empty()) return skipped.title;
-        return utf8Of(pathFromUtf8(skipped.source.pathUtf8()).filename());
+        const auto fileName = [](const TrackSource& source) { return utf8Of(pathFromUtf8(source.pathUtf8()).stem()); };
+        const auto skipped = std::ranges::find(z.q.entries, id, &QueueEntry::id);
+        if (skipped == z.q.entries.end()) return z.q.track ? fileName(*z.q.track) : std::string();
+        return skipped->title.empty() ? fileName(skipped->source) : skipped->title;
     }
 
     // Autoplay (docs/Plan.md §8.1): once the last entry plays, a random library track follows it, so it preloads
@@ -2584,6 +2585,12 @@ private:
             p.source = z.q.restored->source;
             p.format = z.q.restored->format;
         }
+        if (!z.q.entryId && p.state == PlaybackState::Stopped && !p.error) {
+            p.pathUtf8.clear();
+            p.position = p.total = 0;
+            p.source.reset();
+            p.format.reset();
+        }
         const auto& was = z.state.playback;
         if (p.state == PlaybackState::Playing && was.state != PlaybackState::Playing) z.state.played = ++playSerial_;
         bool changed = z.queueChanged || p.revision != was.revision || p.position != was.position ||
@@ -2657,10 +2664,11 @@ private:
             if (state_.command.generation != issued_.generation || state_.command.queueRevision != issued_.queueRevision) return;
             state_.revision = published_.revision + 1;
             published_ = state_;
-            // A receiver CamelPlayer cannot play is not offered; the Server still knows it, to take it out of use. One that
-            // asks for a password or a code is, to be paired.
-            std::erase_if(published_.devices.airplay, [](const DeviceInfo& d) {
-                return !d.unsupported.empty() && d.unsupported != "password" && d.unsupported != "code";
+            std::erase_if(published_.devices.airplay, [this](const DeviceInfo& d) {
+                return !d.unsupported.empty() && d.unsupported != "password" && d.unsupported != "code" &&
+                       std::ranges::none_of(settings_.outputs, [&d](const SavedOutput& saved) {
+                           return saved.backend == Backend::AirPlay && saved.id == d.id;
+                       });
             });
             event = {completed ? EventKind::CommandCompleted : EventKind::StateChanged, published_};
             listeners = audience();
@@ -2711,6 +2719,14 @@ private:
         });
     }
 
+    void askDefaultDevices() {
+        for (const auto& output : settings_.outputs) {
+            if (!output.enabled || !output.id.empty()) continue;
+            if (output.backend == Backend::Wasapi) state_.devices.defaultWasapi = audio::defaultWasapiDevice();
+            if (output.backend == Backend::CoreAudio) state_.devices.defaultCoreAudio = audio::defaultCoreAudioDevice();
+        }
+    }
+
     void refreshDevices() {
         DeviceCatalog catalog;
         const LocalDevices local =
@@ -2727,6 +2743,8 @@ private:
         findAirPlayReceivers(catalog);
         findHQPlayers(catalog);
         catalog.revision = state_.devices.revision + 1;
+        const bool sameDefaults =
+            catalog.defaultWasapi == state_.devices.defaultWasapi && catalog.defaultCoreAudio == state_.devices.defaultCoreAudio;
         state_.devices = std::move(catalog);
         const auto outputs = settings_.outputs;
         const auto followed = settings_.followedDefault;
@@ -2735,7 +2753,7 @@ private:
         // Speakers paired while one of them played: the pair is in use now and plays on once it can.
         if (!receiver.empty() && settings_.airplay.deviceId != receiver && selected_)
             selected_->pairedAt = std::chrono::steady_clock::now();
-        if (settings_.outputs == outputs && settings_.followedDefault == followed) return;
+        if (sameDefaults && settings_.outputs == outputs && settings_.followedDefault == followed) return;
         syncZones();
         persist();
     }
@@ -3152,7 +3170,7 @@ private:
             }
             for (const auto& [id, why] : left) {
                 if (std::ranges::find(group, id) == group.end() || group.size() < 2) continue;
-                z.receiverLeft = ReceiverLeft{z.receiverLeft ? z.receiverLeft->serial + 1 : 1, receiverName(id, found),
+                z.receiverLeft = ReceiverLeft{z.receiverLeft ? z.receiverLeft.value().serial + 1 : 1, receiverName(id, found),
                                               why.code(), why.what()};
                 if (&z == selected_) {
                     setInAirPlayGroup(settings_, id, false, state_.devices);
@@ -3266,11 +3284,8 @@ private:
     void fadeForSleep(Zone& z, double gain) {
         if (std::abs(gain - z.sleepGain) < 0.02 && (gain < 1.0 || z.sleepGain == 1.0)) return;
         z.sleepGain = gain;
-        if (z.settings.volume.mode == VolumeMode::Software) {
-            auto faded = z.settings;
-            if (gain < 1.0) faded.volume.db = gain > 0 ? faded.volume.db + 20.0 * std::log10(gain) : -120.0;
-            z.engine->applySettings(faded);
-        } else if (z.settings.volume.mode == VolumeMode::Player && z.volume && z.backend != Backend::AirPlay) {
+        z.engine->fade(gain > 0 ? std::max(20.0 * std::log10(gain), -120.0) : -120.0);
+        if (z.settings.volume.mode == VolumeMode::Player && z.volume && z.backend != Backend::AirPlay) {
             if (gain < 1.0 && !z.sleepLevel)
                 if (const auto level = z.volume->current()) z.sleepLevel = level->level;
             if (z.sleepLevel) z.volume->setLevel(uint32_t(std::lround(*z.sleepLevel * gain)));
@@ -3290,6 +3305,10 @@ private:
             const bool own = z.settings.volume.mode == VolumeMode::Player;
             const std::string hqplayer = own && z.backend == Backend::HQPlayer ? z.output : "";
             if (hqplayer != z.volumeHQPlayer) {
+                if (const auto level = z.volumeHQPlayer.empty() ? std::nullopt : z.volume->current(); level && level->muted) {
+                    if (z.backend == Backend::HQPlayer && z.output == z.volumeHQPlayer) z.engine->pause();
+                    z.engine->waitIdle();
+                }
                 z.volumeHQPlayer = hqplayer;
                 z.volumePlayer.reset();
                 z.volumeUdn.clear();
@@ -3300,7 +3319,6 @@ private:
             const std::string device = !own || z.backend != Backend::CoreAudio ? ""
                                        : z.output.empty()                      ? state_.devices.defaultCoreAudio
                                                                                : z.output;
-            // A device plugged in again is another object to CoreAudio.
             if (device != z.volumeCoreAudio || (!device.empty() && state_.devices.revision != z.volumeDevices)) {
                 z.volumeCoreAudio = device;
                 z.volumeDevices = state_.devices.revision;
@@ -3402,6 +3420,7 @@ private:
     // lists are read again once the events stop, so a device switched on after the start can be chosen.
     void refreshDevicesAfterChange() {
         using Clock = std::chrono::steady_clock;
+        if (defaultOutputChanged_.exchange(false)) return refreshDevices();
         const int64_t changed = devicesChangedAt_.load(std::memory_order_acquire);
         if (!changed || Clock::now() - Clock::time_point(Clock::duration(changed)) < kDevicesSettle) return;
         devicesChangedAt_.store(0, std::memory_order_release);
@@ -3456,11 +3475,12 @@ private:
 
     void run() {
         const platform::SystemComponents components;
-        std::unique_ptr<audio::DeviceWatcher> deviceWatcher;
+        std::unique_ptr<audio::DeviceWatcher> deviceWatcher, defaultWatcher;
         try {
             deviceWatcher = audio::watchAudioDevices([this] {
                 devicesChangedAt_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
             });
+            defaultWatcher = audio::watchDefaultRenderDevice([this] { defaultOutputChanged(); });
         } catch (const audio::Error& e) {
             log::warn("device lists will not follow device changes: %s", e.what());
         }
@@ -3553,6 +3573,10 @@ private:
         deferredWorker_.join();
         deviceWatcher.reset();
         for (auto& zone : zones_) {
+            if (zone->volume) {
+                zone->engine->pause();
+                zone->engine->waitIdle();
+            }
             restorePlayerLevel(*zone);
             zone->volume.reset();
         }
@@ -3670,7 +3694,7 @@ private:
         std::optional<GroupBaseline> groupBaseline;                    // the levels a moving group slider scales from
         std::unique_ptr<OwnVolume> volume;                             // its player's own, while followed
         std::string volumeHQPlayer;                                    // the address whose volume `volume` follows
-        std::string volumeCoreAudio;                                   // the device UID whose volume `volume` follows
+        std::string volumeCoreAudio;
         std::optional<upnp::PlayerDescription> volumePlayer;
         std::string volumeUdn;
         uint64_t volumeDevices = 0;
@@ -3696,7 +3720,6 @@ private:
     std::jthread pictureFinder_; // uses library_ and the zones' reads, so it stops before they go
     mutable std::mutex loudnessMutex_;
     _Guarded_by_(loudnessMutex_) ReplayGainSettings loudnessSettings_;
-    _Guarded_by_(loudnessMutex_) DecoderByFormat loudnessDecoders_;
     _Guarded_by_(loudnessMutex_) std::vector<int64_t> queuedFiles_;
     _Guarded_by_(loudnessMutex_) WaveformSettings waveformSettings_;
     _Guarded_by_(loudnessMutex_) std::vector<LoudnessAnalyzer::PlayingTrack> playingTracks_;
@@ -3750,6 +3773,7 @@ private:
     static constexpr std::chrono::seconds kDevicesSettle{1};
     static constexpr std::chrono::seconds kAskAgainAtPlay{3};
     static constexpr std::chrono::seconds kResumeAsPairWithin{60};
+    std::atomic<bool> defaultOutputChanged_{false};
     std::atomic<int64_t> devicesChangedAt_{0}; // steady_clock ticks of the last device event; 0 when none is pending
     FinderOptions finderOptions_;
     std::function<LocalDevices()> localDevices_;
@@ -3788,6 +3812,9 @@ void LocalServer::setHQPlayerFinderOptions(const hqplayer::FinderOptions& option
 }
 void LocalServer::setLocalDevices(std::function<LocalDevices()> list) {
     impl_->setLocalDevices(std::move(list));
+}
+void LocalServer::defaultOutputChanged() {
+    impl_->defaultOutputChanged();
 }
 BackgroundPace LocalServer::backgroundPace(const std::filesystem::path& storage) const {
     return impl_->backgroundPace(storage);
@@ -4032,6 +4059,9 @@ PlaylistChange LocalServer::importPlaylist(const std::filesystem::path& file) {
 }
 void LocalServer::exportPlaylist(int64_t playlist, const std::filesystem::path& file) const {
     exportPlaylistFile(impl_->library(), playlist, file);
+}
+std::string LocalServer::playlistText(int64_t playlist) const {
+    return playlistFileText(impl_->library(), playlist);
 }
 void LocalServer::writeDiagnosticBundle(const std::filesystem::path& file, bool includePaths,
                                         const std::string& appVersion) const {

@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 #include <condition_variable>
+#include <exception>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -21,6 +22,7 @@ class LibraryStore;
 // is dropped first.
 std::u16string normalizeKc(std::u16string_view text);
 std::string normalizeLibrarySearch(std::string_view text);
+std::string foldedFileName(std::string_view name);
 // Whether `text` holds a Han, kana or Hangul character. Words in those scripts are often one or two characters, which the
 // trigram index cannot look up, so the library keeps each track's characters and character pairs holding one.
 bool hasCjkCharacter(std::string_view text);

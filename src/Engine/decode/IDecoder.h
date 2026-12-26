@@ -7,13 +7,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Common/AudioFormat.h"
 #include "Common/AudioTypes.h"
-#include "Common/DecoderKind.h"
 
 namespace camel::audio {
 
@@ -21,8 +22,6 @@ class IDecoder {
 public:
     virtual ~IDecoder() = default;
 
-    // info().totalFrames is exact, or 0 while unknown. A decoder that learns the length while it plays (mpg123 scans an
-    // MP3 in the background) updates it, and estimatedFrames() is the length to show until then (0 for none).
     virtual const SourceInfo& info() const = 0;
     virtual uint64_t estimatedFrames() const { return 0; }
 
@@ -33,8 +32,8 @@ public:
 
     // Positions the stream so the next read() starts exactly at `frame`. Throws Error (SeekFailed).
     virtual void seek(uint64_t frame) = 0;
-    // The same for a decoder whose seek() may land near the target rather than wait for where it is exactly.
-    virtual void seekExactly(uint64_t frame) { seek(frame); }
+
+    virtual std::vector<uint64_t> damage() const { return {}; }
 
     // Lossy decoders also offer their float output (full scale +-1), which the Engine quantizes once with dither;
     // read() returns the same samples rounded to info().bitsPerSample. Mixing the two reads is allowed.
@@ -51,17 +50,14 @@ public:
 inline constexpr std::string_view kFlacCutShort = "FLAC frame count does not match STREAMINFO";
 inline constexpr std::string_view kFlacMd5Mismatch = "FLAC MD5 mismatch";
 
-// Opens `path` with the chosen decoder. Lossy formats decode to 24-bit PCM.
-// Throws Error (FileOpen / UnsupportedStream / DecodeFailed).
-std::unique_ptr<IDecoder> openDecoder(DecoderKind kind, const std::filesystem::path& path);
+std::unique_ptr<IDecoder> openDecoder(const std::filesystem::path& path);
 // The same for a file whose format probeFormat() has just given, which is not probed again.
-std::unique_ptr<IDecoder> openDecoder(DecoderKind kind, const std::filesystem::path& path, AudioFormat format);
-// The same for any decoder in decoderRegistry() by its ID (docs/Extension-points.md #1).
-std::unique_ptr<IDecoder> openDecoder(std::string_view decoder, const std::filesystem::path& path);
+std::unique_ptr<IDecoder> openDecoder(const std::filesystem::path& path, AudioFormat format);
 
-// The length, in frames, the library knows for an MP3: exact, as measured when it last played or declared by its
-// header, or `estimated` when it was scanned. It is the length mpg123 shows until its scan measures it, and what places
-// a seek the scan has not reached yet; only an exact one is taken as exact. Kept for a few recent files.
+using DecoderOpener = std::function<std::unique_ptr<IDecoder>(const std::filesystem::path& path, AudioFormat format)>;
+DecoderOpener decoderOpener();
+void setDecoderOpenerForTest(DecoderOpener opener);
+
 void rememberLibraryLength(const std::filesystem::path& path, uint64_t frames, bool estimated);
 
 } // namespace camel::audio

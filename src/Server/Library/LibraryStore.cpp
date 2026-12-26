@@ -45,30 +45,37 @@ bool healthy(sqlite::Database& db) {
 void unlessDamaged(const std::filesystem::path& path, const sqlite::Error& e) {
     const int primary = e.code() & 0xff;
     if (primary != SQLITE_CORRUPT && primary != SQLITE_NOTADB)
-        throw LibraryUnavailableError("library.db cannot be opened, and was left as it is: " + std::string(e.what()));
+        throw LibraryUnavailableError("library.db cannot be opened, and was left as it is: " + std::string(e.what()) + " (" +
+                                      std::to_string(e.code()) + ")");
     log::warn("library: %s is damaged: %s", utf8Of(path).c_str(), e.what());
 }
 
-std::optional<sqlite::Database> openIfHealthy(const std::filesystem::path& path) {
-    try {
-        sqlite::Database db(path);
-        if (healthy(db)) return db;
-    } catch (const sqlite::Error& e) {
-        unlessDamaged(path, e);
-    }
-    return std::nullopt;
+enum class PageCheck : uint8_t { HeaderOnly, EveryPage };
+
+constexpr auto kSharedMemoryFilePatience = std::chrono::seconds(5);
+constexpr auto kSharedMemoryFileRetry = std::chrono::milliseconds(50);
+
+bool sharedMemoryFileIsMappedElsewhere(const sqlite::Error& e) {
+    return e.code() == SQLITE_IOERR_TRUNCATE;
 }
 
-// After a clean close only the header is read: checking every page of a large library takes over a second.
-std::optional<sqlite::Database> openIfReadable(const std::filesystem::path& path) {
-    try {
-        sqlite::Database db(path);
-        db.userVersion();
-        return db;
-    } catch (const sqlite::Error& e) {
-        unlessDamaged(path, e);
+std::optional<sqlite::Database> openUnlessDamaged(const std::filesystem::path& path, PageCheck check) {
+    const auto giveUp = std::chrono::steady_clock::now() + kSharedMemoryFilePatience;
+    for (bool waited = false;; waited = true) {
+        try {
+            sqlite::Database db(path);
+            if (check == PageCheck::EveryPage && !healthy(db)) return std::nullopt;
+            db.userVersion();
+            return db;
+        } catch (const sqlite::Error& e) {
+            if (!sharedMemoryFileIsMappedElsewhere(e) || std::chrono::steady_clock::now() >= giveUp) {
+                unlessDamaged(path, e);
+                return std::nullopt;
+            }
+            if (!waited) log::warn("library: another program still has library.db-shm mapped; opening again until it lets go");
+        }
+        std::this_thread::sleep_for(kSharedMemoryFileRetry);
     }
-    return std::nullopt;
 }
 
 // library.db.v<N>.bak files, newest schema first.
@@ -87,7 +94,13 @@ std::vector<std::pair<int, std::filesystem::path>> backups(const std::filesystem
     return out;
 }
 
-// library.db.daily-YYYYMMDD.bak files, newest first.
+std::filesystem::path dailyBackupName(const std::filesystem::path& db) {
+    const auto now = platform::localTime();
+    wchar_t suffix[32];
+    swprintf(suffix, std::size(suffix), L".daily-%04u%02u%02u.bak", now.year, now.month, now.day);
+    return withSuffix(db, suffix);
+}
+
 std::vector<std::filesystem::path> dailyBackups(const std::filesystem::path& db) {
     std::vector<std::filesystem::path> out;
     std::error_code ec;
@@ -98,7 +111,11 @@ std::vector<std::filesystem::path> dailyBackups(const std::filesystem::path& db)
         if (name.substr(prefix.size(), 8).find_first_not_of("0123456789") != std::string::npos) continue;
         out.push_back(entry.path());
     }
-    std::sort(out.begin(), out.end(), std::greater<>());
+    const auto today = dailyBackupName(db).filename();
+    std::sort(out.begin(), out.end(), [&](const auto& a, const auto& b) {
+        const bool aheadA = a.filename() > today, aheadB = b.filename() > today;
+        return aheadA != aheadB ? aheadB : a > b;
+    });
     return out;
 }
 
@@ -188,7 +205,7 @@ LibraryStore::LibraryStore(const std::filesystem::path& directory, const std::ve
     if (!std::filesystem::exists(path_, ec)) {
         report_.created = true;
         db_.emplace(path_);
-    } else if (auto db = report_.checked ? openIfHealthy(path_) : openIfReadable(path_)) {
+    } else if (auto db = openUnlessDamaged(path_, report_.checked ? PageCheck::EveryPage : PageCheck::HeaderOnly)) {
         db_.emplace(std::move(*db));
     } else {
         report_.damaged = true;
@@ -200,7 +217,7 @@ LibraryStore::LibraryStore(const std::filesystem::path& directory, const std::ve
         for (const auto& [version, backup] : backups(path_)) candidates.push_back(backup);
         for (const auto& backup : candidates) {
             std::filesystem::copy_file(backup, path_, std::filesystem::copy_options::overwrite_existing, ec);
-            auto restored = ec ? std::nullopt : openIfHealthy(path_);
+            auto restored = ec ? std::nullopt : openUnlessDamaged(path_, PageCheck::EveryPage);
             if (restored) {
                 db_.emplace(std::move(*restored));
                 report_.restoredBackup = true;
@@ -317,12 +334,10 @@ bool LibraryStore::backupIfDue() {
     std::error_code ec;
     if (const auto daily = dailyBackups(path_); !daily.empty()) {
         const auto made = std::filesystem::last_write_time(daily.front(), ec);
-        if (!ec && std::filesystem::file_time_type::clock::now() - made < std::chrono::hours(24)) return false;
+        const auto age = std::filesystem::file_time_type::clock::now() - made;
+        if (!ec && age >= age.zero() && age < std::chrono::hours(24)) return false;
     }
-    const auto now = platform::localTime();
-    wchar_t suffix[32];
-    swprintf(suffix, std::size(suffix), L".daily-%04u%02u%02u.bak", now.year, now.month, now.day);
-    const auto target = withSuffix(path_, suffix);
+    const auto target = dailyBackupName(path_);
     const auto temp = withSuffix(target, L".tmp");
     removeDatabase(temp);
     try {

@@ -385,7 +385,7 @@ size_t ArtworkCache::prepare(const LibraryStore& store, const std::function<bool
                 }
                 if (done) {
                     ++made;
-                } else if (!reading.cancelled()) {
+                } else if (!reading.cancelled() && std::filesystem::exists(cover->file, ec)) {
                     std::lock_guard lock(failedMutex_);
                     failed_.insert(cover->key);
                 }

@@ -93,3 +93,25 @@ TEST(AccentColourTest, TextOnTheAccentReadsWhateverTheColour) {
     EXPECT_EQ(ui::textOnAccent({0x00, 0x78, 0xD4}, false), (ui::Rgb{255, 255, 255})) << "WinUI's own where it reads";
     EXPECT_EQ(ui::textOnAccent({0x00, 0x78, 0xD4}, true), (ui::Rgb{0, 0, 0}));
 }
+
+TEST(AccentColourTest, ThePlayedPartIsToldFromTheRest) {
+    const ui::Rgb presets[] = {{0xFF, 0xFF, 0xFF}, {0x00, 0x78, 0xD4}, {0x03, 0x83, 0x87}, {0x10, 0x7C, 0x10},
+                               {0xFF, 0xB9, 0x00}, {0xF7, 0x63, 0x0C}, {0xE8, 0x11, 0x23}, {0xE3, 0x00, 0x8C},
+                               {0x87, 0x64, 0xB8}, {0x76, 0x76, 0x76}};
+    const struct {
+        ui::Rgb rest;
+        bool dark;
+    } themes[] = {{{0x86, 0x86, 0x86}, false}, {{0x9A, 0x9A, 0x9A}, true}, {{0x8B, 0x8B, 0x8B}, true}};
+    for (const auto& [rest, dark] : themes) {
+        for (const auto accent : presets) {
+            const auto played = ui::playedBeside(rest, accent, dark);
+            EXPECT_GE(farthest(played, rest), 32) << ui::accentText(accent);
+            if (dark || accent != presets[0]) EXPECT_EQ(played, ui::accentShades(accent)[dark ? 5 : 2]) << ui::accentText(accent);
+        }
+        for (int v = 0; v < 256; ++v) {
+            const ui::Rgb grey{uint8_t(v), uint8_t(v), uint8_t(v)};
+            EXPECT_GE(farthest(ui::playedBeside(rest, grey, dark), rest), 32) << v;
+        }
+    }
+    EXPECT_EQ(ui::playedBeside(themes[0].rest, presets[0], false), ui::accentShades(presets[0])[0]);
+}

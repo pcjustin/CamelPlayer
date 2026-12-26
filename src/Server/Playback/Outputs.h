@@ -56,6 +56,8 @@ struct OutputMove {
 // outputs that came back under another ID.
 std::vector<OutputMove> syncOutputs(Settings& s, const DeviceCatalog& devices);
 
+bool showOneName(const OutputRow& a, const OutputRow& b);
+
 // Whether another enabled output of `row`'s backend shows the same name, which no two may (docs/Plan.md §5.12); and the
 // name offered instead, "DMP-A6 (2)" and on.
 bool nameTaken(const std::vector<OutputRow>& rows, const OutputRow& row);
@@ -99,6 +101,7 @@ Settings withOutputParameters(Settings s, Backend backend, const std::string& id
 // The shuffle and repeat of this output's zone, which only the Server sets: in Settings' fields for the output in use.
 void keepQueueChoices(Settings& s, Backend backend, const std::string& id, bool shuffle, RepeatMode repeat,
                       const DeviceCatalog& devices);
+void keepEveryQueuesChoices(Settings& s, const Settings& before);
 // Takes this output's parameters from `edited`, which came from withOutputParameters. An output not in use only keeps them.
 void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, const std::string& id,
                           const DeviceCatalog& devices);

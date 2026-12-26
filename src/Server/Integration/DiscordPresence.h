@@ -25,6 +25,14 @@ std::string discordFormat(const PlaybackSnapshot& playback);
 // The activity for a snapshot, or nullopt while nothing plays; `nowMs` is the Unix time in ms.
 std::optional<DiscordActivity> discordActivity(const Snapshot& snapshot, const DiscordTexts& texts, int64_t nowMs);
 
+inline std::filesystem::path cloudflaredIn(const std::filesystem::path& data) {
+#if defined(_WIN32)
+    return data / L"tools" / L"cloudflared.exe";
+#else
+    return data / "tools" / "cloudflared";
+#endif
+}
+
 class DiscordPresence {
 public:
     // The playing file's cover as a 512 px square JPEG, or nothing; it may read slow storage.

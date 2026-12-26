@@ -8,10 +8,12 @@
 
 #include <filesystem>
 #include <string>
+#include <utility>
 
 #include <taglib/flacfile.h>
 #include <taglib/tpropertymap.h>
 
+#include "Common/platform/Paths.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryViews.h"
 #include "TestUtil.h"
@@ -51,7 +53,8 @@ protected:
     }
 
     int64_t albumId(LibraryStore& store, const char* title) {
-        auto row = store.openReader().prepare("SELECT id FROM albums WHERE title=?");
+        auto reader = store.openReader();
+        auto row = reader.prepare("SELECT id FROM albums WHERE title=?");
         row.bind(1, std::string(title));
         return row.step() ? row.integer(0) : 0;
     }
@@ -119,7 +122,8 @@ TEST_F(AlbumMergeTest, LikelySameAlbumsAreSuggestedFirst) {
 namespace {
 
 int64_t trackId(LibraryStore& store, const char* fileLike) {
-    auto row = store.openReader().prepare("SELECT t.id FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.path LIKE ?");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT t.id FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.path LIKE ?");
     row.bind(1, std::string(fileLike));
     return row.step() ? row.integer(0) : 0;
 }
@@ -179,4 +183,63 @@ TEST_F(AlbumMergeTest, ADiscSetByHandStaysUntilRestored) {
     detail = albumDetail(store, albumId(store, "Alpha"));
     EXPECT_NE(detail.tracks.back().disc, 3);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM track_corrections"), 0);
+}
+
+namespace {
+
+void retitle(const fs::path& file, const char* title) {
+    {
+        TagLib::FLAC::File tags(file.c_str());
+        auto values = tags.properties();
+        values.replace("TITLE", TagLib::StringList(title));
+        ASSERT_TRUE(tags.setProperties(values).isEmpty());
+        ASSERT_TRUE(tags.save());
+    }
+    fs::last_write_time(file, fs::file_time_type::clock::now());
+}
+
+constexpr const char* kBonusShift = "SELECT disc_shift FROM tracks t JOIN files f ON f.id=t.file_id WHERE f.path LIKE '%bonus%'";
+
+} // namespace
+
+TEST_F(AlbumMergeTest, AFolderScanLeavesTheDiscsOfAMergedAlbumAlone) {
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    const auto alpha = albumId(store, "Alpha");
+    scanner.mergeAlbums(alpha, {albumId(store, "Alpha (Bonus Tracks)")});
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
+    ASSERT_TRUE(row.step());
+    const fs::path stored = camel::pathFromUtf8(row.text(0));
+    for (const char* folder : {"alpha bonus", "alpha", "alpha bonus"}) {
+        retitle(dir / "music" / folder / "1.flac", folder);
+        ASSERT_TRUE(scanner.scan(root, {}, {stored / folder}).complete);
+        EXPECT_EQ(count(store, kBonusShift), 1) << folder;
+        EXPECT_EQ(count(store, "SELECT disc_count FROM albums WHERE title='Alpha'"), 2) << folder;
+        const auto detail = albumDetail(store, alpha);
+        ASSERT_EQ(detail.tracks.size(), 3U) << folder;
+        EXPECT_EQ(detail.tracks.front().disc, 1) << folder;
+        EXPECT_EQ(detail.tracks.back().disc, 2) << folder;
+    }
+}
+
+TEST_F(AlbumMergeTest, AlbumsMergedAcrossLibraryFoldersKeepTheirDiscs) {
+    fs::create_directories(dir / "second");
+    fs::rename(dir / "music" / "alpha bonus", dir / "second" / "alpha bonus");
+    LibraryStore store(dir / "data");
+    LibraryScanner scanner(store);
+    const auto first = scanner.addRoot(dir / "music"), second = scanner.addRoot(dir / "second");
+    ASSERT_TRUE(scanner.scan(first).complete);
+    ASSERT_TRUE(scanner.scan(second).complete);
+    scanner.mergeAlbums(albumId(store, "Alpha"), {albumId(store, "Alpha (Bonus Tracks)")});
+    for (const auto& [root, file] :
+         {std::pair{second, dir / "second" / "alpha bonus" / "1.flac"}, std::pair{first, dir / "music" / "alpha" / "1.flac"},
+          std::pair{second, dir / "second" / "alpha bonus" / "1.flac"}}) {
+        retitle(file, "Again");
+        ASSERT_TRUE(scanner.scan(root).complete);
+        EXPECT_EQ(count(store, kBonusShift), 1);
+        EXPECT_EQ(count(store, "SELECT disc_count FROM albums WHERE title='Alpha'"), 2);
+    }
 }

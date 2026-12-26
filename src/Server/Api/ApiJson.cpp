@@ -163,11 +163,7 @@ Backend backendFrom(const json& v) {
     return b;
 }
 
-DecoderKind decoderFrom(const json& v) {
-    DecoderKind d = DecoderKind::Sndfile;
-    if (!v.is_string() || !decoderFromId(v.get<std::string>(), d)) invalid("unknown decoder");
-    return d;
-}
+constexpr const char* kDecoderOf06 = "symphonia";
 
 AudioFormat formatFrom(const json& v) {
     AudioFormat f{};
@@ -179,7 +175,7 @@ json toJson(const TrackSource& s) {
     return {{"path", s.pathUtf8()},
             {"first", s.range().first},
             {"end", s.range().endExclusive ? json(*s.range().endExclusive) : json(nullptr)},
-            {"decoder", s.decoder() ? json(decoderId(*s.decoder())) : json(nullptr)}};
+            {"decoder", nullptr}};
 }
 
 TrackSource trackSourceFrom(const json& j) {
@@ -187,7 +183,7 @@ TrackSource trackSourceFrom(const json& j) {
                          if (!v.is_number_unsigned()) invalid("end is not an unsigned integer");
                          return v.get<uint64_t>();
                      })};
-    return TrackSource(value<std::string>(j, "path"), range, optional<DecoderKind>(j, "decoder", decoderFrom));
+    return TrackSource(value<std::string>(j, "path"), range);
 }
 
 json toJson(const SettingsDto& s) {
@@ -200,11 +196,14 @@ SettingsDto settingsFrom(const json& j) {
 }
 
 json toJson(const Failure& f) {
-    return {{"code", nameOf(f.code, kErrorCodes)}, {"detail", f.detail}};
+    json j = {{"code", nameOf(f.code, kErrorCodes)}, {"detail", f.detail}};
+    if (!f.zone.empty()) j["zone"] = f.zone;
+    return j;
 }
 
 Failure failureFrom(const json& j) {
-    return {enumFrom(field(j, "code"), kErrorCodes, "error code"), value<std::string>(j, "detail")};
+    return {enumFrom(field(j, "code"), kErrorCodes, "error code"), value<std::string>(j, "detail"),
+            j.contains("zone") ? value<std::string>(j, "zone") : std::string()};
 }
 
 json toJson(const SourceInfo& s) {
@@ -328,7 +327,9 @@ json toJson(const PlaybackSnapshot& p) {
     const json skipped = p.skipped ? json{{"serial", p.skipped->serial},
                                           {"title", p.skipped->title},
                                           {"code", nameOf(p.skipped->code, kErrorCodes)},
-                                          {"detail", p.skipped->detail}}
+                                          {"detail", p.skipped->detail},
+                                          {"format", p.skipped->format ? json(formatId(*p.skipped->format)) : json(nullptr)},
+                                          {"source", optionalJson(p.skipped->source)}}
                                    : json(nullptr);
     return {{"state", nameOf(p.state, kPlaybackStates)},
             {"path", p.pathUtf8},
@@ -339,10 +340,11 @@ json toJson(const PlaybackSnapshot& p) {
             {"output", optionalJson(p.output)},
             {"plan", optionalJson(p.plan)},
             {"md5", p.md5 ? json(nameOf(*p.md5, kMd5States)) : json(nullptr)},
+            {"damage", p.damage},
             {"backend", backendId(p.backend)},
-            {"decoder", decoderId(p.decoder)},
+            {"decoder", kDecoderOf06},
             {"activeBackend", p.activeBackend ? json(backendId(*p.activeBackend)) : json(nullptr)},
-            {"activeDecoder", p.activeDecoder ? json(decoderId(*p.activeDecoder)) : json(nullptr)},
+            {"activeDecoder", p.activeBackend ? json(kDecoderOf06) : json(nullptr)},
             {"outputMode", p.outputMode},
             {"outputDetail", p.outputDetail},
             {"outputAdjustments", p.outputAdjustments},
@@ -374,10 +376,13 @@ PlaybackSnapshot playbackFrom(const json& j) {
     p.output = optional<DeviceFormat>(j, "output", deviceFormatFrom);
     p.plan = optional<OutputPlan>(j, "plan", planFrom);
     p.md5 = optional<Md5State>(j, "md5", [](const json& v) { return enumFrom(v, kMd5States, "MD5 state"); });
+    if (j.contains("damage"))
+        for (const auto& at : array(j, "damage")) {
+            if (!at.is_number_unsigned()) invalid("damage is not a list of unsigned integers");
+            p.damage.push_back(at.get<uint64_t>());
+        }
     p.backend = backendFrom(field(j, "backend"));
-    p.decoder = decoderFrom(field(j, "decoder"));
     p.activeBackend = optional<Backend>(j, "activeBackend", backendFrom);
-    p.activeDecoder = optional<DecoderKind>(j, "activeDecoder", decoderFrom);
     p.outputMode = value<std::string>(j, "outputMode");
     p.outputDetail = value<std::string>(j, "outputDetail");
     for (const auto& a : array(j, "outputAdjustments")) {
@@ -410,8 +415,15 @@ PlaybackSnapshot playbackFrom(const json& j) {
     // Absent from a Server of 0.6.1.
     if (j.contains("skipped"))
         p.skipped = optional<TrackSkipped>(j, "skipped", [](const json& v) {
-            return TrackSkipped{value<uint64_t>(v, "serial"), value<std::string>(v, "title"),
-                                enumFrom(field(v, "code"), kErrorCodes, "error code"), value<std::string>(v, "detail")};
+            TrackSkipped skipped{value<uint64_t>(v, "serial"),
+                                 value<std::string>(v, "title"),
+                                 enumFrom(field(v, "code"), kErrorCodes, "error code"),
+                                 value<std::string>(v, "detail"),
+                                 {},
+                                 {}};
+            if (v.contains("format")) skipped.format = optional<AudioFormat>(v, "format", formatFrom);
+            if (v.contains("source")) skipped.source = optional<SourceInfo>(v, "source", sourceFrom);
+            return skipped;
         });
     if (j.contains("receiverAsking")) p.receiverAsking = value<std::string>(j, "receiverAsking");
     p.error = optional<ErrorCode>(j, "error", [](const json& v) { return enumFrom(v, kErrorCodes, "error code"); });
@@ -448,8 +460,12 @@ std::vector<DeviceInfo> devicesFrom(const json& j, const char* key) {
     return out;
 }
 
-json toJson(const QueueSnapshot& q) {
+json queueJson(const QueueSnapshot& q, bool same) {
     json entries = json::array();
+    if (same)
+        return {{"revision", q.revision}, {"marks", q.marks},
+                {"same", true},           {"upcomingEntryId", q.upcomingEntryId ? json(*q.upcomingEntryId) : json(nullptr)},
+                {"shuffle", q.shuffle},   {"repeat", nameOf(q.repeat, kRepeatModes)}};
     for (const auto& e : q.entries)
         entries.push_back({{"id", e.id},
                            {"source", toJson(e.source)},
@@ -550,7 +566,8 @@ json toJson(const Command& c) {
         {"target", c.target},
         {"zones", c.zones},
         {"reset", c.reset},
-        {"sleep", c.sleep ? json{{"kind", nameOf(c.sleep->kind, kSleepKinds)}, {"minutes", c.sleep->minutes}} : json(nullptr)}};
+        {"sleep", c.sleep ? json{{"kind", nameOf(c.sleep->kind, kSleepKinds)}, {"minutes", c.sleep->minutes}} : json(nullptr)},
+        {"automatic", c.automatic}};
 }
 
 Command commandFromJson(const json& j) {
@@ -598,9 +615,11 @@ Command commandFromJson(const json& j) {
             c.zones.push_back(zone.get<std::string>());
         }
     if (j.contains("reset")) c.reset = value<bool>(j, "reset");
-    c.sleep = optional<SleepRequest>(j, "sleep", [](const json& v) {
-        return SleepRequest{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<uint32_t>(v, "minutes")};
-    });
+    if (j.contains("sleep"))
+        c.sleep = optional<SleepRequest>(j, "sleep", [](const json& v) {
+            return SleepRequest{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<uint32_t>(v, "minutes")};
+        });
+    if (j.contains("automatic")) c.automatic = idsFrom(j, "automatic");
     return c;
 }
 
@@ -615,14 +634,14 @@ ZoneChange changeFrom(const json& j) {
             value<std::string>(j, "name"), value<std::string>(j, "zone")};
 }
 
-json toJson(const ZoneSnapshot& z) {
+json toJson(const ZoneSnapshot& z, bool sameQueue) {
     return {{"id", z.id},
             {"backend", backendId(z.backend)},
             {"output", z.output},
             {"name", z.name},
             {"queueEntryId", z.queueEntryId},
             {"track", optionalJson(z.track)},
-            {"queue", toJson(z.queue)},
+            {"queue", queueJson(z.queue, sameQueue)},
             {"playback", toJson(z.playback)},
             {"inUseBy", z.inUseBy},
             {"played", z.played},
@@ -645,24 +664,26 @@ ZoneSnapshot zoneFrom(const json& j) {
     z.inUseBy = value<std::string>(j, "inUseBy");
     if (j.contains("played")) z.played = value<uint64_t>(j, "played");
     if (j.contains("change")) z.change = changeFrom(j["change"]);
-    z.sleep = optional<SleepTimerState>(j, "sleep", [](const json& v) {
-        return SleepTimerState{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<int64_t>(v, "endsAt"),
-                               value<uint64_t>(v, "entry")};
-    });
+    if (j.contains("sleep"))
+        z.sleep = optional<SleepTimerState>(j, "sleep", [](const json& v) {
+            return SleepTimerState{enumFrom(field(v, "kind"), kSleepKinds, "sleep kind"), value<int64_t>(v, "endsAt"),
+                                   value<uint64_t>(v, "entry")};
+        });
     return z;
 }
+
+} // namespace
 
 const ZoneSnapshot* selectedZone(const Snapshot& s) {
     const auto found = std::ranges::find(s.zones, s.selectedZone, &ZoneSnapshot::id);
     return found == s.zones.end() ? nullptr : &*found;
 }
 
-} // namespace
-
 // The selected zone's state is not repeated outside `zones`, as its queue can be long.
-json toJson(const Snapshot& s) {
+json toJson(const Snapshot& s, const SentEntries& sent) {
+    const auto same = [&sent](const std::string& key, const QueueSnapshot& queue) { return sent && sent(key, queue.entries); };
     json zones = json::array();
-    for (const auto& z : s.zones) zones.push_back(toJson(z));
+    for (const auto& z : s.zones) zones.push_back(toJson(z, same(zoneQueueKey(z.id), z.queue)));
     json j = {{"apiVersion", s.apiVersion},
               {"run", s.run},
               {"revision", s.revision},
@@ -692,7 +713,7 @@ json toJson(const Snapshot& s) {
         return j;
     j["queueEntryId"] = s.queueEntryId;
     j["track"] = optionalJson(s.track);
-    j["queue"] = toJson(s.queue);
+    j["queue"] = queueJson(s.queue, same(kSelectedQueueKey, s.queue));
     j["playback"] = toJson(s.playback);
     return j;
 }

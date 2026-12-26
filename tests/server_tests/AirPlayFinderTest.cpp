@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -84,6 +85,22 @@ FakeReceiverRecord record(const FakeRtsp& rtsp, std::string deviceId = "800A805D
     return r;
 }
 
+AirPlayFinderOptions groupOptions() {
+    AirPlayFinderOptions options;
+    options.queryHost = "127.0.0.1";
+    options.queryPort = 9; // discard: nothing answers there
+    options.groupHost = "239.255.53.53";
+    const camel::platform::SocketsInUse sockets;
+    const camel::platform::Socket probe = camel::platform::openUdp();
+    EXPECT_FALSE(camel::platform::bindTo(probe, {}));
+    options.groupPort = camel::platform::boundTo(probe).value_or(camel::platform::Endpoint{}).port;
+    camel::platform::closeSocket(probe);
+    options.searchInterval = 100ms;
+    options.retryInterval = 50ms;
+    options.sessionTimeoutMs = 1000;
+    return options;
+}
+
 } // namespace
 
 TEST(AirPlayTest, QuestionsAskForAnAnswerToTheAskersPort) {
@@ -102,30 +119,67 @@ TEST(AirPlayTest, AGroupQuestionAsksForAnAnswerToTheGroup) {
 // A receiver that answers only a query from the mDNS port, and only to the group, as the Chord Poly does, is found
 // through the group: no answer comes to the finder's own port.
 TEST(AirPlayFinderGroup, AReceiverThatAnswersOnlyTheGroupIsFound) {
-    // A port no other test or responder uses, found free.
-    uint16_t port = 0;
-    {
-        const camel::platform::SocketsInUse sockets;
-        const camel::platform::Socket probe = camel::platform::openUdp();
-        ASSERT_FALSE(camel::platform::bindTo(probe, {}));
-        port = camel::platform::boundTo(probe).value_or(camel::platform::Endpoint{}).port;
-        camel::platform::closeSocket(probe);
-    }
-    const std::string group = "239.255.53.53";
+    const auto options = groupOptions();
     FakeRtsp rtsp;
-    FakeMdns mdns(group, port);
+    FakeMdns mdns(options.groupHost, options.groupPort);
     mdns.add(record(rtsp, "C0FFEE000001", "Chord Poly"));
-    AirPlayFinderOptions options;
-    options.queryHost = "127.0.0.1";
-    options.queryPort = 9; // discard: nothing answers there
-    options.groupHost = group;
-    options.groupPort = port;
-    options.searchInterval = 100ms;
-    options.retryInterval = 50ms;
-    options.sessionTimeoutMs = 1000;
     AirPlayFinder finder(options, nullptr);
     ASSERT_TRUE(waitFor([&] { return finder.receivers().size() == 1; }));
     EXPECT_EQ(finder.receivers().front().name, "Chord Poly");
+}
+
+TEST(AirPlayFinderGroup, AReceiverOnANetworkThatCameLaterIsFound) {
+    const auto lan = camel::platform::localAddresses();
+    if (lan.empty()) GTEST_SKIP() << "no network";
+    std::atomic<bool> up = false;
+    auto options = groupOptions();
+    options.addresses = [&] { return up ? std::vector{lan.front()} : std::vector<camel::platform::Ipv4>(); };
+    FakeRtsp rtsp;
+    FakeMdns mdns(options.groupHost, options.groupPort, lan.front());
+    mdns.add(record(rtsp, "C0FFEE000001", "Chord Poly"));
+    AirPlayFinder finder(options, nullptr);
+    std::this_thread::sleep_for(300ms);
+    EXPECT_TRUE(finder.receivers().empty());
+    up = true;
+    EXPECT_TRUE(waitFor([&] { return finder.receivers().size() == 1; }));
+}
+
+TEST(AirPlayFinderGroup, AFloodOfNamesDoesNotEndTheSearch) {
+    const camel::platform::SocketsInUse sockets;
+    const auto udp = camel::platform::openUdp();
+    ASSERT_FALSE(camel::platform::bindTo(udp, {camel::platform::kLoopbackAddress, 0}));
+    AirPlayFinderOptions options;
+    options.queryHost = "127.0.0.1";
+    options.queryPort = camel::platform::boundTo(udp)->port;
+    options.groupPort = 0;
+    options.searchInterval = 100ms;
+    options.retryInterval = 50ms;
+    AirPlayFinder finder(options, nullptr);
+    char buffer[65536];
+    camel::platform::Endpoint asker;
+    ASSERT_GT(camel::platform::receiveFrom(udp, buffer, sizeof(buffer), asker), 0);
+    int made = 0, asked = 0;
+    const auto start = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - start < 2s) {
+        std::string flood("\0\0\x84\0\0\0\0\x64\0\0\0\0", 12);
+        for (int i = 0; i < 100; ++i, ++made) {
+            const auto name = std::to_string(100000000000 + made % 1000) + "@made-up-receiver";
+            const std::string owner("\x05_raop\x04_tcp\x05local\0", 18), pointer("\xC0\x0C", 2);
+            const std::string head("\0\x0C\0\x01\0\0\0\x78\0", 9);
+            flood += i ? pointer : owner;
+            flood += head;
+            flood += char(name.size() + 3);
+            flood += char(name.size());
+            flood += name;
+            flood += pointer;
+        }
+        camel::platform::sendTo(udp, flood, asker);
+        const bool settled = std::chrono::steady_clock::now() - start > 1s;
+        while (!camel::platform::pollReadable({udp}, std::chrono::milliseconds(5)).empty())
+            if (camel::platform::receiveFrom(udp, buffer, sizeof(buffer), asker) > 0) asked += settled;
+    }
+    camel::platform::closeSocket(udp);
+    EXPECT_GE(asked, 3);
 }
 
 TEST(AirPlayTest, CompressedNamesAndDottedLabelsAreRead) {
@@ -504,6 +558,21 @@ TEST_F(AirPlayFinderTest, AReceiverThatRefusesUntilPairedIsSupportedPaired) {
     EXPECT_TRUE(waitFor(pairedNow));
 }
 
+TEST_F(AirPlayFinderTest, AReceiverThatRefusesOnlyASessionUntilPairedIsSupportedPaired) {
+    rtsp_.demandPairingForASession();
+    mdns_.add(record(rtsp_));
+    start(1s * testutil::kPairingSlowdown);
+    ASSERT_TRUE(found(1));
+    ASSERT_TRUE(waitFor([&] { return rtsp_.count("OPTIONS") == 1; }));
+    finder_->check("800A805D016B");
+    EXPECT_TRUE(waitFor([&] {
+        const auto list = receivers();
+        return !list.empty() && list.front().transient;
+    }));
+    EXPECT_EQ(supportOf(), Support::Supported);
+    EXPECT_EQ(rtsp_.count("TEARDOWN"), 1);
+}
+
 // A Mac refuses every plain request and transient pairing too.
 TEST_F(AirPlayFinderTest, AReceiverThatRefusesAndDoesNotPairIsRefused) {
     rtsp_.demandPairing("1234");
@@ -518,13 +587,13 @@ TEST_F(AirPlayFinderTest, AReceiverThatRefusesAndDoesNotPairIsRefused) {
 TEST_F(AirPlayFinderTest, AnEnabledReceiverIsAskedForASessionThatItRefuses) {
     rtsp_.answer("ANNOUNCE", 403);
     mdns_.add(record(rtsp_));
-    start();
+    start(1s * testutil::kPairingSlowdown);
     ASSERT_TRUE(found(1));
     EXPECT_EQ(supportOf(), Support::Supported);
     finder_->check("800A805D016B");
     EXPECT_TRUE(waitFor([&] { return supportOf() == Support::Refused; }));
     const auto methods = rtsp_.methods();
-    EXPECT_EQ(std::ranges::count(methods, "ANNOUNCE"), 1);
+    EXPECT_EQ(std::ranges::count(methods, "ANNOUNCE"), 2) << "unpaired, then paired";
     EXPECT_EQ(std::ranges::count(methods, "TEARDOWN"), 0);
 }
 
@@ -532,14 +601,14 @@ TEST_F(AirPlayFinderTest, AnEnabledReceiverIsAskedForASessionThatItRefuses) {
 TEST_F(AirPlayFinderTest, AReceiverThatRefusedIsAskedAgainWhenTheUserTurnsItOn) {
     rtsp_.answer("ANNOUNCE", 403);
     mdns_.add(record(rtsp_));
-    start();
+    start(1s * testutil::kPairingSlowdown);
     ASSERT_TRUE(found(1));
     finder_->check("800A805D016B");
     ASSERT_TRUE(waitFor([&] { return supportOf() == Support::Refused; }));
     rtsp_.answer("ANNOUNCE", 200);
     finder_->check("800A805D016B");
     EXPECT_TRUE(waitFor([&] { return supportOf() == Support::Supported; }));
-    EXPECT_EQ(std::ranges::count(rtsp_.methods(), "ANNOUNCE"), 2);
+    EXPECT_EQ(std::ranges::count(rtsp_.methods(), "ANNOUNCE"), 3);
 }
 
 TEST_F(AirPlayFinderTest, ASessionThatIsTakenIsClosedAtOnceAndNeverStarted) {
@@ -610,6 +679,31 @@ TEST(RtspClientTest, AReceiverThatDoesNotAnswerThrows) {
     camel::platform::closeSocket(closed);
     EXPECT_THROW(RtspClient("127.0.0.1", port, 500), std::runtime_error);
     EXPECT_THROW(RtspClient("not an address", port, 500), std::runtime_error);
+}
+
+TEST(RtspClientTest, AReplyAByteAtATimeEndsWithTheUsualWait) {
+    const camel::platform::SocketsInUse sockets;
+    const auto listener = camel::platform::openTcp();
+    ASSERT_FALSE(camel::platform::bindTo(listener, {camel::platform::kLoopbackAddress, 0}));
+    ASSERT_TRUE(camel::platform::listenAt(listener, 1));
+    std::atomic<bool> stop = false;
+    std::thread receiver([&] {
+        const auto client = camel::platform::acceptFrom(listener);
+        for (int i = 0; i < 50 && !stop; ++i) {
+            camel::platform::sendSome(client, "x");
+            std::this_thread::sleep_for(100ms);
+        }
+        camel::platform::closeSocket(client);
+    });
+    {
+        RtspClient client("127.0.0.1", camel::platform::boundTo(listener)->port, 500);
+        const auto before = std::chrono::steady_clock::now();
+        EXPECT_THROW(client.request("OPTIONS", "*"), std::runtime_error);
+        EXPECT_LT(std::chrono::steady_clock::now() - before, 2s);
+    }
+    stop = true;
+    receiver.join();
+    camel::platform::closeSocket(listener);
 }
 
 // The long wait for a receiver's user to show a code holds for that request alone, also when it fails.
@@ -836,21 +930,28 @@ TEST(AirPlayServerTest, EnablingAReceiverAsksItAndARefusalTakesItBackOff) {
     server.submit(std::move(apply));
     server.waitIdle();
 
-    // Refused, it is not offered any more; its saved output stays, off and not connected.
     EXPECT_TRUE(waitFor([&] {
         refresh();
-        return server.snapshot().devices.airplay.empty();
+        return server.snapshot().devices.airplay.front().unsupported == "refused";
     }));
     const auto snapshot = server.snapshot();
     const auto rows = outputRows(nativeSettings(snapshot.settings), snapshot.devices);
     const auto row =
         *std::ranges::find_if(rows, [](const OutputRow& r) { return r.backend == Backend::AirPlay && r.id == "800A805D016B"; });
-    EXPECT_FALSE(row.connected);
+    EXPECT_TRUE(row.connected);
+    EXPECT_EQ(row.unsupported, "refused");
     EXPECT_FALSE(row.enabled);
+
+    chosen = nativeSettings(snapshot.settings);
+    deleteOutput(chosen, Backend::AirPlay, "800A805D016B", snapshot.devices);
+    apply = {};
+    apply.kind = CommandKind::ApplySettings;
+    apply.settings = settingsDto(chosen);
+    server.submit(std::move(apply));
+    server.waitIdle();
+    EXPECT_TRUE(server.snapshot().devices.airplay.empty());
 }
 
-// A receiver CamelPlayer cannot play, here one that takes only encrypted sessions, is not in the catalog the Control
-// point gets; one that becomes playable appears, and a saved one that becomes unplayable shows as not connected.
 TEST(AirPlayServerTest, OnlyReceiversThatCanBePlayedAreOffered) {
     FakeRtsp rtsp;
     FakeMdns mdns;
@@ -885,12 +986,17 @@ TEST(AirPlayServerTest, OnlyReceiversThatCanBePlayedAreOffered) {
     server.submit(std::move(apply));
     server.waitIdle();
     mdns.setRaop("C0FFEE000002", {"am=Other", "cn=1", "et=1,3,5"});
-    ASSERT_TRUE(waitFor([&] { return offered() == std::vector<std::string>{"DMP-A6"}; }));
+    ASSERT_TRUE(waitFor([&] {
+        offered();
+        return std::ranges::any_of(server.snapshot().devices.airplay,
+                                   [](const DeviceInfo& d) { return d.unsupported == "encrypted"; });
+    }));
     const auto snapshot = server.snapshot();
     const auto rows = outputRows(nativeSettings(snapshot.settings), snapshot.devices);
     const auto row = std::ranges::find_if(rows, [](const OutputRow& r) { return r.id == "C0FFEE000002"; });
     ASSERT_NE(row, rows.end());
-    EXPECT_FALSE(row->connected);
+    EXPECT_EQ(row->unsupported, "encrypted");
+    EXPECT_FALSE(row->enabled);
 }
 
 // The receivers of this network as the finder lists them, the Chord Poly among them, which answers only the group:

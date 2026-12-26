@@ -22,7 +22,6 @@ namespace camel::platform {
 
 namespace {
 
-// As many changes as Windows' 32 KB buffer holds for names of 80 or so characters; more are told as an overflow.
 constexpr size_t kKept = 192;
 constexpr CFTimeInterval kLatencySeconds = 0.05;
 constexpr size_t kKnownAtMost = 4096;
@@ -60,8 +59,6 @@ struct Gathered {
         }
     }
 
-    // FSEvents keeps adding to the flags of a file it saw created or renamed in, so an edit soon after still says so;
-    // only a path not told of before is taken to have appeared.
     FolderChangeKind kindOf(FSEventStreamEventFlags flags, const char* path) {
         struct stat info{};
         if (lstat(path, &info) != 0) {
@@ -103,8 +100,6 @@ FolderWatch::~FolderWatch() {
     dispatch_release(s.queue);
 }
 
-// FSEvents sees only what this Mac changes on a network share, so a share is polled instead, as one Windows cannot
-// watch is. The stream runs from the first start on; a start only asks for what it gathers to be taken.
 bool FolderWatch::start() {
     auto& s = *state_;
     auto& g = s.gathered;
@@ -145,7 +140,7 @@ std::optional<FolderChanges> FolderWatch::take() {
     auto& g = state_->gathered;
     std::scoped_lock lock(g.mutex);
     if (!g.pending || (g.named.empty() && !g.overflowed && !g.lost)) return std::nullopt;
-    FolderChanges changes{.canBeWatchedOn = !g.lost};
+    FolderChanges changes{.canBeWatchedOn = true};
     if (!g.overflowed && !g.lost) changes.named = std::move(g.named);
     g.named.clear();
     g.overflowed = g.pending = false;

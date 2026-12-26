@@ -40,6 +40,7 @@
 #include <taglib/tbytevectorstream.h>
 #include <taglib/xiphcomment.h>
 
+#include "Common/AudioTypes.h"
 #include "Server/Library/CueSheet.h"
 #include "Server/Library/DiskTurns.h"
 #include "Server/Library/LibraryIdentity.h"
@@ -54,6 +55,7 @@
 #include "Common/platform/FolderListing.h"
 #include "Common/platform/FolderWatch.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Storage.h"
 #include "Common/platform/Sha256.h"
 #include "Common/platform/TextEncoding.h"
 #include "Common/platform/TextFolding.h"
@@ -111,7 +113,7 @@ int64_t deleteGoneFiles(sqlite::Database& db) {
 }
 
 // The album grouping rules' version; a root grouped by an earlier one is grouped again by its next complete scan.
-constexpr int64_t kAlbumGrouping = 3;
+constexpr int64_t kAlbumGrouping = 4;
 
 Path withoutTrailingSeparators(Path path) {
     while (path != path.root_path() && path.filename().empty()) path = path.parent_path();
@@ -121,7 +123,7 @@ Path withoutTrailingSeparators(Path path) {
 Path resolvedPath(const platform::FileHandle& file) {
     const auto path = file.finalPath();
     if (!path) throw std::runtime_error("cannot resolve library path");
-    return withoutTrailingSeparators(platform::lowercasedPath(*path));
+    return withoutTrailingSeparators(platform::pathKey(*path));
 }
 
 Path canonicalRoot(const Path& path) {
@@ -131,7 +133,7 @@ Path canonicalRoot(const Path& path) {
 }
 
 std::string key(const Path& path) {
-    return utf8Of(platform::lowercasedPath(path));
+    return utf8Of(platform::pathKey(path));
 }
 
 bool contains(const Path& parent, const Path& child) {
@@ -139,6 +141,16 @@ bool contains(const Path& parent, const Path& child) {
     for (; p != parent.end(); ++p, ++c)
         if (c == child.end() || *p != *c) return false;
     return true;
+}
+
+bool renamedInSpelling(const Path& root, const Path& folder) {
+    try {
+        const auto resolved = canonicalRoot(folder);
+        return resolved != platform::pathKey(folder) && contains(root, resolved) &&
+               foldedFileName(utf8Of(resolved)) == foldedFileName(key(folder));
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 using Version = library::FileVersion;
@@ -203,7 +215,7 @@ struct Metadata {
     TagLib::PropertyMap tags;
     bool cover = false;
     bool lengthEstimated = false;
-    std::string cueSheet; // the one it carries
+    std::string cueSheet;
 };
 
 std::string cueTag(const TagLib::PropertyMap& tags) {
@@ -425,6 +437,7 @@ void writeMetadata(sqlite::Database& db, int64_t file, const Metadata& m, std::s
     auto row = db.prepare("SELECT id FROM tracks WHERE file_id=?");
     row.bind(1, file).step();
     const int64_t track = row.integer(0);
+    if (tag(m, "TITLE").empty()) updateLibraryTrackText(db, track, locale);
     db.prepare("DELETE FROM track_values WHERE track_id=? AND field='genre'").bind(1, track).run();
     db.prepare("DELETE FROM track_tags WHERE track_id=?").bind(1, track).run();
     auto value = db.prepare("INSERT INTO track_values(track_id,field,position,value,sort_source,value_norm,sort_key) "
@@ -473,8 +486,8 @@ struct Entry {
     bool rejected = false;
     std::optional<std::vector<uint8_t>> digest;
     bool listedVersion = false;
-    std::optional<std::string> cueSheet; // of a .cue read anew
-    bool lengthChecked = false;          // its first frame showed its length marked exact is right
+    std::optional<std::string> cueSheet;
+    bool lengthChecked = false; // its first frame showed its length marked exact is right
 };
 
 // Widened: the server answers a handle's FileIdInfo with the listing's 8-byte ID zero-extended to 16 bytes, as Windows
@@ -501,6 +514,30 @@ struct Listing {
 
 // Without `fileFolders` every album of the root is rebuilt; with them, only the albums of those folders, so a long
 // first scan fills the album wall batch by batch.
+void addMergedFolders(sqlite::Database& db, int64_t root, std::set<int64_t>& folders) {
+    const auto placeOf = [](const std::string& identity) { return identity.substr(0, identity.find('\n')); };
+    std::vector<std::pair<std::string, std::string>> merged;
+    auto merges = db.prepare("SELECT member,main FROM album_merges");
+    while (merges.step()) merged.emplace_back(placeOf(merges.text(0)), placeOf(merges.text(1)));
+    if (merged.empty()) return;
+    std::map<std::string, int64_t> folderAt;
+    std::set<std::string> touched;
+    auto rows = db.prepare("SELECT id,path FROM folders WHERE root_id=?");
+    rows.bind(1, root);
+    while (rows.step()) {
+        const auto place = key(pathFromUtf8(rows.text(1)));
+        folderAt.emplace(place, rows.integer(0));
+        if (folders.contains(rows.integer(0))) touched.insert(place);
+    }
+    for (size_t before = 0; before != touched.size();) {
+        before = touched.size();
+        for (const auto& [member, main] : merged)
+            if (touched.contains(member) || touched.contains(main)) touched.insert({member, main});
+    }
+    for (const auto& place : touched)
+        if (const auto found = folderAt.find(place); found != folderAt.end()) folders.insert(found->second);
+}
+
 void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::set<int64_t>>& fileFolders = std::nullopt) {
     std::set<int64_t> albumFolders;
     std::string scope;
@@ -513,12 +550,14 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             albumFolders.insert(disc ? folder.integer(0) : id);
         }
         if (albumFolders.empty()) return;
+        addMergedFolders(db, root, albumFolders);
         std::string list;
         for (const auto id : albumFolders) list += (list.empty() ? "" : ",") + std::to_string(id);
         scope = " AND (f.folder_id IN (" + list + ") OR d.parent_id IN (" + list + "))";
     }
     struct Album {
         int64_t folder = 0;
+        int64_t firstFolder = 0, firstDisc = 0;
         int64_t coverTrackFile = 0; // the file of its first track that holds a picture
         std::string title, artist;
         int64_t discs = 0;
@@ -540,7 +579,8 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
     };
     std::map<std::string, Album> albums;
     struct GroupedTrack {
-        int64_t track = 0, folder = 0, year = 0, discs = 0, coverFile = 0, discSet = 0; // discSet: by hand, or 0
+        int64_t track = 0, folder = 0, year = 0, discs = 0, coverFile = 0, discSet = 0, ownFolder = 0,
+                disc = 0; // discSet: by hand, or 0
         std::u16string title;
         std::string albumArtist, artist, place; // place: the album's folder, lowercased
     };
@@ -568,6 +608,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             if (parent.bind(1, parentFolder).step()) folderPath = pathFromUtf8(parent.text(0));
         }
         auto title = platform::utf16FromUtf8(albumTitleWithoutDiscSuffix(rows.text(1)));
+        int64_t disc = std::max<int64_t>(rows.integer(10), 1);
         if (!rows.integer(10)) {
             const auto discNumber = [](std::u16string_view value) {
                 const auto folded = platform::lowercased(std::u16string(value));
@@ -595,6 +636,7 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
                 title != originalTitle ? discNumber(std::u16string_view(originalTitle).substr(title.size())) : 0;
             const int inferred = suffixNumber ? suffixNumber : discNumber(pathFromUtf8(rows.text(7)).filename().u16string());
             if (inferred) {
+                disc = inferred;
                 setDisc.reset();
                 setDisc.bind(1, int64_t(inferred)).bind(2, track).run();
             }
@@ -605,6 +647,8 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         read.discSet = rows.isNull(13) ? 0 : rows.integer(13);
         read.track = track;
         read.folder = folder;
+        read.ownFolder = discFolder;
+        read.disc = disc;
         read.title = std::move(title);
         read.albumArtist = rows.text(2);
         read.artist = rows.text(3);
@@ -638,6 +682,10 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         album.title = platform::utf8FromUtf16(t.title);
         if (t.year) ++album.years[t.year];
         album.discs = std::max({album.discs, t.discs, t.discSet});
+        if (!album.firstFolder || t.disc < album.firstDisc) {
+            album.firstFolder = t.ownFolder;
+            album.firstDisc = t.disc;
+        }
         if (!album.coverTrackFile) album.coverTrackFile = t.coverFile;
         if (!explicitArtist.empty())
             album.artist = explicitArtist;
@@ -647,14 +695,18 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
     }
     // Albums merged by hand join the album they were merged into (OP-R137), one this rebuild makes or one an earlier
     // rebuild of another folder made; their discs follow that album's own, in the order they were merged.
+    std::vector<std::pair<std::string, std::string>> into;
     {
         auto merges = db.prepare("SELECT member,main FROM album_merges ORDER BY main,position");
-        std::vector<std::pair<std::string, std::string>> into;
         while (merges.step()) into.emplace_back(merges.text(0), merges.text(1));
         merges.reset();
         std::map<std::string, std::string> byIdentity; // an album's identity: its key here
         for (const auto& [key, album] : albums) byIdentity.emplace(album.identity, key);
         auto elsewhere = db.prepare("SELECT id,max(coalesce(disc_count,1),1) FROM albums WHERE identity=?");
+        auto ownDiscs = db.prepare("SELECT max(max(coalesce(t.disc_number,0),coalesce(t.disc_total,0),coalesce(t.disc_set,0))) "
+                                   "FROM tracks t JOIN files f ON f.id=t.file_id "
+                                   "WHERE t.album_id=? AND coalesce(t.disc_shift,0)=0 AND f.available=1");
+        auto joinedShift = db.prepare("SELECT disc_shift FROM tracks WHERE id=? AND album_id=? AND disc_shift>0");
         auto join = db.prepare("UPDATE tracks SET album_id=?1,disc_shift=?2 WHERE id=?3");
         auto grow = db.prepare("UPDATE albums SET disc_count=?1 WHERE id=?2");
         for (const auto& [member, main] : into) {
@@ -675,14 +727,31 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             } else {
                 elsewhere.reset();
                 if (!elsewhere.bind(1, main).step()) continue; // the album it was merged into is gone: it stays itself
-                const int64_t id = elsewhere.integer(0), shift = elsewhere.integer(1);
+                const int64_t id = elsewhere.integer(0), counted = elsewhere.integer(1);
                 elsewhere.reset();
+                const auto ownShift = [&](int64_t track) {
+                    const auto own = from.shifts.find(track);
+                    return own == from.shifts.end() ? int64_t(0) : own->second;
+                };
+                int64_t joined = 0;
+                for (const auto track : from.tracks) {
+                    joinedShift.reset();
+                    if (!joinedShift.bind(1, track).bind(2, id).step()) continue;
+                    const int64_t kept = joinedShift.integer(0) - ownShift(track);
+                    joined = joined ? std::min(joined, kept) : kept;
+                }
+                joinedShift.reset();
+                ownDiscs.reset();
+                ownDiscs.bind(1, id).step();
+                const bool keeps = joined >= std::max<int64_t>(ownDiscs.integer(0), 1);
+                ownDiscs.reset();
+                const int64_t shift = keeps ? joined : counted;
                 for (const auto track : from.tracks) {
                     join.reset();
-                    join.bind(1, id).bind(2, shift).bind(3, track).run();
+                    join.bind(1, id).bind(2, shift + ownShift(track)).bind(3, track).run();
                 }
                 grow.reset();
-                grow.bind(1, shift + discs).bind(2, id).run();
+                grow.bind(1, std::max(counted, shift + discs)).bind(2, id).run();
             }
             byIdentity.erase(found);
             albums.erase(key);
@@ -694,6 +763,10 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
         "title=excluded.title,album_artist=excluded.album_artist,year=excluded.year,disc_count=excluded.disc_count,"
         "title_norm=excluded.title_norm,artist_norm=excluded.artist_norm,identity=excluded.identity");
     auto setShift = db.prepare("UPDATE tracks SET disc_shift=?1 WHERE id=?2 AND disc_shift IS NOT ?1");
+    auto countJoined = db.prepare(
+        "UPDATE albums SET disc_count=max(coalesce(disc_count,1),coalesce((SELECT "
+        "max(max(coalesce(t.disc_number,0),1)+t.disc_shift) "
+        "FROM tracks t JOIN files f ON f.id=t.file_id WHERE t.album_id=?1 AND t.disc_shift>0 AND f.available=1),0)) WHERE id=?1");
     auto discSet = db.prepare("UPDATE tracks SET disc_set=nullif(?1,0) WHERE id=?2 AND disc_set IS NOT nullif(?1,0)");
     for (const auto& t : grouped) {
         discSet.reset();
@@ -731,32 +804,39 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
             setShift.reset();
             setShift.bind(1, shift == album.shifts.end() ? 0 : shift->second).bind(2, track).run();
         }
+        if (!into.empty()) {
+            countJoined.reset();
+            countJoined.bind(1, albumId).run();
+        }
         updateLibraryAlbumText(db, albumId);
 
         // The scan indexed the folder's images, so the cover is chosen without listing the folder again (slow on a NAS).
         int64_t coverFile = 0;
         std::string source;
         std::string mime;
-        std::optional<std::pair<size_t, const char*>> best;
-        int64_t bestSize = 0;
-        images.reset();
-        images.bind(1, album.folder);
-        while (images.step())
-            if (const auto rank = folderArtworkRank(pathFromUtf8(images.text(1))); rank && (!best || rank->first < best->first)) {
-                best = rank;
-                bestSize = images.integer(2);
-                coverFile = images.integer(0);
-            }
-        if (best && bestSize > 0 && std::cmp_less_equal(bestSize, kMaxArtworkBytes)) {
+        const auto takeImageOf = [&](int64_t folder) {
+            std::optional<std::pair<size_t, const char*>> best;
+            int64_t bestFile = 0, bestSize = 0;
+            images.reset();
+            images.bind(1, folder);
+            while (images.step())
+                if (const auto rank = folderArtworkRank(pathFromUtf8(images.text(1)));
+                    rank && (!best || rank->first < best->first)) {
+                    best = rank;
+                    bestSize = images.integer(2);
+                    bestFile = images.integer(0);
+                }
+            if (!best || bestSize <= 0 || std::cmp_greater(bestSize, kMaxArtworkBytes)) return;
             source = "folder";
             mime = best->second;
-        } else {
-            coverFile = 0;
-        }
+            coverFile = bestFile;
+        };
+        takeImageOf(album.firstFolder);
         if (!coverFile && album.coverTrackFile) {
             coverFile = album.coverTrackFile;
             source = "embedded";
         }
+        if (!coverFile && album.firstFolder != album.folder) takeImageOf(album.folder);
         clearCover.reset();
         clearCover.bind(1, albumId).run();
         if (coverFile) {
@@ -785,20 +865,19 @@ void rebuildAlbums(sqlite::Database& db, int64_t root, const std::optional<std::
 }
 
 std::string cueText(const Path& path, int64_t size) {
-    if (size > int64_t{1024} * 1024) return {}; // no sheet is so long
+    if (size > int64_t{1024} * 1024) return {};
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("cannot open the CUE sheet");
     return utf8FromText({std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
 }
 
-// What a CUE sheet makes of a file: the tracks it is cut into, or the whole file a track again.
 struct Cut {
     struct Part {
         TrackPart part;
         Metadata metadata;
     };
     int64_t file = 0;
-    std::string applied; // files.cue_applied: the sheet and the file, "!" before one that does not fit it
+    std::string applied;
     std::vector<Part> parts;
     std::optional<Metadata> whole;
 };
@@ -806,7 +885,6 @@ struct Cut {
 Cut cutOf(const CueSheet& sheet, size_t sheetFile, const Path& path, Metadata whole) {
     Cut cut;
     auto parts = cueParts(sheet, sheetFile, whole.info.sampleRate, whole.info.totalFrames);
-    // A sheet of one track to a file lists files that are tracks already; only one without a title needs it.
     if (parts.empty() || (parts.size() == 1 && !tag(whole, "TITLE").empty())) {
         cut.whole = std::move(whole);
         return cut;
@@ -814,7 +892,6 @@ Cut cutOf(const CueSheet& sheet, size_t sheetFile, const Path& path, Metadata wh
     const auto set = [](TagLib::PropertyMap& tags, const std::string& name, const std::string& text) {
         tags.replace(name.c_str(), TagLib::StringList(TagLib::String(text, TagLib::String::UTF8)));
     };
-    // What the sheet leaves out of the album is what the file's tags say; its own gain is the album's.
     TagLib::PropertyMap album = whole.tags;
     for (const auto& [from, to] : {std::pair{"REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_ALBUM_GAIN"},
                                    std::pair{"REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_PEAK"}})
@@ -824,7 +901,7 @@ Cut cutOf(const CueSheet& sheet, size_t sheetFile, const Path& path, Metadata wh
         album.erase(own);
     for (const auto& [name, text] : sheet.tags) {
         set(album, name, text);
-        album.erase(TagLib::String(name + "SORT")); // the file's, for another spelling
+        album.erase(TagLib::String(name + "SORT"));
     }
     const auto total = std::ranges::count_if(sheet.tracks, [](const CueTrack& t) { return t.audio; });
     for (const auto& [track, first, end] : parts) {
@@ -844,8 +921,6 @@ Cut cutOf(const CueSheet& sheet, size_t sheetFile, const Path& path, Metadata wh
     return cut;
 }
 
-// What the sheets of the root, or of `folders`, change: files cut anew, and files whose sheet went. Reads the tags of
-// those files, so it runs off the writer.
 std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optional<std::set<int64_t>>& folders,
                           const CancellationToken& token, std::vector<std::string>& diagnostics) {
     constexpr const char* kRules = "1|";
@@ -859,7 +934,7 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
         size_t file = 0;
         const std::string* text = nullptr;
     };
-    std::map<int64_t, std::array<std::vector<File>, 2>> found; // by folder: its .cue files and its audio files
+    std::map<int64_t, std::array<std::vector<File>, 2>> found;
     auto rows = db.prepare("SELECT folder_id,kind='audio',id,size,mtime,path,coalesce(cue_sheet,''),coalesce(cue_applied,''),"
                            "EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=files.id) FROM files WHERE root_id=? AND available=1 "
                            "AND parent_id IS NULL AND kind IN ('audio','cue') AND folder_id IN (SELECT folder_id FROM files "
@@ -873,21 +948,22 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
     std::vector<Cut> cuts;
     for (const auto& [folder, files] : found) {
         const auto& [cues, audio] = files;
-        std::map<int64_t, Sheet> sheets; // by audio file: a .cue that names it, else its own
-        const auto stem = [](const std::string& name) { return utf8Of(pathFromUtf8(name).stem()); };
+        std::map<int64_t, Sheet> sheets;
+        const auto stem = [](const std::string& name) { return foldedFileName(utf8Of(pathFromUtf8(name).stem())); };
         for (const auto& cue : cues) {
             const auto sheet = std::make_shared<CueSheet>(parseCue(cue.sheet));
             for (size_t i = 0; i < sheet->files.size(); ++i) {
                 if (std::ranges::none_of(sheet->tracks, [i](const CueTrack& t) { return t.file == i; })) continue;
-                // As the sheet names it, another format of that name, as after a conversion, or a sheet's only file by
-                // the sheet's own name or beside no other.
-                auto name = sheet->files[i];
-                name = platform::lowercased(name.substr(name.find_last_of("/\\") + 1));
+                const auto name = sheet->files[i].substr(sheet->files[i].find_last_of("/\\") + 1);
                 const auto matching = [&](auto&& same) {
                     const auto at = std::ranges::find_if(audio, [&](const File& f) { return same(f.path); });
                     return at == audio.end() ? nullptr : &*at;
                 };
                 const auto* file = matching([&](const auto& path) { return utf8Of(pathFromUtf8(path).filename()) == name; });
+                if (!file)
+                    file = matching([&](const auto& path) {
+                        return foldedFileName(utf8Of(pathFromUtf8(path).filename())) == foldedFileName(name);
+                    });
                 if (!file) file = matching([&](const auto& path) { return stem(path) == stem(name); });
                 if (!file && sheet->files.size() == 1)
                     file = matching([&](const auto& path) { return stem(path) == stem(cue.path) || audio.size() == 1; });
@@ -896,7 +972,7 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
         }
         for (const auto& file : audio) {
             if (token.cancelled()) return {};
-            if (!file.track && file.applied.empty()) continue; // it cannot be read
+            if (!file.track && file.applied.empty()) continue;
             if (!file.sheet.empty() && !sheets.contains(file.id))
                 if (auto own = std::make_shared<CueSheet>(parseCue(file.sheet)); !own->tracks.empty())
                     sheets.emplace(file.id, Sheet{std::move(own), 0, &file.sheet});
@@ -924,7 +1000,7 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
                 cut.file = file.id;
                 cut.applied = wanted.empty() || cut.parts.empty() ? (wanted.empty() ? "" : "!" + wanted) : wanted;
                 cuts.push_back(std::move(cut));
-            } catch (const std::exception& e) { // left as it is, and tried again by the next scan that changes something
+            } catch (const std::exception& e) {
                 diagnostics.push_back(file.path + ": " + e.what());
             }
         }
@@ -932,8 +1008,6 @@ std::vector<Cut> planCuts(sqlite::Database& db, int64_t root, const std::optiona
     return cuts;
 }
 
-// A file newly cut gives its place in playlists to its tracks, in order, and its favorites to each; its play history
-// stays with it. Queues do so themselves (LocalServer::expandCut).
 void passOn(sqlite::Database& db, int64_t file) {
     db.prepare("INSERT INTO stats(file_id,favorite,album_favorite,favorite_at,album_favorite_at) SELECT f.id,s.favorite,"
                "s.album_favorite,s.favorite_at,s.album_favorite_at FROM stats s JOIN files f ON f.parent_id=s.file_id AND "
@@ -954,7 +1028,7 @@ void passOn(sqlite::Database& db, int64_t file) {
     struct Item {
         int64_t id = 0, playlist = 0, position = 0, added = 0;
     };
-    std::vector<Item> items; // the last first, so a place filled moves none still to be filled
+    std::vector<Item> items;
     auto listed = db.prepare("SELECT id,playlist_id,position,added FROM playlist_items WHERE file_id=? ORDER BY position DESC");
     listed.bind(1, file);
     while (listed.step()) items.push_back({listed.integer(0), listed.integer(1), listed.integer(2), listed.integer(3)});
@@ -983,7 +1057,7 @@ void passOn(sqlite::Database& db, int64_t file) {
 void applyCut(sqlite::Database& db, const Cut& cut, std::string_view locale, LibraryNameSplitter& names) {
     auto set = db.prepare("UPDATE files SET cue_applied=?1 WHERE id=?2 AND available=1");
     (cut.applied.empty() ? set.bindNull(1) : set.bind(1, cut.applied)).bind(2, cut.file).run();
-    if (!db.changes()) return; // it went meanwhile
+    if (!db.changes()) return;
     std::set<int64_t> kept;
     for (const auto& [part, metadata] : cut.parts) {
         const auto path = key(part.path());
@@ -1001,7 +1075,6 @@ void applyCut(sqlite::Database& db, const Cut& cut, std::string_view locale, Lib
                 .run();
             id = db.lastInsertId();
         }
-        // identity_state 2 keeps it from being fingerprinted or taken for a moved file: it moves with its file.
         db.prepare("UPDATE files SET available=1,path=?1,(folder_id,root_id,name,mtime,size)=(SELECT folder_id,root_id,name,"
                    "mtime,CASE WHEN ?3>0 THEN size*?2/?3 ELSE size END FROM files p WHERE p.id=files.parent_id) WHERE id=?4")
             .bind(1, path)
@@ -1039,7 +1112,7 @@ Listing readEntries(Listing out, const std::map<std::string, Version>& known, Li
     const auto directoryValid = [&] {
         if (!std::exchange(aliasChecked, true)) {
             try {
-                if (canonicalRoot(out.path) != platform::lowercasedPath(out.path))
+                if (canonicalRoot(out.path) != platform::pathKey(out.path))
                     throw std::runtime_error("directory now resolves through an alias: " + key(out.path));
             } catch (const std::exception& e) {
                 aliasError = e.what();
@@ -1133,7 +1206,7 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
             return out;
         }
         if (!*directory) throw std::runtime_error("cannot access library path: " + utf8Of(path));
-        if (resolvedPath(*directory) != platform::lowercasedPath(path))
+        if (resolvedPath(*directory) != platform::pathKey(path))
             throw std::runtime_error("directory now resolves through an alias: " + key(path));
     } catch (const std::exception& e) {
         out.complete = false;
@@ -1226,7 +1299,7 @@ LibraryStream readLibraryStream(const Path& path) {
     else if (stream.format == audio::AudioFormat::Aac)
         stream.info = audio::probeAacInfo(path);
     else
-        stream.info = audio::openDecoder(audio::defaultDecoder(stream.format), path)->info();
+        stream.info = audio::openDecoder(path, stream.format)->info();
     if (stream.format == audio::AudioFormat::Dsd) {
         stream.info.sampleRate *= 8;
         stream.info.totalFrames *= 8;
@@ -1245,16 +1318,17 @@ std::optional<double> libraryGain(const TagLib::PropertyMap& tags, const char* n
 
 Path canonicalLibraryPath(const Path& path) {
     const auto part = trackPart(path);
-    return part ? canonicalRoot(part->file) / path.filename() : canonicalRoot(path);
+    return platform::pathKey(platform::spellingOnDisk(part ? canonicalRoot(part->file) / path.filename() : canonicalRoot(path)));
 }
 
 Path spelledLibraryPath(const Path& path) {
-    return withoutTrailingSeparators(
-        platform::lowercasedPath(platform::extendedSpelling(path.lexically_normal().make_preferred())));
+    return withoutTrailingSeparators(platform::pathKey(platform::extendedSpelling(path.lexically_normal().make_preferred())));
 }
 
 int64_t LibraryScanner::addRoot(const Path& path) {
-    const Path resolved = canonicalRoot(path);
+    if (!platform::FileHandle(path, platform::OpenFor::Attributes))
+        throw audio::Error(audio::ErrorCode::FileOpen, "cannot access library path: " + utf8Of(path));
+    const Path resolved = platform::pathKey(platform::spellingOnDisk(canonicalRoot(path)));
     if (!platform::stateOf(resolved).folder) throw std::invalid_argument("root must be a directory");
     // A root beside the others is registered at once, even while another root's scan runs (a first NAS scan takes
     // hours); one that absorbs existing roots first stops their scans, which would otherwise write their old root ids.
@@ -1512,7 +1586,8 @@ std::future<void> LibraryScanner::removeRoot(int64_t root) {
 }
 
 std::future<void> LibraryScanner::deleteRemovedRoots() {
-    if (!store_.openReader().prepare("SELECT 1 FROM roots WHERE removed IS NOT NULL").step()) {
+    auto reader = store_.openReader();
+    if (!reader.prepare("SELECT 1 FROM roots WHERE removed IS NOT NULL").step()) {
         std::promise<void> none;
         none.set_value();
         return none.get_future();
@@ -1533,7 +1608,7 @@ std::future<void> LibraryScanner::deleteRemovedRoots() {
         auto state = db.prepare("DELETE FROM app_state WHERE key=?");
         for (const auto root : roots)
             for (const auto* prefix : {"library_derived_dirty:", "library_refused_read:", "library_refused_from:",
-                                       "library_reread:", "library_album_grouping:", "root_one_at_a_time:"}) {
+                                       "library_reread:", "library_album_grouping:", "library_storage:", "root_one_at_a_time:"}) {
                 state.reset();
                 state.bind(1, prefix + std::to_string(root)).run();
             }
@@ -1644,10 +1719,6 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
         files.bind(1, root);
         load(files);
     }
-    // A newer CamelPlayer may read audio files an earlier one refused, such as ADPCM WAV files, and estimate the length
-    // of an MP3 without a header better, so a complete scan reads them again once per version, and files of ten minutes
-    // or more, which may carry a CUE sheet that one before 0.7.0 did not look for. An earlier one also
-    // marked the estimated length of an MP3 with a VBRI header as exact; such a file shows by its first frame.
     const auto refusedKey = "library_refused_read:" + std::to_string(root);
     // The scan generation at which this version began reading them, so a scan after an interrupted one leaves out the
     // files this version has read or checked since: each is written with its scan's generation.
@@ -1680,7 +1751,8 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                 .get();
         auto rows = reader.prepare("SELECT path,EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id AND t.format='mp3' AND "
                                    "t.length_estimated=0) FROM files f WHERE root_id=? AND available=1 AND kind='audio' AND "
-                                   "COALESCE(last_seen,0)<? AND (NOT EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id) OR "
+                                   "COALESCE(last_seen,0)<? AND (f.cue_applied IS NULL AND NOT EXISTS(SELECT 1 FROM tracks t "
+                                   "WHERE t.file_id=f.id) OR "
                                    "EXISTS(SELECT 1 FROM tracks t WHERE t.file_id=f.id AND (t.format='mp3' OR "
                                    "t.total_frames>=600*t.sample_rate)))");
         rows.bind(1, root).bind(2, since);
@@ -1703,7 +1775,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     for (const auto& folder : subtrees) {
         const auto state = platform::stateOf(folder);
         if (state.folder) {
-            pending.push_back(Listing{folder});
+            if (!renamedInSpelling(path, folder)) pending.push_back(Listing{folder});
             continue;
         }
         // Only a folder that is not there loses its files. One that cannot be checked, as when a share blinks or the
@@ -1851,6 +1923,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                     const auto& sheet = entry.metadata ? entry.metadata->cueSheet : *entry.cueSheet;
                     auto keep = db.prepare("UPDATE files SET cue_sheet=?1 WHERE id=?2 AND cue_sheet IS NOT ?1");
                     (sheet.empty() ? keep.bindNull(1) : keep.bind(1, sheet)).bind(2, file).run();
+                    if (db.changes()) derivedChanged = true;
                 }
                 if (entry.rejected) db.prepare("DELETE FROM tracks WHERE file_id=?").bind(1, file).run();
                 if (entry.rejected || entry.metadata) trackFolders.insert(folderId);
@@ -1959,6 +2032,15 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                               " folders left unread"};
     }
     report.complete = complete && !token.cancelled() && report.online;
+    const auto storageKey = "library_storage:" + std::to_string(root);
+    const auto storage = partial ? std::string{} : platform::storageIdentity(path);
+    if (!partial && report.complete && !report.seen && !known.empty()) {
+        auto scanned = reader.prepare("SELECT value FROM app_state WHERE key=?");
+        if (scanned.bind(1, storageKey).step() && scanned.text(0) != storage) {
+            report.complete = false;
+            report.diagnostics.push_back("no file found and another storage than before: " + key(path));
+        }
+    }
     auto links = report.linksPassedOver ? ", " + std::to_string(report.linksPassedOver) + " links passed over" : std::string{};
     if (report.onlineOnlyPassedOver)
         links += ", " + std::to_string(report.onlineOnlyPassedOver) + " cloud files online only passed over";
@@ -1998,6 +2080,10 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                     const bool filesWritten = store_.rowsWritten_.files;
                     db.prepare("UPDATE roots SET last_scan=? WHERE id=?").bind(1, now()).bind(2, root).run();
                     store_.rowsWritten_.files = filesWritten;
+                    db.prepare("INSERT OR REPLACE INTO app_state(key,value) VALUES(?,?)")
+                        .bind(1, storageKey)
+                        .bind(2, storage)
+                        .run();
                     db.prepare("DELETE FROM app_state WHERE key=?").bind(1, rereadKey).run();
                     db.prepare("INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
                         .bind(1, refusedKey)
@@ -2023,7 +2109,6 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                 while (pending.step()) added.push_back(pending.integer(0));
                 derivedChanged = derivedChanged || !added.empty();
                 report.moved = library::reconcileMoves(db, added);
-                // The tracks of a file that went go with it.
                 db.prepare("UPDATE files SET available=0 WHERE root_id=? AND available=1 AND parent_id IN "
                            "(SELECT id FROM files WHERE available=0)")
                     .bind(1, root)
@@ -2064,8 +2149,6 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
         })
         .get();
     if (report.complete && derivedChanged) {
-        // A folder scan changes only the albums of its folders, unless a move took a file from elsewhere: the whole root's
-        // took 15 to 25 s on a library of 86,541 files, with the writer held.
         std::optional<std::set<int64_t>> scanned;
         auto db = store_.openReader();
         if (partial && !rebuildOwed && !report.moved) {
@@ -2079,8 +2162,6 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
                 while (folderRows.step()) scanned->insert(folderRows.integer(0));
             }
         }
-        // ponytail: files are cut when the scan ends, so a long first scan shows them whole until then; cutting per batch
-        // would need moves of cut files reconciled first.
         const auto cuts = planCuts(db, root, scanned, token, report.diagnostics);
         store_
             .write([&](sqlite::Database& db) {
@@ -2237,7 +2318,7 @@ FingerprintReport LibraryScanner::fingerprint(int64_t root, const CancellationTo
             if (!results[at].error.empty())
                 report.diagnostics.push_back(pending[first + at].path + ": " + results[at].error);
             else if (results[at].digest)
-                digests.emplace_back(&pending[first + at], std::move(*results[at].digest));
+                digests.emplace_back(&pending[first + at], std::move(results[at].digest.value()));
             else
                 stopped = true; // cancelled, or playback or covers need the storage
         }
@@ -2441,14 +2522,15 @@ private:
                                 w.prepare("UPDATE roots SET online=1 WHERE id=?").bind(1, id).run();
                             })
                             .get();
-                    if (!watches.contains(id) ||
+                    if (!wasOnline || !watches.contains(id) ||
                         (options_.watchChanges && !watches.at(id)->notifications.started() && !watches.at(id)->unwatchable)) {
                         watches.erase(id);
                         auto watch = std::make_unique<Watch>(path);
                         watch->pace = scanner_.pace(path);
                         watch->ignoreModified = options_.ignoreModified;
+                        auto reader = store_.openReader();
                         watch->missesEdits =
-                            store_.openReader().prepare("SELECT 1 FROM app_state WHERE key=?").bind(1, missedEditsKey(id)).step();
+                            reader.prepare("SELECT 1 FROM app_state WHERE key=?").bind(1, missedEditsKey(id)).step();
                         if (options_.watchChanges) watch->unwatchable = !arm(*watch);
                         watch->due = time;
                         watch->lastPoll = time;
@@ -2517,9 +2599,8 @@ private:
                             if (watch.waitingSince == Clock::time_point{}) watch.waitingSince = now;
                             watch.due = std::min(now + options_.coalesce, watch.waitingSince + options_.latestStart);
                         }
-                        // One that fails other than for too many changes will fail again: the storage is polled from then on.
-                        const bool watching = changes->canBeWatchedOn && arm(watch);
-                        watch.unwatchable = !watching;
+                        watch.unwatchable = !changes->canBeWatchedOn;
+                        if (!watch.unwatchable) arm(watch);
                     }
                     if (watch.due != Clock::time_point{} && Clock::now() >= watch.due && !stop.stop_requested() &&
                         !scans.contains(id)) {

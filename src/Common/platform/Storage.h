@@ -23,7 +23,6 @@ std::string storageIdentity(const std::filesystem::path& path);
 std::string volumeLabel(const std::filesystem::path& root);
 
 std::optional<double> uncachedBytesPerSecond(const std::filesystem::path& file, uint64_t offset, uint64_t bytes);
-// Makes the system forget the file's cached contents, so the next read comes from its disk or share. For measurements.
 void dropFromCache(const std::filesystem::path& file);
 
 } // namespace camel::platform

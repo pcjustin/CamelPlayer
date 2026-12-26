@@ -17,6 +17,7 @@ namespace ui {
 struct ClearedQueue {
     std::string zone;
     std::vector<camel::server::TrackSource> sources;
+    std::vector<bool> automatic;
     uint64_t index = 0; // of the entry playing or paused, which clearing keeps
     bool kept = false;  // there was one
 };
@@ -30,6 +31,7 @@ inline ClearedQueue clearedQueue(const camel::server::Snapshot& snapshot) {
             cleared.kept = true;
         }
         cleared.sources.push_back(entry.source);
+        cleared.automatic.push_back(entry.automatic);
     }
     return cleared;
 }
@@ -40,8 +42,11 @@ inline std::vector<camel::server::Command> undoCommands(const ClearedQueue& clea
     camel::server::Command restore;
     restore.kind = camel::server::CommandKind::QueueAdd;
     restore.zone = cleared.zone;
-    for (size_t i = 0; i < cleared.sources.size(); ++i)
-        if (!cleared.kept || i != cleared.index) restore.sources.push_back(cleared.sources[i]);
+    for (size_t i = 0; i < cleared.sources.size(); ++i) {
+        if (cleared.kept && i == cleared.index) continue;
+        if (cleared.automatic[i]) restore.automatic.push_back(restore.sources.size());
+        restore.sources.push_back(cleared.sources[i]);
+    }
     if (restore.sources.empty()) return {};
     return {std::move(restore)};
 }

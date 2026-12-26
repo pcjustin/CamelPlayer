@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -44,6 +45,7 @@ public:
         unavailable_.clear();
         history_.clear();
         current_.reset();
+        before_.reset();
         order_ = entries_;
         if (shuffle_) shuffleOrder();
         ++revision_;
@@ -69,6 +71,12 @@ public:
         if (size_t(std::count_if(entries_.begin(), entries_.end(), [&](uint64_t id) { return leaving.contains(id); })) !=
             leaving.size())
             throw std::invalid_argument("cannot remove an unknown queue entry");
+        if (current_ && (contains(*current_) ? leaving.contains(*current_) : before_ && leaving.contains(*before_))) {
+            const auto at = std::find(entries_.begin(), entries_.end(), contains(*current_) ? *current_ : before_.value());
+            const auto staying =
+                std::find_if(std::make_reverse_iterator(at), entries_.rend(), [&](uint64_t id) { return !leaving.contains(id); });
+            before_ = staying == entries_.rend() ? std::nullopt : std::optional(*staying);
+        }
         std::erase_if(entries_, [&](uint64_t id) { return leaving.contains(id); });
         std::erase_if(order_, [&](uint64_t id) { return leaving.contains(id) && current_ != id; });
         for (const auto id : entryIds) {
@@ -103,13 +111,12 @@ public:
             if (!reordered.contains(id)) throw std::invalid_argument("reorder contains an unknown queue entry");
         }
         entries_ = entryIds;
-        order_ = entries_;
+        orderAsQueued();
         if (shuffle_) shuffleOrder();
         ++revision_;
         return revision_;
     }
 
-    // New entries take the place of one, in the queue's order and in the shuffled one; a current one becomes `current`.
     void expand(uint64_t entryId, const std::vector<uint64_t>& into, uint64_t current) {
         validateUnique(into);
         for (auto* list : {&entries_, &order_})
@@ -119,13 +126,14 @@ public:
         failed_.erase(entryId);
         unavailable_.erase(entryId);
         if (current_ == entryId) current_ = current;
+        if (before_ == entryId) before_ = into.empty() ? std::nullopt : std::optional(into.back());
         ++revision_;
     }
 
     void setShuffle(bool enabled) {
         if (shuffle_ == enabled) return;
         shuffle_ = enabled;
-        order_ = entries_;
+        orderAsQueued();
         if (shuffle_) shuffleOrder();
         ++revision_;
     }
@@ -232,6 +240,13 @@ private:
         return {id, size_t(std::distance(entries_.begin(), it)), revision_};
     }
 
+    void orderAsQueued() {
+        order_ = entries_;
+        if (shuffle_ || !current_ || contains(*current_)) return;
+        const auto at = before_ ? std::find(order_.begin(), order_.end(), *before_) : order_.end();
+        order_.insert(at == order_.end() ? order_.begin() : at + 1, *current_);
+    }
+
     void shuffleOrder() {
         if (current_ && order_.size() > 1) {
             const auto it = std::find(order_.begin(), order_.end(), *current_);
@@ -291,6 +306,7 @@ private:
     std::unordered_set<uint64_t> failed_;
     std::unordered_set<uint64_t> unavailable_;
     std::optional<uint64_t> current_;
+    std::optional<uint64_t> before_;
     RepeatMode repeat_ = RepeatMode::Off;
     bool shuffle_ = false;
     uint64_t revision_ = 0;

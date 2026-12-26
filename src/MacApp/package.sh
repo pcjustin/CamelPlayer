@@ -2,12 +2,6 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# Puts build/macos-release/CamelPlayer/CamelPlayer.app into dist/CamelPlayer-<VERSION>-macos-arm64.dmg, with its SHA-256
-# sums beside it (docs/Plan.md §8.6). Called by build.sh.
-#
-# Signed with the owner's certificate "CamelPlayer", made once in Keychain Access, so that the app keeps its identity, and
-# with it the permissions macOS gave it, from one version to the next. Without it the signature is a new one every time,
-# which does for a test and not for a release. CAMEL_SIGN_IDENTITY names another certificate.
 set -eu
 cd "$(dirname "$0")/../.."
 name=CamelPlayer-$(head -1 VERSION)-macos-arm64
@@ -30,11 +24,8 @@ cp CHANGELOG.md THIRD-PARTY-NOTICES.md guide/*.md third_party/dependencies.json 
 cp -R third_party/licenses "$resources/licenses"
 xattr -cr "$app"
 
-for library in "$app"/Contents/Frameworks/*.dylib; do sign "$library"; done
 sign --identifier io.github.pcjustin.CamelPlayer.Updater "$app/Contents/Helpers/CamelUpdater"
 
-# The installation check compares the app with this list. Signing the app writes the list's own hash into the program, which
-# is therefore left out: its signature answers for it.
 (cd "$app" && find Contents -type f ! -path Contents/MacOS/CamelPlayer | LC_ALL=C sort | while IFS= read -r file; do
     printf '%s  %s  %s\n' "$(shasum -a 256 "$file" | cut -c1-64)" "$(stat -f %z "$file")" "$file"
 done) >"$stage/install-manifest.txt"

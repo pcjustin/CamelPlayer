@@ -57,6 +57,10 @@ WaveformBar::WaveformBar(Grid layer, Slider slider) : layer_(std::move(layer)), 
     layer_.Children().Append(rest_);
     layer_.Children().Append(played_);
     layer_.SizeChanged([this](auto&&, auto&&) { draw(); });
+    slider_.Loaded([this](auto&&, auto&&) {
+        repaint();
+        showTrack(peaks_.empty());
+    });
 }
 
 void WaveformBar::show(std::vector<uint8_t> peaks) {
@@ -79,6 +83,9 @@ void WaveformBar::setPlayed(double fraction) {
 }
 
 void WaveformBar::repaint() {
+    const auto color = playedBrush(layer_).Color();
+    for (const auto* key : {L"SliderTrackValueFill", L"SliderTrackValueFillPointerOver", L"SliderTrackValueFillPressed"})
+        slider_.Resources().Lookup(box_value(key)).as<SolidColorBrush>().Color(color);
     draw();
 }
 
@@ -105,7 +112,7 @@ void WaveformBar::draw() {
         path.Data(group);
     }
     rest_.Fill(shapeBrush(layer_, L"ControlStrongFillColorDefaultBrush")); // 3:1 at least, as graphics need
-    played_.Fill(shapeBrush(layer_, L"AccentFillColorDefaultBrush"));
+    played_.Fill(playedBrush(layer_));
     setPlayed(playedFraction_);
 }
 

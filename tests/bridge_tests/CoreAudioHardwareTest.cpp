@@ -2,13 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// CoreAudio on the owner's Mac (docs/Task-breakdown.md MAC-R07): the Chord DAVE (32-bit integer, 32 to 768 kHz, DoP)
-// and the built-in output (Float32, 44.1 to 96 kHz), each case a quiet tone (-30 dBFS) for about a second. What the
-// device was given is read back from CoreAudio while it plays: the format the IOProc writes, the nominal rate and hog
-// mode. Unplugging is not automated.
-//
-// Opt in with --gtest_also_run_disabled_tests --gtest_filter=*CoreAudioHardware*, with the display awake (macOS calls
-// no IOProc while the display sleeps; `caffeinate -u -d` keeps it on).
 #if defined(__APPLE__)
 #include <gtest/gtest.h>
 
@@ -20,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <thread>
+#include <utility>
 
 #include "Common/platform/Paths.h"
 #include "DsdFixture.h"
@@ -48,7 +42,7 @@ AudioObjectID deviceOf(const std::string& uid) {
     UInt32 size = sizeof device;
     const AudioObjectPropertyAddress a{kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal,
                                        kAudioObjectPropertyElementMain};
-    AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof cf, &cf, &size, &device);
+    AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof(CFStringRef), static_cast<const void*>(&cf), &size, &device);
     CFRelease(cf);
     return device;
 }
@@ -59,7 +53,6 @@ struct Seen {
     pid_t hogOwner = -1;
 };
 
-// What CoreAudio reports for the device now.
 Seen seen(const std::string& uid) {
     const auto at = [](AudioObjectPropertySelector s, AudioObjectPropertyScope scope = kAudioObjectPropertyScopeGlobal) {
         return AudioObjectPropertyAddress{s, scope, kAudioObjectPropertyElementMain};
@@ -102,7 +95,6 @@ Settings settingsFor(const std::string& uid) {
     return s;
 }
 
-// Plays for `duration`; the position advances without errors or underruns.
 EngineSnapshot playFor(PlaybackEngine& engine, std::chrono::milliseconds duration = 800ms) {
     engine.waitIdle();
     const auto start = engine.snapshot();
@@ -144,8 +136,6 @@ std::vector<PcmCase> pcmCases() {
 
 class CoreAudioHardwarePcm : public ::testing::TestWithParam<PcmCase> {};
 
-// The DAVE takes every rate in a non-mixable 32-bit integer format, bit-perfect; the built-in output takes Float32, a
-// lossless conversion of 16 and 24 bits.
 TEST_P(CoreAudioHardwarePcm, DISABLED_PlaysAtTheSourceRate) {
     const auto [dave, rate, bits] = GetParam();
     const std::string uid = findDevice(dave);
@@ -209,8 +199,6 @@ INSTANTIATE_TEST_SUITE_P(Mac, CoreAudioHardwareDop,
                              return "Dsd" + std::to_string(info.param / 44100);
                          });
 
-// 192 kHz is converted to a rate the built-in output takes, or refused when conversion is not allowed; DSD reaches it
-// only as PCM.
 TEST(CoreAudioHardware, DISABLED_TheBuiltInOutputConvertsByTheRule) {
     const std::string uid = findDevice(false);
     if (uid.empty()) GTEST_SKIP() << "no built-in output";
@@ -284,7 +272,7 @@ TEST(CoreAudioHardware, DISABLED_GaplessSeekAndPauseOnTheDave) {
     EXPECT_EQ(snap.underruns, 0u);
     EXPECT_FALSE(snap.error) << snap.errorDetail;
 
-    engine.seek(96000 * 2);
+    engine.seek(uint64_t{96000} * 2);
     engine.waitIdle();
     snap = engine.snapshot();
     EXPECT_GE(snap.position, 96000u * 2);
@@ -301,7 +289,6 @@ TEST(CoreAudioHardware, DISABLED_GaplessSeekAndPauseOnTheDave) {
     engine.waitIdle();
 }
 
-// Hog mode is held while open and given back on close; a second exclusive open is refused rather than shared.
 TEST(CoreAudioHardware, DISABLED_AHoggedDeviceIsRefused) {
     for (const bool dave : {true, false}) {
         const std::string uid = findDevice(dave);
@@ -328,7 +315,6 @@ TEST(CoreAudioHardware, DISABLED_AHoggedDeviceIsRefused) {
     }
 }
 
-// macOS tells of the default output again as it is held exclusively. Taken for a change, it reopened the output without end.
 TEST(CoreAudioHardware, DISABLED_HoldingTheDefaultOutputDoesNotChangeIt) {
     const std::string uid = defaultCoreAudioDevice();
     if (uid.empty()) GTEST_SKIP() << "no default output";
@@ -353,7 +339,6 @@ TEST(CoreAudioHardware, DISABLED_HoldingTheDefaultOutputDoesNotChangeIt) {
 
 namespace {
 
-// A device's own volume and mute as CoreAudio has them, put back as they were at the end.
 class KeptVolume {
 public:
     explicit KeptVolume(const std::string& uid) : device_(deviceOf(uid)), level(scalar()), muted_(value<UInt32>(kMute)) {}
@@ -364,7 +349,6 @@ public:
     KeptVolume(const KeptVolume&) = delete;
     KeptVolume& operator=(const KeptVolume&) = delete;
     Float32 scalar() const { return value<Float32>(kScalar); }
-    // As macOS's own slider moves it.
     void moveElsewhere(Float32 to) const { set(kScalar, to); }
 
 private:
@@ -400,7 +384,6 @@ template <class F> bool eventually(F done, std::chrono::milliseconds limit = 5s)
 
 } // namespace
 
-// Never louder than it was: the level is only lowered.
 TEST(CoreAudioHardware, DISABLED_ADevicesOwnVolumeIsReadFollowedAndSet) {
     for (const bool dave : {true, false}) {
         const std::string uid = findDevice(dave);
@@ -415,12 +398,12 @@ TEST(CoreAudioHardware, DISABLED_ADevicesOwnVolumeIsReadFollowedAndSet) {
         EXPECT_TRUE(volume->current()->db);
         EXPECT_EQ(kept.scalar(), kept.level) << "reading it changed it";
 
-        const uint32_t lower = uint32_t(kept.level * 50);
+        const auto lower = uint32_t(kept.level * 50);
         volume->setLevel(lower);
         EXPECT_TRUE(eventually([&] { return volume->current() && volume->current()->level <= lower + 1; }));
         EXPECT_NEAR(kept.scalar(), lower / 100.0f, 0.02f);
         kept.moveElsewhere(kept.level);
-        EXPECT_TRUE(eventually([&] { return volume->current()->level == uint32_t(std::lround(kept.level * 100)); }));
+        EXPECT_TRUE(eventually([&] { return std::cmp_equal(volume->current()->level, std::lround(kept.level * 100)); }));
 
         const bool muted = volume->current()->muted;
         volume->setMuted(!muted);
@@ -429,8 +412,6 @@ TEST(CoreAudioHardware, DISABLED_ADevicesOwnVolumeIsReadFollowedAndSet) {
     EXPECT_FALSE(openCoreAudioVolume("no such device"));
 }
 
-// Two zones hold the DAVE and the built-in output exclusively and play their own files at their own rates; a third,
-// following the system default onto the built-in output, is refused while that is held.
 TEST(CoreAudioHardware, DISABLED_TwoDevicesPlayAtOnceEachHeldByItsZone) {
     const std::string dave = findDevice(true), builtIn = findDevice(false);
     if (dave.empty() || builtIn.empty()) GTEST_SKIP() << "needs the DAVE and the built-in output";

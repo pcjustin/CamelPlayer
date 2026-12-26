@@ -29,6 +29,8 @@ constexpr auto kPollSockets = std::chrono::milliseconds(100);
 constexpr int kQueriesInASearch = 3;
 constexpr int kSilentSearches = 2; // a service that answered no query for this many searches has gone
 constexpr uint8_t kMulticastHops = 255;
+constexpr size_t kMostNames = 256;
+constexpr size_t kMostQuestions = 50;
 constexpr std::string_view kRaopService = "_raop._tcp";
 constexpr std::string_view kAirPlayService = "_airplay._tcp";
 constexpr int kStatusOk = 200;
@@ -67,9 +69,8 @@ struct Waits {
 };
 
 // What OPTIONS says and, for a session, what ANNOUNCE says after it.
-std::optional<Support> askOn(RtspClient& client, const Receiver& receiver, bool session, Waits waits, bool& optionsRefused) {
+std::optional<Support> askOn(RtspClient& client, const Receiver& receiver, bool session, Waits waits) {
     const auto options = verdictOf(client.request("OPTIONS", "*").status);
-    optionsRefused = options == Support::Refused;
     // ANNOUNCE is AirPlay 1's: one played over AirPlay 2 is asked for a session when it plays.
     if (!session || options != Support::Supported || receiver.airplay2) return options;
     const auto description = sessionDescription(client.localAddress(), receiver.address, client.session());
@@ -87,23 +88,21 @@ Support pairingWanted(const Receiver& receiver) {
 
 std::optional<Answer> ask(const Receiver& receiver, bool session, Waits waits, AirPlayPairings* pairings) {
     try {
-        bool optionsRefused = false;
         if (pairings && pairings->find(receiver.id)) {
             RtspClient client(receiver.address, receiver.port, waits.request);
             // One that no longer takes what it was paired with asks for it again.
             if (pairFor(client, receiver, pairings) != PairOutcome::Paired) return Answer{pairingWanted(receiver)};
-            const auto verdict = askOn(client, receiver, session, waits, optionsRefused);
+            const auto verdict = askOn(client, receiver, session, waits);
             return verdict ? std::optional(Answer{*verdict}) : std::nullopt;
         }
         {
             RtspClient client(receiver.address, receiver.port, waits.request);
-            const auto plain = askOn(client, receiver, session, waits, optionsRefused);
-            if (!optionsRefused) return plain ? std::optional(Answer{*plain}) : std::nullopt;
+            const auto plain = askOn(client, receiver, session, waits);
+            if (plain != Support::Refused) return plain ? std::optional(Answer{*plain}) : std::nullopt;
         }
-        // One that refuses even OPTIONS may take a session once paired.
         RtspClient paired(receiver.address, receiver.port, waits.request);
         if (paired.pairTransiently() != PairOutcome::Paired) return Answer{pairingWanted(receiver)};
-        const auto after = askOn(paired, receiver, session, waits, optionsRefused);
+        const auto after = askOn(paired, receiver, session, waits);
         if (!after) return std::nullopt;
         return Answer{*after, *after == Support::Supported};
     } catch (const std::exception& e) {
@@ -173,7 +172,7 @@ struct AirPlayFinder::Impl {
         udp = platform::openUdp();
         if (const auto refused = platform::bindTo(udp, {})) log::warn("AirPlay receivers: cannot search (%u)", *refused);
         platform::setMulticastHops(udp, kMulticastHops);
-        if (options.groupPort) joinGroup();
+        if (options.groupPort) openGroup();
         thread = std::thread([this] { run(); });
         asker = std::thread([this] {
             while (!stopping) {
@@ -197,20 +196,20 @@ struct AirPlayFinder::Impl {
     std::vector<DnsQuestion> questions() const {
         std::vector<DnsQuestion> list = {{raopService, DnsType::Ptr}, {airplayService, DnsType::Ptr}};
         for (const auto& [key, service] : services) {
+            if (list.size() >= kMostQuestions) break;
             if (service.host.empty()) list.push_back({service.name, DnsType::Srv});
             if (service.txt.empty()) list.push_back({service.name, DnsType::Txt});
         }
         return list;
     }
 
-    static std::vector<platform::Ipv4> interfacesWithLoopback() {
-        auto interfaces = platform::localAddresses();
+    std::vector<platform::Ipv4> interfacesWithLoopback() const {
+        auto interfaces = options.addresses();
         interfaces.push_back(platform::kLoopbackAddress);
         return interfaces;
     }
 
-    // Joins the group on every interface, the loopback one included, for answers and announcements sent to it.
-    void joinGroup() {
+    void openGroup() {
         group = platform::openUdp();
         platform::sharePort(group);
         if (const auto refused = platform::bindTo(group, {.port = options.groupPort})) {
@@ -220,8 +219,6 @@ struct AirPlayFinder::Impl {
             return;
         }
         platform::setMulticastHops(group, kMulticastHops);
-        const auto joined = platform::ipv4FromText(options.groupHost).value_or(platform::Ipv4{});
-        for (const auto local : interfacesWithLoopback()) platform::joinGroup(group, joined, local);
     }
 
     // The same questions from the group's port, to the group, answered to the group.
@@ -230,6 +227,7 @@ struct AirPlayFinder::Impl {
         const std::string message = queryMessage(questions(), false);
         const platform::Endpoint target{platform::ipv4FromText(options.groupHost).value_or(platform::Ipv4{}), options.groupPort};
         for (const auto local : interfacesWithLoopback()) {
+            platform::joinGroup(group, target.address, local);
             platform::multicastThrough(group, local);
             platform::sendTo(group, message, target);
         }
@@ -243,7 +241,7 @@ struct AirPlayFinder::Impl {
             platform::sendTo(udp, message, target);
             return;
         }
-        for (const auto local : platform::localAddresses()) {
+        for (const auto local : options.addresses()) {
             platform::multicastThrough(udp, local);
             platform::sendTo(udp, message, target);
         }
@@ -251,10 +249,22 @@ struct AirPlayFinder::Impl {
 
     Service* serviceFor(const DnsName& name) {
         if (!under(name, raopService) && !under(name, airplayService)) return nullptr;
-        Service& service = services[keyOf(name)];
+        const std::string key = keyOf(name);
+        if (services.size() >= kMostNames && !services.contains(key)) return nullptr;
+        Service& service = services[key];
         service.name = name;
         service.seen = Clock::now();
         return &service;
+    }
+
+    Host* hostFor(const std::string& name) {
+        if (hosts.size() >= kMostNames && !hosts.contains(name)) {
+            std::set<std::string> named;
+            for (const auto& [key, service] : services) named.insert(service.host);
+            std::erase_if(hosts, [&](const auto& host) { return !named.contains(host.first); });
+            if (hosts.size() >= kMostNames) return nullptr;
+        }
+        return &hosts[name];
     }
 
     void apply(const std::vector<DnsRecord>& records) {
@@ -269,7 +279,9 @@ struct AirPlayFinder::Impl {
             } else if (record.type == DnsType::Txt) {
                 if (auto* service = serviceFor(record.name)) service->txt = record.txt;
             } else if (!record.address.starts_with("169.254.")) {
-                auto& host = hosts[keyOf(record.name)];
+                auto* kept = hostFor(keyOf(record.name));
+                if (!kept) continue;
+                auto& host = *kept;
                 host.thisSearch.insert(record.address);
                 if (host.address.empty() || (!host.thisSearch.contains(host.address) && !host.lastSearch.contains(host.address)))
                     host.address = record.address;

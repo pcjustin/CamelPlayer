@@ -236,6 +236,10 @@ public:
         pin_ = std::move(pin);
         demandPairing_ = true;
     }
+    void demandPairingForASession(std::string pin = "3939") {
+        demandPairing(std::move(pin));
+        answersOptions_ = true;
+    }
     // Takes only pair-setup with a code, which leaves keys for pair-verify, as a receiver that shows a code does; transient
     // pair-setup fails as with a wrong code.
     void pairOnlyWithKeys() {
@@ -430,7 +434,7 @@ private:
             requests_.push_back(request);
             if (channel_) ++encryptedRequests_;
             if (const auto chosen = statuses_.find(method); chosen != statuses_.end()) status = chosen->second;
-            demanded = demandPairing_;
+            demanded = demandPairing_ && !(answersOptions_ && method == "OPTIONS");
         }
         if (silent_ || (method == "SETUP" && timeBeforeSetup_ && !timedSender())) return true;
         const bool plist = request.find("Content-Type: application/x-apple-binary-plist\r\n") < headEnd;
@@ -605,7 +609,7 @@ private:
     std::map<std::string, int> statuses_;
     std::vector<std::string> requests_;
     std::string pin_ = "3939"; // the code transient pairing uses, which a receiver takes though it does not demand it
-    bool demandPairing_ = false, keysOnly_ = false;
+    bool demandPairing_ = false, answersOptions_ = false, keysOnly_ = false;
     int encryptedRequests_ = 0, pinsShown_ = 0;
     std::map<std::string, std::string> controllers_;
     // Only the serving thread.
@@ -638,15 +642,13 @@ public:
         port_ = camel::platform::boundTo(udp_).value_or(camel::platform::Endpoint{}).port;
         thread_ = std::thread([this] { serve(); });
     }
-    // A responder in `group` on `port` over the loopback interface, as the Chord Poly: it answers only a query from the
-    // group's port, and only to the group.
-    FakeMdns(const std::string& group, uint16_t port) : group_(group), port_(port) {
+    FakeMdns(const std::string& group, uint16_t port, camel::platform::Ipv4 local = camel::platform::kLoopbackAddress)
+        : group_(group), port_(port) {
         udp_ = camel::platform::openUdp();
         camel::platform::sharePort(udp_);
         camel::platform::bindTo(udp_, {camel::platform::kAnyAddress, port});
-        camel::platform::joinGroup(udp_, camel::platform::ipv4FromText(group).value_or(camel::platform::kAnyAddress),
-                                   camel::platform::kLoopbackAddress);
-        camel::platform::multicastThrough(udp_, camel::platform::kLoopbackAddress);
+        camel::platform::joinGroup(udp_, camel::platform::ipv4FromText(group).value_or(camel::platform::kAnyAddress), local);
+        camel::platform::multicastThrough(udp_, local);
         thread_ = std::thread([this] { serve(); });
     }
     ~FakeMdns() {

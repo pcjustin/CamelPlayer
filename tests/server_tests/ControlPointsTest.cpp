@@ -89,6 +89,7 @@ protected:
         options.loopbackOnly = true;
         options.serverId = "test-server";
         options.serverName = "Test PC";
+        options.appVersion = "0.7.0";
         options.pairings = dir / "pairings.json";
         api = std::make_unique<ApiServer>(*local, options);
         port = api->port();
@@ -199,6 +200,12 @@ TEST_F(ControlPointsTest, ATransferTakesTheControlPointsFollowingTheQueueAlong) 
     mover.waitIdle();
     for (auto* point : {&mover, &other}) EXPECT_TRUE(within([&] { return point->snapshot().selectedZone == zone(2); }));
     EXPECT_EQ(of(other.snapshot(), 1).change.kind, "transferred");
+    const auto left = of(local->snapshot(), 1);
+    EXPECT_EQ(left.playback.state, PlaybackState::Stopped);
+    EXPECT_FALSE(left.track);
+    EXPECT_EQ(left.playback.pathUtf8, "");
+    EXPECT_FALSE(left.playback.source);
+    EXPECT_EQ(left.playback.total, 0U);
 }
 
 // Two Control points changing one setting at once: the last to arrive is kept, and both show it.
@@ -257,13 +264,17 @@ TEST_F(ControlPointsTest, TwoControlPointsEditingOneQueueEachKeepTheirChange) {
 TEST_F(ControlPointsTest, AControlPointConnectsAgainOnceTheServerIsBack) {
     auto& point = connect();
     EXPECT_EQ(point.link(), IServer::Link::Connected);
+    const auto version = point.serverVersion();
+    EXPECT_NE(version, "");
     const auto at = port;
     api.reset();
     EXPECT_TRUE(within([&] { return point.link() == IServer::Link::Lost; }));
+    EXPECT_EQ(point.serverVersion(), "") << "the one that answers next may be another";
     EXPECT_THROW(point.libraryRoots(), std::runtime_error);
     play(*local, 2);
     serve(at);
     EXPECT_TRUE(within([&] { return point.link() == IServer::Link::Connected; }, 15s));
+    EXPECT_TRUE(within([&] { return point.serverVersion() == version; }));
     EXPECT_TRUE(within([&] { return state(point, 2) == PlaybackState::Playing; }));
     EXPECT_TRUE(within([&] {
         const auto devices = api->pairedDevices();
@@ -389,6 +400,54 @@ TEST_F(ControlPointsTest, UndoingAClearBringsTheQueueBackAsItWas) {
     EXPECT_EQ(after.queueEntryId, after.queue.entries[1].id) << "the paused entry is the second again";
     EXPECT_EQ(after.playback.state, PlaybackState::Paused);
     EXPECT_NEAR(double(after.playback.position), double(before.playback.position), 4410.0);
+}
+
+TEST_F(ControlPointsTest, UndoingAClearKeepsTheMarksOfAutoplay) {
+    auto& point = connect();
+    const auto file = [](int i) {
+        return TrackSource(utf8Of(testutil::generatedFile({"queue-marks-" + std::to_string(i), 44100, 16, 2, 20.0})));
+    };
+    const auto submit = [&](Command c) {
+        c.zone = zone(1);
+        point.submit(c);
+        point.waitIdle();
+    };
+    const auto marks = [&] {
+        local->waitIdle();
+        std::vector<bool> out;
+        for (const auto& e : of(local->snapshot(), 1).queue.entries) out.push_back(e.automatic);
+        return out;
+    };
+    Command c;
+    c.kind = CommandKind::QueueReplace;
+    c.sources = {file(1), file(2)};
+    c.index = 1;
+    submit(c);
+    c = {};
+    c.kind = CommandKind::Pause;
+    submit(c);
+    c = {};
+    c.kind = CommandKind::QueueAdd;
+    c.sources = {file(3), file(4)};
+    c.automatic = {1};
+    submit(c);
+    ASSERT_EQ(marks(), (std::vector{false, false, false, true}));
+    ASSERT_TRUE(within([&] { return point.snapshot().queue.entries.size() == 4; }));
+    const auto cleared = ui::clearedQueue(point.snapshot());
+    c = {};
+    c.kind = CommandKind::QueueClear;
+    submit(c);
+    ASSERT_EQ(marks(), std::vector{false});
+    for (const auto& command : ui::undoCommands(cleared)) submit(command);
+    if (auto reorder = ui::undoReorder(cleared, point.snapshot())) submit(*reorder);
+    EXPECT_EQ(marks(), (std::vector{false, false, false, true}));
+
+    c = {};
+    c.kind = CommandKind::QueueAdd;
+    c.sources = {file(5)};
+    submit(c);
+    EXPECT_EQ(marks(), (std::vector{false, false, false, false})) << "the user's track takes the place of autoplay's";
+    EXPECT_EQ(of(local->snapshot(), 1).queue.entries.back().source, file(5));
 }
 
 namespace {

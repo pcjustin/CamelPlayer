@@ -7,8 +7,10 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <set>
 #include <stdexcept>
 
+#include "Common/util/ReasonedError.h"
 #include "Server/Api/ApiJson.h"
 #include "Server/Api/ApiTypesJson.h"
 
@@ -252,8 +254,8 @@ template <class F> void eachQueue(json& snapshot, F visit) {
     if (snapshot.is_object() && snapshot.contains("zones") && snapshot["zones"].is_array())
         for (auto& zone : snapshot["zones"])
             if (zone.is_object() && zone.contains("queue") && zone.contains("id") && zone["id"].is_string())
-                visit("zone:" + zone["id"].get<std::string>(), zone["queue"]);
-    if (snapshot.is_object() && snapshot.contains("queue")) visit(std::string("selected"), snapshot["queue"]);
+                visit(zoneQueueKey(zone["id"].get<std::string>()), zone["queue"]);
+    if (snapshot.is_object() && snapshot.contains("queue")) visit(std::string(kSelectedQueueKey), snapshot["queue"]);
 }
 
 } // namespace
@@ -280,6 +282,10 @@ json errorOf(const std::exception_ptr& error) {
         return as("invalidArgument", e.what());
     } catch (const std::logic_error& e) {
         return as("notAllowed", e.what());
+    } catch (const ReasonedError& e) {
+        auto failed = as("failed", e.what());
+        failed["reason"] = e.reason;
+        return failed;
     } catch (const std::exception& e) {
         return as("failed", e.what());
     } catch (...) {
@@ -296,6 +302,7 @@ void rethrow(const json& error) {
     if (code == "revisionChanged") throw LibraryRevisionChanged();
     if (code == "invalidArgument") throw std::invalid_argument(message);
     if (code == "notAllowed") throw std::logic_error(message);
+    if (const std::string reason = text("reason"); !reason.empty()) throw ReasonedError(reason, message);
     throw std::runtime_error(message);
 }
 
@@ -321,32 +328,71 @@ void QueueEncoder::encode(json& snapshot) {
     });
 }
 
-void QueueDecoder::decode(json& snapshot) {
-    eachQueue(snapshot, [this](const std::string& key, json& queue) {
-        if (!queue.is_object()) invalid("a queue that is not an object");
-        auto& held = held_[key];
-        if (queue.contains("same")) {
-            if (!held.is_array()) invalid("a queue said to be unchanged before any was sent");
-            queue.erase("same");
-            queue["entries"] = held;
-            return;
-        }
-        if (!queue.contains("entries") || !queue["entries"].is_array()) invalid("a queue without entries");
-        if (queue.contains("keep")) {
-            const json& keep = queue["keep"];
-            if (!held.is_array() || !keep.is_array() || keep.size() != 2 || !keep[0].is_number_unsigned() ||
-                !keep[1].is_number_unsigned())
-                invalid("a queue change without what it keeps");
-            const auto prefix = keep[0].get<uint64_t>(), suffix = keep[1].get<uint64_t>();
-            if (prefix > held.size() || suffix > held.size() - prefix) invalid("a queue change keeping more than there is");
-            json full(held.begin(), held.begin() + std::ptrdiff_t(prefix));
-            for (const auto& entry : queue["entries"]) full.push_back(entry);
-            for (auto at = held.end() - std::ptrdiff_t(suffix); at != held.end(); ++at) full.push_back(*at);
-            queue.erase("keep");
-            queue["entries"] = std::move(full);
-        }
-        held = queue["entries"];
+json QueueEncoder::encode(const Snapshot& snapshot) {
+    json message = toJson(snapshot, [this](const std::string& key, const QueueEntries& entries) {
+        const auto [last, first] = shared_.try_emplace(key, entries);
+        const bool same = !first && last->second.sharedWith(entries);
+        last->second = entries;
+        return same;
     });
+    encode(message);
+    return message;
+}
+
+void QueueDecoder::decode(json& snapshot) {
+    eachQueue(snapshot, [this](const std::string& key, json& queue) { decodeQueue(key, queue); });
+}
+
+void QueueDecoder::decodeQueue(const std::string& key, json& queue) {
+    if (!queue.is_object()) invalid("a queue that is not an object");
+    auto& held = held_[key];
+    if (queue.contains("same")) {
+        if (!held.is_array()) invalid("a queue said to be unchanged before any was sent");
+        queue.erase("same");
+        queue["entries"] = held;
+        return;
+    }
+    if (!queue.contains("entries") || !queue["entries"].is_array()) invalid("a queue without entries");
+    if (queue.contains("keep")) {
+        const json& keep = queue["keep"];
+        if (!held.is_array() || !keep.is_array() || keep.size() != 2 || !keep[0].is_number_unsigned() ||
+            !keep[1].is_number_unsigned())
+            invalid("a queue change without what it keeps");
+        const auto prefix = keep[0].get<uint64_t>(), suffix = keep[1].get<uint64_t>();
+        if (prefix > held.size() || suffix > held.size() - prefix) invalid("a queue change keeping more than there is");
+        json full(held.begin(), held.begin() + std::ptrdiff_t(prefix));
+        for (const auto& entry : queue["entries"]) full.push_back(entry);
+        for (auto at = held.end() - std::ptrdiff_t(suffix); at != held.end(); ++at) full.push_back(*at);
+        queue.erase("keep");
+        queue["entries"] = std::move(full);
+    }
+    held = queue["entries"];
+}
+
+Snapshot QueueDecoder::decodeSnapshot(json message) {
+    std::set<std::string> same;
+    eachQueue(message, [&](const std::string& key, json& queue) {
+        if (queue.is_object() && queue.contains("same") && entries_.contains(key)) {
+            same.insert(key);
+            queue.erase("same");
+            queue["entries"] = json::array();
+        } else {
+            decodeQueue(key, queue);
+        }
+    });
+    Snapshot snapshot = snapshotFromJson(message);
+    const auto share = [&](const std::string& key, QueueSnapshot& queue) {
+        if (same.contains(key))
+            queue.entries = entries_[key];
+        else
+            entries_[key] = queue.entries;
+    };
+    for (auto& zone : snapshot.zones) share(zoneQueueKey(zone.id), zone.queue);
+    if (message.contains("queue"))
+        share(kSelectedQueueKey, snapshot.queue);
+    else if (const ZoneSnapshot* shown = selectedZone(snapshot))
+        snapshot.queue = shown->queue;
+    return snapshot;
 }
 
 } // namespace camel::server::api

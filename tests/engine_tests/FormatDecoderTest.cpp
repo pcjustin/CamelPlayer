@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// ALAC, WAV and AIFF through every registered decoder (docs/Plan.md §3.1): lossless, so the generated PCM is the
-// independent reference for full decodes and exact seeks.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -62,22 +60,21 @@ std::vector<int32_t> readAll(IDecoder& decoder) {
     return samples;
 }
 
-void expectRejected(DecoderKind decoder, const std::filesystem::path& path) {
+void expectRejected(const std::filesystem::path& path) {
     try {
-        openDecoder(decoder, path);
-        ADD_FAILURE() << decoderName(decoder) << " accepted " << path.filename();
+        openDecoder(path);
+        ADD_FAILURE() << "accepted " << path.filename();
     } catch (const Error& e) {
-        EXPECT_EQ(e.code(), ErrorCode::UnsupportedStream) << decoderName(decoder) << " " << path.filename() << ": " << e.what();
+        EXPECT_EQ(e.code(), ErrorCode::UnsupportedStream) << path.filename() << ": " << e.what();
     }
 }
 
-using Case = std::tuple<AudioFormat, DecoderKind, size_t>;
+using Case = std::tuple<AudioFormat, size_t>;
 
 std::vector<Case> cases() {
     std::vector<Case> all;
     for (const auto format : {AudioFormat::Alac, AudioFormat::Wav, AudioFormat::Aiff})
-        for (const auto decoder : decodersFor(format))
-            for (size_t spec = 0; spec < std::size(kSpecs); spec++) all.emplace_back(format, decoder, spec);
+        for (size_t spec = 0; spec < std::size(kSpecs); spec++) all.emplace_back(format, spec);
     return all;
 }
 
@@ -86,10 +83,10 @@ std::vector<Case> cases() {
 class FormatDecoder : public ::testing::TestWithParam<Case> {};
 
 TEST_P(FormatDecoder, DecodesExactlyTheSourcePcm) {
-    const auto [format, kind, index] = GetParam();
+    const auto [format, index] = GetParam();
     const auto& spec = kSpecs[index];
     const auto& expected = reference(spec);
-    auto decoder = openDecoder(kind, fixture(format, spec));
+    auto decoder = openDecoder(fixture(format, spec));
     const auto& info = decoder->info();
     EXPECT_EQ(info.sampleRate, spec.sampleRate);
     EXPECT_EQ(info.channels, spec.channels);
@@ -103,11 +100,11 @@ TEST_P(FormatDecoder, DecodesExactlyTheSourcePcm) {
 }
 
 TEST_P(FormatDecoder, SeeksToTheExactFrame) {
-    const auto [format, kind, index] = GetParam();
+    const auto [format, index] = GetParam();
     const auto& spec = kSpecs[index];
     const auto& expected = reference(spec);
     const uint64_t frames = expected.size() / spec.channels;
-    auto decoder = openDecoder(kind, fixture(format, spec));
+    auto decoder = openDecoder(fixture(format, spec));
     std::vector<int32_t> buffer(size_t(4096) * spec.channels);
     for (const uint64_t target : {frames / 2 + 4097, uint64_t(1), frames / 3, frames - 1, uint64_t(0), frames - 5000}) {
         decoder->seek(target);
@@ -126,11 +123,11 @@ TEST_P(FormatDecoder, SeeksToTheExactFrame) {
 
 // A track decoded to its end before it is heard to the end is sought on the same decoder.
 TEST_P(FormatDecoder, SeeksOnceReadToTheEnd) {
-    const auto [format, kind, index] = GetParam();
+    const auto [format, index] = GetParam();
     const auto& spec = kSpecs[index];
     const auto& expected = reference(spec);
     const uint64_t frames = expected.size() / spec.channels;
-    auto decoder = openDecoder(kind, fixture(format, spec));
+    auto decoder = openDecoder(fixture(format, spec));
     readAll(*decoder);
     std::vector<int32_t> buffer(size_t(4096) * spec.channels);
     for (const uint64_t target : {frames / 3, uint64_t(0), frames - 1}) {
@@ -151,11 +148,11 @@ TEST_P(FormatDecoder, SeeksOnceReadToTheEnd) {
 
 namespace {
 std::string caseName(const ::testing::TestParamInfo<Case>& info) {
-    const auto [format, decoder, index] = info.param;
+    const auto [format, index] = info.param;
     std::string spec = kSpecs[index].name;
     std::replace(spec.begin(), spec.end(), '-', '_');
     std::replace(spec.begin(), spec.end(), '.', '_');
-    return std::string(formatId(format)) + "_" + decoderId(decoder) + "_" + spec;
+    return std::string(formatId(format)) + "_" + spec;
 }
 } // namespace
 
@@ -218,24 +215,22 @@ TEST(FormatDecoderTimescale, AnMp4CountedAtAnotherRateKeepsItsLengthAndSeeks) {
     const auto alac = testutil::tempDir() / "format-alac-timescale-x2.m4a";
     std::ofstream(alac, std::ios::binary) << doubledTimescale(readFile(fixture(AudioFormat::Alac, spec)));
     std::vector<int32_t> buffer(size_t(4096) * spec.channels);
-    for (const auto kind : decodersFor(AudioFormat::Alac)) {
-        auto decoder = openDecoder(kind, alac);
-        EXPECT_EQ(decoder->info().sampleRate, spec.sampleRate) << decoderName(kind);
-        EXPECT_EQ(decoder->info().totalFrames, frames) << decoderName(kind);
-        EXPECT_TRUE(readAll(*decoder) == expected) << decoderName(kind);
-        for (const uint64_t target : {frames / 2 + 4097, frames / 3, uint64_t(1)}) {
-            decoder->seek(target);
-            const size_t want = size_t(std::min<uint64_t>(4096, frames - target));
-            size_t got = 0;
-            while (got < want) {
-                const size_t n = decoder->read(buffer.data() + got * spec.channels, want - got);
-                ASSERT_GT(n, 0u) << decoderName(kind) << ": short read after seek to " << target;
-                got += n;
-            }
-            EXPECT_TRUE(std::equal(buffer.begin(), buffer.begin() + std::ptrdiff_t(want * spec.channels),
-                                   expected.begin() + std::ptrdiff_t(target * spec.channels)))
-                << decoderName(kind) << ": seek to " << target;
+    auto decoder = openDecoder(alac);
+    EXPECT_EQ(decoder->info().sampleRate, spec.sampleRate);
+    EXPECT_EQ(decoder->info().totalFrames, frames);
+    EXPECT_TRUE(readAll(*decoder) == expected);
+    for (const uint64_t target : {frames / 2 + 4097, frames / 3, uint64_t(1)}) {
+        decoder->seek(target);
+        const size_t want = size_t(std::min<uint64_t>(4096, frames - target));
+        size_t got = 0;
+        while (got < want) {
+            const size_t n = decoder->read(buffer.data() + got * spec.channels, want - got);
+            ASSERT_GT(n, 0u) << "short read after seek to " << target;
+            got += n;
         }
+        EXPECT_TRUE(std::equal(buffer.begin(), buffer.begin() + std::ptrdiff_t(want * spec.channels),
+                               expected.begin() + std::ptrdiff_t(target * spec.channels)))
+            << "seek to " << target;
     }
 
     // AAC, against the same file counted at its own rate.
@@ -243,21 +238,19 @@ TEST(FormatDecoderTimescale, AnMp4CountedAtAnotherRateKeepsItsLengthAndSeeks) {
     const auto doubled = testutil::tempDir() / "format-aac-timescale-x2.m4a";
     testutil::copyFixture("aac.m4a", plain);
     std::ofstream(doubled, std::ios::binary) << doubledTimescale(readFile(plain));
-    for (const auto kind : decodersFor(AudioFormat::Aac)) {
-        auto counted = openDecoder(kind, plain);
-        auto decoder = openDecoder(kind, doubled);
-        EXPECT_EQ(decoder->info().sampleRate, counted->info().sampleRate) << decoderName(kind);
-        EXPECT_EQ(decoder->info().totalFrames, counted->info().totalFrames) << decoderName(kind);
-        EXPECT_TRUE(readAll(*decoder) == readAll(*counted)) << decoderName(kind);
-        counted = openDecoder(kind, plain);
-        decoder = openDecoder(kind, doubled);
-        const uint64_t target = counted->info().totalFrames / 2;
-        counted->seek(target);
-        decoder->seek(target);
-        std::vector<int32_t> want(size_t(1024) * counted->info().channels), got(want.size());
-        EXPECT_EQ(decoder->read(got.data(), 1024), counted->read(want.data(), 1024)) << decoderName(kind);
-        EXPECT_TRUE(got == want) << decoderName(kind) << ": seek to " << target;
-    }
+    auto counted = openDecoder(plain);
+    decoder = openDecoder(doubled);
+    EXPECT_EQ(decoder->info().sampleRate, counted->info().sampleRate);
+    EXPECT_EQ(decoder->info().totalFrames, counted->info().totalFrames);
+    EXPECT_TRUE(readAll(*decoder) == readAll(*counted));
+    counted = openDecoder(plain);
+    decoder = openDecoder(doubled);
+    const uint64_t target = counted->info().totalFrames / 2;
+    counted->seek(target);
+    decoder->seek(target);
+    std::vector<int32_t> want(size_t(1024) * counted->info().channels), got(want.size());
+    EXPECT_EQ(decoder->read(got.data(), 1024), counted->read(want.data(), 1024));
+    EXPECT_TRUE(got == want) << "seek to " << target;
 }
 
 namespace {
@@ -319,42 +312,36 @@ TEST(FormatDecoderPolicy, RejectsOtherDepthsAndFloat) {
     writeFloat64Wav(dir / "format-wav-f64.wav", make(24));
     testaudio::writeAiff(dir / "format-aiff-8.aiff", make(8), 44100, 8, 2);
     testaudio::writeAiff(dir / "format-aiff-32.aiff", make(32), 44100, 32, 2);
-    for (const auto decoder : decodersFor(AudioFormat::Wav))
-        for (const char* name : {"format-wav-8.wav", "format-wav-32.wav", "format-wav-f32.wav", "format-wav-f64.wav"})
-            expectRejected(decoder, dir / name);
-    for (const auto decoder : decodersFor(AudioFormat::Aiff))
-        for (const char* name : {"format-aiff-8.aiff", "format-aiff-32.aiff"}) expectRejected(decoder, dir / name);
+    for (const char* name : {"format-wav-8.wav", "format-wav-32.wav", "format-wav-f32.wav", "format-wav-f64.wav"})
+        expectRejected(dir / name);
+    for (const char* name : {"format-aiff-8.aiff", "format-aiff-32.aiff"}) expectRejected(dir / name);
 }
 
 // The Rust Engine path with each format's decoders: the captured device bytes unpack to the source PCM.
 TEST(FormatDecoderPolicy, PlaysBitExactThroughTheEngine) {
     const auto& spec = kSpecs[1];
     const auto& expected = reference(spec);
-    for (const auto format : {AudioFormat::Alac, AudioFormat::Wav, AudioFormat::Aiff})
-        for (const auto decoder : decodersFor(format)) {
-            const auto out = testutil::tempDir() / "format-capture.raw";
-            Settings settings;
-            settings.decoderByFormat[format] = decoder;
-            CaptureOptions options;
-            options.file = out;
-            options.accepts = [](const DeviceFormat& f) { return f.type == SampleType::Int32; };
-            {
-                PlaybackEngine engine(settings, [&](const Settings&) { return createCaptureOutput(options); });
-                engine.openAndPlay(fixture(format, spec));
-                engine.waitIdle();
-                ASSERT_TRUE(engine.waitForState(PlayState::Stopped, std::chrono::seconds(30)));
-                const auto snapshot = engine.snapshot();
-                ASSERT_FALSE(snapshot.error) << decoderName(decoder) << ": " << snapshot.errorDetail;
-                EXPECT_EQ(snapshot.decoder, decoder);
-            }
-            std::ifstream in(out, std::ios::binary);
-            const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            in.close();
-            std::vector<int32_t> got(bytes.size() / 4);
-            unpackSamples(reinterpret_cast<const uint8_t*>(bytes.data()), got.size(), spec.bits, SampleType::Int32, got.data());
-            EXPECT_TRUE(got == expected) << formatName(format) << " via " << decoderName(decoder);
-            std::filesystem::remove(out);
+    for (const auto format : {AudioFormat::Alac, AudioFormat::Wav, AudioFormat::Aiff}) {
+        const auto out = testutil::tempDir() / "format-capture.raw";
+        CaptureOptions options;
+        options.file = out;
+        options.accepts = [](const DeviceFormat& f) { return f.type == SampleType::Int32; };
+        {
+            PlaybackEngine engine(Settings{}, [&](const Settings&) { return createCaptureOutput(options); });
+            engine.openAndPlay(fixture(format, spec));
+            engine.waitIdle();
+            ASSERT_TRUE(engine.waitForState(PlayState::Stopped, std::chrono::seconds(30)));
+            const auto snapshot = engine.snapshot();
+            ASSERT_FALSE(snapshot.error) << formatName(format) << ": " << snapshot.errorDetail;
         }
+        std::ifstream in(out, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        std::vector<int32_t> got(bytes.size() / 4);
+        unpackSamples(reinterpret_cast<const uint8_t*>(bytes.data()), got.size(), spec.bits, SampleType::Int32, got.data());
+        EXPECT_TRUE(got == expected) << formatName(format);
+        std::filesystem::remove(out);
+    }
 }
 
 TEST(FormatDecoderPolicy, AiffChunkAfterSoundDataIsNotAudio) {
@@ -371,11 +358,9 @@ TEST(FormatDecoderPolicy, AiffChunkAfterSoundDataIsNotAudio) {
     const auto form = uint32_t(bytes.size() - 8);
     for (size_t i = 0; i < 4; i++) bytes[4 + i] = char(form >> (24 - 8 * i));
     std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
-    for (const auto decoder : decodersFor(AudioFormat::Aiff)) {
-        auto opened = openDecoder(decoder, path);
-        EXPECT_EQ(opened->info().totalFrames, expected.size() / spec.channels) << decoderName(decoder);
-        EXPECT_TRUE(readAll(*opened) == expected) << decoderName(decoder);
-    }
+    auto opened = openDecoder(path);
+    EXPECT_EQ(opened->info().totalFrames, expected.size() / spec.channels);
+    EXPECT_TRUE(readAll(*opened) == expected);
 }
 
 // A file that can no longer be read, as on a share that went away, is a decode error, not the end of the track.
@@ -390,7 +375,7 @@ TEST(FormatDecoderPolicy, AReadFailureIsNotTheEndOfTheTrack) {
             testaudio::writeWav(path, signal, spec.sampleRate, spec.bits, spec.channels);
         else
             testaudio::writeAiff(path, signal, spec.sampleRate, spec.bits, spec.channels);
-        auto decoder = openDecoder(DecoderKind::Sndfile, path);
+        auto decoder = openDecoder(path);
         std::vector<int32_t> buffer(size_t{4096} * spec.channels);
         ASSERT_EQ(decoder->read(buffer.data(), 4096), 4096U);
         const HANDLE other = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -404,7 +389,8 @@ TEST(FormatDecoderPolicy, AReadFailureIsNotTheEndOfTheTrack) {
             }
             ADD_FAILURE() << "the read ended as at the end of the track";
         } catch (const Error& e) {
-            EXPECT_EQ(e.code(), ErrorCode::DecodeFailed) << e.what();
+            EXPECT_EQ(e.code(), ErrorCode::FileOpen) << e.what();
+            EXPECT_STREQ(e.what(), "camel_codecs: the file cannot be read");
         }
         UnlockFileEx(other, 0, MAXDWORD, 0, &from);
         CloseHandle(other);
@@ -422,7 +408,7 @@ TEST(FormatDecoderPolicy, AReadFailureWhilePlayingIsReportedNotFinished) {
     options.file = testutil::tempDir() / "format-read-failure.raw";
     options.realtime = true;
     PlaybackEngine engine(Settings{}, [&](const Settings&) { return createCaptureOutput(options); });
-    engine.openAndPlay(path, DecoderKind::Sndfile);
+    engine.openAndPlay(path);
     ASSERT_TRUE(engine.waitForState(PlayState::Playing, std::chrono::seconds(5)));
     const HANDLE other = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                      OPEN_EXISTING, 0, nullptr);
@@ -434,22 +420,11 @@ TEST(FormatDecoderPolicy, AReadFailureWhilePlayingIsReportedNotFinished) {
     const auto snapshot = engine.snapshot();
     UnlockFileEx(other, 0, MAXDWORD, 0, &from);
     CloseHandle(other);
-    EXPECT_EQ(snapshot.error, ErrorCode::DecodeFailed) << snapshot.errorDetail;
+    EXPECT_EQ(snapshot.error, ErrorCode::FileOpen) << snapshot.errorDetail;
 }
 #endif
 
-TEST(FormatDecoderPolicy, DecoderMustSupportTheFileFormat) {
-    const auto& spec = kSpecs[0];
-    reference(spec);
-    expectRejected(DecoderKind::DrFlac, fixture(AudioFormat::Wav, spec));
-    expectRejected(DecoderKind::DrFlac, fixture(AudioFormat::Alac, spec));
-    expectRejected(DecoderKind::Sndfile, fixture(AudioFormat::Alac, spec));
-    expectRejected(DecoderKind::DrWav, fixture(AudioFormat::Alac, spec));
-    expectRejected(DecoderKind::DrWav, testutil::testFile("16-44.1k"));
-}
-
-// Local real-world samples (testdata/, not in Git): every registered decoder agrees on every sample.
-TEST(FormatDecoderPolicy, RealSamplesAgreeAcrossDecoders) {
+TEST(FormatDecoderPolicy, RealSamplesPlayToTheirLength) {
     std::filesystem::path testdata;
     for (auto d = std::filesystem::current_path(); !d.empty() && d != d.root_path(); d = d.parent_path())
         if (std::filesystem::exists(d / "testdata")) {
@@ -460,36 +435,26 @@ TEST(FormatDecoderPolicy, RealSamplesAgreeAcrossDecoders) {
     for (const char* name : {"sample-6s.wav", "sample-2.alac", "01 - Dont Know Why.m4a"}) {
         const auto path = testdata / name;
         if (!std::filesystem::exists(path)) continue;
-        std::optional<std::vector<int32_t>> first;
-        for (const auto decoder : decodersFor(probeFormat(path))) {
-            auto opened = openDecoder(decoder, path);
-            const auto samples = readAll(*opened);
-            EXPECT_EQ(samples.size(), opened->info().totalFrames * opened->info().channels)
-                << decoderName(decoder) << " " << name;
-            if (!first)
-                first = samples;
-            else
-                EXPECT_TRUE(samples == *first) << decoderName(decoder) << " differs on " << name;
-        }
+        auto opened = openDecoder(path);
+        const auto samples = readAll(*opened);
+        EXPECT_EQ(samples.size(), opened->info().totalFrames * opened->info().channels) << name;
     }
 }
 
 TEST(FormatDecoderPolicy, EveryFlacDecoderEndsAtStreamInfosCountBeforeBytesAfterTheLastFrame) {
-    const auto expected = readAll(*openDecoder(DecoderKind::DrFlac, testutil::testFile("24-96k")));
-    for (const auto kind : decodersFor(AudioFormat::Flac)) {
-        auto decoder = openDecoder(kind, testutil::testFile("trailing"));
-        EXPECT_TRUE(decoder->info().md5) << decoderName(kind);
-        std::vector<int32_t> got;
-        EXPECT_NO_THROW(got = readAll(*decoder)) << decoderName(kind);
-        EXPECT_TRUE(got == expected) << decoderName(kind);
-    }
+    const auto expected = testaudio::referenceDecode(testutil::testFile("24-96k")).samples;
+    auto decoder = openDecoder(testutil::testFile("trailing"));
+    EXPECT_TRUE(decoder->info().md5);
+    std::vector<int32_t> got;
+    EXPECT_NO_THROW(got = readAll(*decoder));
+    EXPECT_TRUE(got == expected);
     const auto reference = testaudio::referenceDecode(testutil::testFile("trailing"));
     EXPECT_TRUE(reference.md5Ok) << reference.error;
     EXPECT_TRUE(reference.samples == expected);
 }
 
 #if defined(_WIN32)
-TEST(FormatDecoderPolicy, LibsndfileAndSymphoniaOpenAFlacWithoutReadingItsCover) {
+TEST(FormatDecoderPolicy, AFlacOpensWithoutReadingItsCover) {
     const testaudio::GenSpec spec{"cover", 96000, 24, 2, 1.0};
     const auto plain = testutil::tempDir() / "cover-plain.flac", covered = testutil::tempDir() / "cover-3mb.flac";
     testaudio::writeFlac(plain, spec);
@@ -508,22 +473,19 @@ TEST(FormatDecoderPolicy, LibsndfileAndSymphoniaOpenAFlacWithoutReadingItsCover)
     std::ofstream(covered, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
 
     const auto expected = testaudio::makeSignal(spec);
-    for (const auto kind : decodersFor(AudioFormat::Flac)) {
-        IO_COUNTERS before{}, after{};
-        GetProcessIoCounters(GetCurrentProcess(), &before);
-        auto decoder = openDecoder(kind, covered);
-        GetProcessIoCounters(GetCurrentProcess(), &after);
-        EXPECT_LT(after.ReadTransferCount - before.ReadTransferCount, 512u * 1024) << decoderName(kind);
-        EXPECT_EQ(decoder->info().totalFrames, expected.size() / spec.channels) << decoderName(kind);
-        const auto got = readAll(*decoder);
-        EXPECT_TRUE(got == expected) << decoderName(kind);
-        const uint64_t target = 30000;
-        decoder->seek(target);
-        std::vector<int32_t> buffer(size_t(1000) * spec.channels);
-        ASSERT_EQ(decoder->read(buffer.data(), 1000), 1000u) << decoderName(kind);
-        EXPECT_TRUE(std::equal(buffer.begin(), buffer.end(), expected.begin() + std::ptrdiff_t(target * spec.channels)))
-            << decoderName(kind);
-    }
+    IO_COUNTERS before{}, after{};
+    GetProcessIoCounters(GetCurrentProcess(), &before);
+    auto decoder = openDecoder(covered);
+    GetProcessIoCounters(GetCurrentProcess(), &after);
+    EXPECT_LT(after.ReadTransferCount - before.ReadTransferCount, 512u * 1024);
+    EXPECT_EQ(decoder->info().totalFrames, expected.size() / spec.channels);
+    const auto got = readAll(*decoder);
+    EXPECT_TRUE(got == expected);
+    const uint64_t target = 30000;
+    decoder->seek(target);
+    std::vector<int32_t> buffer(size_t(1000) * spec.channels);
+    ASSERT_EQ(decoder->read(buffer.data(), 1000), 1000u);
+    EXPECT_TRUE(std::equal(buffer.begin(), buffer.end(), expected.begin() + std::ptrdiff_t(target * spec.channels)));
 }
 
 namespace {
@@ -545,7 +507,6 @@ std::vector<uint8_t> id3Tag(uint32_t size, bool footer) {
 
 } // namespace
 
-// Behind two ID3v2 tags, or one with a footer, a FLAC keeps its MD5 check and libsndfile still reads past its cover.
 TEST(FormatDecoderPolicy, AFlacBehindId3TagsKeepsItsMd5AndLeavesItsCoverUnread) {
     const testaudio::GenSpec spec{"tagged", 44100, 16, 2, 1.0};
     const auto plain = testutil::tempDir() / "tagged-plain.flac";
@@ -577,7 +538,7 @@ TEST(FormatDecoderPolicy, AFlacBehindId3TagsKeepsItsMd5AndLeavesItsCoverUnread) 
         EXPECT_TRUE(readFlacStreamInfo(file, parsed) && parsed.md5) << name;
         IO_COUNTERS before{}, after{};
         GetProcessIoCounters(GetCurrentProcess(), &before);
-        auto decoder = openDecoder(DecoderKind::Sndfile, file);
+        auto decoder = openDecoder(file);
         GetProcessIoCounters(GetCurrentProcess(), &after);
         EXPECT_LT(after.ReadTransferCount - before.ReadTransferCount, 512u * 1024) << name;
         EXPECT_TRUE(decoder->info().md5) << name;

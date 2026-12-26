@@ -117,6 +117,7 @@ public:
     bool undoPlaylistChange(const PlaylistUndo& undo) override;
     PlaylistChange importPlaylist(const std::filesystem::path& file) override;
     void exportPlaylist(int64_t playlist, const std::filesystem::path& file) const override;
+    std::string playlistText(int64_t playlist) const;
     void writeDiagnosticBundle(const std::filesystem::path& file, bool includePaths,
                                const std::string& appVersion) const override;
     DataRecovery dataRecovery() const override;
@@ -136,6 +137,7 @@ public:
     void setHQPlayerFinderOptions(const hqplayer::FinderOptions& options);
     // Tests: the local devices device scans find, in place of Windows'.
     void setLocalDevices(std::function<LocalDevices()> list);
+    void defaultOutputChanged();
     // How background library work on `storage` goes while the zones play as they do now (docs/Plan.md §7.7).
     BackgroundPace backgroundPace(const std::filesystem::path& storage) const;
     // How the settings passed in were obtained (openSettings).

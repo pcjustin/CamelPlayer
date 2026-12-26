@@ -4,6 +4,7 @@
 
 #include "Server/Remote/RemoteAccess.h"
 
+#include <algorithm>
 #include <condition_variable>
 #include <format>
 #include <fstream>
@@ -81,7 +82,14 @@ struct RemoteAccess::Impl {
         served.serverId = id;
         served.serverName = name;
         served.appVersion = options.appVersion;
-        served.calls = [this](const std::string& call, const nlohmann::json&) { return updateCall(call); };
+        served.calls = [this](const std::string& call, const nlohmann::json&) {
+            try {
+                return updateCall(call);
+            } catch (const std::exception& e) {
+                log::warn("%s: %s", call.c_str(), e.what());
+                throw;
+            }
+        };
         served.trusts = [this](const std::string& computer, const std::string& challenge, const std::string& answer) {
             return trusts(computer, challenge, answer);
         };
@@ -112,6 +120,7 @@ struct RemoteAccess::Impl {
             std::lock_guard lock(apiMutex);
             closing = std::move(api);
             silent = std::move(announcer);
+            std::exchange(serving_, {}).cancel();
         }
         if (!closing) return;
         silent.reset();
@@ -135,6 +144,17 @@ struct RemoteAccess::Impl {
 
     std::mutex installMutex;
     Install install;
+    CancellationToken serving_;
+
+    bool stillAsks(const CancellationToken& serving, const std::string& device) const {
+        if (serving.cancelled()) return false;
+        try {
+            const auto paired = withApi([](ApiServer& api) { return api.pairedDevices(); });
+            return std::ranges::any_of(paired, [&](const nlohmann::json& d) { return d.at("id") == device; });
+        } catch (const std::exception&) {
+            return false;
+        }
+    }
 
     // Whether only an administrator may change the program folder, as under Program Files.
     bool needsAdministrator() const {
@@ -144,13 +164,17 @@ struct RemoteAccess::Impl {
     // Update Server from a Control point (docs/Plan.md §17.8): the Server looks for the release on GitHub itself,
     // says what stops, and installs it with its own updater.
     std::optional<ApiSession::Answer> updateCall(const std::string& call) {
+        const auto token = [this] {
+            std::lock_guard lock(apiMutex);
+            return serving_;
+        };
         if (call == "serverUpdate") {
             nlohmann::json state{{"version", options.appVersion},
                                  {"release", nullptr},
                                  {"administrator", needsAdministrator()},
                                  {"playing", nlohmann::json::array()},
                                  {"connected", nlohmann::json::array()}};
-            if (const auto release = update::check(options.appVersion))
+            if (const auto release = update::check(options.appVersion, token()))
                 state["release"] = {{"version", release->version}, {"notes", release->notes}};
             for (const auto& zone : server.snapshot().zones)
                 if (zone.playback.state == PlaybackState::Playing) state["playing"].push_back(zone.name);
@@ -159,7 +183,8 @@ struct RemoteAccess::Impl {
             return ApiSession::Answer{std::move(state), {}};
         }
         if (call == "updateServer") {
-            const auto release = update::check(options.appVersion);
+            const auto serving = token();
+            const auto release = update::check(options.appVersion, serving);
             if (!release) throw std::invalid_argument("CamelPlayer is up to date");
             if (needsAdministrator()) throw std::logic_error("the program folder needs an administrator");
             Install installing;
@@ -169,9 +194,15 @@ struct RemoteAccess::Impl {
             }
             if (!installing) throw std::logic_error("CamelPlayer cannot install an update now");
             log::info("update: %s asked for %s", currentCaller().name.c_str(), release->version.c_str());
-            auto prepared = update::prepare(*release, {}, {});
+            auto prepared = update::prepare(*release, {}, serving);
             return ApiSession::Answer{nlohmann::json{{"version", release->version}},
-                                      [installing, release = *release, prepared] { installing(release, prepared); }};
+                                      [this, installing, release = *release, prepared, serving, device = currentCaller().device] {
+                                          if (stillAsks(serving, device))
+                                              installing(release, prepared);
+                                          else
+                                              log::info("update: not installed, as the device that asked may no longer control "
+                                                        "this computer");
+                                      }};
         }
         return std::nullopt;
     }

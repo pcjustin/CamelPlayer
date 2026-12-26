@@ -21,13 +21,9 @@
   <data name="Nav_Folders.Content" xml:space="preserve"><value>Folders</value></data>
   <data name="Nav_Playlists.Content" xml:space="preserve"><value>Playlists</value></data>
   <data name="Nav_SmartPlaylists.Content" xml:space="preserve"><value>Smart Playlists</value></data>
-  <data name="Placeholder_Text.Text" xml:space="preserve"><value>This page arrives in a later version.</value></data>
   <data name="Settings_Title.Text" xml:space="preserve"><value>Settings</value></data>
   <data name="Settings_Playback.Text" xml:space="preserve"><value>Playback</value></data>
   <data name="Settings_Backend.Header" xml:space="preserve"><value>Output backend</value></data>
-  <data name="Settings_Decoder.Header" xml:space="preserve"><value>FLAC decoder</value></data>
-  <data name="Settings_WavDecoder.Header" xml:space="preserve"><value>WAV decoder</value></data>
-  <data name="Settings_AiffDecoder.Header" xml:space="preserve"><value>AIFF decoder</value></data>
   <data name="Lamp_Lossy" xml:space="preserve"><value>Lossy source</value></data>
   <data name="Lamp_Lossless" xml:space="preserve"><value>Lossless conversion</value></data>
   <data name="Lamp_Processed" xml:space="preserve"><value>Processed</value></data>
@@ -146,7 +142,8 @@
   <data name="Error_DeviceChanged" xml:space="preserve"><value>The device changed; choose an output again</value></data>
   <data name="Error_TooSlow" xml:space="preserve"><value>This computer cannot keep up with this DSD rate; choose a lower DSD rate</value></data>
   <data name="Error_CannotKeepUp" xml:space="preserve"><value>This computer cannot keep up with this zone's upsampling</value></data>
-  <data name="Error_FormatNotSupported" xml:space="preserve"><value>The device cannot play this format bit-perfectly; skipped</value></data>
+  <data name="Error_FormatNotSupported" xml:space="preserve"><value>The device cannot play this format bit-perfectly</value></data>
+  <data name="Error_FormatRefused" xml:space="preserve"><value>The device cannot play {0} bit-perfectly</value></data>
   <data name="Error_DriverError" xml:space="preserve"><value>Driver error</value></data>
   <data name="Error_DeviceRunsFast" xml:space="preserve"><value>The device takes audio far faster than it plays; it may be asleep or not connected. Press play when it is ready</value></data>
   <data name="Library_GoToPlaying.AutomationProperties.Name" xml:space="preserve"><value>Go to playing (Ctrl+L)</value></data>
@@ -247,7 +244,7 @@
   <data name="FileCheck_Files" xml:space="preserve"><value>{0} files</value></data>
   <data name="FileCheck_Files_One" xml:space="preserve"><value>{0} file</value></data>
   <data name="FileCheck_Unreadable" xml:space="preserve"><value>Cannot be opened</value></data>
-  <data name="FileCheck_Damaged" xml:space="preserve"><value>Stops before its end: damaged or cut short</value></data>
+  <data name="FileCheck_Damaged" xml:space="preserve"><value>Some of it cannot be read: damaged or cut short</value></data>
   <data name="FileCheck_CutShort" xml:space="preserve"><value>Shorter than its length says: cut short</value></data>
   <data name="FileCheck_ChecksumMismatch" xml:space="preserve"><value>Its audio does not match the checksum it keeps</value></data>
   <data name="Settings_OneAtATimeMark" xml:space="preserve"><value>one file at a time</value></data>
@@ -269,17 +266,13 @@
   <data name="Library_Scanning" xml:space="preserve"><value>Scanning the library: {0} of {1} files checked</value></data>
   <data name="Library_Finishing" xml:space="preserve"><value>Scan checked every file; organizing albums…</value></data>
   <data name="Queue_Title.Text" xml:space="preserve"><value>Queue</value></data>
-  <data name="Queue_Close.Content" xml:space="preserve"><value>Close</value></data>
   <data name="Queue_RemoveEntry" xml:space="preserve"><value>Remove track from queue</value></data>
   <data name="Queue_Clear.Text" xml:space="preserve"><value>Clear queue</value></data>
   <data name="Queue_Cleared" xml:space="preserve"><value>Queue cleared</value></data>
   <data name="Queue_Save.Text" xml:space="preserve"><value>Save queue as playlist</value></data>
   <data name="Queue_More.AutomationProperties.Name" xml:space="preserve"><value>More queue options</value></data>
   <data name="Queue_More.ToolTipService.ToolTip" xml:space="preserve"><value>More queue options</value></data>
-  <data name="Queue_SaveTitle" xml:space="preserve"><value>Save queue as playlist</value></data>
   <data name="Queue_DefaultName" xml:space="preserve"><value>Queue</value></data>
-  <data name="Queue_SavePrimary" xml:space="preserve"><value>Save</value></data>
-  <data name="Queue_Saved" xml:space="preserve"><value>Playlist saved</value></data>
   <data name="Queue_SaveFailed" xml:space="preserve"><value>Could not save the queue as a playlist</value></data>
   <data name="Library_AddAlbum.Text" xml:space="preserve"><value>Add album to end of queue</value></data>
   <data name="Library_PlayAlbumNext.Text" xml:space="preserve"><value>Play album next</value></data>
@@ -317,7 +310,6 @@
   <data name="Player_Position.AutomationProperties.Name" xml:space="preserve"><value>Playback position</value></data>
   <data name="Player_Cover.AutomationProperties.Name" xml:space="preserve"><value>Show Now Playing</value></data>
   <data name="Settings_Advanced.Header" xml:space="preserve"><value>Buffers and timing</value></data>
-  <data name="Settings_Decoders.Text" xml:space="preserve"><value>Decoders</value></data>
   <data name="Status_Output.Text" xml:space="preserve"><value>Output format</value></data>
   <data name="Status_Mode.Text" xml:space="preserve"><value>Output mode</value></data>
   <data name="Status_Buffer.Text" xml:space="preserve"><value>Device buffer</value></data>
@@ -400,7 +392,7 @@
   <data name="Guide_WelcomeTitle" xml:space="preserve"><value>Welcome to CamelPlayer</value></data>
   <data name="Guide_Welcome" xml:space="preserve"><value>A few quick steps: how this computer uses CamelPlayer, how it looks, where your music is and how it plays. You can skip and change all of it later in Settings.</value></data>
   <data name="Guide_ThemeTitle" xml:space="preserve"><value>Choose the look</value></data>
-  <data name="Guide_Theme" xml:space="preserve"><value>Light, dark, or the same as Windows. The window changes as you choose.</value></data>
+  <data name="Guide_Theme" xml:space="preserve"><value>Light, dark, black, or the same as Windows. The window changes as you choose.</value></data>
   <data name="Guide_FoldersTitle" xml:space="preserve"><value>Add your music folders</value></data>
   <data name="Guide_Folders" xml:space="preserve"><value>Add as many folders as you like, on this computer or a NAS. CamelPlayer builds the library in the background.</value></data>
   <data name="Guide_OutputTitle" xml:space="preserve"><value>Choose the output</value></data>
@@ -470,15 +462,21 @@ Details: {0}</value></data>
   <data name="Move_Progress" xml:space="preserve"><value>Moving CamelPlayer's data to</value></data>
   <data name="Move_Failed" xml:space="preserve"><value>CamelPlayer could not move its data to {0}: {1}. The data stays where it was, and nothing was changed.</value></data>
   <data name="Reset_Button.Content" xml:space="preserve"><value>Reset</value></data>
+  <data name="Reset_PlaybackButton.Content" xml:space="preserve"><value>Reset</value></data>
+  <data name="Reset_PlaybackButton.AutomationProperties.Name" xml:space="preserve"><value>Reset: Playback and output</value></data>
+  <data name="Reset_InterfaceButton.Content" xml:space="preserve"><value>Reset</value></data>
+  <data name="Reset_InterfaceButton.AutomationProperties.Name" xml:space="preserve"><value>Reset: Interface</value></data>
+  <data name="Reset_StatisticsButton.Content" xml:space="preserve"><value>Reset</value></data>
+  <data name="Reset_StatisticsButton.AutomationProperties.Name" xml:space="preserve"><value>Reset: Listening statistics</value></data>
   <data name="Reset_RebuildButton.Content" xml:space="preserve"><value>Rebuild</value></data>
   <data name="Reset_ClearButton.Content" xml:space="preserve"><value>Clear</value></data>
   <data name="Reset_AllButton.Content" xml:space="preserve"><value>Reset everything</value></data>
   <data name="Reset_PlaybackTitle.Text" xml:space="preserve"><value>Playback and output</value></data>
-  <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>Backend, devices, every backend setting, conversion, decoders and the library scan's speed return to their defaults (WASAPI following the Windows default device).</value></data>
-  <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>Output goes back to WASAPI following the Windows default device, and every backend setting, conversion and decoder choice to its default. The library, statistics and interface settings stay.</value></data>
+  <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>Backend, devices, every backend setting, conversion and the library scan's speed return to their defaults (following the system's default device).</value></data>
+  <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>Output goes back to following the system's default device, and every backend setting and conversion to its default. The library, statistics and interface settings stay.</value></data>
   <data name="Reset_InterfaceTitle.Text" xml:space="preserve"><value>Interface</value></data>
   <data name="Reset_InterfaceText.Text" xml:space="preserve"><value>Language, theme, what closing the window does, the queue panel, the tray notice, the first-run guide, the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
-  <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>The language follows Windows again after a restart; closing the window minimizes to the notification area; the queue panel closes; the tray notice and the first-run guide count as not shown; track list columns share the room 3:2:2 again.</value></data>
+  <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>The language and the theme follow Windows again; closing the window minimizes to the notification area; the queue panel closes; the tray notice and the first-run guide count as not shown; the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
   <data name="Reset_LibraryTitle.Text" xml:space="preserve"><value>Rebuild the library</value></data>
   <data name="Reset_LibraryText.Text" xml:space="preserve"><value>Reads the tags and covers of every file again and rebuilds the albums. Play statistics and playlists stay.</value></data>
   <data name="Reset_LibraryConfirm" xml:space="preserve"><value>Every file in every library folder is read again in the background; a large NAS library can take an hour or more. Play statistics, playlists and the folder list stay.</value></data>
@@ -487,7 +485,7 @@ Details: {0}</value></data>
   <data name="Reset_CoversConfirm" xml:space="preserve"><value>The generated cover thumbnails are deleted and made again as covers are shown. Music files are not touched.</value></data>
   <data name="Reset_AllTitle.Text" xml:space="preserve"><value>Reset everything</value></data>
   <data name="Reset_AllText.Text" xml:space="preserve"><value>Back to a new installation: settings, the library with its folder list, play statistics, playlists, the cover cache and the logs are removed. Music files are not touched.</value></data>
-  <data name="Reset_AllConfirm" xml:space="preserve"><value>CamelPlayer restarts and removes its settings, the library database (including the folder list, play statistics and playlists) the cover cache and the logs, then opens the first-run guide. Music files are not touched.</value></data>
+  <data name="Reset_AllConfirm" xml:space="preserve"><value>CamelPlayer restarts and removes its settings, the library database (including the folder list, play statistics and playlists), the cover cache and the logs, then opens the first-run guide. Music files are not touched.</value></data>
   <data name="Reset_AllAcknowledge" xml:space="preserve"><value>I understand that play statistics and playlists will be deleted</value></data>
   <data name="Reset_AllPrimary" xml:space="preserve"><value>Reset and restart</value></data>
   <data name="Reset_Confirm" xml:space="preserve"><value>Reset</value></data>
@@ -588,6 +586,9 @@ Details: {0}</value></data>
   <data name="Home_History" xml:space="preserve"><value>History ({0} plays)</value></data>
   <data name="Home_History_One" xml:space="preserve"><value>History ({0} play)</value></data>
   <data name="Home_HistoryTitle" xml:space="preserve"><value>History</value></data>
+  <data name="Home_DatePlayedColumn" xml:space="preserve"><value>Date played</value></data>
+  <data name="Home_ListenedColumn" xml:space="preserve"><value>Listened</value></data>
+  <data name="Home_PlaysColumn" xml:space="preserve"><value>Plays</value></data>
   <data name="Library_MenuResetStatistics" xml:space="preserve"><value>Reset statistics…</value></data>
   <data name="Library_ResetStatisticsTitle" xml:space="preserve"><value>Reset statistics?</value></data>
   <data name="Library_ResetStatisticsText" xml:space="preserve"><value>The plays of {0} tracks are deleted and their counts start from zero. This cannot be undone.</value></data>
@@ -709,6 +710,7 @@ Details: {0}</value></data>
   <data name="Update_Restart" xml:space="preserve"><value>Restart and update</value></data>
   <data name="Update_StartFailed" xml:space="preserve"><value>The updater could not be started: {0}</value></data>
   <data name="Update_NotesTitle" xml:space="preserve"><value>What’s new in CamelPlayer {0}</value></data>
+  <data name="Update_NotesLink" xml:space="preserve"><value>This release on GitHub</value></data>
   <data name="Update_Close" xml:space="preserve"><value>Close</value></data>
   <data name="Update_ConfirmTitle" xml:space="preserve"><value>Restart to update?</value></data>
   <data name="Update_ConfirmText" xml:space="preserve"><value>Playback stops and CamelPlayer restarts with version {0}. The queue and position are kept.</value></data>
@@ -788,8 +790,9 @@ Details: {0}</value></data>
   <data name="Eq_PresetName" xml:space="preserve"><value>Name</value></data>
   <data name="Eq_Save" xml:space="preserve"><value>Save</value></data>
   <data name="Eq_ImportTitle" xml:space="preserve"><value>Import EQ</value></data>
-  <data name="Eq_ImportHeld" xml:space="preserve"><value>Values outside what the EQ keeps (gain -60 to 60 dB, Q 0.01 to 100, frequency 1 Hz to 1 MHz) were held to its limits on lines {0}.</value></data>
-  <data name="Eq_ImportDropped" xml:space="preserve"><value>Lines {0} were left out: their values are not numbers the EQ can use.</value></data>
+  <data name="Eq_ImportHeld" xml:space="preserve"><value>Values outside what the EQ keeps (gain -60 to 60 dB, Q 0.01 to 100, frequency 1 Hz to 1 MHz) were held to its limits. Lines: {0}.</value></data>
+  <data name="Eq_ImportDropped" xml:space="preserve"><value>Some lines were left out, because their values are not numbers the EQ can use. Lines: {0}.</value></data>
+  <data name="Eq_ExportFailed" xml:space="preserve"><value>Could not export the EQ</value></data>
   <data name="Eq_ImportFailed" xml:space="preserve"><value>The file has no filters CamelPlayer can read. Choose an Equalizer APO configuration or an AutoEq ParametricEQ.txt file.</value></data>
   <data name="SignalPath_Eq" xml:space="preserve"><value>Parametric EQ</value></data>
   <data name="Dsp_Button.ToolTipService.ToolTip" xml:space="preserve"><value>DSP: ReplayGain, equalizer, crossfeed, convolution and mono</value></data>
@@ -821,6 +824,7 @@ Details: {0}</value></data>
   <data name="Settings_Crossfeed.OnContent" xml:space="preserve"><value>Send some of each channel to the other ear, as speakers do (for headphones)</value></data>
   <data name="Settings_Crossfeed.OffContent" xml:space="preserve"><value>Send some of each channel to the other ear, as speakers do (for headphones)</value></data>
   <data name="Settings_CrossfeedPreset.Header" xml:space="preserve"><value>Preset</value></data>
+  <data name="Settings_CrossfeedDefault.Content" xml:space="preserve"><value>Default</value></data>
   <data name="Settings_CrossfeedCustom.Content" xml:space="preserve"><value>Custom</value></data>
   <data name="Settings_CrossfeedCutoff.Header" xml:space="preserve"><value>Cut-off (Hz)</value></data>
   <data name="Settings_CrossfeedFeed.Header" xml:space="preserve"><value>Feed (dB)</value></data>
@@ -888,7 +892,6 @@ Details: {0}</value></data>
   <data name="Crossfade_SkipFormat" xml:space="preserve"><value>This track did not crossfade: the stream before it could not take its format.</value></data>
   <data name="Crossfade_SkipNoPreload" xml:space="preserve"><value>This track did not crossfade: it was not ready in time.</value></data>
   <data name="SignalPath_Decoder" xml:space="preserve"><value>Decoder</value></data>
-  <data name="SignalPath_DtsCore" xml:space="preserve"><value>{0} → DTS core</value></data>
   <data name="SignalPath_Device" xml:space="preserve"><value>Device</value></data>
   <data name="SignalPath_NativeDsd" xml:space="preserve"><value>Native DSD</value></data>
   <data name="SignalPath_Float" xml:space="preserve"><value>Integers to float</value></data>
@@ -995,6 +998,10 @@ Details: {0}</value></data>
   <data name="SignalPath_GroupClock" xml:space="preserve"><value>clock</value></data>
   <data name="SignalPath_ModeShared" xml:space="preserve"><value>WASAPI shared</value></data>
   <data name="SignalPath_ModeExclusive" xml:space="preserve"><value>WASAPI exclusive</value></data>
+  <data name="Mac_ModeShared" xml:space="preserve"><value>CoreAudio shared</value></data>
+  <data name="Mac_ModeExclusive" xml:space="preserve"><value>CoreAudio exclusive</value></data>
+  <data name="Mac_DeviceDefault" xml:space="preserve"><value>Mac default output (CoreAudio)</value></data>
+  <data name="Mac_ShareShared" xml:space="preserve"><value>Shared (the Mac’s mixer, converted)</value></data>
   <data name="SignalPath_ModeEvent" xml:space="preserve"><value>event</value></data>
   <data name="SignalPath_ModePolling" xml:space="preserve"><value>polling</value></data>
   <data name="Zone_PauseAll" xml:space="preserve"><value>Pause all</value></data>
@@ -1084,6 +1091,8 @@ Details: {0}</value></data>
   <data name="Channels_LeftBoth" xml:space="preserve"><value>Left channel to both</value></data>
   <data name="Channels_RightBoth" xml:space="preserve"><value>Right channel to both</value></data>
   <data name="SignalPath_OneChannel" xml:space="preserve"><value>One channel</value></data>
+  <data name="Playback_Damaged" xml:space="preserve"><value>{0} is damaged</value></data>
+  <data name="Playback_DamagedAt" xml:space="preserve"><value>Played as silence from {0}</value></data>
   <data name="Playback_Skipped" xml:space="preserve"><value>{0} was skipped</value></data>
   <data name="Output_ReceiverLeft" xml:space="preserve"><value>{0} left the AirPlay group</value></data>
   <data name="Volume_ReceiverSlider" xml:space="preserve"><value>Volume of {0}</value></data>
@@ -1259,6 +1268,7 @@ Details: {0}</value></data>
   <data name="Control_SignInOptions" xml:space="preserve"><value>Open sign-in options</value></data>
   <data name="Control_NotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="Control_StopTitle" xml:space="preserve"><value>Stop letting other computers control this CamelPlayer?</value></data>
+  <data name="Control_StopTitleOn" xml:space="preserve"><value>Stop letting other computers control CamelPlayer on {0}?</value></data>
   <data name="Control_StopCut" xml:space="preserve"><value>These are cut off now:
 {0}</value></data>
   <data name="Control_StopNone" xml:space="preserve"><value>No other computer is connected now.</value></data>
@@ -1274,17 +1284,17 @@ Details: {0}</value></data>
   <data name="Paired_Connected" xml:space="preserve"><value>{0} · connected now</value></data>
   <data name="Paired_Since" xml:space="preserve"><value>{0} · paired {1}</value></data>
   <data name="Paired_This" xml:space="preserve"><value>{0} (this computer)</value></data>
-  <data name="Paired_None" xml:space="preserve"><value>No other computer has paired yet. The first one to connect claims this CamelPlayer without a code.</value></data>
+  <data name="Paired_None" xml:space="preserve"><value>No other computer is paired. The first one ever to pair needs no code and becomes the owner; after that each one needs a pairing code, unless the owner is reset.</value></data>
   <data name="Paired_Revoke" xml:space="preserve"><value>Revoke</value></data>
   <data name="Paired_RevokeTitle" xml:space="preserve"><value>Revoke {0}?</value></data>
-  <data name="Paired_RevokeText" xml:space="preserve"><value>{0} is cut off now, and has to pair again with a code to control this CamelPlayer.</value></data>
+  <data name="Paired_RevokeText" xml:space="preserve"><value>{0} is cut off now, and has to pair again with a code.</value></data>
   <data name="Paired_RevokeSelfText" xml:space="preserve"><value>This computer is cut off now, and has to pair again with a code.</value></data>
   <data name="Paired_ResetTitle" xml:space="preserve"><value>Reset the owner?</value></data>
   <data name="Paired_ResetText" xml:space="preserve"><value>Every paired device is forgotten and cut off:
 {0}
 
-The next computer to connect claims this CamelPlayer without a code.</value></data>
-  <data name="Paired_ResetEmpty" xml:space="preserve"><value>The next computer to connect claims this CamelPlayer without a code.</value></data>
+The next computer to connect needs no code and becomes the owner.</value></data>
+  <data name="Paired_ResetEmpty" xml:space="preserve"><value>The next computer to connect needs no code and becomes the owner.</value></data>
   <data name="Paired_Reset" xml:space="preserve"><value>Reset owner</value></data>
   <data name="Pairing_CodeTitle" xml:space="preserve"><value>Pairing code</value></data>
   <data name="Pairing_CodeText" xml:space="preserve"><value>Enter it on the other computer within five minutes. It pairs one computer, once.</value></data>
@@ -1332,13 +1342,14 @@ The next computer to connect claims this CamelPlayer without a code.</value></da
   <data name="Convolution_NotSent" xml:space="preserve"><value>The impulse response could not be sent to the computer that plays.</value></data>
   <data name="FileDetails_OnServer" xml:space="preserve"><value>The file is on {0}, so File Explorer on this computer cannot open its folder.</value></data>
   <data name="ServerFolder_Title" xml:space="preserve"><value>Add a music folder on {0}</value></data>
-  <data name="ServerFolder_Note" xml:space="preserve"><value>The folders of the computer that plays, as its Windows user reaches them, NAS shares included. Type \\computer to see a computer’s shares; no password is asked for.</value></data>
+  <data name="ServerFolder_Note" xml:space="preserve"><value>The folders of the computer that plays, as its user reaches them, NAS shares included. On a Windows PC, type \\computer to see a computer’s shares; no password is asked for.</value></data>
   <data name="ServerFolder_Path" xml:space="preserve"><value>Folder</value></data>
-  <data name="ServerFolder_PathPlaceholder" xml:space="preserve"><value>D:\Music or \\NAS\Music</value></data>
+  <data name="ServerFolder_PathPlaceholder" xml:space="preserve"><value>D:\Music, \\NAS\Music or /Volumes/Music</value></data>
   <data name="ServerFolder_Up" xml:space="preserve"><value>Up</value></data>
   <data name="ServerFolder_List" xml:space="preserve"><value>Folders</value></data>
   <data name="ServerFolder_Add" xml:space="preserve"><value>Add this folder</value></data>
   <data name="ServerFolder_Unreadable" xml:space="preserve"><value>{0} cannot be listed: it is not there, or the computer that plays is not allowed in.</value></data>
+  <data name="ServerFolder_NotAdded" xml:space="preserve"><value>The folder was not added</value></data>
   <data name="Link_LostTitle" xml:space="preserve"><value>CamelPlayer on {0} does not answer</value></data>
   <data name="Link_LostText" xml:space="preserve"><value>It may be switched off, asleep or cut off from the network. This computer connects again by itself once it is back.</value></data>
   <data name="Link_RefusedTitle" xml:space="preserve"><value>This computer is no longer paired with CamelPlayer on {0}</value></data>
@@ -1374,6 +1385,8 @@ The next computer to connect claims this CamelPlayer without a code.</value></da
 {0}</value></data>
   <data name="UpdateServer_Button" xml:space="preserve"><value>Update</value></data>
   <data name="UpdateServer_Started" xml:space="preserve"><value>CamelPlayer on {0} is installing {1} and restarts.</value></data>
+  <data name="UpdateServer_Done" xml:space="preserve"><value>CamelPlayer on {0} is back and runs {1}.</value></data>
+  <data name="UpdateServer_Undone" xml:space="preserve"><value>CamelPlayer on {0} is back, but still runs {1}: the update to {2} did not succeed and was undone.</value></data>
   <data name="UpdateServer_FailedTitle" xml:space="preserve"><value>Update CamelPlayer on {0}</value></data>
   <data name="UpdateServer_Failed" xml:space="preserve"><value>CamelPlayer on {0} could not be updated: {1}</value></data>
   <data name="Title_On" xml:space="preserve"><value>CamelPlayer on {0}</value></data>
@@ -1384,4 +1397,22 @@ The next computer to connect claims this CamelPlayer without a code.</value></da
   <data name="Control_ControlFound" xml:space="preserve"><value>Control CamelPlayer on {0}</value></data>
   <data name="Control_NeedsCodeTitle" xml:space="preserve"><value>CamelPlayer on {0} asks for a pairing code</value></data>
   <data name="Control_NeedsCodeText" xml:space="preserve"><value>Play music here, then pair with it in Settings › This computer and others, with the code a device paired with it shows.</value></data>
+  <data name="Reason_network" xml:space="preserve"><value>GitHub cannot be reached; check the network connection</value></data>
+  <data name="Reason_answer" xml:space="preserve"><value>GitHub did not answer as it should; try again later</value></data>
+  <data name="Reason_download" xml:space="preserve"><value>The download is incomplete or damaged; try again</value></data>
+  <data name="Reason_write" xml:space="preserve"><value>A file cannot be written; the disk may be full, or writing there not allowed</value></data>
+  <data name="Reason_read" xml:space="preserve"><value>The folder it is in now cannot be read</value></data>
+  <data name="Reason_copy" xml:space="preserve"><value>A file cannot be copied; the disk may be full, or the file cannot be read</value></data>
+  <data name="Reason_differs" xml:space="preserve"><value>The copy of a file differs from it</value></data>
+  <data name="Reason_notEmpty" xml:space="preserve"><value>The folder holds other files</value></data>
+  <data name="Reason_choice" xml:space="preserve"><value>The new place cannot be saved</value></data>
+  <data name="Reason_lost" xml:space="preserve"><value>The connection to that computer was lost</value></data>
+  <data name="Reason_other" xml:space="preserve"><value>The log has the reason</value></data>
+  <data name="Adjusted_Line" xml:space="preserve"><value>{0}: set to {1}, using {2}</value></data>
+  <data name="Adjusted_NotGapless" xml:space="preserve"><value>This player cannot follow one track with the next without a gap</value></data>
+  <data name="Adjusted_PollBuffer" xml:space="preserve"><value>Polling buffer</value></data>
+  <data name="Adjusted_AsioBuffer" xml:space="preserve"><value>ASIO buffer</value></data>
+  <data name="Adjusted_AsioChannels" xml:space="preserve"><value>ASIO output channels</value></data>
+  <data name="Adjusted_KsBuffer" xml:space="preserve"><value>KS buffer</value></data>
+  <data name="FileCheck_DamagedAt" xml:space="preserve"><value>The first part is at {0}</value></data>
 </root>

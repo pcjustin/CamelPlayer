@@ -21,14 +21,12 @@ struct Suggestion: Identifiable, Equatable {
     var group = ""
 }
 
-/// What the window shows and does, over the Server's link.
 @MainActor
 @Observable
 final class AppModel {
     enum Opening: Equatable { case waiting, failed(ServerFault), open }
 
     private(set) var opening = Opening.waiting
-    /// The window's own copy, which a change is made in at once; the Server's takes its place as it tells of one.
     private(set) var settings = Server.SettingsDto()
     private(set) var look = Look(theme: .light, accent: Look.systemAccent)
     private(set) var words = Words()
@@ -37,53 +35,36 @@ final class AppModel {
     private(set) var roots: [Server.LibraryRootInfo] = []
     private(set) var suggestions: [Suggestion] = []
     private(set) var trail = Trail()
-    /// The Server as it last told of itself, its positions aside, which the clock has.
     private(set) var shown = Server.Snapshot()
     private(set) var track = BarTrack()
     private(set) var credit: [CreditPart] = []
-    /// The waveform of the track open; empty until it is made, and while stopped.
     private(set) var peaks: [UInt8] = []
     var playing = Playing()
     private(set) var playlists: [Server.PlaylistSummary] = []
     var notice: Notice?
-    /// The playlist just created, whose name is offered for another.
     var renaming: Int64?
     var merging: Merging?
     var grouping: Grouping?
-    /// Raised after a change to the library, for the page shown to read itself again at once.
     var reloads = 0
-    /// The playing track to show on its album's page.
     var sought: Int64 = 0
     var reveal = Reveal()
-    /// The columns as a divider being dragged has them.
     var dragged: Columns?
     var paneOpen = true
     var listening = ListeningChoice()
-    /// Set through showNowPlaying, which has the window follow.
     var nowPlaying = ui.NowPlayingState.Closed
-    /// Raised as the pointer moves or a key is pressed in the full screen.
     var stirs = 0
     var smartOpen = false
     var guideShown = false
-    /// What the guide leaves to be done once it has closed.
     @ObservationIgnored var afterGuide: (() -> Void)?
-    /// The CamelPlayer to control being chosen over the main window.
     var pairing: PairAsk?
-    /// The card of the settings window to show as it opens.
     var settingsAsked: SettingsSection?
-    /// The output whose settings are open, or to open with the settings window.
     var outputAsked: EditedOutput?
-    /// The folder the data is being moved to, before the Server opens.
     private(set) var movingTo = ""
-    /// CamelPlayer starts again once it has quit.
     @ObservationIgnored private(set) var restarts = false
-    /// Quitting was already agreed to.
     @ObservationIgnored private(set) var quits = false
     var searchText = ""
-    /// Raised to put the keyboard in the search field.
     private(set) var searchAsked = 0
 
-    /// The last play of a folder; only it adds the folders after it to the queue.
     @ObservationIgnored var folderPlay = 0
     @ObservationIgnored private(set) var link: ServerLink?
     let artwork = Artwork()
@@ -96,7 +77,6 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var updates = Updates(self)
     @ObservationIgnored private(set) lazy var computers = Computers(self)
     @ObservationIgnored var media: MediaControls?
-    /// Brings the window forward, also from the menu bar.
     @ObservationIgnored var showWindow: (() -> Void)?
     @ObservationIgnored var openWindow: (() -> Void)?
     @ObservationIgnored private var searching: Task<Void, Never>?
@@ -105,8 +85,8 @@ final class AppModel {
     @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var appearance: NSKeyValueObservation?
     @ObservationIgnored private var accent: NSObjectProtocol?
+    @ObservationIgnored private var sleeping: NSObjectProtocol?
 
-    /// Follows the Mac's appearance and accent from now on.
     func followTheMac() {
         appearance = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.updateLook() }
@@ -114,6 +94,13 @@ final class AppModel {
         accent = NotificationCenter.default.addObserver(
             forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.updateLook() } }
+        sleeping = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { if self?.link?.filesHere == true { self?.submit(.PauseAll) } }
+        }
+        settings = Bridge.ownSettings()
+        updateWords()
         updateLook()
     }
 
@@ -134,7 +121,6 @@ final class AppModel {
             opening = .open
             await readRoots()
             await readPlaylists()
-            // Only a new installation sees the guide by itself: never finished or skipped, and no folder yet.
             guideShown = !settings.firstRunDone && roots.isEmpty
             updates.start()
         } catch {
@@ -143,8 +129,7 @@ final class AppModel {
             case .unreached, .notPaired, .serverTooOld, .thisTooOld:
                 settings = Bridge.ownSettings()
                 computers.sought = String(settings.controlled.name)
-                updateWords()
-                // Another CamelPlayer may be controlled instead.
+                updates.startedAlone()
                 await computers.find()
             default: break
             }
@@ -154,7 +139,6 @@ final class AppModel {
 
     func fail(_ fault: ServerFault) { opening = .failed(fault) }
 
-    /// Carries out what the last run left to do with the data, before the Server opens it.
     func settleData() async {
         let data = String(Bridge.dataFolder()), to = String(Bridge.moveLeft(std.string(data)))
         var lines: [std.string] = []
@@ -164,7 +148,7 @@ final class AppModel {
             movingTo = ""
             lines.append(done.log)
             if !done.failure.empty() {
-                await Dialog.tell("CamelPlayer", words("Move_Failed", to, String(done.failure)), close: words("Move_Close"))
+                await Dialog.tell("CamelPlayer", words("Move_Failed", to, words(String(done.failure))), close: words("Move_Close"))
             }
         }
         lines.append(Bridge.carryOutReset(Bridge.dataFolder()))
@@ -179,9 +163,7 @@ final class AppModel {
 
     func quit() {
         quits = true
-        // An open sheet, such as a release's notes on the Settings window, holds the quit back.
-        for window in NSApp.windows { if let sheet = window.attachedSheet { window.endSheet(sheet) } }
-        // From the run loop: quitting waits for close(), which a task of the main actor would hold up.
+        for window in NSApp.windows { window.preventsApplicationTerminationWhenModal = false }
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 
@@ -193,8 +175,6 @@ final class AppModel {
         link = nil
     }
 
-    // MARK: Settings
-
     func change(_ edit: (inout Server.SettingsDto) -> Void) {
         edit(&settings)
         updateLook()
@@ -203,7 +183,6 @@ final class AppModel {
         sendSettings()
     }
 
-    /// For what is being dragged: shown at once, sent at most every 100 ms.
     func changeSoon(_ edit: (inout Server.SettingsDto) -> Void) {
         edit(&settings)
         guard sending == nil else { return }
@@ -219,7 +198,6 @@ final class AppModel {
         submit(settings)
     }
 
-    /// `reset` has the other devices told who reset the playback.
     func resetPlayback() {
         sending?.cancel()
         sending = nil
@@ -243,6 +221,7 @@ final class AppModel {
         guard let snapshot = link?.snapshot else { return }
         if sending == nil { settings = snapshot.settings }
         shown = snapshot
+        if let grouping, zone(grouping.id) == nil { self.grouping = nil }
         if devices.revision != snapshot.devices.revision { devices = snapshot.devices }
         let track = Bridge.playingTrack(snapshot)
         let next = Playing(file: track.file, album: track.album, paused: track.paused, albumTitle: String(track.albumTitle),
@@ -278,7 +257,6 @@ final class AppModel {
         }
     }
 
-    /// The position while a track plays, and its waveform, made as it first plays and asked for every two seconds.
     private func follow() async {
         var asked = ContinuousClock.now
         while !Task.isCancelled, let link {
@@ -316,7 +294,8 @@ final class AppModel {
         guard language != words.language else { return }
         words = Words(language: language)
         link?.tellDiscord(words)
-        // The menus and panels macOS words itself follow at the next start.
+        (notice, computers.said) = (nil, nil)
+        alerts.close()
         UserDefaults.standard.set(language.map { [$0] }, forKey: "AppleLanguages")
     }
 
@@ -328,13 +307,10 @@ final class AppModel {
         if recovery.library == .Rebuilt { sentences.append(words("Recovery_LibraryRebuilt")) }
         if sentences.isEmpty { return "" }
         sentences.append(words("Recovery_Kept", String(Bridge.dataFolder())))
-        // A sentence after a full-width full stop needs no space.
         return sentences.reduce("") { $0 + ($0.isEmpty || $0.hasSuffix("。") ? "" : " ") + $1 }
     }
 
     func closeRecovery() { recovery = "" }
-
-    // MARK: Pages
 
     func choose(_ page: Page) {
         showNowPlaying(.Closed)
@@ -355,10 +331,10 @@ final class AppModel {
     var canGoBack: Bool { nowPlaying != .Closed || trail.canGoBack }
 
     func goBack() { if !leaveNowPlaying() { position.restore = trail.goBack() } }
+    func forget(albums gone: [Int64]) { if let offset = trail.forget(gone) { position.restore = offset } }
 
-    /// Waits for the commands sent, then has the page shown read itself again.
     func reload() async {
-        _ = try? await link?.read { bridge, _ in bridge.waitIdle() }
+        await link?.waitIdle()
         reloads += 1
     }
 
@@ -366,8 +342,6 @@ final class AppModel {
         guard let found = try? await link?.read({ bridge, _ in bridge.playlists() }) else { return }
         playlists = found
     }
-
-    // MARK: Library folders
 
     func readRoots() async {
         guard let link, let found = try? await link.read({ bridge, _ in bridge.libraryRoots() }) else { return }
@@ -381,7 +355,6 @@ final class AppModel {
             command.path = std.string(folder)
             submit(command)
         }
-        // The folders are added beside the Server's command thread, so the list is read until they are there.
         let before = roots.count
         for _ in 0..<20 {
             await readRoots()
@@ -390,11 +363,8 @@ final class AppModel {
         }
     }
 
-    // MARK: Search
-
     func askSearch() { searchAsked += 1 }
 
-    /// Each keystroke ends the query before it.
     func search(_ text: String) {
         searchText = text
         searching?.cancel()
@@ -446,15 +416,12 @@ final class AppModel {
         suggestions = []
     }
 
-    // MARK: Playback
-
     func submit(_ kind: Server.CommandKind) {
         var command = Server.Command()
         command.kind = kind
         submit(command)
     }
 
-    /// Ten seconds on or back in the track playing.
     func skip(forward: Bool) {
         guard let playback = link?.now.playback, let rate = playback.source.value?.sampleRate, rate > 0 else { return }
         let step = UInt64(rate) * 10
@@ -466,11 +433,15 @@ final class AppModel {
         submit(command)
     }
 
-    @discardableResult
-    func submit(_ command: Server.Command) -> Server.CommandStamp? {
-        do { return try link?.submit(command) } catch {
-            NSLog("CamelPlayer: a command was not taken: \(error)")
-            return nil
+    func submit(_ command: Server.Command, taken: @escaping @MainActor (Server.CommandStamp?) -> Void = { _ in }) {
+        guard let link else { return taken(nil) }
+        link.submit(command) { [alerts] stamp in
+            if let stamp { alerts.submitted(stamp.id, command) }
+            taken(stamp)
         }
+    }
+
+    func submitted(_ command: Server.Command) async -> Server.CommandStamp? {
+        await withCheckedContinuation { done in submit(command) { done.resume(returning: $0) } }
     }
 }

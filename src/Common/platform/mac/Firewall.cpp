@@ -6,7 +6,6 @@
 
 namespace camel::platform {
 
-// macOS asks the user for local network access itself; there is no rule to add, so none is ever missing.
 bool firewallRuleExists() {
     return true;
 }

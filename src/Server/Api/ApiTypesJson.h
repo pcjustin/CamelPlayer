@@ -116,6 +116,9 @@ CAMEL_JSON_ENUM(LibraryScanStart, {{LibraryScanStart::Started, "started"},
 CAMEL_JSON_ENUM(FileDetails::Problem, {{FileDetails::Problem::None, "none"},
                                        {FileDetails::Problem::Missing, "missing"},
                                        {FileDetails::Problem::Unreadable, "unreadable"}})
+CAMEL_JSON_ENUM(FileDetails::Cause, {{FileDetails::Cause::Unopened, "unopened"},
+                                     {FileDetails::Cause::Unsupported, "unsupported"},
+                                     {FileDetails::Cause::Damaged, "damaged"}})
 CAMEL_JSON_ENUM(DataRecovery::Library, {{DataRecovery::Library::None, "none"},
                                         {DataRecovery::Library::RestoredBackup, "restoredBackup"},
                                         {DataRecovery::Library::Rebuilt, "rebuilt"}})
@@ -133,7 +136,6 @@ inline void to_json(nlohmann::json& j, const LibraryTrack& t) {
     j = {{"id", t.id},     {"title", t.title}, {"artist", t.artist},        {"album", t.album},
          {"path", t.path}, {"file", t.file},   {"durationMs", t.durationMs}};
 }
-// A Server before 0.7.0 sends no durationMs.
 inline void from_json(const nlohmann::json& j, LibraryTrack& t) {
     j.at("id").get_to(t.id);
     j.at("title").get_to(t.title);
@@ -224,7 +226,7 @@ CAMEL_JSON_STRUCT(LyricLine, ms, text)
 CAMEL_JSON_STRUCT(Lyrics, synced, lines)
 CAMEL_JSON_STRUCT(FileTag, key, field, values, library)
 CAMEL_JSON_STRUCT(FileTagSection, format, tags)
-CAMEL_JSON_STRUCT(FileDetails, path, problem, reason, folderPresent, inLibrary, sections, library, format, sampleRate,
+CAMEL_JSON_STRUCT(FileDetails, path, problem, cause, reason, folderPresent, inLibrary, sections, library, format, sampleRate,
                   bitsPerSample, channels, bitrateKbps, frames, lengthMs, size, modified, trackGain, trackPeak, albumGain,
                   albumPeak, analysisTrackGain, analysisTrackPeak, analysisAlbumGain, analysisAlbumPeak)
 CAMEL_JSON_STRUCT(DataRecovery, settings, library)

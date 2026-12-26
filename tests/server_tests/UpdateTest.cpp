@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "Common/platform/Paths.h"
+#include "Common/util/ReasonedError.h"
 #include "FakeHttp.h"
 #include "Server/Support/Updates.h"
 #include "Server/Support/ZipWriter.h"
@@ -219,13 +220,22 @@ TEST(Update, ChecksDownloadsAndVerifiesAgainstAFakeGitHub) {
 
     const std::string unlisted = testutil::makePackage(dir / L"unlisted.zip", {{player, "new"}});
     writeText(dir / L"hash" / L"u", unlisted);
+    const auto reason = [](const auto& call) -> std::string {
+        try {
+            call();
+        } catch (const camel::ReasonedError& e) {
+            return e.reason;
+        }
+        return {};
+    };
+    const auto preparing = [&] { update::prepare(*release, {}, {}); };
     github.route("/zip", unlisted);
     github.route("/sums", update::sha256File(dir / L"hash" / L"u") + "  " + release->zipName + "\n");
-    EXPECT_THROW(update::prepare(*release, {}, {}), std::runtime_error) << "a package without install-manifest.txt";
+    EXPECT_EQ(reason(preparing), "download") << "a package without install-manifest.txt";
     github.route("/zip", zip);
 
     github.route("/sums", std::string(64, '0') + "  " + release->zipName + "\n");
-    EXPECT_THROW(update::prepare(*release, {}, {}), std::runtime_error);
+    EXPECT_EQ(reason(preparing), "download");
     EXPECT_FALSE(fs::exists(dir / L"temp" / L"CamelPlayer-update" / L"0.1.1")) << "a bad download is deleted";
 
     github.route("/sums", hash + "  " + release->zipName + "\n");
@@ -233,7 +243,12 @@ TEST(Update, ChecksDownloadsAndVerifiesAgainstAFakeGitHub) {
     cancelled.cancel();
     EXPECT_THROW(update::prepare(*release, {}, cancelled), std::runtime_error);
     github.route("/zip", "gone", 404);
-    EXPECT_THROW(update::prepare(*release, {}, {}), std::runtime_error);
+    EXPECT_EQ(reason(preparing), "answer");
+    github.route(latest, "busy", 503);
+    EXPECT_EQ(reason([] { update::check("0.1.0"); }), "answer");
+    github.route(latest, "<html>sign in</html>");
+    EXPECT_EQ(reason([] { update::check("0.1.0"); }), "answer");
+    EXPECT_EQ(reason([] { update::httpGet("http://127.0.0.1:1/"); }), "network");
 }
 
 TEST(Update, CleansTheTempFolderOnlyWhenNoUpdateIsRunning) {
@@ -251,6 +266,11 @@ TEST(Update, CleansTheTempFolderOnlyWhenNoUpdateIsRunning) {
     EXPECT_FALSE(update::signalStarted(data)) << "a second start finds the first signal: the updater has gone";
     EXPECT_FALSE(update::readResult(data));
     EXPECT_FALSE(fs::exists(data / camel::updatefiles::kStarted));
+    const auto copy = update::tempDirectory() / camel::updatefiles::kDataBackup;
+    writeText(copy / "library.db", "the data a roll-back could not put back");
+    update::cleanTemp(data);
+    EXPECT_TRUE(fs::exists(copy / "library.db"));
+    fs::remove_all(copy);
     update::cleanTemp(data);
     EXPECT_FALSE(fs::exists(update::tempDirectory()));
 }
@@ -615,6 +635,74 @@ TEST(Update, RollsBackWhenTheNewVersionExitsEarly) {
     f.expectOldVersionRestored();
 }
 
+TEST(Update, ACopyThatCannotBePutBackIsKept) {
+    InstallFixture f(L"update-not-put-back");
+    f.goodPlayer = "none";
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& exe) {
+        start(exe);
+        if (f.started.back() != "new") return;
+        fs::remove(f.data / L"library.db");
+        writeText(f.data / L"library.db" / L"x", "a folder takes no file's place");
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(readText(f.data / L"settings.json"), "settings-old");
+    EXPECT_EQ(readText(f.data / L"library.db-wal"), "wal-new") << "it belongs to the library that stayed";
+    EXPECT_EQ(readText(f.options.dataBackup / L"library.db"), "db-old");
+}
+
+TEST(Update, ARollBackNeverWritesOverTheDataInPlace) {
+    InstallFixture f(L"update-restore-beside");
+    f.goodPlayer = "none";
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& exe) {
+        start(exe);
+        if (f.started.back() == "new") fs::create_hard_link(f.data / L"settings.json", f.dir / L"witness");
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(readText(f.dir / L"witness"), "settings-new");
+    f.expectOldVersionRestored();
+}
+
+TEST(Update, DataThatCannotBeCopiedBackIsLinkedBack) {
+    InstallFixture f(L"update-restore-linked");
+    f.goodPlayer = "none";
+    HANDLE unreadable = INVALID_HANDLE_VALUE;
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& exe) {
+        start(exe);
+        if (f.started.back() != "new") return;
+        unreadable = CreateFileW((f.options.dataBackup / L"settings.json").c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr,
+                                 OPEN_EXISTING, 0, nullptr);
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    ASSERT_NE(unreadable, INVALID_HANDLE_VALUE);
+    CloseHandle(unreadable);
+    EXPECT_EQ(readText(f.data / L"settings.json"), "settings-old");
+}
+
+TEST(Update, DataNotPutBackByTheNextUpdateKeepsItsCopy) {
+    struct Ended {};
+    InstallFixture f(L"update-ended-not-put-back");
+    f.seal();
+    f.goodPlayer = "none";
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& exe) {
+        start(exe);
+        throw Ended{};
+    };
+    EXPECT_THROW(camel::updater::install(f.options, f.host), Ended);
+    f.host.startPlayer = start;
+    fs::remove(f.data / L"library.db");
+    writeText(f.data / L"library.db" / L"x", "a folder takes no file's place");
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(f.started, (std::vector<std::string>{"new", "old"})) << "the next update is not begun";
+    EXPECT_EQ(readText(f.options.dataBackup / L"library.db"), "db-old");
+    fs::remove_all(f.data / L"library.db");
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    f.expectOldVersionRestored();
+}
+
 TEST(Update, RollsBackWhenCopyingFails) {
     InstallFixture f(L"update-copy-fails");
     writeText(f.files / L"zz-locked.dll", "new");
@@ -774,7 +862,6 @@ TEST(Update, TheUpdatersArgumentsArePathsReadAsTheyAreWritten) {
 #if defined(__APPLE__)
 namespace {
 
-// The app installed, the new one and a data folder; the new app starts by signalling unless it is `broken`.
 struct MacInstall {
     fs::path dir, app, files, data;
     camel::updater::Options options;
@@ -796,7 +883,7 @@ struct MacInstall {
         options = {app, files, data, dir / "temp" / "data-backup", L"0.1.1", L"0.1.0", {}};
         host.startTimeout = std::chrono::milliseconds(500);
         host.launchGrace = std::chrono::milliseconds(0);
-        host.playerRunning = [] { return true; };
+        host.playerRunning = [this] { return !started.empty(); };
         host.endPlayer = [] {};
         host.startPlayer = [this](const fs::path& program) {
             started.push_back(readText(program));
@@ -851,7 +938,6 @@ TEST(MacUpdate, AnAppThatDoesNotStartGivesWayToTheOldOneAndItsData) {
     f.expectOldVersion(update::Result::Kind::Failed);
 }
 
-// The new app's start may clear the temp folder the copy is in, as a test release of another version did.
 TEST(MacUpdate, ARollBackKeepsTheDataWhenItsCopyIsGone) {
     MacInstall f("mac-update-copy-gone");
     f.broken = true;
@@ -866,6 +952,36 @@ TEST(MacUpdate, ARollBackKeepsTheDataWhenItsCopyIsGone) {
     EXPECT_EQ(readText(f.data / "library.db"), "db-old");
 }
 
+TEST(MacUpdate, ThePlayerOpenedAgainEndsBeforeItsDataIsCopied) {
+    MacInstall f("mac-update-opened");
+    f.broken = true;
+    int asked = 0;
+    f.host.playerRunning = [&] {
+        if (!f.started.empty()) return true;
+        if (++asked < 3) return true;
+        writeText(f.data / "library.db", "db-saved-since");
+        return false;
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    f.expectOldVersion(update::Result::Kind::Failed);
+    EXPECT_EQ(readText(f.data / "library.db"), "db-saved-since");
+}
+
+TEST(MacUpdate, ACopyThatCannotBePutBackIsKept) {
+    MacInstall f("mac-update-not-put-back");
+    f.broken = true;
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& program) {
+        start(program);
+        if (f.started.back() != "new") return;
+        fs::remove(f.data / "library.db");
+        writeText(f.data / "library.db" / "x", "a folder takes no file's place");
+    };
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(readText(f.data / "settings.json"), "settings-old");
+    EXPECT_EQ(readText(f.options.dataBackup / "library.db"), "db-old");
+}
+
 TEST(MacUpdate, AnAppThatCannotBeCopiedLeavesTheOldOne) {
     MacInstall f("mac-update-no-files");
     fs::remove_all(f.files);
@@ -874,7 +990,6 @@ TEST(MacUpdate, AnAppThatCannotBeCopiedLeavesTheOldOne) {
     f.expectOldVersion(update::Result::Kind::Undone);
 }
 
-// The list leaves out the program, which its own signature answers for.
 TEST(MacUpdate, TheCheckFindsAProgramChangedSinceItWasSigned) {
     const auto app = testutil::tempDir() / "mac-check" / "CamelPlayer.app";
     fs::remove_all(app);

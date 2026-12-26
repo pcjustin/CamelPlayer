@@ -5,12 +5,9 @@
 use super::ENDS_EARLY;
 use crate::{Error, Result};
 
-/// Bits from the highest of each byte on. Behind the last byte come zeros, and `ran_out` tells that some were read.
 pub struct Bits<'a> {
     bytes: &'a [u8],
-    /// The byte the next refill starts at.
     next: usize,
-    /// The next bits from the top down. Below `count` of them are more that are right but not counted.
     cache: u64,
     count: u32,
 }
@@ -29,12 +26,10 @@ impl<'a> Bits<'a> {
         self.next * 8 - self.count as usize > self.bytes.len() * 8
     }
 
-    /// The bytes read, the last perhaps in part.
     pub fn bytes_taken(&self) -> usize {
         self.next - self.count as usize / 8
     }
 
-    /// Fills the cache to 56 bits at least.
     #[inline(always)]
     fn refill(&mut self) -> Result<()> {
         let word = match self.bytes.get(self.next..) {
@@ -49,7 +44,6 @@ impl<'a> Bits<'a> {
         Ok(())
     }
 
-    /// `bits` is 32 at most, as in the other reads.
     #[inline(always)]
     pub fn take(&mut self, bits: u32) -> Result<u32> {
         if self.count < bits {
@@ -73,7 +67,6 @@ impl<'a> Bits<'a> {
     }
 
     pub fn take_all_signed(&mut self, bits: u32, out: &mut [i32]) -> Result<()> {
-        // Each place is known beforehand, so no value waits for the one before it.
         let first = self.next * 8 - self.count as usize;
         let mut done = 0;
         for value in out.iter_mut() {
@@ -107,7 +100,6 @@ impl<'a> Bits<'a> {
         }
     }
 
-    /// The zeros before the next one, which is read too.
     pub fn unary(&mut self) -> Result<u32> {
         let mut zeros = 0;
         loop {
@@ -118,14 +110,12 @@ impl<'a> Bits<'a> {
                 return Ok(zeros + more);
             }
             zeros += self.count;
-            self.cache = 0; // a shift by `count` leaves nothing right
+            self.cache = 0;
             self.count = 0;
         }
     }
 
-    /// Residuals in Rice code (RFC 9639 §9.2.7.2), `parameter` 30 at most.
     pub fn rice(&mut self, parameter: u32, out: &mut [i32]) -> Result<()> {
-        // As many as a full cache mostly holds, each taking about two bits more than the parameter.
         match 56 / (parameter + 3) {
             0..=2 => self.rice_by::<2>(parameter, out),
             3 => self.rice_by::<3>(parameter, out),
@@ -137,7 +127,6 @@ impl<'a> Bits<'a> {
     }
 
     fn rice_by<const N: usize>(&mut self, parameter: u32, out: &mut [i32]) -> Result<()> {
-        // A local copy stays in registers.
         let mut bits = Bits { ..*self };
         let (groups, rest) = out.as_chunks_mut::<N>();
         for group in groups {
@@ -159,13 +148,11 @@ impl<'a> Bits<'a> {
         let zeros = self.cache.leading_zeros();
         let length = zeros + 1 + parameter;
         if length > self.count {
-            // Lent instead of `self`, which would leave the registers for it.
             let mut lent = Bits { ..*self };
             let value = lent.rice_long(parameter);
             *self = lent;
             return value;
         }
-        // The one that ends the zeros, then the low bits.
         let low = (self.cache << zeros) >> (63 - parameter);
         self.drop_bits(length);
         Ok(unfold(

@@ -45,18 +45,6 @@ typedef int32_t CamelEngineStatus;
 #define CAMEL_ENGINE_E_DECODE (-11)
 #define CAMEL_ENGINE_E_SEEK (-12)
 
-// 1 was FFmpeg and is not used again.
-#define CAMEL_DECODER_SYMPHONIA 2u
-#define CAMEL_DECODER_DR_FLAC 3u
-#define CAMEL_DECODER_SNDFILE 4u
-#define CAMEL_DECODER_DR_WAV 5u
-#define CAMEL_DECODER_MPG123 6u
-#define CAMEL_DECODER_DSD_NEXUS 8u
-#define CAMEL_DECODER_CAMEL 10u
-// 7 and 9 were dr_mp3 and minimp3, removed, and are not used again.
-// Numbers from here on select a decoder the host registered at runtime (host-defined; the Engine passes them through).
-#define CAMEL_DECODER_REGISTERED_BASE 0x10000u
-
 #define CAMEL_DECODER_HOST_OK 0
 #define CAMEL_DECODER_HOST_E_IO (-1)
 #define CAMEL_DECODER_HOST_E_FORMAT (-2)
@@ -165,13 +153,14 @@ typedef struct CamelSourceInfoV1 {
     uint8_t md5[16];
 } CamelSourceInfoV1;
 
-typedef int32_t (*CamelDecoderOpenV1)(void* context, uint32_t decoder_kind, const uint8_t* path_utf8, uint64_t path_length_bytes,
-                                      void** out_decoder, CamelSourceInfoV1* info);
+typedef int32_t (*CamelDecoderOpenV1)(void* context, const uint8_t* path_utf8, uint64_t path_length_bytes, void** out_decoder,
+                                      CamelSourceInfoV1* info);
 typedef int32_t (*CamelDecoderReadV1)(void* context, void* decoder, int32_t* output, uint64_t frames, uint64_t* frames_read);
 typedef int32_t (*CamelDecoderSeekV1)(void* context, void* decoder, uint64_t frame);
 typedef void (*CamelDecoderCloseV1)(void* context, void* decoder);
 // The source's length in frames as the decoder knows it now, 0 while it does not.
 typedef int32_t (*CamelDecoderLengthV1)(void* context, void* decoder, uint64_t* total_frames);
+typedef int32_t (*CamelDecoderDamageV1)(void* context, void* decoder, uint64_t* out, uint64_t capacity, uint64_t* count);
 
 typedef struct CamelDecoderHostV1 {
     uint32_t struct_size;
@@ -183,6 +172,7 @@ typedef struct CamelDecoderHostV1 {
     CamelDecoderCloseV1 close;
     // Asked while a source opened without its length plays; NULL when no decoder learns one later.
     CamelDecoderLengthV1 length;
+    CamelDecoderDamageV1 damage;
 } CamelDecoderHostV1;
 
 typedef struct CamelRenderRequestV1 {
@@ -319,12 +309,10 @@ uint32_t camel_engine_abi_version(void);
 CamelEngineStatus camel_engine_create_v1(const CamelEngineConfigV1* config, CamelEngine** out_engine);
 CamelEngineStatus camel_engine_load_v1(CamelEngine* engine, const CamelCommandStampV1* command, const CamelTrackSourceV1* source);
 CamelEngineStatus camel_engine_load_flac_v1(CamelEngine* engine, const CamelCommandStampV1* command,
-                                            const CamelTrackSourceV1* source, uint32_t decoder_kind,
-                                            const CamelDecoderHostV1* decoder_host);
+                                            const CamelTrackSourceV1* source, const CamelDecoderHostV1* decoder_host);
 // Gapless: queue the track that follows the current one; it must decode to the current output format.
 CamelEngineStatus camel_engine_queue_next_flac_v1(CamelEngine* engine, const CamelCommandStampV1* command,
-                                                  const CamelTrackSourceV1* source, uint32_t decoder_kind,
-                                                  const CamelDecoderHostV1* decoder_host);
+                                                  const CamelTrackSourceV1* source, const CamelDecoderHostV1* decoder_host);
 // Discards the queued track; CAMEL_ENGINE_E_INVALID_STATE once decoding has already moved on to it.
 CamelEngineStatus camel_engine_clear_next_v1(CamelEngine* engine, const CamelCommandStampV1* command);
 // A manual change while playing: crossfades from where playback is into `source` over its crossfade_ms (nonzero),
@@ -333,8 +321,7 @@ CamelEngineStatus camel_engine_clear_next_v1(CamelEngine* engine, const CamelCom
 // first, and the new track's transition follows them. CAMEL_ENGINE_E_INVALID_STATE when nothing plays that it can be
 // mixed with; the caller loads the track instead.
 CamelEngineStatus camel_engine_crossfade_to_v1(CamelEngine* engine, const CamelCommandStampV1* command,
-                                               const CamelTrackSourceV1* source, uint32_t decoder_kind,
-                                               const CamelDecoderHostV1* decoder_host);
+                                               const CamelTrackSourceV1* source, const CamelDecoderHostV1* decoder_host);
 // Queued tracks that became audible, the current track position, and whether a queued track still waits in the
 // slot (one more may be queued only when it does not). Safe on the output callback thread.
 CamelEngineStatus camel_engine_get_transitions_v1(CamelEngine* engine, uint64_t* transitions, uint64_t* track_position,
@@ -373,8 +360,6 @@ uint32_t camel_dsd_to_pcm_rate_v1(void);
 CamelEngineStatus camel_dsd_to_pcm_process_v1(CamelDsdToPcm* converter, const uint8_t* input, size_t frames, float* output,
                                               size_t capacity, size_t* produced);
 void camel_dsd_to_pcm_destroy_v1(CamelDsdToPcm* converter);
-// A whole signal of `frames` interleaved frames resampled at the very high quality into `output`, which holds `capacity`
-// frames.
 CamelEngineStatus camel_resample_v1(const double* input, size_t frames, uint32_t channels, uint32_t input_rate,
                                     uint32_t output_rate, double* output, size_t capacity, size_t* produced);
 // A group follower's resampler (docs/Plan.md §5.12): interleaved doubles at a ratio of input to output frames that may
@@ -393,6 +378,7 @@ CamelEngineStatus camel_engine_set_output_format_v1(CamelEngine* engine, const C
                                                     const CamelAudioFormatV1* format);
 CamelEngineStatus camel_engine_get_state_v1(CamelEngine* engine, CamelEngineStateV1* state);
 CamelEngineStatus camel_engine_get_flac_integrity_v1(CamelEngine* engine, CamelFlacIntegrityV1* integrity);
+CamelEngineStatus camel_engine_get_damage_v1(CamelEngine* engine, uint64_t* out, uint64_t capacity, uint64_t* count);
 CamelEngineStatus camel_engine_copy_last_error_v1(CamelEngine* engine, uint8_t* output, uint64_t output_capacity_bytes,
                                                   uint64_t* required_bytes);
 CamelEngineStatus camel_engine_render_v1(CamelEngine* engine, const CamelRenderRequestV1* request, CamelRenderResultV1* result);

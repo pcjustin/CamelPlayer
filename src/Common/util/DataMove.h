@@ -28,10 +28,8 @@ DataMoveRefusal refusalToMoveData(const std::filesystem::path& from, const std::
 // Leaves the move to `to` in the data folder `data` for the next start; false when it could not be written.
 bool leaveMovePending(const std::filesystem::path& data, const std::filesystem::path& to);
 
-// Copies every file of `from` into `to`, kMovePending excepted, and reads each copy back against its original. On a
-// failure what was copied is removed again and the reason comes back; `from` is never changed. `progress` is told the
-// bytes done of those to do.
 std::optional<std::string> copyData(const std::filesystem::path& from, const std::filesystem::path& to,
-                                    const std::function<void(uint64_t done, uint64_t total)>& progress = {});
+                                    const std::function<void(uint64_t done, uint64_t total)>& progress = {},
+                                    std::string* reason = nullptr);
 
 } // namespace camel

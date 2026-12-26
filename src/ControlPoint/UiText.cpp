@@ -6,6 +6,9 @@
 
 #include "UiText.h"
 
+#include "Common/util/Log.h"
+#include "Common/util/ReasonedError.h"
+#include "OutputBridge/OutputChoices.h"
 #include "OutputBridge/PaceCheck.h"
 #include "Server/Network/AirPlay.h"
 #include "Substitute.h"
@@ -23,6 +26,16 @@ winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceLoader& loader()
 
 void reloadText() {
     loader() = {};
+}
+
+void useSystemTextIn(const std::string& language) {
+    std::wstring languages(winrt::to_hstring(language));
+    languages.push_back(L'\0');
+    const auto* const chosen = language.empty() ? nullptr : languages.c_str();
+    ULONG count = 0;
+    if (!SetProcessPreferredUILanguages(MUI_LANGUAGE_NAME, chosen, &count) ||
+        !SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, chosen, &count))
+        camel::log::warn("system text in \"%s\" refused: error %lu", language.c_str(), GetLastError());
 }
 
 winrt::hstring tr(const wchar_t* key) {
@@ -73,6 +86,11 @@ winrt::hstring errorTitle(camel::audio::ErrorCode code) {
     return tr(L"Error_Other");
 }
 
+bool errorSaysEnough(camel::audio::ErrorCode code) {
+    using camel::audio::ErrorCode;
+    return code != ErrorCode::Other && code != ErrorCode::DriverError;
+}
+
 winrt::hstring playerErrorTitle(camel::audio::ErrorCode code, std::string_view detail) {
     using camel::audio::ErrorCode;
     if (code == ErrorCode::AccessDenied && detail == camel::server::airplay::kNotAllowedOnReceiver)
@@ -99,6 +117,7 @@ winrt::hstring hqplayerErrorTitle(camel::audio::ErrorCode code) {
     switch (code) {
     case ErrorCode::DeviceInUse:
         return tr(L"Error_HQPlayerInUse");
+    case ErrorCode::DeviceNotFound:
     case ErrorCode::DeviceLost:
         return tr(L"Error_HQPlayerLost");
     case ErrorCode::DriverError:
@@ -114,6 +133,35 @@ winrt::hstring deviceErrorTitle(camel::audio::ErrorCode code, std::string_view d
     if (code == camel::audio::ErrorCode::DriverError && detail == camel::audio::kDeviceRunsFast)
         return tr(L"Error_DeviceRunsFast");
     return {};
+}
+
+winrt::hstring backendErrorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend) {
+    if (backend == camel::Backend::HQPlayer) return hqplayerErrorTitle(code);
+    return camel::isNetworkPlayer(backend) ? playerErrorTitle(code, detail) : deviceErrorTitle(code, detail);
+}
+
+winrt::hstring errorTitle(camel::audio::ErrorCode code, std::string_view detail, camel::Backend backend) {
+    const auto reason = backendErrorTitle(code, detail, backend);
+    return reason.empty() ? errorTitle(code) : reason;
+}
+
+winrt::hstring failureText(const std::exception& e) {
+    const auto* known = dynamic_cast<const camel::ReasonedError*>(&e);
+    return tr(utf8(camel::failureKey(known ? known->reason : std::string())).c_str());
+}
+
+winrt::hstring adjustmentText(const std::string& told) {
+    const auto adjustment = camel::audio::adjustmentOf(told);
+    if (!adjustment) return utf8(told);
+    std::wstring key(utf8(adjustment->setting));
+    std::ranges::replace(key, L'.', L'/');
+    auto setting = tr(key.c_str());
+    if (adjustment->requested.empty()) return setting;
+    const auto value = [](const std::string& text) {
+        const auto word = camel::audio::adjustmentValueKey(text);
+        return std::wstring(word.empty() ? utf8(text) : tr(utf8(word).c_str()));
+    };
+    return format(L"Adjusted_Line", {std::wstring(setting), value(adjustment->requested), value(adjustment->active)});
 }
 
 winrt::hstring utf8(const std::string& s) {

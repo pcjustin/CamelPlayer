@@ -4,6 +4,7 @@
 
 #include "Server/Integration/CoverTunnel.h"
 
+#include <algorithm>
 #include <fstream>
 #include <regex>
 #include <stdexcept>
@@ -20,7 +21,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// A failed download is tried again this much later, or at once when the setting changes.
 constexpr auto kDownloadRetry = std::chrono::minutes(1);
 
 std::string randomKey() {
@@ -33,6 +33,12 @@ std::string randomKey() {
         key += kHex[byte & 15];
     }
     return key;
+}
+
+void unpack(const std::filesystem::path& archive, const std::string& file) {
+    const auto finished = platform::runForItsOutput("/usr/bin/tar -xzf \"" + utf8Of(archive) + "\" -C \"" +
+                                                    utf8Of(archive.parent_path()) + "\" " + file);
+    if (!finished || finished->exitCode != 0) throw std::runtime_error("the archive cannot be unpacked");
 }
 
 void sendAll(platform::Socket socket, std::string_view data) {
@@ -57,6 +63,16 @@ CoverTunnel::CoverTunnel(Options options) : options_(std::move(options)) {
     if (!options_.command)
         options_.command = [](const std::filesystem::path& executable, uint16_t port) {
             return "\"" + utf8Of(executable) + "\" tunnel --no-autoupdate --url http://127.0.0.1:" + std::to_string(port);
+        };
+    if (!options_.answers)
+        options_.answers = [](const std::string& address, const std::stop_token& stop) {
+            CancellationToken cancel;
+            const std::stop_callback onStop(stop, [&] { cancel.cancel(); });
+            try {
+                return http::get(address, "*/*", cancel, size_t{1} << 20).status < 500;
+            } catch (const std::exception&) {
+                return false;
+            }
         };
     const platform::Socket listener = platform::openTcp();
     if (listener != platform::kNoSocket && !platform::bindTo(listener, {.address = platform::kLoopbackAddress}) &&
@@ -104,7 +120,7 @@ void CoverTunnel::serve(std::vector<uint8_t> jpeg) {
 
 std::string CoverTunnel::url() const {
     std::lock_guard lock(mutex_);
-    if (tunnel_.empty() || key_.empty()) return {};
+    if (status_.state != State::Ready || key_.empty()) return {};
     return tunnel_ + "/" + key_ + ".jpg";
 }
 
@@ -156,9 +172,15 @@ void CoverTunnel::run(const std::stop_token& stop) {
             continue;
         }
         if (process_->ended()) {
+            const bool named = !tunnel_.empty();
             lock.unlock();
             halt();
+            if (!named) fail("cloudflared ended without an address");
             lock.lock();
+            if (!named) {
+                startAt_ = Clock::now() + kDownloadRetry;
+                continue;
+            }
             log::warn("Cover tunnel: cloudflared ended, starting it again");
             status_.state = State::Starting;
             startAt_ = Clock::now() + options_.restart;
@@ -166,6 +188,37 @@ void CoverTunnel::run(const std::stop_token& stop) {
         }
         auto wake = now + std::chrono::seconds(1);
         if (!playing_ && idleSince_ + options_.idle < wake) wake = idleSince_ + options_.idle;
+        if (status_.state == State::Starting && !tunnel_.empty()) {
+            if (now >= readyAt_) {
+                status_.state = State::Ready;
+                fetched_ = false;
+                offerAgainAt_ = now + options_.offerAgain;
+                log::info("Cover tunnel: ready");
+            } else {
+                wake = std::min(wake, readyAt_);
+            }
+        } else if (offerAgainAt_ && now >= *offerAgainAt_) {
+            offerAgainAt_.reset();
+            bool alive = fetched_;
+            if (!alive) {
+                const auto address = tunnel_;
+                lock.unlock();
+                alive = options_.answers(address, stop);
+                lock.lock();
+            }
+            if (alive) {
+                unanswered_ = 0;
+                if (!fetched_ && !key_.empty()) key_ = randomKey();
+                continue;
+            }
+            status_.state = State::Starting;
+            startAt_ = Clock::now() + options_.restart * (1 << std::min(unanswered_++, 10));
+            lock.unlock();
+            halt();
+            log::warn("Cover tunnel: its address does not answer, starting another");
+            lock.lock();
+            continue;
+        }
         changed_.wait_until(lock, stop, wake, changedSince);
     }
 }
@@ -199,8 +252,18 @@ bool CoverTunnel::prepare(const std::stop_token& stop) {
                 [&](const char* data, size_t size) { out.write(data, std::streamsize(size)); });
             if (!out) throw std::runtime_error("cannot write " + partial.filename().string());
         }
-        if (update::sha256File(partial) != options_.sha256) throw std::runtime_error("the SHA-256 does not match");
-        std::filesystem::rename(partial, executable);
+        const auto check = [](const std::filesystem::path& file, const std::string& sha256) {
+            if (update::sha256File(file) != sha256) throw std::runtime_error("the SHA-256 does not match");
+        };
+        if (options_.archiveSha256.empty()) {
+            check(partial, options_.sha256);
+            std::filesystem::rename(partial, executable);
+        } else {
+            check(partial, options_.archiveSha256);
+            unpack(partial, executable.filename().string());
+            std::filesystem::remove(partial, ec);
+            check(executable, options_.sha256);
+        }
         return true;
     } catch (const std::exception& e) {
         std::filesystem::remove(partial, ec);
@@ -237,8 +300,9 @@ bool CoverTunnel::start() {
                     std::lock_guard lock(mutex_);
                     if (tunnel_.empty()) {
                         tunnel_ = *url;
-                        status_.state = State::Ready;
-                        log::info("Cover tunnel: ready");
+                        readyAt_ = Clock::now() + options_.settle;
+                        ++version_;
+                        changed_.notify_all();
                     }
                 }
                 pending.erase(0, end + 1);
@@ -284,7 +348,10 @@ void CoverTunnel::serveHttp(const std::stop_token& stop) {
         std::string body;
         {
             std::lock_guard lock(mutex_);
-            if (!key_.empty() && request.starts_with("GET /" + key_ + ".jpg ")) body.assign(cover_.begin(), cover_.end());
+            if (!key_.empty() && request.starts_with("GET /" + key_ + ".jpg ")) {
+                body.assign(cover_.begin(), cover_.end());
+                fetched_ = true;
+            }
         }
         sendAll(client, body.empty() ? std::string("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                                      : "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: " +

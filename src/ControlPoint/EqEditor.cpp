@@ -201,9 +201,9 @@ void EqEditor::rebuildRows() {
         row.Children().Append(channels);
 
         Row controls;
-        controls.frequency = numberBox(band.frequencyHz, 10, 40000, 1, 96);
-        controls.gain = numberBox(band.gainDb, -30, 30, 0.1, 80);
-        controls.q = numberBox(band.q, 0.1, 20, 0.01, 72);
+        controls.frequency = numberBox(band.frequencyHz, EqBand::kMinFrequencyHz, EqBand::kMaxFrequencyHz, 1, 96);
+        controls.gain = numberBox(band.gainDb, EqBand::kMinGainDb, EqBand::kMaxGainDb, 0.1, 80);
+        controls.q = numberBox(band.q, EqBand::kMinQ, EqBand::kMaxQ, 0.01, 72);
         int slope = 1;
         for (size_t s = 0; s < std::size(kSlopes); ++s) {
             if (kSlopes[s] == band.slope) slope = int(s);
@@ -302,7 +302,7 @@ void EqEditor::redraw() {
     double largest = 0;
     for (const auto& b : eq_.bands)
         if (b.enabled && hasGain(b.kind)) largest = std::max(largest, std::abs(b.gainDb));
-    rangeDb_ = std::clamp(std::ceil((largest + 3) / 3) * 3, 12.0, 30.0);
+    rangeDb_ = std::clamp(std::ceil((largest + 3) / 3) * 3, 12.0, EqBand::kMaxGainDb);
 
     const auto line = [&](double x1, double y1, double x2, double y2, const wchar_t* color) {
         Shapes::Line l;
@@ -332,7 +332,7 @@ void EqEditor::redraw() {
         line(0, yOf(db), width, yOf(db), db == 0 ? L"ControlStrongStrokeColorDefaultBrush" : L"DividerStrokeColorDefaultBrush");
         wchar_t text[16];
         swprintf_s(text, L"%+g dB", db);
-        label(text, 2, std::clamp(yOf(db) - 16, 0.0, height - 16));
+        label(text, 2, std::clamp(yOf(db) - 16, 0.0, height - 32));
     }
 
     const auto curve = [&](Media::Brush const& color) {
@@ -375,7 +375,8 @@ void EqEditor::redraw() {
             const auto at = e.GetCurrentPoint(curve_).Position();
             auto& band = eq_.bands[i];
             band.frequencyHz = std::round(frequencyAt(at.X));
-            if (hasGain(band.kind)) band.gainDb = std::clamp(std::round(dbAt(at.Y) * 10) / 10, -30.0, 30.0);
+            if (hasGain(band.kind))
+                band.gainDb = std::clamp(std::round(dbAt(at.Y) * 10) / 10, EqBand::kMinGainDb, EqBand::kMaxGainDb);
             populating_ = true;
             rowControls_[i].frequency.Value(band.frequencyHz);
             rowControls_[i].gain.Value(band.gainDb);
@@ -400,7 +401,7 @@ void EqEditor::redraw() {
         handle.PointerWheelChanged([this, i](auto&&, Input::PointerRoutedEventArgs const& e) {
             const int delta = e.GetCurrentPoint(curve_).Properties().MouseWheelDelta();
             auto& band = eq_.bands[i];
-            band.q = std::clamp(std::round(band.q * std::pow(1.1, delta / 120.0) * 100) / 100, 0.1, 20.0);
+            band.q = std::clamp(std::round(band.q * std::pow(1.1, delta / 120.0) * 100) / 100, EqBand::kMinQ, EqBand::kMaxQ);
             populating_ = true;
             rowControls_[i].q.Value(band.q);
             populating_ = false;

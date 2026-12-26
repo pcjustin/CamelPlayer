@@ -18,6 +18,7 @@
 #include "Common/util/CrashDump.h"
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
+#include "Common/util/ReasonedError.h"
 #include "ControlPoint/FormatText.h"
 #include "ControlPoint/SnapshotForward.h"
 #include "Engine/ImpulseResponse.h"
@@ -42,7 +43,7 @@ class Unreached : public std::runtime_error {
 
 Fault faultOf(const server::CancellationToken& token) {
     const auto fault = [&token](FaultKind kind, const char* detail) {
-        return Fault{token.cancelled() ? FaultKind::Cancelled : kind, detail};
+        return Fault{token.cancelled() ? FaultKind::Cancelled : kind, detail, failureKey({})};
     };
     try {
         throw;
@@ -62,7 +63,13 @@ Fault faultOf(const server::CancellationToken& token) {
         return fault(FaultKind::NotPaired, e.what());
     } catch (const server::VersionMismatch& e) {
         return fault(e.serverOlder ? FaultKind::ServerTooOld : FaultKind::ThisTooOld, e.serverVersion.c_str());
+    } catch (const ReasonedError& e) {
+        if (!token.cancelled() && e.reason != "lost") log::warn("the Server failed: %s", e.what());
+        auto failed = fault(FaultKind::Other, e.what());
+        failed.why = failureKey(e.reason);
+        return failed;
     } catch (const std::exception& e) {
+        if (!token.cancelled()) log::warn("the Server failed: %s", e.what());
         return fault(FaultKind::Other, e.what());
     } catch (...) {
         return fault(FaultKind::Other, "unknown error");
@@ -87,7 +94,6 @@ template <class Call> DoneOutcome done(const Call& call) noexcept {
 
 } // namespace
 
-// The Server may still be telling a listener it was asked to drop, so the mutex is what makes listen() wait for it.
 struct ServerBridge::Listener {
     std::mutex mutex;
     void* context = nullptr;
@@ -107,6 +113,15 @@ StampOutcome ServerBridge::submit(const server::Command& command) const noexcept
     using enum server::CommandKind;
     if (command.kind == OpenAndPlay || command.kind == QueueReplace || command.kind == QueueSelect) measure::markPlayRequested();
     return guarded({}, [&] { return server_->submit(command); });
+}
+
+server::DataRecovery ServerBridge::dataRecovery() const noexcept {
+    try {
+        return server_->dataRecovery();
+    } catch (const std::exception& e) {
+        log::warn("what the Server recovered cannot be asked: %s", e.what());
+        return {};
+    }
 }
 
 void ServerBridge::listen(void* context, void (*event)(void*, const server::Snapshot*)) const {
@@ -446,7 +461,6 @@ DoneOutcome ServerBridge::writeDiagnostics(const std::string& file, bool include
         const auto zip = pathFromUtf8(file);
         server_->writeDiagnosticBundle(zip, includePaths, version);
         if (filesHere()) return;
-        // That was the Server's; this Mac's own logs and settings go beside it.
         server::DiagnosticInput input;
         input.dataDirectory = dataDirectory();
         input.programDirectory = server::update::programDirectory();
@@ -580,7 +594,6 @@ server::RemoteServer::Options optionsFor(const ControlledServer& target) {
     return options;
 }
 
-// Looked for by its ID when it no longer answers at its address.
 std::shared_ptr<server::IServer> reachControlled(Settings& own) {
     auto options = optionsFor(own.controlled);
     options.token = server::ServerTokens(tokensPath()).token(own.controlled.id).value_or("");
@@ -616,7 +629,6 @@ std::shared_ptr<server::IServer> reachControlled(Settings& own) {
 
 BridgeOutcome openServer() noexcept {
     return guarded({}, [] {
-        // A Control point runs no library, output or background work of its own.
         if (auto own = readSettingsForTool(settingsPath()); own.role == Role::Control && !own.controlled.id.empty())
             return ServerBridge(reachControlled(own));
         auto server = server::createLocalServer();
@@ -688,8 +700,12 @@ std::string computerName() {
     return server::computerName();
 }
 
-server::SettingsDto ownSettings() {
-    return server::settingsDto(readSettingsForTool(settingsPath()));
+server::SettingsDto ownSettings() noexcept {
+    try {
+        return server::settingsDto(readSettingsForTool(settingsPath()));
+    } catch (const std::exception&) {
+        return server::settingsDto(newSettings());
+    }
 }
 
 DoneOutcome saveRole(Role role, const ControlledServer& controlled) noexcept {
@@ -757,6 +773,11 @@ std::string errorKey(audio::ErrorCode code) {
     return "Error_Other";
 }
 
+std::string causeKey(server::FileDetails::Cause cause) {
+    using enum server::FileDetails::Cause;
+    return cause == Unsupported ? "Error_UnsupportedStream" : cause == Damaged ? "Error_DecodeFailed" : "Error_FileOpen";
+}
+
 std::string reasonKey(audio::ErrorCode code, const std::string& detail, Backend backend) {
     using enum audio::ErrorCode;
     if (backend == Backend::HQPlayer) {
@@ -764,6 +785,7 @@ std::string reasonKey(audio::ErrorCode code, const std::string& detail, Backend 
         case DeviceInUse:
             return "Error_HQPlayerInUse";
         case DeviceLost:
+        case DeviceNotFound:
             return "Error_HQPlayerLost";
         case DriverError:
             return "Error_HQPlayerOutput";
@@ -843,7 +865,7 @@ void startLogs() noexcept {
         installCrashDumps(dataDirectory() / "crashdumps");
         log::init(dataDirectory() / "logs", "CamelPlayer");
         log::info("CamelPlayer starting");
-    } catch (...) { // it plays without them
+    } catch (...) {
     }
 }
 

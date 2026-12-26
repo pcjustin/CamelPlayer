@@ -31,6 +31,14 @@ TEST(Discovery, AnnouncesTheServerAsDnsSdRecords) {
     EXPECT_TRUE(discovery::serversIn({message.substr(0, 40), "garbage", ""}).empty());
 }
 
+TEST(Discovery, AComputerWithSeveralAddressesIsTakenAtOneThatAnswers) {
+    const auto message =
+        discovery::responseMessage({"server-1", "Study PC", 9440}, "STUDY", {"169.254.1.1", "192.168.1.20", "10.0.0.5"}, 120);
+    EXPECT_EQ(discovery::serversIn({message}).at(0).address, "192.168.1.20");
+    EXPECT_EQ(discovery::serversIn({message}, {"10.0.0.5", "10.0.0.9"}).at(0).address, "10.0.0.5");
+    EXPECT_EQ(discovery::serversIn({message}, {"169.254.1.1"}).at(0).address, "169.254.1.1");
+}
+
 TEST(Discovery, AnswersQuestionsForTheServiceItsInstanceAndItsHost) {
     using namespace camel::server::airplay;
     const auto service = queryMessage({{serviceName("_camelplayer._tcp"), DnsType::Ptr}});

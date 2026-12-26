@@ -508,8 +508,8 @@ TEST_F(ArtworkCacheTest, ScannedCoversAreServedWithoutReadingTheirSourceAgain) {
     ASSERT_EQ(store.openReader().scalar("SELECT COUNT(*) FROM albums WHERE cover_id IS NOT NULL").value(), 2);
 
     std::vector<int64_t> albums;
-    for (auto rows = store.openReader().prepare("SELECT id FROM albums ORDER BY id"); rows.step();)
-        albums.push_back(rows.integer(0));
+    auto reader = store.openReader();
+    for (auto rows = reader.prepare("SELECT id FROM albums ORDER BY id"); rows.step();) albums.push_back(rows.integer(0));
     ArtworkCache cache(dir / "thumbs");
     EXPECT_EQ(cache.prepare(store, {}), 2u);
     EXPECT_EQ(cache.prepare(store, {}), 0u);
@@ -561,6 +561,24 @@ TEST(ArtworkCachePrepare, ACoverThatCouldNotBeMadeIsNotReadAgainUntilItsFileChan
     cache.clear();
     EXPECT_EQ(cache.prepare(store, {}), 1u);
 }
+TEST(ArtworkCachePrepare, ACoverWhoseStorageWasAwayIsMadeOnceItIsBack) {
+    const Path dir = testutil::tempDir() / "artwork-cache-away";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    const auto folder = dir / "music" / "Album";
+    std::filesystem::create_directories(folder);
+    save(folder / "cover.jpg", bitmap(80, 40));
+    std::filesystem::copy_file(testutil::testFile("16-44.1k"), folder / "song.flac");
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
+    ArtworkCache cache(dir / "thumbs");
+    std::filesystem::rename(dir / "music", dir / "away");
+    EXPECT_EQ(cache.prepare(store, {}), 0u);
+    std::filesystem::rename(dir / "away", dir / "music");
+    store.write([](camel::server::sqlite::Database& db) { db.exec("UPDATE roots SET display='Music'"); }).get();
+    EXPECT_EQ(cache.prepare(store, {}), 1u);
+}
 // With more covers than the cache holds, warming fills it and stops: making more would only delete thumbnails, each to be
 // read from the storage again by the next pass.
 TEST(ArtworkCachePrepare, WarmingStopsWhenTheCacheIsFull) {
@@ -584,8 +602,8 @@ TEST(ArtworkCachePrepare, WarmingStopsWhenTheCacheIsFull) {
     LibraryScanner scanner(store);
     ASSERT_TRUE(scanner.scan(scanner.addRoot(dir / "music")).complete);
     std::vector<int64_t> albums;
-    for (auto rows = store.openReader().prepare("SELECT id FROM albums WHERE cover_id IS NOT NULL ORDER BY sort_key,id");
-         rows.step();)
+    auto reader = store.openReader();
+    for (auto rows = reader.prepare("SELECT id FROM albums WHERE cover_id IS NOT NULL ORDER BY sort_key,id"); rows.step();)
         albums.push_back(rows.integer(0));
     ASSERT_EQ(albums.size(), kAlbums);
     ArtworkCache probe(dir / "probe");

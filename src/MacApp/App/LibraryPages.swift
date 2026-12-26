@@ -5,7 +5,6 @@
 import CamelServer
 import SwiftUI
 
-/// The page shown.
 struct PageView: View {
     let model: AppModel
 
@@ -24,7 +23,6 @@ struct PageView: View {
         .padding(EdgeInsets(top: 24, leading: 32, bottom: 16, trailing: 32))
     }
 
-    /// A page of its own for each place, whatever its title.
     private var key: String {
         if case .album(let id, _) = model.trail.page { "album \(id)" } else { "\(model.trail.page)" }
     }
@@ -59,7 +57,6 @@ struct PageTitle: View {
     }
 }
 
-/// WinUI's hyperlink button.
 struct LinkButton: View {
     let text: String
     let act: () -> Void
@@ -75,7 +72,6 @@ struct LinkButton: View {
     }
 }
 
-/// An icon and words, as the pages' buttons have them.
 struct IconLabel: View {
     let icon: Icon
     let text: String
@@ -118,7 +114,6 @@ private struct FavoriteButton: View {
     }
 }
 
-/// An artist credit, every known name in it opening its artist.
 private struct CreditText: View {
     let model: AppModel
     let parts: [CreditPart]
@@ -126,7 +121,6 @@ private struct CreditText: View {
     @Environment(\.look) private var look
 
     var body: some View {
-        // Links within one text wrap as a sentence does.
         var text = AttributedString()
         for (index, part) in parts.enumerated() {
             var run = AttributedString(part.text)
@@ -146,7 +140,6 @@ private struct CreditText: View {
 }
 
 extension View {
-    /// Reads at once, again every three seconds while the page shows, and whenever the library was changed here.
     func rereading(_ model: AppModel, _ read: @escaping @MainActor () async -> Void) -> some View {
         task(id: model.reloads) {
             while !Task.isCancelled {
@@ -158,7 +151,6 @@ extension View {
 }
 
 extension AppModel {
-    /// Each credit split into the names that open an artist and the text between.
     func creditParts(_ credits: [String]) async -> [String: [CreditPart]] {
         guard let link, !credits.isEmpty else { return [:] }
         let found = (try? await link.read { $0.creditParts(Bridge.Texts(credits.map { std.string($0) }), $1) }) ?? []
@@ -167,9 +159,6 @@ extension AppModel {
     }
 }
 
-// MARK: - Whole lists
-
-/// A whole list of the library: albums, artists, composers or tracks, as rows or as cards.
 private struct ListPage: View {
     enum Kind { case albums, tracks, artists, composers, genres, years }
 
@@ -193,13 +182,11 @@ private struct ListPage: View {
     }
     private var people: Bool { kind == .artists || kind == .composers }
     private var played: Bool { if case .played = page { true } else { false } }
-    /// The smart lists and those behind Home's and Listening's View all keep their own order.
     private var own: Bool {
         if case .tag(let tag) = page { return PageTag.smart.contains(tag) }
         return played || page == .recentlyPlayed || page == .recentlyAdded
     }
     private var sortable: Bool { !own && (kind == .albums || kind == .tracks) }
-    /// Has Play all, Shuffle and Save as playlist.
     private var smart: Bool { if case .tag(let tag) = page { tag.smart != nil || tag == .favoriteAlbums } else { false } }
     private var grid: Bool {
         kind == .albums || !own && (kind == .artists && model.settings.artistGrid || kind == .composers && model.settings.composerGrid)
@@ -227,8 +214,10 @@ private struct ListPage: View {
                 controls
             }
             if smart, let rows { actions(rows) }
-            if kind == .tracks {
-                ColumnHeader(model: model, style: played ? .played : .tracks, marks: !played, sorted: model.settings.libraryOrder.tracks.rawValue,
+            if kind == .tracks, case .played(let list, let choice) = page {
+                ColumnHeader(model: model, style: .played, marks: false, names: list.columns(byTime: choice.byTime))
+            } else if kind == .tracks {
+                ColumnHeader(model: model, sorted: model.settings.libraryOrder.tracks.rawValue,
                              descending: order.tracksDown, sort: sortable ? { sortTracks($0) } : nil)
             }
             if let rows {
@@ -243,7 +232,10 @@ private struct ListPage: View {
                 }
             }
         }
-        .onChange(of: order, initial: true) { rows = model.listing(page, order: model.settings.libraryOrder, favoritesOnly: favoritesOnly) }
+        .onChange(of: order, initial: true) {
+            rows = model.listing(page, order: model.settings.libraryOrder, favoritesOnly: favoritesOnly)
+            rows?.refresh()
+        }
         .rereading(model) {
             rows?.refresh()
             await readInitials()
@@ -316,7 +308,7 @@ private struct ListPage: View {
                 }
                 .frame(width: 136)
             }
-            .accessibilityLabel("\(words("Library_SortCombo.AutomationProperties.Name")): \(words("Library_Sort" + keys[chosen]))")
+            .accessibilityLabel("\(words("Library_SortCombo.AutomationProperties.Name")), \(words("Library_Sort" + keys[chosen]))")
             let down = albums ? order.albumsDown : order.tracksDown
             let says = words(orderWords(keys[chosen], down, albums: albums))
             Button {
@@ -355,7 +347,6 @@ private struct ListPage: View {
 
     private func orderWords(_ key: String, _ down: Bool, albums: Bool) -> String {
         switch key {
-        // Albums run from the newest, tracks from the oldest.
         case "Year", "Added": down == albums ? "Library_OrderOldest" : "Library_OrderNewest"
         case "Duration": down ? "Library_OrderLongest" : "Library_OrderShortest"
         default: down ? "Library_OrderZA" : "Library_OrderAZ"
@@ -375,7 +366,6 @@ private struct ListPage: View {
                 people && row.value.isEmpty ? nil : NSMenu(people ? model.personMenu(row, rows, indexes) : model.cardMenu(row, rows, indexes))
             }
             .id(people)
-            // The covers stand under the title, not their cards.
             .padding(.leading, -CardView.padding)
         } else {
             RowTable(model: model, rows: rows, style: people ? .groups : played ? .played : .tracks, name: title, reveal: model.reveal, actions: RowActions(
@@ -399,7 +389,6 @@ private struct ListPage: View {
         }
     }
 
-    /// Whole lists in a name order have the jump bar.
     private func readInitials() async {
         let order = order
         guard let link = model.link, !favoritesOnly, !own, case .tag = page,
@@ -416,7 +405,6 @@ private struct ListPage: View {
 }
 
 extension AppModel {
-    /// The rows of a whole list, read as they are shown.
     func listing(_ page: Page, order: camel.LibraryOrder, favoritesOnly: Bool) -> RowStore? {
         guard let link else { return nil }
         let words = words, filter = page.filter
@@ -472,13 +460,11 @@ extension AppModel {
     }
 }
 
-/// The names over a list's columns, which sort it where `sort` is given; dragging the line between two sizes them in every
-/// track list.
 struct ColumnHeader: View {
     let model: AppModel
     var style = RowStyle.tracks
     var marks = true
-    /// Server.TrackSort's numbers: title, artist, album, duration.
+    var names = ["Library_SortTitle", "Library_SortArtist", "Library_SortAlbum", "Library_SortDuration"]
     var keys: [UInt8] = [0, 1, 2, 4]
     var album = true
     var sorted: UInt8?
@@ -487,8 +473,6 @@ struct ColumnHeader: View {
     var sort: ((UInt8) -> Void)?
     @Environment(\.look) private var look
     @State private var from: [CGFloat]?
-
-    private static let names = ["Title", "Artist", "Album", "Duration"]
 
     var body: some View {
         GeometryReader { room in
@@ -509,7 +493,7 @@ struct ColumnHeader: View {
     }
 
     @ViewBuilder private func name(_ index: Int) -> some View {
-        let words = model.words, text = words("Library_Sort" + Self.names[index])
+        let words = model.words, text = words(names[index])
         if let sort {
             let on = sorted == keys[index]
             HStack(spacing: 4) {
@@ -556,13 +540,11 @@ struct ColumnHeader: View {
             .onKeyPress(.rightArrow) { step(16); return .handled }
             .onKeyPress(.home) { model.keep(Columns()); return .handled }
             .accessibilityElement()
-            .accessibilityLabel(words("Columns_Divider", words("Library_Sort" + Self.names[left]), words("Library_Sort" + Self.names[left + 1])))
+            .accessibilityLabel(words("Columns_Divider", words(names[left]), words(names[left + 1])))
             .accessibilityHint(words("Columns_DividerHelp"))
             .accessibilityAdjustableAction { step($0 == .increment ? 16 : -16) }
     }
 }
-
-// MARK: - Home
 
 private struct HomePage: View {
     let model: AppModel
@@ -631,8 +613,6 @@ private struct HomePage: View {
         } catch {}
     }
 }
-
-// MARK: - An album
 
 private struct AlbumPage: View {
     let model: AppModel
@@ -728,13 +708,18 @@ private struct AlbumPage: View {
             FavoriteButton(on: favorite, name: words("Marks_AlbumFavoriteButton.ToolTipService.ToolTip")) {
                 favorite.toggle()
                 model.setFavorite(favorite, albums: [album])
-                rows.mark(rows.all.map(\.file), favorite: favorite)
             }
         }
     }
 
     private func read() async {
-        guard let link = model.link, let detail = try? await link.read({ [album] in $0.album(album, $1) }) else { return }
+        guard let link = model.link else { return }
+        let detail: Server.LibraryAlbumDetail
+        do {
+            detail = try await link.read { [album] in $0.album(album, $1) }
+        } catch ServerFault.other("unknown or unavailable album", _) {
+            return model.forget(albums: [album])
+        } catch { return }
         guard detail.revision != shown?.revision else { return }
         let words = model.words, about = detail.album
         let merged = (try? await link.read { [album] bridge, _ in bridge.albumFixes(album) })?.merged ?? 0
@@ -758,15 +743,12 @@ private struct AlbumPage: View {
         seek()
     }
 
-    /// Brings the playing track asked for into view.
     private func seek() {
         guard model.sought != 0, let index = rows.all.firstIndex(where: { $0.file == model.sought }) else { return }
         model.sought = 0
         model.show(index, select: true)
     }
 }
-
-// MARK: - An artist or a composer
 
 private struct PersonPage: View {
     let model: AppModel
@@ -867,8 +849,6 @@ private struct PersonPage: View {
                        ]) { refused = true }
     }
 
-    // MARK: The picture
-
     private var pictureButton: some View {
         let words = model.words, rgb = Avatar.color(person.name)
         return MenuButton(style: PlainPressStyle(), entries: pictureMenu) {
@@ -949,7 +929,6 @@ private struct PersonPage: View {
     }
 }
 
-/// Who made a Wikimedia Commons picture and its license, with their pages.
 func pictureCredit(_ about: Server.ArtistPicture, _ words: Words) -> AttributedString? {
     guard !about.chosen, about.found, about.source == "commons" else { return nil }
     func linked(_ text: String, _ to: String) -> AttributedString {
@@ -963,12 +942,9 @@ func pictureCredit(_ about: Server.ArtistPicture, _ words: Words) -> AttributedS
     return text + linked("Wikimedia Commons", String(about.page))
 }
 
-/// Only dims as it is pressed.
 struct PlainPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.8 : 1) }
 }
-
-// MARK: - Search
 
 private struct SearchPage: View {
     let model: AppModel
@@ -1044,7 +1020,7 @@ private struct SearchPage: View {
                                 .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(look.color(.controlStrokeColorDefault)) }
                         }
                         .buttonStyle(PlainPressStyle())
-                        .overlay(ContextMenuArea { NSMenu(model.personMenu(Row(value: name, title: name), RowStore([Row(value: name)]), [0])) })
+                        .rightClickMenu { model.personMenu(Row(value: name, title: name), RowStore([Row(value: name)]), [0]) }
                     }
                 }
             }
@@ -1063,25 +1039,5 @@ private struct SearchPage: View {
         answered = true
         guard let counted = try? await link.read({ [query] in $0.searchLibrary(std.string(query), 0, 1, .init(from: nil), true, $1) }) else { return }
         totals = (Int(counted.tracks.total), Int(counted.totalAlbums), Int(counted.totalArtists))
-    }
-}
-
-/// Gives what it lies over a context menu, every other click passing through.
-private struct ContextMenuArea: NSViewRepresentable {
-    let menu: () -> NSMenu
-
-    func makeNSView(context: Context) -> Area { Area() }
-    func updateNSView(_ view: Area, context: Context) { view.make = menu }
-
-    final class Area: NSView {
-        var make: (() -> NSMenu)?
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            let event = NSApp.currentEvent
-            let asked = event?.type == .rightMouseDown || event?.type == .leftMouseDown && event?.modifierFlags.contains(.control) == true
-            return asked ? super.hitTest(point) : nil
-        }
-
-        override func menu(for _: NSEvent) -> NSMenu? { make?() }
     }
 }

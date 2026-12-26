@@ -5,7 +5,6 @@
 import CamelServer
 import SwiftUI
 
-/// Lyrics as they are shown: the lines of one stamp, such as a line and its translation, light up together.
 struct Verses: Equatable {
     struct Verse: Equatable, Identifiable {
         let id: Int
@@ -30,7 +29,6 @@ struct Verses: Equatable {
         }
     }
 
-    /// The one being sung; none before the first.
     func lit(at seconds: Double) -> Int? {
         synced ? all.lastIndex { Double($0.ms ?? 0) <= max(0, seconds) * 1000 } : nil
     }
@@ -51,7 +49,6 @@ extension AppModel {
     func toggleNowPlaying() { showNowPlaying(nowPlaying == .Closed ? .Open : .Closed) }
     func toggleFullScreen() { showNowPlaying(nowPlaying == .FullScreen ? .Open : .FullScreen) }
 
-    /// Out of the full screen, then out of Now Playing; false when it is not shown.
     func leaveNowPlaying() -> Bool {
         guard let next = ui.afterEscape(nowPlaying).value else { return false }
         showNowPlaying(next)
@@ -59,7 +56,6 @@ extension AppModel {
     }
 }
 
-/// What is playing over the whole window, with its lyrics (docs/Plan.md §8.1).
 struct NowPlayingView: View {
     let model: AppModel
     let showQueue: () -> Void
@@ -112,7 +108,6 @@ struct NowPlayingView: View {
         }
     }
 
-    /// Blurred and darkened, as Windows' acrylic with its tint and scrim makes it.
     private func backdrop(_ image: CGImage?, _ look: Look) -> some View {
         look.color(.nowPlayingBackground)
             .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill().blur(radius: 60, opaque: true) } }
@@ -120,8 +115,6 @@ struct NowPlayingView: View {
             .overlay { look.color(.nowPlayingScrim) }
             .clipped()
     }
-
-    // MARK: The track
 
     private var details: some View {
         VStack(spacing: MainWindowSize.NowPlayingDetails.rowSpacing) {
@@ -159,8 +152,6 @@ struct NowPlayingView: View {
         }
     }
 
-    // MARK: Reading
-
     private func readTrack() async {
         let path = model.track.path
         (verses, kbps) = (Verses(), nil)
@@ -194,7 +185,6 @@ struct NowPlayingView: View {
     }
 }
 
-/// The title over the artists, the album and what the file is.
 private struct TrackText: View {
     let model: AppModel
     let kbps: UInt32?
@@ -246,7 +236,6 @@ private struct TrackText: View {
     }
 }
 
-/// The track that follows, which shows the queue.
 private struct UpNext: View {
     let model: AppModel
     let showQueue: () -> Void
@@ -286,7 +275,6 @@ private struct UpNext: View {
     }
 }
 
-/// Follows what is heard, except for a few seconds after it was scrolled by hand; a click on a synced line plays from it.
 private struct LyricsView: View {
     let model: AppModel
     let verses: Verses
@@ -347,12 +335,10 @@ private struct LyricsView: View {
         if now != lit { (lit, centered) = (now, false) }
         guard let now, !centered, scrolledAt.map({ .now - $0 >= .seconds(3) }) ?? true else { return }
         centered = true
-        // Once the lines are laid out.
         DispatchQueue.main.async { withAnimation(.easeInOut(duration: 0.3)) { scroller.scrollTo(now, anchor: .center) } }
     }
 }
 
-/// Tells of the user's own scrolling of the view it lies in, not of the app's.
 private struct ScrolledByHand: NSViewRepresentable {
     let heard: () -> Void
 

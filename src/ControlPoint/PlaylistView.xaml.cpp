@@ -25,6 +25,7 @@
 #include "FileDetailsWindow.h"
 #include "FilePicker.h"
 #include "MenuSelection.h"
+#include "KeyboardMenu.h"
 #include "UiText.h"
 #include "TrimmedText.h"
 
@@ -103,12 +104,13 @@ void PlaylistView::showPlaylist(int64_t playlist) {
     if (playlist != playlist_) {
         sortKey_.reset();
         edits_.clear();
+        name_ = {};
+        PlaylistActions().Visibility(Visibility::Collapsed);
     }
     playlist_ = playlist;
     ++generation_;
     HeaderTitle().Text(L"");
     HeaderDetail().Text(L"");
-    PlaylistActions().Visibility(Visibility::Visible);
     ColumnHeaders().Visibility(Visibility::Visible);
     EntryList().Visibility(Visibility::Visible);
     ImportButton().Visibility(Visibility::Collapsed);
@@ -173,6 +175,11 @@ void PlaylistView::load() {
             if (p.id == playlist) loaded->name = ui::utf8(p.name);
         for (int64_t offset = 0;;) {
             const auto page = server->playlistItems(playlist, offset, 500);
+            if (offset && page.revision != loaded->revision) {
+                loaded->rows.clear();
+                offset = 0;
+                continue;
+            }
             loaded->revision = page.revision;
             for (const auto& item : page.items) {
                 ui::BrowseRow row;
@@ -197,13 +204,22 @@ void PlaylistView::load() {
             if (read != loads_) return;
             loading_.stop();
             name_ = loaded->name;
-            edits_.loaded(loaded->revision);
             HeaderTitle().Text(name_);
+            PlaylistActions().Visibility(Visibility::Visible);
+            if (!edits_.loaded(loaded->revision)) {
+                readAgain_ = true;
+                return readAgainOnceIdle();
+            }
+            readAgain_ = false;
             entries_->reset(std::move(loaded->rows));
             EmptyText().Text(tr(L"Playlist_EmptyPlaylist"));
             showTotals();
         });
     });
+}
+
+void PlaylistView::readAgainOnceIdle() {
+    if (readAgain_ && !edits_.busy()) load();
 }
 
 void PlaylistView::showTotals() {
@@ -301,7 +317,10 @@ void PlaylistView::send(QueuedEdit queued) {
                     self->name_ = ui::utf8(result->name);
                     self->HeaderTitle().Text(self->name_);
                 }
-                if (reloadAfter) self->load();
+                if (reloadAfter)
+                    self->load();
+                else
+                    self->readAgainOnceIdle();
             }
             if (renamedOrDeleted && self->handlers_.changed) self->handlers_.changed();
             // Only while the deleted playlist still shows: the window may have gone to another page meanwhile.
@@ -498,6 +517,10 @@ void PlaylistView::submitMarks(Command command) {
 
 void PlaylistView::OnFavoriteClick(Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&) {
     ui::rowFavoriteClicked(sender, [this](Command command) { submitMarks(std::move(command)); });
+}
+
+void PlaylistView::OnItemContextRequested(UIElement const&, Input::ContextRequestedEventArgs const& e) {
+    if (const auto row = ui::focusedRow(e)) OnEntryContextRequested(row, e);
 }
 
 void PlaylistView::OnEntryContextRequested(UIElement const& sender, Input::ContextRequestedEventArgs const& e) {

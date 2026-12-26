@@ -15,6 +15,7 @@
 #include "Common/TrackPart.h"
 #include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Storage.h"
 #include "Common/platform/TextEncoding.h"
 #include "Common/platform/TextFolding.h"
 #include "Server/Library/LibraryScanner.h"
@@ -256,19 +257,23 @@ std::u16string playlistText(std::string bytes, bool utf8) {
     return platform::utf16FromUtf8(utf8 || platform::isUtf8(bytes) ? bytes : platform::utf8FromSystemEncoding(bytes));
 }
 
-// `path` relative to `folder` when both are on one drive or share; Windows compares the parts without case.
-std::filesystem::path relativeTo(const std::filesystem::path& path, const std::filesystem::path& folder) {
+std::filesystem::path relativeTo(const std::filesystem::path& path, const std::filesystem::path& folder,
+                                 [[maybe_unused]] const std::string& storage) {
     const auto same = [](const std::filesystem::path& a, const std::filesystem::path& b) {
         return platform::lowercasedPath(a).native() == platform::lowercasedPath(b).native();
     };
     if (!same(path.root_name(), folder.root_name())) return path;
+#if !defined(_WIN32)
+    if (platform::storageIdentity(path) != storage) return path;
+#endif
     auto p = path.begin(), f = folder.begin();
     while (p != path.end() && f != folder.end() && same(*p, *f)) ++p, ++f;
     std::filesystem::path relative;
     for (; f != folder.end(); ++f)
         if (!f->empty()) relative /= L"..";
     for (; p != path.end(); ++p) relative /= *p;
-    return relative.empty() ? path : relative;
+    if (relative.empty()) return path;
+    return *relative.native().begin() == '#' ? std::filesystem::path(L".") / relative : relative;
 }
 
 } // namespace
@@ -486,18 +491,30 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
             ++urls;
             continue;
         }
-        std::filesystem::path path(line);
-        if (path.is_relative()) path = folder / path;
-        path = path.make_preferred().lexically_normal();
-        auto found = find(utf8Of(spelledLibraryPath(path)));
-        if (!found) found = find(utf8Of(platform::lowercasedPath(path)));
-        if (std::error_code error; !found && std::filesystem::exists(path, error)) {
-            try {
-                found = find(utf8Of(platform::lowercasedPath(canonicalLibraryPath(path)))); // a mapped drive for a share, a link
-            } catch (const std::exception&) {
+        const auto pathOf = [&](std::filesystem::path path) {
+            if (path.is_relative()) path = folder / path;
+            return path.make_preferred().lexically_normal();
+        };
+        const auto fileOf = [&](const std::filesystem::path& path) {
+            auto found = find(utf8Of(spelledLibraryPath(path)));
+            if (!found) found = find(utf8Of(platform::lowercasedPath(path)));
+            if (std::error_code error; !found && std::filesystem::exists(path, error)) {
+                try {
+                    found = find(utf8Of(canonicalLibraryPath(path))); // a mapped drive for a share, a link
+                } catch (const std::exception&) {
+                }
             }
+            return found;
+        };
+        auto path = pathOf(line);
+        auto found = fileOf(path);
+        if (!found && std::filesystem::path::preferred_separator == '/' && line.find(u'\\') != std::u16string_view::npos) {
+            std::u16string slashes(line);
+            std::ranges::replace(slashes, u'\\', u'/');
+            const auto other = pathOf(slashes);
+            found = fileOf(other);
+            if (found) path = other;
         }
-        // A file a CUE sheet has cut is listed as its tracks.
         cut.reset();
         bool tracks = false;
         for (cut.bind(1, found.value_or(0)); cut.step(); tracks = true)
@@ -511,8 +528,8 @@ PlaylistChange importPlaylistFile(LibraryStore& store, const std::filesystem::pa
     return change;
 }
 
-void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::filesystem::path& file) {
-    const auto target = std::filesystem::absolute(file);
+std::string playlistFileText(const LibraryStore& store, int64_t playlist, const std::filesystem::path& folder) {
+    const auto storage = folder.empty() ? std::string() : platform::storageIdentity(folder);
     std::string out = "#EXTM3U\r\n";
     auto db = store.openReader();
     for (int64_t offset = 0;;) {
@@ -526,11 +543,17 @@ void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::
             if (!item.artist.empty()) title.insert(0, item.artist + " - ");
             std::replace_if(title.begin(), title.end(), [](char c) { return c == '\r' || c == '\n'; }, ' ');
             out += "#EXTINF:" + std::to_string(item.durationMs > 0 ? (item.durationMs + 500) / 1000 : -1) + "," + title + "\r\n";
-            out += utf8Of(relativeTo(path, target.parent_path())) + "\r\n";
+            out += utf8Of(folder.empty() ? path : relativeTo(path, folder, storage)) + "\r\n";
         }
         offset += int64_t(page.items.size());
         if (page.items.empty() || offset >= page.total) break;
     }
+    return out;
+}
+
+void exportPlaylistFile(const LibraryStore& store, int64_t playlist, const std::filesystem::path& file) {
+    const auto target = std::filesystem::absolute(file);
+    const auto out = playlistFileText(store, playlist, target.parent_path());
     auto temporary = target;
     temporary += L".tmp";
     {

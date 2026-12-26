@@ -14,10 +14,9 @@ enum ServerFault: Error, Equatable {
     case newer(String)
     case libraryBusy(String)
     case settingsBusy(String)
-    /// The CamelPlayer controlled: see the bridge's FaultKind. `needsCode` is another one tried in its place.
     case unreached, notPaired, needsCode
     case serverTooOld(String), thisTooOld(String)
-    case other(String)
+    case other(String, why: String = "Reason_other")
 
     init(_ fault: Bridge.Fault) {
         switch fault.kind {
@@ -30,28 +29,24 @@ enum ServerFault: Error, Equatable {
         case .NotPaired: self = .notPaired
         case .ServerTooOld: self = .serverTooOld(String(fault.detail))
         case .ThisTooOld: self = .thisTooOld(String(fault.detail))
-        default: self = .other(String(fault.detail))
+        default: self = .other(String(fault.detail), why: String(fault.why))
         }
     }
 }
 
-/// What a bridge call gives: a value, or the fault that took its place.
 protocol ServerOutcome: SendableMetatype {
     associatedtype Answer
     var result: Result<Answer, ServerFault> { get }
 }
 
-/// C++ values handed from one thread to another, never shared.
 struct Handed<Value>: @unchecked Sendable {
     let value: Value
 }
 
-/// What the Server's worker holds in place of the link, which may be going away as an event comes.
 private final class Relay: @unchecked Sendable {
     weak var link: ServerLink?
 }
 
-/// On the Server's worker; a closure written in the link would be taken to run on the main actor and trap.
 private func tellLink(context: UnsafeMutableRawPointer?, snapshot: UnsafePointer<Server.Snapshot>?) {
     let relay = Unmanaged<Relay>.fromOpaque(context!).takeUnretainedValue()
     let told = Handed(value: snapshot!.pointee)
@@ -60,28 +55,25 @@ private func tellLink(context: UnsafeMutableRawPointer?, snapshot: UnsafePointer
     }
 }
 
-/// On a thread of the Server, once the updater waits for this app to quit.
 private func quitForUpdate(context: UnsafeMutableRawPointer?) {
     let relay = Unmanaged<Relay>.fromOpaque(context!).takeUnretainedValue()
     DispatchQueue.main.async { MainActor.assumeIsolated { relay.link?.updated?() } }
 }
 
-/// The window's end of the Server: commands go out, and what the Server tells arrives on the main actor.
 @MainActor
 final class ServerLink {
     private(set) var snapshot: Server.Snapshot
     var changed: (() -> Void)?
-    /// Every snapshot told, also those from before the last command sent was carried out.
     var heard: ((Server.Snapshot) -> Void)?
 
-    /// A Control point updated this app: it is to quit for the updater.
     var updated: (() -> Void)?
-    /// Another computer's CamelPlayer is controlled while false.
     let filesHere: Bool
 
     private nonisolated let bridge: Handed<Bridge.ServerBridge>
     private nonisolated let relay = Relay()
     private var cursor = Server.SnapshotCursor()
+    private nonisolated let sends = DispatchQueue(label: "camel.commands", qos: .userInitiated)
+    private var sending = 0
     private nonisolated static let reads = DispatchQueue(label: "camel.library", qos: .userInitiated, attributes: .concurrent)
 
     init(_ bridge: Bridge.ServerBridge) {
@@ -94,12 +86,10 @@ final class ServerLink {
         bridge.onUpdate(Unmanaged.passUnretained(relay).toOpaque(), quitForUpdate)
     }
 
-    /// Opens the player's own Server, which may take seconds on a large library.
     static func open() async throws -> ServerLink {
         ServerLink(try await answer { _ in Bridge.openServer() })
     }
 
-    /// As the Server stands now, with the position the last event leaves out.
     var now: Server.Snapshot { bridge.value.snapshot() }
     var dataRecovery: Server.DataRecovery { bridge.value.dataRecovery() }
     var discord: Server.DiscordStatus { bridge.value.discordStatus() }
@@ -109,7 +99,6 @@ final class ServerLink {
     var device: String { String(bridge.value.ownDevice()) }
     var serverVersion: String { String(bridge.value.serverVersion()) }
     var serverName: String { String(bridge.value.serverName()) }
-    /// The Control points connected to this Mac's own Server.
     var connected: [String] {
         guard filesHere, snapshot.settings.allowControl else { return [] }
         return ((try? bridge.value.pairedDevices().result.get()) ?? []).filter(\.connected).map { String($0.name) }
@@ -131,14 +120,38 @@ final class ServerLink {
             bitPerfect: text("BitPerfect"), lossless: text("Lossless"), processed: text("Processed"), lossy: text("Lossy")))
     }
 
-    @discardableResult
-    func submit(_ command: Server.Command) throws -> Server.CommandStamp {
-        let stamp = try bridge.value.submit(command).result.get()
-        cursor.expect(stamp)
-        return stamp
+    func submit(_ command: Server.Command, taken: @escaping @MainActor (Server.CommandStamp?) -> Void = { _ in }) {
+        if filesHere { return taken(expect(bridge.value.submit(command).result)) }
+        sending += 1
+        let bridge = bridge, command = Handed(value: command), taken = Handed(value: taken)
+        sends.async {
+            let result = Handed(value: bridge.value.submit(command.value).result)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    taken.value(self.expect(result.value))
+                    self.sending -= 1
+                    self.accept(bridge.value.snapshot())
+                }
+            }
+        }
     }
 
-    /// A library call away from the main thread, which ends early when its task is cancelled.
+    private func expect(_ result: Result<Server.CommandStamp, ServerFault>) -> Server.CommandStamp? {
+        switch result {
+        case .success(let stamp):
+            cursor.expect(stamp)
+            return stamp
+        case .failure(let fault):
+            NSLog("CamelPlayer: a command was not taken: \(fault)")
+            return nil
+        }
+    }
+
+    func waitIdle() async {
+        await withCheckedContinuation { done in sends.async { done.resume() } }
+        _ = try? await read { bridge, _ in bridge.waitIdle() }
+    }
+
     nonisolated func read<Outcome: ServerOutcome>(
         _ call: @escaping @Sendable (Bridge.ServerBridge, Server.CancellationToken) -> Outcome
     ) async throws -> Outcome.Answer {
@@ -161,12 +174,11 @@ final class ServerLink {
         return try answered.value.get()
     }
 
-    /// Ends what the Server tells and closes it; saving the queue and the library may take a while.
     func close() async {
         bridge.value.listen(nil, nil)
         let bridge = bridge
         await withCheckedContinuation { done in
-            Self.reads.async {
+            sends.async {
                 bridge.value.shutdown()
                 done.resume()
             }
@@ -179,7 +191,11 @@ final class ServerLink {
 
     fileprivate func take(_ told: Server.Snapshot) {
         heard?(told)
-        guard cursor.accept(told) else { return }
+        accept(told)
+    }
+
+    private func accept(_ told: Server.Snapshot) {
+        guard sending == 0, cursor.accept(told) else { return }
         snapshot = told
         changed?()
     }
@@ -330,13 +346,11 @@ extension Bridge.FolderId {
     init(from folder: Int64?) { self = folder.map { Bridge.FolderId($0) } ?? Bridge.FolderId() }
 }
 extension Bridge.ReleaseOutcome: ServerOutcome {
-    /// Nothing when there is none.
     var result: Result<Server.update.Release?, ServerFault> {
         fault.kind == .None ? .success(value.value) : .failure(ServerFault(fault))
     }
 }
 extension Bridge.CheckOutcome: ServerOutcome {
-    /// Nothing for a build without a list to check against.
     var result: Result<Server.update.InstallCheck?, ServerFault> {
         fault.kind == .None ? .success(value.value) : .failure(ServerFault(fault))
     }

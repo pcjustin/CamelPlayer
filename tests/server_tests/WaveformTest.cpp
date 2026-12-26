@@ -19,7 +19,6 @@
 #include <wil/resource.h>
 #endif
 
-#include "Common/DecoderRegistry.h"
 #include "Common/platform/Paths.h"
 #include "DsdFixture.h"
 #include "Engine/decode/IDecoder.h"
@@ -77,12 +76,12 @@ void addTracks(LibraryStore& store, const std::vector<fs::path>& files) {
                     "INSERT INTO folders(id,root_id,path) VALUES(1,1,'C:/music');");
             for (size_t i = 0; i < files.size(); ++i) {
                 db.prepare("INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES(?,1,1,?,'audio',1,1,1)")
-                    .bind(1, int64_t(i + 1))
+                    .bind(1, int64_t(i) + 1)
                     .bind(2, utf8Of(files[i]))
                     .run();
                 db.prepare("INSERT INTO tracks(id,file_id,title,format) VALUES(?,?,'t','FLAC')")
-                    .bind(1, int64_t(i + 1))
-                    .bind(2, int64_t(i + 1))
+                    .bind(1, int64_t(i) + 1)
+                    .bind(2, int64_t(i) + 1)
                     .run();
             }
         })
@@ -116,7 +115,6 @@ struct Analysis {
             s.mode = mode;
             return s;
         };
-        o.decoders = [] { return DecoderByFormat{}; };
         o.queued = [] { return std::vector<int64_t>{}; };
         o.playback = [] { return PlaybackReads{}; };
         o.waveform = [this] {
@@ -131,6 +129,24 @@ struct Analysis {
         o.minuteOfDay = [this] { return minute.load(); };
         return o;
     }
+};
+
+class LostDecoder final : public camel::audio::IDecoder {
+public:
+    explicit LostDecoder(std::unique_ptr<IDecoder> inner) : inner_(std::move(inner)) {}
+    const camel::audio::SourceInfo& info() const override { return inner_->info(); }
+    size_t read(int32_t* dst, size_t frames) override { return once() ? inner_->read(dst, frames) : 0; }
+    bool readsFloat() const override { return inner_->readsFloat(); }
+    size_t readFloat(float* dst, size_t frames) override { return once() ? inner_->readFloat(dst, frames) : 0; }
+    void seek(uint64_t frame) override { inner_->seek(frame); }
+
+private:
+    bool once() {
+        if (read_++) throw camel::audio::Error(camel::audio::ErrorCode::FileOpen, "cannot read");
+        return true;
+    }
+    int read_ = 0;
+    std::unique_ptr<IDecoder> inner_;
 };
 
 // A decoder that gives a few frames at a time, slowly: its file takes minutes to read to the end.
@@ -204,9 +220,24 @@ TEST(Waveform, AFileThatFailsOnlyAtItsEndIsStillRead) {
         ASSERT_TRUE(peaks.has_value()) << name;
         EXPECT_EQ(*std::ranges::max_element(*peaks), 255) << name;
         AlbumMeasure measure({file});
-        ASSERT_TRUE(measure.run({}, 1));
+        ASSERT_TRUE(measure.run(1));
         EXPECT_TRUE(measure.result().tracks.front().has_value()) << name;
     }
+}
+
+TEST(Waveform, AFileThatCouldNotBeReadOnIsNotKeptAsShort) {
+    using namespace camel::audio;
+    const auto file = testutil::testFile("16-44.1k");
+    openDecoder(file);
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
+        return std::unique_ptr<IDecoder>(std::make_unique<LostDecoder>(original(path, format)));
+    });
+    EXPECT_THROW(readWaveform(file, {}), Error);
+    AlbumMeasure measure({file});
+    measure.run(1);
+    EXPECT_FALSE(measure.result().tracks.front().has_value());
 }
 
 TEST(Waveform, StoredPerFileAndDroppedWhenTheFileChanges) {
@@ -298,6 +329,29 @@ TEST(Waveform, PlayingTracksGetTheirsAtOnce) {
     EXPECT_FALSE(storedWaveform(db, 3).has_value());
 }
 
+TEST(Waveform, APlayingTrackWhoseStorageWasAwayGetsItsOnceItIsBack) {
+    const auto dir = freshDir("playing-away");
+    LibraryStore store(dir);
+    const auto files = flacs(dir, 1);
+    addTracks(store, files);
+    fs::rename(files[0], dir / "kept");
+    Analysis analysis;
+    analysis.playing = {{1, files[0]}};
+    LoudnessAnalyzer analyzer(store, analysis.options());
+    std::this_thread::sleep_for(std::chrono::seconds(2)); // tried while away
+    const auto online = [&](int64_t value) {
+        store.write([value](sqlite::Database& db) { db.prepare("UPDATE roots SET online=?").bind(1, value).run(); }).get();
+    };
+    online(0);
+    std::this_thread::sleep_for(std::chrono::seconds(3)); // the analysis sees the storage away
+    fs::rename(dir / "kept", files[0]);
+    online(1);
+    EXPECT_TRUE(waitFor([&] {
+        auto db = store.openReader();
+        return storedWaveform(db, 1).has_value();
+    }));
+}
+
 // A skip ends the waveform decoding of the track that played: the new track's waveform does not wait for the old file's end.
 TEST(Waveform, ASkipEndsTheDecodingOfTheTrackThatPlayed) {
     using namespace camel::audio;
@@ -305,12 +359,12 @@ TEST(Waveform, ASkipEndsTheDecodingOfTheTrackThatPlayed) {
     LibraryStore store(dir);
     const auto files = flacs(dir, 2);
     addTracks(store, files);
-    openDecoder(DecoderKind::Sndfile, files[1]);
-    const auto original = decoderRegistry().find("sndfile").value().open;
-    auto restore = wil::scope_exit([&] { decoderRegistry().setOpener("sndfile", original); });
+    openDecoder(files[1]);
+    const auto original = decoderOpener();
+    auto restore = wil::scope_exit([&] { setDecoderOpenerForTest(original); });
     std::atomic<bool> slowOpened = false;
-    decoderRegistry().setOpener("sndfile", [&](const fs::path& path, std::string_view format, uint32_t bits) {
-        auto decoder = original(path, format, bits);
+    setDecoderOpenerForTest([&](const fs::path& path, AudioFormat format) {
+        auto decoder = original(path, format);
         if (path.filename() != L"track0.flac") return decoder;
         slowOpened = true;
         return std::unique_ptr<IDecoder>(std::make_unique<SlowDecoder>(std::move(decoder)));

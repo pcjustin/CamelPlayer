@@ -18,17 +18,13 @@
 //
 // Changed by CamelPlayer: written anew in Rust after Apple's reference decoder.
 
-//! Apple Lossless in MP4, of 16 or 24 bits and 1 to 8 channels.
-
 use crate::mp4::{self, Packets, Track};
 use crate::{Encoding, Error, Input, Result, Source, Stream, StreamInfo, Trimmed};
 
 const ENDS_EARLY: Error = Error::Corrupt(c"the file ends early");
 const DAMAGED: Error = Error::Corrupt(c"a damaged ALAC packet");
-/// Apple's encoder makes packets of 4,096 frames.
 const MOST_FRAMES: u32 = 65_536;
 
-/// What the file's ALACSpecificConfig, the "magic cookie", tells.
 #[derive(Debug, Clone, Copy)]
 struct Config {
     packet_frames: u32,
@@ -70,7 +66,6 @@ impl Config {
         Ok(config)
     }
 
-    /// ALAC begins with the centre; where each channel belongs in WAVE's order, and the speakers these are.
     fn order(&self) -> (&'static [usize], u32) {
         match self.channels {
             1 => (&[0], 0),
@@ -91,9 +86,10 @@ pub struct Alac {
     decoder: Decoder,
     info: StreamInfo,
     packet: u32,
-    /// The samples of the packet before, of which those from `from` on were not given yet.
     block: Vec<i32>,
     from: usize,
+    damage: Vec<u64>,
+    damaged_to: Option<u64>,
 }
 
 pub fn open(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
@@ -129,25 +125,49 @@ pub fn open(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
         packet: 0,
         block: Vec::new(),
         from: 0,
+        damage: Vec::new(),
+        damaged_to: None,
     };
     match track.edit {
-        // Most files' edit is the whole track, told in the movie's coarser time.
         Some(edit)
             if edit.start < frames
-                && (edit.start > 0 || edit.frames.saturating_add(edit.step) < frames) =>
+                && (edit.start > 0
+                    || edit.frames > 0 && edit.frames.saturating_add(edit.step) < frames) =>
         {
-            Ok(Box::new(Trimmed::new(alac, edit.start, Some(edit.frames))?))
+            Ok(Box::new(Trimmed::new(
+                alac,
+                edit.start,
+                (edit.frames > 0).then_some(edit.frames),
+            )?))
         }
         _ => Ok(Box::new(alac)),
     }
 }
 
 impl Alac {
-    /// The next packet into `out`, which holds the frames of any.
     fn decode(&mut self, packet: u32, out: &mut [i32]) -> Result<usize> {
+        match self.decode_packet(packet, out) {
+            Err(error @ Error::Corrupt(_)) if error != ENDS_EARLY => {
+                let frames = self.packets.frames_of(packet) as usize;
+                out.get_mut(..frames * self.info.channels as usize)
+                    .ok_or(error)?
+                    .fill(0);
+                let first = self.packets.first_of(packet);
+                if self.damaged_to != Some(first) {
+                    if let Err(at) = self.damage.binary_search(&first) {
+                        self.damage.insert(at, first);
+                    }
+                }
+                self.damaged_to = Some(first + frames as u64);
+                Ok(frames)
+            }
+            read => read,
+        }
+    }
+
+    fn decode_packet(&mut self, packet: u32, out: &mut [i32]) -> Result<usize> {
         let config = &self.decoder.config;
         let (offset, size) = self.packets.find(packet);
-        // Samples that are not compressed, and room for the rest of a packet.
         let most = config.packet_frames * config.channels * 4 + 1024;
         if size > most {
             return Err(DAMAGED);
@@ -186,7 +206,6 @@ impl Stream for Alac {
             if self.packet == self.packets.count() {
                 break;
             }
-            // A packet that fits goes to the reader at once. What was read before a damaged one is given first.
             let direct = room - done >= whole;
             let read = if direct {
                 self.decode(self.packet, &mut out[done..])
@@ -228,6 +247,10 @@ impl Stream for Alac {
         self.from = (frame - first) as usize * channels;
         Ok(())
     }
+
+    fn damage(&self) -> Vec<u64> {
+        self.damage.clone()
+    }
 }
 
 #[derive(Clone)]
@@ -237,7 +260,6 @@ struct Bits<'a> {
 }
 
 impl Bits<'_> {
-    /// The next bits from the top down, 57 at least; zeros behind the end.
     #[inline(always)]
     fn word(&self) -> u64 {
         let word = match self.bytes.get(self.at / 8..).and_then(<[u8]>::first_chunk) {
@@ -255,7 +277,6 @@ impl Bits<'_> {
         u64::from_be_bytes(word)
     }
 
-    /// `bits` is 1 to 32, as in the next one.
     #[inline(always)]
     fn take(&mut self, bits: u32) -> u32 {
         let value = (self.word() >> (64 - bits)) as u32;
@@ -274,8 +295,6 @@ impl Bits<'_> {
         self.at > self.bytes.len() * 8
     }
 
-    /// An adaptive Golomb code with `low` low bits, each one before them worth `one`; a number too long for it is
-    /// written plainly in `plain` bits.
     #[inline(always)]
     fn golomb(&mut self, low: u32, one: u32, plain: u32) -> u32 {
         const LONGEST: u32 = 9;
@@ -286,22 +305,18 @@ impl Bits<'_> {
             return (word << LONGEST >> (64 - plain)) as u32;
         }
         let rest = (word << (ones + 1) >> (64 - low)) as u32;
-        // The low bits of 0 are one bit shorter.
         let more = rest >= 2;
         self.at += (ones + low + u32::from(more)) as usize;
         ones * one + if more { rest - 1 } else { 0 }
     }
 }
 
-/// How an element's samples are written.
 struct Element {
     frames: usize,
-    /// The bits below the predicted ones, written plainly.
     low: u32,
     plain: bool,
 }
 
-/// How a channel was predicted.
 struct Predictor {
     mode: u32,
     shift: u32,
@@ -326,7 +341,6 @@ impl Decoder {
         }
     }
 
-    /// Decodes a packet into interleaved samples and returns its frames.
     fn packet(&mut self, bytes: &[u8], out: &mut [i32]) -> Result<usize> {
         let mut bits = Bits { bytes, at: 0 };
         let channels = self.config.channels as usize;
@@ -358,7 +372,6 @@ impl Decoder {
                     frames = Some(element.frames);
                     channel += count;
                 }
-                // Data for others.
                 4 => {
                     bits.take(4);
                     let aligned = bits.take(1) == 1;
@@ -371,7 +384,6 @@ impl Decoder {
                     }
                     bits.at += count as usize * 8;
                 }
-                // Filling.
                 6 => {
                     let mut count = bits.take(4);
                     if count == 15 {
@@ -380,7 +392,7 @@ impl Decoder {
                     bits.at += count as usize * 8;
                 }
                 7 => break,
-                _ => return Err(Error::Unsupported(c"an ALAC element not in use")),
+                _ => return Err(DAMAGED),
             }
         }
         match frames {
@@ -390,7 +402,7 @@ impl Decoder {
     }
 
     fn element(&self, bits: &mut Bits) -> Result<Element> {
-        bits.take(4); // its number
+        bits.take(4);
         if bits.take(12) != 0 {
             return Err(DAMAGED);
         }
@@ -426,7 +438,7 @@ impl Decoder {
         if element.plain {
             samples.fill_with(|| bits.take_signed(depth));
         } else {
-            bits.take(16); // how channels were mixed, which one was not
+            bits.take(16);
             let mut predictor = Predictor::read(bits);
             low = Some(bits.clone());
             bits.at += element.low as usize * element.frames;
@@ -472,7 +484,6 @@ impl Decoder {
             let mut predictors = [Predictor::read(bits), Predictor::read(bits)];
             low = Some(bits.clone());
             bits.at += 2 * element.low as usize * element.frames;
-            // The mixed channels need a bit more.
             let width = depth - element.low + 1;
             predictors[0].decode(bits, &self.config, width, first)?;
             predictors[1].decode(bits, &self.config, width, second)?;
@@ -512,7 +523,6 @@ impl Decoder {
     }
 }
 
-/// The lowest `bits` of a value as a signed number.
 #[inline(always)]
 fn signed(value: i32, bits: u32) -> i32 {
     value << (32 - bits) >> (32 - bits)
@@ -526,7 +536,6 @@ impl Predictor {
         let order = bits.take(5) as usize;
         let mut coefficients = [0; 32];
         coefficients[..order].fill_with(|| bits.take_signed(16) as i16);
-        // The first belongs to the newest sample, which comes last below.
         coefficients[..order].reverse();
         Self {
             mode,
@@ -561,7 +570,6 @@ impl Predictor {
     }
 }
 
-/// What the prediction missed, in Golomb codes that follow the mean of those before, with runs of zeros.
 fn residual(
     bits: &mut Bits,
     config: &Config,
@@ -604,7 +612,6 @@ fn residual(
     Ok(())
 }
 
-/// The first-order prediction: each sample is told by its distance from the one before.
 fn sum_up(width: u32, samples: &mut [i32]) {
     let mut last = 0;
     for sample in samples {
@@ -613,7 +620,6 @@ fn sum_up(width: u32, samples: &mut [i32]) {
     }
 }
 
-/// Turns what the prediction missed into samples. The coefficients follow the signal, the oldest sample's first.
 #[inline(always)]
 fn predict(coefficients: &mut [i16], shift: u32, width: u32, samples: &mut [i32]) {
     let order = coefficients.len();

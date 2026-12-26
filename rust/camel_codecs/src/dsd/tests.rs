@@ -33,16 +33,13 @@ fn numbers(mut state: u32) -> impl FnMut() -> u32 {
     }
 }
 
-/// Interleaved bytes, the oldest bit on top.
 fn raw(frames: usize, channels: usize) -> Vec<u8> {
     let mut next = numbers(5);
     (0..frames * channels).map(|_| next() as u8).collect()
 }
 
-/// `field` 0 is the rate, 1 the bits a sample, 2 the count of bits.
 fn dsf_file(raw: &[u8], channels: usize, fields: [u64; 3]) -> Vec<u8> {
     let frames = raw.len() / channels;
-    // Padding that would be heard.
     let mut sound = vec![0xA5; frames.div_ceil(BLOCK) * BLOCK * channels];
     for (at, &byte) in raw.iter().enumerate() {
         let (frame, channel) = (at / channels, at % channels);
@@ -158,6 +155,15 @@ fn dsf_plays_in_either_bit_order_without_its_padding() {
 }
 
 #[test]
+fn a_dsf_of_left_right_centre_and_lfe_tells_so() {
+    for (kind, mask) in [(4u8, 0), (5, 0xF)] {
+        let mut file = dsf_file(&raw(4096, 4), 4, [2 * u64::from(DSD64), 1, 4096 * 8]);
+        file[28 + 20] = kind;
+        assert_eq!(open(&file).unwrap().info().channel_mask, mask);
+    }
+}
+
+#[test]
 fn dsdiff_plays() {
     for channels in [1, 2, 5] {
         let raw = raw(40_001, channels);
@@ -203,7 +209,7 @@ fn what_is_not_played_is_refused() {
     let file = dsf_file(&raw, 2, good);
     for (at, value) in [(44, 1), (52, 0), (52, 200), (72, 1)] {
         let mut file = file.clone();
-        file[at] = value; // codec, channels, channels, block size
+        file[at] = value;
         if at == 72 {
             file[73] = 0;
         }

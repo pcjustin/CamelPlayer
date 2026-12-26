@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! FLAC, written from RFC 9639; its section numbers are in the comments.
-
 mod bits;
 mod predict;
 
@@ -13,13 +11,10 @@ use predict::HISTORY;
 
 const ENDS_EARLY: Error = Error::Corrupt(c"the file ends early");
 const LONGEST_HEADER: usize = 16;
-/// STREAMINFO counts a frame's bytes in 24 bits.
 const LONGEST_FRAME: usize = 1 << 24;
-/// How far a frame that is not where the one before it ended is looked for.
 const RESYNC: u64 = 16 << 20;
-/// A seek table longer than this is not read: 64 KiB hold 3,640 points.
+const LONGEST_SILENCE: u64 = 1 << 24;
 const LONGEST_TABLE: usize = 64 * 1024;
-/// What one request to the source brings, so a round of a seek reads no more.
 const NEAR: u64 = 32 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,16 +25,13 @@ enum Stereo {
     MidSide,
 }
 
-/// A frame header (§9.1).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Header {
     variable: bool,
-    /// A frame's number with a fixed block size, its first sample's with a variable one.
     number: u64,
     block: usize,
     channels: usize,
     stereo: Stereo,
-    /// 0 where STREAMINFO tells it.
     bits: u32,
     length: usize,
 }
@@ -101,7 +93,6 @@ impl Header {
     }
 }
 
-/// The number of a frame or sample, coded as UTF-8 codes characters but to 36 bits, and the bytes it takes (§9.1.5).
 fn coded_number(bytes: &[u8]) -> Option<(u64, usize)> {
     let first = *bytes.first()?;
     let length = match first.leading_ones() {
@@ -134,7 +125,6 @@ const fn crc8(bytes: &[u8]) -> u8 {
     crc
 }
 
-/// `CRC16[n][byte]` is the CRC-16 of the byte with `n` zero bytes behind it (§9.3).
 static CRC16: [[u16; 256]; 16] = {
     let mut table = [[0; 256]; 16];
     let mut byte = 0;
@@ -177,18 +167,15 @@ fn crc16(bytes: &[u8]) -> u16 {
     })
 }
 
-/// The decoded frame. Channel `c` is `samples[c * stride + HISTORY..][..length]`; predictors read what lies before it.
 struct Block {
     samples: Vec<i32>,
     stride: usize,
     stereo: Stereo,
     length: usize,
-    /// The frames already given.
     played: usize,
 }
 
 impl Block {
-    /// The frame `bytes` starts with, whose header is `header`, and the bytes it takes.
     fn decode(&mut self, bytes: &[u8], header: &Header, bits_per_sample: u32) -> Result<usize> {
         self.length = 0;
         self.played = 0;
@@ -215,7 +202,6 @@ impl Block {
         }
         let length = header.length + bits.bytes_taken() + 2;
         let frame = bytes.get(..length).ok_or(ENDS_EARLY)?;
-        // A fuzzer cannot make a frame whose checksum is right.
         if crc16(frame) != 0 && !cfg!(fuzzing) {
             return Err(Error::Corrupt(c"a frame's checksum is wrong"));
         }
@@ -224,7 +210,6 @@ impl Block {
         Ok(length)
     }
 
-    /// Writes the next frames to `out`, interleaved, and returns how many.
     fn give(&mut self, out: &mut [i32], channels: usize) -> usize {
         let frames = (self.length - self.played).min(out.len() / channels);
         let from = HISTORY + self.played;
@@ -262,7 +247,6 @@ impl Block {
     }
 }
 
-/// One channel (§9.2); `samples` begins with HISTORY places of no meaning.
 fn subframe(bits: &mut Bits, depth: u32, samples: &mut [i32]) -> Result<()> {
     if bits.take(1)? != 0 {
         return Err(Error::Corrupt(c"a subframe's header is wrong"));
@@ -318,7 +302,6 @@ fn warm_up(bits: &mut Bits, depth: u32, order: usize, samples: &mut [i32]) -> Re
     }
 }
 
-/// The coded residual (§9.2.7), left where the samples from `order` on go.
 fn residual(bits: &mut Bits, order: usize, samples: &mut [i32]) -> Result<()> {
     let width = match bits.take(2)? {
         0 => 4,
@@ -344,19 +327,22 @@ fn residual(bits: &mut Bits, order: usize, samples: &mut [i32]) -> Result<()> {
     Ok(())
 }
 
-/// Where a frame begins: its first sample and its place in the file.
 #[derive(Clone, Copy, Debug)]
 struct Place {
     sample: u64,
     offset: u64,
 }
 
-/// What every frame of a stream has in common, to tell its headers from bytes that look like one.
+enum Found {
+    Holding(Place),
+    Before(Place),
+    Nothing,
+}
+
 #[derive(Clone, Copy)]
 struct Shape {
     channels: usize,
     bits: u32,
-    /// None until the first frame tells it.
     variable: Option<bool>,
 }
 
@@ -377,20 +363,16 @@ pub struct Flac {
     input: Input,
     info: StreamInfo,
     shape: Shape,
-    /// The block size that frame numbers count in.
     fixed_block: u64,
-    /// The first frame's first sample, 0 but in a stream cut from another.
     base: u64,
-    /// The bytes of the largest frame, as far as STREAMINFO tells.
     largest: usize,
     first_frame: u64,
-    /// The seek table's points, rising.
     table: Vec<Place>,
     block: Block,
-    /// The first sample of the frame that follows the block.
     next: u64,
-    /// What of that frame lies before the target of a seek.
     skip: usize,
+    damage: Vec<u64>,
+    damaged_to: Option<u64>,
 }
 
 impl Flac {
@@ -405,7 +387,7 @@ impl Flac {
         let mut stream = None;
         let mut points = Vec::new();
         loop {
-            let mut head = [0; 4]; // §8.1
+            let mut head = [0; 4];
             input.read_exact(&mut head)?;
             let [kind, a, b, c] = head;
             let length = u32::from_be_bytes([0, a, b, c]);
@@ -448,17 +430,23 @@ impl Flac {
             },
             next: 0,
             skip: 0,
+            damage: Vec::new(),
+            damaged_to: None,
             input,
             info,
         };
+        let sound = flac.first_frame;
         match flac.next_header(None)? {
             Some(first) => {
                 flac.shape.variable = Some(first.variable);
                 if blocks[0] != blocks[1] {
                     flac.fixed_block = first.block as u64;
                 }
-                flac.base = flac.start(&first);
                 flac.first_frame = flac.input.position();
+                let start = flac.start(&first);
+                if flac.first_frame == sound || flac.info.frames.is_none_or(|all| start >= all) {
+                    flac.base = start;
+                }
                 flac.table = table(&points, flac.first_frame, flac.input.size());
             }
             None if flac.info.frames.is_some() => return Err(ENDS_EARLY),
@@ -467,7 +455,6 @@ impl Flac {
         Ok(flac)
     }
 
-    /// The first sample of the frame `header` begins.
     fn start(&self, header: &Header) -> u64 {
         let sample = match header.variable {
             true => header.number,
@@ -476,10 +463,14 @@ impl Flac {
         sample.saturating_sub(self.base)
     }
 
-    /// The header at the input's position. When there is none, as where other data lies between the frames, moves to the
-    /// next that begins at sample `wanted`. `None` where no frame follows.
     fn next_header(&mut self, wanted: Option<u64>) -> Result<Option<Header>> {
-        if let Some(header) = Header::parse(self.input.peek(LONGEST_HEADER)?) {
+        let furthest = match (wanted, self.info.frames) {
+            (Some(wanted), None) => wanted.saturating_add(LONGEST_SILENCE),
+            _ => u64::MAX,
+        };
+        if let Some(header) = Header::parse(self.input.peek(LONGEST_HEADER)?)
+            .filter(|header| self.start(header) <= furthest)
+        {
             return match self.shape.plays(&header) {
                 true => Ok(Some(header)),
                 false => Err(Error::Unsupported(c"the channels or the depth change")),
@@ -487,23 +478,34 @@ impl Flac {
         }
         let from = self.input.position();
         let end = self.input.size().min(from + RESYNC);
-        let mut later = false;
+        let mut later = None;
+        let mut last: Option<(u64, u64, Header)> = None;
         while let Some(header) = self.search(end)? {
             let start = self.start(&header);
             if wanted.is_none_or(|wanted| start == wanted) {
                 return Ok(Some(header));
             }
-            later |= wanted.is_some_and(|wanted| start > wanted);
+            if wanted.is_some_and(|wanted| start > wanted) && start <= furthest {
+                if let Some((at, before, frame)) = last {
+                    if before + frame.block as u64 == start {
+                        self.input.seek(at);
+                        return Ok(Some(frame));
+                    }
+                }
+                let at = self.input.position();
+                last = Some((at, start, header));
+                later = later.or(Some((at, header)));
+            }
             self.input.consume(1);
         }
-        self.input.seek(from);
-        match later {
-            true => Err(Error::Corrupt(c"a frame is missing")),
-            false => Ok(None),
+        if let Some((at, header)) = later {
+            self.input.seek(at);
+            return Ok(Some(header));
         }
+        self.input.seek(from);
+        Ok(None)
     }
 
-    /// Moves to the next header that fits the stream, at most to `end`.
     fn search(&mut self, end: u64) -> Result<Option<Header>> {
         let shape = self.shape;
         loop {
@@ -532,12 +534,16 @@ impl Flac {
         }
     }
 
-    /// Decodes the frame that follows, or returns false at the end of the stream.
     fn decode_next(&mut self) -> Result<bool> {
         let Some(header) = self.next_header(Some(self.next))? else {
             return Ok(false);
         };
-        // What plain samples take, which encoders fall back to. A frame may still be longer.
+        let start = self.start(&header);
+        if start > self.next {
+            let missing = (start - self.next).min(self.fixed_block.max(4096));
+            self.silence(missing as usize);
+            return Ok(true);
+        }
         let depth = self.info.bits_per_sample as usize + 1;
         let plain = LONGEST_HEADER + header.channels * (header.block * depth / 8 + 128);
         let mut wanted = plain.min(self.largest);
@@ -549,7 +555,7 @@ impl Flac {
                     self.input.consume(length);
                     self.next += header.block as u64;
                     self.block.played = self.skip.min(header.block);
-                    self.skip = 0;
+                    self.skip -= self.block.played;
                     return Ok(true);
                 }
                 Err(error)
@@ -559,16 +565,61 @@ impl Flac {
                 {
                     wanted = bytes.len() * 2;
                 }
-                Err(error) => return Err(error),
+                Err(error @ Error::Corrupt(_))
+                    if left > bytes.len() as u64 || error != ENDS_EARLY =>
+                {
+                    self.input.consume(1);
+                    self.silence(header.block);
+                    return Ok(true);
+                }
+                Err(error) => {
+                    if error == ENDS_EARLY && self.frame_follows(&header)? {
+                        self.silence(header.block);
+                        return Ok(true);
+                    }
+                    return Err(error);
+                }
             }
         }
+    }
+
+    fn frame_follows(&mut self, header: &Header) -> Result<bool> {
+        let at = self.input.position();
+        let next = self.next + header.block as u64;
+        self.input.consume(1);
+        while let Some(found) = self.search(self.input.size())? {
+            if self.start(&found) == next {
+                self.input.seek(at + 1);
+                return Ok(true);
+            }
+            self.input.consume(1);
+        }
+        self.input.seek(at);
+        Ok(false)
+    }
+
+    fn silence(&mut self, frames: usize) {
+        if self.damaged_to != Some(self.next) {
+            if let Err(at) = self.damage.binary_search(&self.next) {
+                self.damage.insert(at, self.next);
+            }
+        }
+        let block = &mut self.block;
+        block.stride = HISTORY + frames;
+        block.samples.clear();
+        block.samples.resize(block.stride * self.shape.channels, 0);
+        block.stereo = Stereo::Independent;
+        block.length = frames;
+        block.played = self.skip.min(frames);
+        self.skip -= block.played;
+        self.next += frames as u64;
+        self.damaged_to = Some(self.next);
     }
 
     fn position(&self) -> u64 {
         self.next + self.skip as u64 - (self.block.length - self.block.played) as u64
     }
 
-    /// The frame that holds sample `target`.
     fn locate(&mut self, target: u64) -> Result<Place> {
         let start = Place {
             sample: 0,
@@ -582,18 +633,19 @@ impl Flac {
         if !self.table.is_empty() {
             let low = after.checked_sub(1).map_or(start, |at| self.table[at]);
             let high = self.table.get(after).copied().unwrap_or(end);
-            if let Some(place) = self.between(low, high, target)? {
+            if let Found::Holding(place) = self.between(low, high, target)? {
                 return Ok(place);
             }
         }
-        self.between(start, end, target)?.ok_or(Error::PastEnd)
+        match self.between(start, end, target)? {
+            Found::Holding(place) | Found::Before(place) => Ok(place),
+            Found::Nothing => Err(Error::PastEnd),
+        }
     }
 
-    /// The same, if it begins from `low` on and before `high.offset`. Each round reads once from where the frame should
-    /// be by the bytes a sample takes between the two, then goes on from the frames found there.
-    fn between(&mut self, mut low: Place, mut high: Place, target: u64) -> Result<Option<Place>> {
+    fn between(&mut self, mut low: Place, mut high: Place, target: u64) -> Result<Found> {
+        let mut passed = false;
         for round in 0.. {
-            // Guesses that keep missing, as where the rate changes much, halve the rest every other time.
             let halve = high.sample == u64::MAX || round > 4 && round % 2 == 1;
             let span = high.offset.saturating_sub(low.offset);
             let share = match halve {
@@ -609,7 +661,6 @@ impl Flac {
                 0
             };
             let from = low.offset + near;
-            // From `low` itself the walk must come to another frame, which ends a block's most bytes later at most.
             let reach = from
                 + if near > 0 {
                     NEAR - LONGEST_HEADER as u64
@@ -631,9 +682,10 @@ impl Flac {
                 let offset = self.input.position();
                 self.input.consume(1);
                 if sample < low.sample || sample > high.sample {
-                    continue; // no header, but bytes that look like one
+                    continue;
                 }
                 if sample > target {
+                    passed = true;
                     high = Place {
                         sample,
                         offset: before,
@@ -641,7 +693,7 @@ impl Flac {
                     break;
                 }
                 if target - sample < header.block as u64 {
-                    return Ok(Some(Place { sample, offset }));
+                    return Ok(Found::Holding(Place { sample, offset }));
                 }
                 moved |= offset > low.offset;
                 low = Place { sample, offset };
@@ -651,18 +703,21 @@ impl Flac {
                 break;
             }
         }
-        Ok(None)
+        Ok(if passed {
+            Found::Before(low)
+        } else {
+            Found::Nothing
+        })
     }
 }
 
-/// What STREAMINFO (§8.2) tells, its shortest and longest block, and the bytes of its largest frame.
 fn stream_info(body: &[u8; 34]) -> Result<(StreamInfo, [u64; 2], usize)> {
     let number = |from: usize, to: usize| {
         body[from..to]
             .iter()
             .fold(0, |value, &byte| value << 8 | u64::from(byte))
     };
-    let packed = number(10, 18); // the rate in 20 bits, the channels in 3, the depth in 5, the length in 36
+    let packed = number(10, 18);
     let mut md5 = [0; 16];
     md5.copy_from_slice(&body[18..]);
     let frames = packed & 0xF_FFFF_FFFF;
@@ -688,7 +743,6 @@ fn stream_info(body: &[u8; 34]) -> Result<(StreamInfo, [u64; 2], usize)> {
     Ok((info, [number(0, 2), number(2, 4)], largest))
 }
 
-/// The points of a SEEKTABLE (§8.5) that can be true.
 fn table(points: &[u8], first_frame: u64, size: u64) -> Vec<Place> {
     let mut places: Vec<Place> = Vec::with_capacity(points.len() / 18);
     for point in points.as_chunks::<18>().0 {
@@ -715,7 +769,6 @@ impl Stream for Flac {
         &self.info
     }
 
-    /// Gives the rest of one block at most, so that no read decodes two.
     fn read(&mut self, out: &mut [i32]) -> Result<usize> {
         let channels = self.shape.channels;
         let left = self
@@ -726,15 +779,22 @@ impl Stream for Flac {
         if wanted == 0 {
             return Ok(0);
         }
-        while self.block.played == self.block.length {
-            if !self.decode_next()? {
-                return match self.info.frames {
-                    Some(_) => Err(ENDS_EARLY),
-                    None => Ok(0),
-                };
+        let mut done = 0;
+        while done < wanted {
+            if self.block.played == self.block.length {
+                match self.decode_next() {
+                    Ok(true) => continue,
+                    _ if done > 0 => break,
+                    Ok(false) if self.info.frames.is_none() => return Ok(0),
+                    Ok(false) => return Err(ENDS_EARLY),
+                    Err(error) => return Err(error),
+                }
             }
+            done += self
+                .block
+                .give(&mut out[done * channels..wanted * channels], channels);
         }
-        Ok(self.block.give(&mut out[..wanted * channels], channels))
+        Ok(done)
     }
 
     fn seek(&mut self, frame: u64) -> Result<()> {
@@ -744,6 +804,7 @@ impl Stream for Flac {
         let begins = self.next - self.block.length as u64;
         if (begins..self.next).contains(&frame) {
             self.block.played = (frame - begins) as usize;
+            self.skip = 0;
             return Ok(());
         }
         let place = self.locate(frame)?;
@@ -753,6 +814,10 @@ impl Stream for Flac {
         self.next = place.sample;
         self.skip = (frame - place.sample) as usize;
         Ok(())
+    }
+
+    fn damage(&self) -> Vec<u64> {
+        self.damage.clone()
     }
 }
 

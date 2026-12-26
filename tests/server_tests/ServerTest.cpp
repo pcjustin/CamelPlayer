@@ -76,11 +76,10 @@ private:
     Probe& probe_;
 };
 
-Command select(const char* name = "24-96k", CommandKind kind = CommandKind::OpenAndPlay,
-               std::optional<DecoderKind> decoder = std::nullopt) {
+Command select(const char* name = "24-96k", CommandKind kind = CommandKind::OpenAndPlay) {
     Command c;
     c.kind = kind;
-    c.source.emplace(utf8Of(testutil::testFile(name)), FrameRange{}, decoder);
+    c.source.emplace(utf8Of(testutil::testFile(name)));
     return c;
 }
 
@@ -214,18 +213,16 @@ TEST_P(ServerTest, LibraryWorkGoesOnWhilePlaybackIsAhead) {
     server.reset();
 }
 
-TEST(TrackSourceTest, ValidatesPathRangeAndDecoderWithoutMutableAccess) {
+TEST(TrackSourceTest, ValidatesPathAndRangeWithoutMutableAccess) {
     EXPECT_THROW(TrackSource(""), std::invalid_argument);
     EXPECT_THROW(TrackSource(std::string("a\0b", 3)), std::invalid_argument);
     EXPECT_THROW(TrackSource(std::string("\xff", 1)), std::invalid_argument);
     EXPECT_THROW(TrackSource("a", (FrameRange{10, 10})), std::invalid_argument);
-    EXPECT_THROW(TrackSource("a", {}, DecoderKind(255)), std::invalid_argument);
     std::string path = "a.flac";
-    TrackSource source(path, {10, 20}, DecoderKind::Sndfile);
+    TrackSource source(path, {10, 20});
     path = "b.flac";
     EXPECT_EQ(source.pathUtf8(), "a.flac");
     EXPECT_EQ(source.range().endExclusive, 20u);
-    EXPECT_EQ(source.decoder(), DecoderKind::Sndfile);
 }
 
 TEST(SnapshotCursorTest, RejectsStaleRevisionCommandGenerationQueueAndVersion) {
@@ -429,29 +426,11 @@ TEST_P(ServerTest, FileErrorsRemainVisibleAndNextSelectionRecovers) {
     EXPECT_EQ(s.playback.state, PlaybackState::Playing);
 }
 
-TEST_P(ServerTest, TrackDecoderOverrideSurvivesSettingsAndDoesNotChangeGlobalPreference) {
-    auto s = send(select("24-96k", CommandKind::OpenAndPlay, DecoderKind::Sndfile));
-    EXPECT_EQ(s.playback.decoder, DecoderKind::Sndfile);
-    EXPECT_EQ(decoderFor(s.settings.decoderByFormat, AudioFormat::Flac), DecoderKind::Sndfile);
-    send(command(CommandKind::Pause));
-    Command c = command(CommandKind::ApplySettings);
-    c.settings = s.settings;
-    c.settings->decoderByFormat[AudioFormat::Flac] = DecoderKind::DrFlac;
-    s = send(c);
-    EXPECT_EQ(s.playback.state, PlaybackState::Paused);
-    EXPECT_EQ(s.playback.decoder, DecoderKind::Sndfile);
-    EXPECT_EQ(decoderFor(s.settings.decoderByFormat, AudioFormat::Flac), DecoderKind::DrFlac);
-    s = send(select());
-    EXPECT_EQ(s.playback.decoder, DecoderKind::DrFlac);
-    EXPECT_FALSE(s.playback.error);
-}
-
 TEST_P(ServerTest, UnrelatedSettingsDoNotRestartPlaybackAndRequestedStateIsSeparate) {
     auto s = send(select());
     ASSERT_EQ(s.playback.state, PlaybackState::Playing);
     EXPECT_EQ(s.settings.backend, Backend::Wasapi);
     EXPECT_EQ(s.playback.activeBackend, Backend::Wasapi);
-    EXPECT_EQ(s.playback.activeDecoder, DecoderKind::Sndfile);
     const int opens = probe.opens.load();
 
     auto requested = s.settings;
@@ -468,7 +447,6 @@ TEST_P(ServerTest, UnrelatedSettingsDoNotRestartPlaybackAndRequestedStateIsSepar
     EXPECT_EQ(s.settings.ks.packetCount, 8);
     EXPECT_EQ(s.playback.state, PlaybackState::Playing);
     EXPECT_EQ(s.playback.activeBackend, Backend::Wasapi);
-    EXPECT_EQ(s.playback.activeDecoder, DecoderKind::Sndfile);
 }
 
 TEST_P(ServerTest, RequestedBackendRemainsVisibleWhenActivationFails) {
@@ -486,7 +464,6 @@ TEST_P(ServerTest, RequestedBackendRemainsVisibleWhenActivationFails) {
     EXPECT_EQ(s.settings.backend, Backend::Ks);
     EXPECT_EQ(s.playback.backend, Backend::Ks);
     EXPECT_FALSE(s.playback.activeBackend);
-    EXPECT_FALSE(s.playback.activeDecoder);
     EXPECT_FALSE(s.playback.output);
     EXPECT_EQ(s.playback.state, PlaybackState::Stopped);
     ASSERT_TRUE(s.playback.error);
@@ -902,7 +879,8 @@ protected:
         return result;
     }
     int64_t file(const std::filesystem::path& path) {
-        auto row = store->openReader().prepare("SELECT id FROM files WHERE path LIKE ? AND available=1");
+        auto reader = store->openReader();
+        auto row = reader.prepare("SELECT id FROM files WHERE path LIKE ? AND available=1");
         return row.bind(1, "%" + utf8Of(path.filename())).step() ? row.integer(0) : 0;
     }
     TrackSource track(const std::filesystem::path& path) { return TrackSource(utf8Of(dir / "music" / path.filename())); }
@@ -964,7 +942,8 @@ TEST_P(LibraryPlaybackTest, AnAddedRootIsIndexedPromptlyAndBrowsable) {
     const auto refused = send(missing); // added beside the command thread, so it says how in `finished`
     EXPECT_FALSE(refused.commandError);
     EXPECT_EQ(refused.finished.command, refused.command.id);
-    EXPECT_TRUE(refused.finished.failure);
+    ASSERT_TRUE(refused.finished.failure);
+    EXPECT_EQ(refused.finished.failure->code, audio::ErrorCode::FileOpen);
 }
 
 TEST_P(LibraryPlaybackTest, RemovingARootTakesItsTracksOutOfTheQueue) {
@@ -988,7 +967,11 @@ TEST_P(LibraryPlaybackTest, ALibraryTrackPlaysUnderItsOnDiskSpelling) {
     ASSERT_TRUE(scanner->scan(root).complete);
     const auto rows = api().browseTrackRows(TrackSort::Title, false, std::nullopt, 0, 10, std::nullopt);
     ASSERT_EQ(rows.tracks.size(), 1u);
+#if defined(_WIN32)
     ASSERT_NE(rows.tracks[0].path.find("mixed case.flac"), std::string::npos); // the lowercase index key
+#else
+    ASSERT_NE(rows.tracks[0].path.find("Mixed Case.flac"), std::string::npos);
+#endif
     send(queueReplace({TrackSource(rows.tracks[0].path)}));
     const auto path = api().snapshot().playback.pathUtf8;
     EXPECT_EQ(pathFromUtf8(path).filename(), L"Mixed Case.flac");
@@ -1030,6 +1013,23 @@ TEST_P(LibraryPlaybackTest, SavingTheQueueWhileItsStorageIsAwayKeepsItsTracksInT
     EXPECT_EQ(page.items[0].track, (LibraryTrackKey{id}));
 }
 
+TEST_P(LibraryPlaybackTest, PlayingWhileTheStorageIsAwayTellsTheFileCannotBeOpened) {
+    const auto a = testutil::generatedFile({"play-away", 48000, 16, 2, 0.3});
+    setUp({a});
+    const auto entry = send(queueReplace({track(a)})).queue.entries[0];
+    send(command(CommandKind::Stop));
+    store->write([](sqlite::Database& db) { db.prepare("UPDATE roots SET online=0").run(); }).get();
+    Command select = command(CommandKind::QueueSelect);
+    select.entryId = entry.id;
+    for (const auto& play : {select, command(CommandKind::Play), queueReplace({track(a)})}) {
+        send(play);
+        ASSERT_TRUE(waitFor([&] { return api().snapshot().commandError.has_value(); }));
+        const auto failure = *api().snapshot().commandError;
+        EXPECT_EQ(failure.code, audio::ErrorCode::FileOpen);
+        EXPECT_EQ(failure.detail, entry.source.pathUtf8());
+    }
+}
+
 // A library command waits for the library writer beside the command thread: while another holds the library, the
 // Server answers the commands that follow.
 TEST_P(LibraryPlaybackTest, ALibraryCommandHoldsUpNoOtherCommandWhileTheLibraryIsBusy) {
@@ -1068,7 +1068,8 @@ TEST_P(LibraryPlaybackTest, TheQueueRestoresPausedAtItsPositionWithoutOpeningThe
     const auto before = send(repeat);
     // Saved while the Server runs, so a crash would keep it too.
     ASSERT_TRUE(waitFor([&] {
-        auto row = store->openReader().prepare("SELECT value FROM app_state WHERE key='session:wasapi:'");
+        auto reader = store->openReader();
+        auto row = reader.prepare("SELECT value FROM app_state WHERE key='session:wasapi:'");
         return row.step() && row.text(0).find("\"position\":48000") != std::string::npos;
     }));
     server.reset();
@@ -1126,7 +1127,8 @@ TEST_P(LibraryPlaybackTest, AQueueSaveThatFailedIsWrittenAgain) {
     setUp(files);
     const auto rows = [&] {
         std::vector<std::string> paths;
-        auto row = store->openReader().prepare("SELECT path FROM queue ORDER BY position");
+        auto reader = store->openReader();
+        auto row = reader.prepare("SELECT path FROM queue ORDER BY position");
         while (row.step()) paths.push_back(pathFromUtf8(row.text(0)).filename().string());
         return paths;
     };
@@ -1287,6 +1289,9 @@ TEST_P(LibraryPlaybackTest, ASkippedTrackSaysWhichAndWhyWhileTheNextOnePlays) {
         EXPECT_NE(s.playback.skipped->title.find("skipped-surround"), std::string::npos) << s.playback.skipped->title;
         EXPECT_FALSE(s.playback.skipped->detail.empty());
         EXPECT_GT(s.playback.skipped->serial, 0u);
+        EXPECT_EQ(s.playback.skipped->format, AudioFormat::Flac);
+        ASSERT_TRUE(s.playback.skipped->source);
+        EXPECT_EQ(s.playback.skipped->source->channels, 6u);
         send(command(CommandKind::Stop));
         TearDown();
     }
@@ -1352,7 +1357,8 @@ TEST_P(LibraryPlaybackTest, ThePositionIsSavedWhilePlayingSoACrashLosesAtMostFiv
     setUp({a});
     send(queueReplace({track(a)}));
     const auto saved = [&] {
-        auto row = store->openReader().prepare("SELECT value FROM app_state WHERE key='session:wasapi:'");
+        auto reader = store->openReader();
+        auto row = reader.prepare("SELECT value FROM app_state WHERE key='session:wasapi:'");
         if (!row.step()) return uint64_t(0);
         const auto text = row.text(0);
         const auto at = text.find("\"position\":");
@@ -1376,7 +1382,8 @@ TEST_P(LibraryPlaybackTest, ShutdownSavesTheQueueAndLeavesTheServerReadable) {
     server->shutdown();
     EXPECT_THROW(api().submit(command(CommandKind::Play)), std::runtime_error);
     EXPECT_EQ(api().browseTrackRows(TrackSort::Title, false, std::nullopt, 0, 10, std::nullopt).total, 1);
-    auto row = store->openReader().prepare("SELECT value FROM app_state WHERE key='session:wasapi:'");
+    auto reader = store->openReader();
+    auto row = reader.prepare("SELECT value FROM app_state WHERE key='session:wasapi:'");
     ASSERT_TRUE(row.step());
     EXPECT_NE(row.text(0).find("\"position\":12000"), std::string::npos);
 }
@@ -1397,12 +1404,11 @@ TEST_P(LibraryPlaybackTest, AClearedQueueStaysEmptyInsteadOfReopeningTheLastFile
     EXPECT_TRUE(api().snapshot().playback.pathUtf8.empty());
 }
 
-// An entry saved with a decoder since removed, such as dr_mp3 (6) or minimp3 (8), restores with the setting's decoder.
-TEST_P(LibraryPlaybackTest, AQueueSavedWithARemovedDecoderRestoresWithTheSetting) {
+TEST_P(LibraryPlaybackTest, AQueueSavedWithADecoderRestores) {
     const auto a = testutil::generatedFile({"restore-removed-a", 48000, 16, 2, 0.3});
     const auto b = testutil::generatedFile({"restore-removed-b", 48000, 16, 2, 0.3});
     setUp({a, b});
-    send(queueReplace({TrackSource(track(a).pathUtf8(), {}, DecoderKind::DrFlac), track(b)}));
+    send(queueReplace({track(a), track(b)}));
     send(command(CommandKind::Stop));
     server.reset();
     store->write([](sqlite::Database& db) { db.exec("UPDATE queue SET decoder=6+2*(position>0)"); }).get();
@@ -1411,7 +1417,8 @@ TEST_P(LibraryPlaybackTest, AQueueSavedWithARemovedDecoderRestoresWithTheSetting
     api().waitIdle();
     const auto s = api().snapshot();
     ASSERT_EQ(s.queue.entries.size(), 2u);
-    for (const auto& entry : s.queue.entries) EXPECT_FALSE(entry.source.decoder());
+    EXPECT_EQ(s.queue.entries[0].source, track(a));
+    EXPECT_EQ(s.queue.entries[1].source, track(b));
 }
 
 TEST_P(LibraryPlaybackTest, GaplessTransitionsRecordEachTrackOnceWithItsFullLength) {
@@ -1461,21 +1468,18 @@ TEST_P(LibraryPlaybackTest, ASeekForwardCreditsOnlyTheAudioActuallyHeard) {
     EXPECT_FALSE(statistics.history[0].counted); // well below half of three seconds
 }
 
-TEST_P(LibraryPlaybackTest, ADecodeFailureKeepsOnlyTheAudioHeardBeforeIt) {
-    // The engine stops as soon as decoding fails, discarding predecoded audio, so little of the file is ever heard.
+TEST_P(LibraryPlaybackTest, AFileCutShortIsCreditedWithWhatItHadToPlay) {
     const auto truncated = testutil::tempDir() / "play-truncated.flac";
-    testaudio::writeTruncated(testutil::generatedFile({"play-truncated-source", 48000, 16, 2, 6.0}), truncated, 0.9);
+    testaudio::writeTruncated(testutil::generatedFile({"play-truncated-source", 48000, 16, 2, 6.0}), truncated, 0.8);
     setUp({truncated});
     send(queueReplace({track(truncated)}));
     ASSERT_TRUE(waitFor([&] { return stopped(); }));
     EXPECT_EQ(api().snapshot().playback.error, ErrorCode::DecodeFailed);
-    waitFor([&] { return api().playStatistics({}).historyTotal > 0; }, 2s); // nothing heard records nothing
-    const auto statistics = api().playStatistics({});
-    ASSERT_LE(statistics.history.size(), 1u);
-    for (const auto& play : statistics.history) {
-        EXPECT_LT(play.heardMs, 1000); // the rest of the six seconds is not credited
-        EXPECT_FALSE(play.counted);
-    }
+    ASSERT_TRUE(waitFor([&] { return api().playStatistics({}).historyTotal > 0; }, 2s));
+    const auto history = api().playStatistics({}).history;
+    ASSERT_EQ(history.size(), 1u);
+    EXPECT_GT(history[0].heardMs, 4000);
+    EXPECT_LT(history[0].heardMs, 5200); // the rest of the six seconds is not credited
 }
 
 TEST_P(LibraryPlaybackTest, TheCountIsSavedWhilePlayingSoACrashCannotLoseIt) {
@@ -1612,7 +1616,7 @@ TEST_P(ServerTest, PlaybackReplacesAnEstimatedMp3LengthWithTheExactOne) {
     const auto path = dir / "music" / "plain.mp3";
     testutil::writeMp3(path, testaudio::makeSignal({"short", 44100, 16, 2, 2.0}), 44100, 16, 2, false);
     const auto exact = [&] {
-        auto decoder = openDecoder(DecoderKind::Mpg123, path);
+        auto decoder = openDecoder(path);
         std::vector<int32_t> samples(size_t(4096) * 2);
         while (decoder->read(samples.data(), 4096)) {
         }
@@ -1630,7 +1634,6 @@ TEST_P(ServerTest, PlaybackReplacesAnEstimatedMp3LengthWithTheExactOne) {
         return store.openReader().scalar("SELECT COUNT(*) FROM tracks WHERE length_estimated=0 AND total_frames=" +
                                          std::to_string(exact)) == 1;
     };
-    // mpg123 learns the length while the file plays, so the device keeps taking audio.
     while (!corrected() && std::chrono::steady_clock::now() < end) {
         {
             std::lock_guard lock(probe.renderMutex);
@@ -1904,9 +1907,7 @@ TEST(ServerGaplessTest, FormatChangeBetweenTracksReopensTheDevice) {
     std::filesystem::remove(capture);
 }
 
-class ServerCaptureTest : public ::testing::TestWithParam<DecoderKind> {};
-
-TEST_P(ServerCaptureTest, MatchesReferencePcmFor16And24BitFiles) {
+TEST(ServerCaptureTest, MatchesReferencePcmFor16And24BitFiles) {
     for (const char* name : {"16-44.1k", "24-96k"}) {
         const auto file = testutil::testFile(name);
         const auto reference = testaudio::referenceDecode(file);
@@ -1916,9 +1917,7 @@ TEST_P(ServerCaptureTest, MatchesReferencePcmFor16And24BitFiles) {
         options.file = output;
         options.accepts = [](const DeviceFormat& f) { return f.type == SampleType::Int32; };
         {
-            Settings settings;
-            settings.decoderByFormat[AudioFormat::Flac] = GetParam();
-            LocalServer server(settings, {}, [&](const Settings&) { return createCaptureOutput(options); });
+            LocalServer server(Settings{}, {}, [&](const Settings&) { return createCaptureOutput(options); });
             server.submit(select(name));
             server.waitIdle();
             const auto deadline = std::chrono::steady_clock::now() + 10s;
@@ -1942,6 +1941,34 @@ TEST_P(ServerCaptureTest, MatchesReferencePcmFor16And24BitFiles) {
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(AllDecoders, ServerCaptureTest, ::testing::ValuesIn(decodersFor(AudioFormat::Flac)));
-
 } // namespace
+
+TEST_P(ServerTest, ARemovedTrackThatFailsToDecodeIsNamedByItsFile) {
+    const auto whole = testutil::generatedFile({"removed-whole", 44100, 16, 2, 60.0});
+    const auto cut = testutil::tempDir() / "removed-cut.flac";
+    testaudio::writeTruncated(whole, cut, 0.9);
+    Command open = command(CommandKind::QueueReplace);
+    open.sources.emplace_back(utf8Of(cut));
+    auto s = send(open);
+    ASSERT_EQ(s.queue.entries.size(), 1u);
+    Command remove = command(CommandKind::QueueRemove);
+    remove.entryIds = {s.queue.entries.front().id};
+    s = send(remove);
+    ASSERT_TRUE(s.queue.entries.empty());
+    const auto until = std::chrono::steady_clock::now() + 60s;
+    while (api().snapshot().playback.state == PlaybackState::Playing && std::chrono::steady_clock::now() < until) {
+        {
+            std::lock_guard lock(probe.renderMutex);
+            if (probe.source) {
+                std::vector<uint8_t> bytes(size_t(4096) * probe.format.bytesPerFrame());
+                probe.source->render(bytes.data(), 4096);
+            }
+        }
+        std::this_thread::sleep_for(1ms);
+    }
+    api().waitIdle();
+    s = api().snapshot();
+    EXPECT_EQ(s.playback.error, ErrorCode::DecodeFailed);
+    ASSERT_TRUE(s.playback.skipped);
+    EXPECT_EQ(s.playback.skipped->title, "removed-cut");
+}

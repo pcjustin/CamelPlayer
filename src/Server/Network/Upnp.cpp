@@ -48,6 +48,7 @@ std::string resolve(const std::string& location, const std::string& reference) {
     if (reference.find("://") != std::string::npos)
         return lower(originOf(reference)) == lower(originOf(location)) ? reference : std::string();
     if (reference.front() == '/') return originOf(location) + reference;
+    if (originOf(location) == location) return location + '/' + reference;
     return location.substr(0, location.rfind('/') + 1) + reference;
 }
 
@@ -86,6 +87,7 @@ std::optional<std::map<std::string, std::string>> headersOf(std::string_view tex
 std::string escape(std::string_view text) {
     std::string out;
     for (const char c : text) {
+        if (static_cast<unsigned char>(c) < 0x20 && c != '\t' && c != '\n' && c != '\r') continue;
         if (c == '&')
             out += "&amp;";
         else if (c == '<')
@@ -369,7 +371,10 @@ std::optional<uint64_t> parseDuration(std::string_view text) {
     const char* at = copy.data();
     const char* const end = copy.data() + copy.size();
     for (unsigned* part : {&hours, &minutes, &seconds}) {
-        if (part != &hours && (at == end || *at++ != ':')) return std::nullopt;
+        if (part != &hours) {
+            if (at == end || *at != ':') return std::nullopt;
+            ++at;
+        }
         const auto read = std::from_chars(at, end, *part);
         if (read.ec != std::errc{}) return std::nullopt;
         at = read.ptr;

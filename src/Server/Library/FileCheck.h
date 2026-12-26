@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
+#include <set>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -29,8 +30,7 @@ struct FileVerdict {
     std::optional<FileProblemKind> kind;
     std::string detail;
 };
-FileVerdict checkFile(const std::filesystem::path& file, const DecoderByFormat& decoders,
-                      const std::function<bool()>& cancelled = {});
+FileVerdict checkFile(const std::filesystem::path& file, const std::function<bool()>& cancelled = {});
 
 struct FileProblem {
     int64_t file = 0;
@@ -50,11 +50,11 @@ struct FileCheckProgress {
 };
 
 std::vector<FileProblem> fileProblems(const LibraryStore& store);
+std::optional<int64_t> firstDamageAt(const std::string& detail);
 
 class FileChecker {
 public:
     struct Options {
-        std::function<DecoderByFormat()> decoders;
         std::function<PlaybackReads()> playback;
         std::function<int64_t()> now;
     };
@@ -74,6 +74,8 @@ private:
 
     LibraryStore& store_;
     Options options_;
+    std::set<int64_t> reached_;
+    int64_t reachedIn_ = 0;
     std::jthread thread_;
 };
 

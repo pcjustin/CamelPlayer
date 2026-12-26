@@ -74,9 +74,9 @@ public:
 
     bool connected() const;
     Link link() const override;
-    nlohmann::json hello() const;      // what the Server said of itself as the connection opened
-    std::string device() const;        // this device's ID, as the Server knows it
-    std::string serverVersion() const; // the Server's CamelPlayer version, as it said
+    nlohmann::json hello() const; // what the Server said of itself as the connection opened
+    std::string device() const;   // this device's ID, as the Server knows it
+    std::string serverVersion() const;
     bool serves(std::string_view feature) const override;
     std::string serverName() const; // what the Server is called, as it said when this connection began
     // Update Server (docs/Plan.md §17.8): what an update of the Server would be, {"version", "release" (null or

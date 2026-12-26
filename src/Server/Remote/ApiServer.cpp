@@ -46,7 +46,18 @@ void respond(platform::Socket s, int status, const char* reason, const std::stri
 }
 
 void respondError(platform::Socket s, int status, const char* reason, const std::exception_ptr& error) {
-    respond(s, status, reason, "application/json", json{{"error", api::errorOf(error)}}.dump());
+    respond(s, status, reason, "application/json",
+            json{{"error", api::errorOf(error)}}.dump(-1, ' ', false, json::error_handler_t::replace));
+}
+
+void writeUpload(const std::filesystem::path& file, const std::string& body) {
+    std::ofstream out(file, std::ios::binary);
+    out.write(body.data(), std::streamsize(body.size()));
+    out.close();
+    if (out) return;
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+    throw std::runtime_error("the Server cannot keep the file");
 }
 
 std::string readFile(const std::filesystem::path& file) {
@@ -92,7 +103,7 @@ struct ApiServer::Impl {
         std::thread thread;
         bool done = false;
         platform::Ipv4 address; // the peer's
-        bool waiting = true;    // its request's head has not come yet
+        bool waiting = true;
     };
 
     Impl(LocalServer& s, Options o) : server(s), options(std::move(o)), pairings(options.pairings) {}
@@ -170,7 +181,13 @@ struct ApiServer::Impl {
             auto& client = clients[id];
             client.socket = s;
             client.address = address;
-            client.thread = std::thread([this, id, s] { serve(id, s); });
+            try {
+                client.thread = std::thread([this, id, s] { serve(id, s); });
+            } catch (const std::system_error& e) {
+                log::warn("Server API: a connection refused: %s", e.what());
+                clients.erase(id);
+                platform::closeSocket(s);
+            }
         }
     }
 
@@ -182,24 +199,25 @@ struct ApiServer::Impl {
         clients[id].session.reset();
     }
 
+    void heard(uint64_t id) {
+        std::lock_guard lock(mutex);
+        clients[id].waiting = false;
+    }
+
     void serve(uint64_t id, platform::Socket s) {
         std::string rest;
         try {
             const auto head = readHead(s, rest, kMaxHead, kHeadTimeout);
-            {
-                std::lock_guard lock(mutex);
-                clients[id].waiting = false;
-            }
             if (head) {
                 const auto request = websocket::parseHead(*head);
                 const std::string path = request.second.substr(0, request.second.find('?'));
                 // Only pairing goes without a paired device's token.
                 if (path == "/pair" && request.first == "POST") {
-                    servePair(s, request, rest);
+                    servePair(id, s, request, rest);
                 } else if (const auto device = pairings.deviceOf(bearer(request)); !device) {
                     respond(s, 401, "Unauthorized", "application/json",
                             errorBody("notPaired", "this device is not paired with the Server").dump());
-                } else if (path == "/api" && request.first == "GET") {
+                } else if (heard(id); path == "/api" && request.first == "GET") {
                     serveApi(id, s, request, std::move(rest), device->id);
                     return;
                 } else {
@@ -219,12 +237,13 @@ struct ApiServer::Impl {
         platform::closeSocket(s);
     }
 
-    void servePair(platform::Socket s, const websocket::HttpHead& request, std::string& rest) {
+    void servePair(uint64_t id, platform::Socket s, const websocket::HttpHead& request, std::string& rest) {
         const auto lengthText = request.header("content-length");
         const size_t length = lengthText.empty() ? 0 : size_t(std::stoull(lengthText));
         if (length > kMaxHead) throw std::invalid_argument("API: a pairing request too long");
         const auto body = readBody(s, rest, length, kHeadTimeout);
         if (!body) return;
+        heard(id);
         const auto asked = json::parse(*body);
         const auto text = [&](const char* key) {
             return asked.contains(key) && asked[key].is_string() ? asked[key].get<std::string>() : std::string();
@@ -366,9 +385,13 @@ struct ApiServer::Impl {
         sendAll(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
                        websocket::acceptKey(key) + "\r\n\r\n");
         auto connection = std::make_shared<Connection>(s, false, std::move(rest));
+        json versions{{"min", options.apiMin}, {"max", options.apiMax}};
+#if !defined(_WIN32)
+        if (request.header(kKnowsBackends).empty()) versions = {{"min", options.apiMax + 1}, {"max", options.apiMax + 1}};
+#endif
         auto session = std::make_shared<ApiSession>(
             server, [connection](const std::string& message) { connection->send(message); },
-            json{{"api", {{"min", options.apiMin}, {"max", options.apiMax}}},
+            json{{"api", std::move(versions)},
                  {"server", {{"id", options.serverId}, {"name", options.serverName}, {"version", options.appVersion}}},
                  {"features", options.features},
                  {"device", device}},
@@ -380,6 +403,7 @@ struct ApiServer::Impl {
             clients[id].connection = connection;
             clients[id].device = device;
         }
+        if (!pairings.deviceOf(bearer(request))) connection->shut(1008);
         ++sessions;
         try {
             while (const auto message = connection->read(kMaxMessage)) session->receive(*message);
@@ -391,12 +415,15 @@ struct ApiServer::Impl {
         {
             std::lock_guard lock(mutex);
             clients[id].session.reset();
+        }
+        session.reset();
+        {
+            std::lock_guard lock(mutex);
             clients[id].connection.reset();
             clients[id].done = true;
             clients[id].socket = platform::kNoSocket;
             followed.erase(id);
         }
-        session.reset(); // waits for its calls, which send through the connection
         connection.reset();
     }
 
@@ -430,24 +457,23 @@ struct ApiServer::Impl {
                 respond(s, 200, "OK", "application/json", json(server.setArtistPicture(textOf(query, "name"), bytes())).dump());
             } else if (request.first == "POST" && path == "/playlist") {
                 const auto imported = [&] {
-                    const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
-                    std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
+                    const auto folder = uploadPath(L"playlist");
+                    std::filesystem::create_directory(folder);
                     const auto removeUpload = ScopeExit([&] {
                         std::error_code ignored;
-                        std::filesystem::remove(file, ignored);
+                        std::filesystem::remove_all(folder, ignored);
                     });
+                    const auto name = pathFromUtf8(textOf(query, "name")).filename();
+                    const auto file = folder / (name.empty() ? std::filesystem::path(L"playlist.m3u8") : name);
+                    writeUpload(file, *body);
                     return server.importPlaylist(file);
                 }();
                 respond(s, 200, "OK", "application/json", json(imported).dump());
             } else if (request.first == "GET" && path == "/playlist") {
-                const auto file = uploadPath(L"export.m3u8");
-                server.exportPlaylist(number(query, "id"), file);
-                const auto text = readFile(file);
-                std::filesystem::remove(file);
-                respond(s, 200, "OK", "audio/x-mpegurl", text);
+                respond(s, 200, "OK", "audio/x-mpegurl", server.playlistText(number(query, "id")));
             } else if (request.first == "POST" && path == "/upload") {
                 const auto file = uploadPath(pathFromUtf8(textOf(query, "name")).filename());
-                std::ofstream(file, std::ios::binary).write(body->data(), std::streamsize(body->size()));
+                writeUpload(file, *body);
                 respond(s, 200, "OK", "application/json", json{{"path", utf8Of(file)}}.dump());
             } else if (request.first == "GET" && path == "/upload") {
                 const auto wanted = textOf(query, "path");

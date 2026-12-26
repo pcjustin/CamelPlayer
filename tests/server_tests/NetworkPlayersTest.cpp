@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -12,8 +13,11 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stop_token>
+#include <string>
 #include <thread>
 
+#include "FakeHttp.h"
 #include "FakeRenderer.h"
 #include "Common/platform/Process.h"
 #include "Common/platform/Sockets.h"
@@ -54,6 +58,7 @@ bool waitFor(const std::function<bool()>& check, std::chrono::milliseconds limit
 
 FinderOptions optionsFor(const FakeRenderer& renderer, std::chrono::milliseconds interval = 100ms) {
     FinderOptions options;
+    options.addresses = [] { return std::vector{camel::platform::kLoopbackAddress}; };
     options.searchHost = "127.0.0.1";
     options.searchPort = renderer.ssdpPort();
     options.notifyPort = 0;
@@ -101,6 +106,77 @@ PlayerDescription describe(const FakeRenderer& renderer) {
     return *description;
 }
 
+camel::platform::Socket connectedTo(const std::string& url, camel::platform::Ipv4 from = camel::platform::kLoopbackAddress) {
+    const auto hostStart = url.find("://") + 3, colon = url.find(':', hostStart);
+    const auto socket = camel::platform::openTcp();
+    camel::platform::bindTo(socket, {from, 0});
+    const auto host = camel::platform::ipv4FromText(url.substr(hostStart, colon - hostStart));
+    const auto port = uint16_t(std::strtol(url.c_str() + colon + 1, nullptr, 10));
+    EXPECT_EQ(camel::platform::connectWithin(socket, {host.value_or(camel::platform::kLoopbackAddress), port}, 2s),
+              camel::platform::Reach::Connected);
+    camel::platform::setBlocking(socket, true);
+    return socket;
+}
+
+class SlowSender {
+public:
+    SlowSender(const std::string& url, camel::platform::Ipv4 from)
+        : socket_(connectedTo(url, from)), thread_([this](const std::stop_token& stop) {
+              for (int i = 0; i < 60 && !stop.stop_requested(); ++i) {
+                  if (camel::platform::sendSome(socket_, "N") <= 0) return;
+                  std::this_thread::sleep_for(500ms);
+              }
+          }) {}
+    ~SlowSender() {
+        thread_.request_stop();
+        thread_.join();
+        camel::platform::closeSocket(socket_);
+    }
+    SlowSender(const SlowSender&) = delete;
+    SlowSender& operator=(const SlowSender&) = delete;
+
+private:
+    camel::platform::Socket socket_;
+    std::jthread thread_;
+};
+
+class OneAnswer {
+public:
+    explicit OneAnswer(std::function<void(camel::platform::Socket, const std::stop_token&)> answer)
+        : listener_(camel::platform::openTcp()), thread_([this, answer = std::move(answer)](const std::stop_token& stop) {
+              for (;;) {
+                  const auto client = camel::platform::acceptFrom(listener_);
+                  if (client == camel::platform::kNoSocket) return;
+                  char buffer[4096];
+                  camel::platform::receiveSome(client, buffer, sizeof buffer);
+                  answer(client, stop);
+                  camel::platform::endSending(client);
+                  camel::platform::closeSocket(client);
+              }
+          }) {}
+    ~OneAnswer() {
+        thread_.request_stop();
+        camel::platform::closeSocket(listener_);
+        thread_.join();
+    }
+    OneAnswer(const OneAnswer&) = delete;
+    OneAnswer& operator=(const OneAnswer&) = delete;
+    std::string url() const { return "http://127.0.0.1:" + std::to_string(port_) + "/d.xml"; }
+
+private:
+    static uint16_t listening(camel::platform::Socket socket) {
+        EXPECT_FALSE(camel::platform::bindTo(socket, {camel::platform::kLoopbackAddress, 0}));
+        const auto bound = camel::platform::boundTo(socket);
+        EXPECT_TRUE(camel::platform::listenAt(socket, 8));
+        return bound ? bound->port : uint16_t(0);
+    }
+
+    camel::platform::SocketsInUse sockets_;
+    camel::platform::Socket listener_;
+    uint16_t port_ = listening(listener_);
+    std::jthread thread_;
+};
+
 } // namespace
 
 TEST(UpnpMessages, ToldApartByTheServicesAPlayerOffers) {
@@ -137,6 +213,31 @@ TEST(UpnpMessages, FindsARendererEmbeddedInARootDevice) {
     EXPECT_EQ(player->udn, "uuid:inner");
     EXPECT_EQ(player->service("AVTransport")->controlUrl, "http://192.168.1.2:8080/dir/ctl");
     EXPECT_EQ(player->service("AVTransport")->eventUrl, "http://192.168.1.2:8080/evt");
+}
+
+TEST(UpnpMessages, ARelativeUrlStaysOnTheHostOfALocationWithoutAPath) {
+    const auto controlUrlOf = [](const std::string& given) {
+        const auto player = parseDescription(
+            "<root><device><UDN>uuid:x</UDN><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1"
+            "</serviceType><controlURL>" +
+                given + "</controlURL></service></serviceList></device></root>",
+            "http://192.168.1.66");
+        return player ? player->service("AVTransport")->controlUrl : std::string();
+    };
+    EXPECT_EQ(controlUrlOf("ctl/AVTransport"), "http://192.168.1.66/ctl/AVTransport");
+    EXPECT_EQ(controlUrlOf("127.0.0.1:8080/x"), "http://192.168.1.66/127.0.0.1:8080/x");
+}
+
+TEST(UpnpMessages, ARedirectOfADeviceIsNotFollowed) {
+    testutil::FakeHttp elsewhere;
+    elsewhere.route("/other", "reached");
+    const std::string target = elsewhere.base() + "/other";
+    const OneAnswer device([&](camel::platform::Socket client, const std::stop_token&) {
+        camel::platform::sendSome(client, "HTTP/1.1 302 Found\r\nLocation: " + target +
+                                              "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    });
+    EXPECT_EQ(http::send("GET", device.url(), "", "", 3000, 4096).status, 302U);
+    EXPECT_TRUE(elsewhere.requests().empty());
 }
 
 TEST(UpnpMessages, AControlUrlOnAnotherHostIsNotUsed) {
@@ -648,6 +749,38 @@ TEST(PlayerFinderTest, APlayerThatDisappearsIsForgotten) {
     EXPECT_TRUE(waitFor([&] { return finder.players().empty(); }));
 }
 
+TEST(PlayerFinderTest, WithoutANetworkNoPlayerIsForgottenAndItsReturnStartsASearch) {
+    auto renderer = std::make_unique<FakeRenderer>(RendererKind::UpnpAv);
+    std::atomic<bool> up = true;
+    const auto addresses = [&] {
+        return up ? std::vector{camel::platform::kLoopbackAddress} : std::vector<camel::platform::Ipv4>();
+    };
+    FinderOptions options = optionsFor(*renderer);
+    options.addresses = addresses;
+    PlayerFinder finder(options, {});
+    ASSERT_TRUE(waitFor([&] { return finder.players().size() == 1; }));
+    up = false;
+    std::this_thread::sleep_for(1100ms);
+    renderer.reset();
+    std::this_thread::sleep_for(600ms);
+    EXPECT_EQ(finder.players().size(), 1U);
+    up = true;
+    EXPECT_TRUE(waitFor([&] { return finder.players().empty(); }));
+
+    up = false;
+    const auto searched = camel::platform::openUdp();
+    ASSERT_FALSE(camel::platform::bindTo(searched, {camel::platform::kLoopbackAddress, 0}));
+    options.searchPort = camel::platform::boundTo(searched)->port;
+    options.searchInterval = 60s;
+    PlayerFinder rare(options, {});
+    char buffer[2048];
+    while (!camel::platform::pollReadable({searched}, 500ms).empty())
+        camel::platform::receiveSome(searched, buffer, sizeof(buffer));
+    up = true;
+    EXPECT_FALSE(camel::platform::pollReadable({searched}, 3s).empty());
+    camel::platform::closeSocket(searched);
+}
+
 TEST(PlayerFinderTest, APlayerThatOnlyStoppedAnsweringSearchesStays) {
     FakeRenderer renderer(RendererKind::UpnpAv);
     PlayerFinder finder(optionsFor(renderer, 30ms), {});
@@ -1051,4 +1184,62 @@ TEST(PlayerFinderTest, AMacAddressFoundOnceIsNotErasedByALookupThatFindsNone) {
     std::this_thread::sleep_for(200ms);
     ASSERT_EQ(finder.players().size(), 1U);
     EXPECT_EQ(finder.players().front().mac, "aa:bb:cc:00:00:01");
+}
+
+TEST(PlayerFinderTest, ADeviceSendingItsDescriptionAByteAtATimeDoesNotHoldTheFinder) {
+    FakeRenderer renderer(RendererKind::UpnpAv);
+    std::atomic<bool> asked = false;
+    OneAnswer slow([&](camel::platform::Socket client, const std::stop_token& stop) {
+        asked = true;
+        camel::platform::sendSome(client, "HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n");
+        for (int i = 0; i < 60 && !stop.stop_requested() && camel::platform::sendSome(client, "<") > 0; ++i)
+            std::this_thread::sleep_for(500ms);
+    });
+    renderer.answerAlsoFrom(slow.url());
+    auto finder = std::make_unique<PlayerFinder>(optionsFor(renderer), nullptr);
+    ASSERT_TRUE(waitFor([&] { return asked.load(); }));
+    const auto start = std::chrono::steady_clock::now();
+    finder.reset();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 15s);
+}
+
+TEST(PlayerLinkTest, AChunkSizeThatOverflowsIsRefused) {
+    FakeRenderer renderer(RendererKind::UpnpAv);
+    auto events = std::make_shared<Events>();
+    PlayerLink link(describe(renderer), into(events), {60s, 2, 1800, 500});
+    ASSERT_TRUE(waitFor([&] { return !renderer.callback("AVTransport").empty(); }));
+    for (const std::string size : {"FFFFFFFFFFFFFFFE", "FFFFFFFFFFFFFFFF"}) {
+        const auto socket = connectedTo(renderer.callback("AVTransport"));
+        camel::platform::sendSome(socket,
+                                  "NOTIFY /event HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n" + size + "\r\n0\r\n\r\n");
+        camel::platform::endSending(socket);
+        std::string reply;
+        char buffer[256];
+        for (int read = 0; (read = camel::platform::receiveSome(socket, buffer, sizeof buffer)) > 0;)
+            reply.append(buffer, size_t(read));
+        camel::platform::closeSocket(socket);
+        EXPECT_TRUE(reply.starts_with("HTTP/1.1 412")) << size << ": " << reply;
+    }
+}
+
+TEST(PlayerLinkTest, ASlowConnectionDoesNotHoldThePlayersEvents) {
+#if defined(_WIN32)
+    const std::vector<std::string> senders{"127.0.0.2", "127.0.0.1"};
+#else
+    const std::vector<std::string> senders{"127.0.0.1"};
+#endif
+    for (const auto& sender : senders) {
+        FakeRenderer renderer(RendererKind::UpnpAv);
+        renderer.set("track", "http://camel/a");
+        renderer.set("state", "PLAYING");
+        auto events = std::make_shared<Events>();
+        PlayerLink link(describe(renderer), into(events), {60s, 2, 1800, 500});
+        link.expect({"http://camel/a", "http://camel/b", ""});
+        ASSERT_TRUE(events->waitFor(PlayerEventKind::Playing));
+        const SlowSender slow(renderer.callback("AVTransport"),
+                              camel::platform::ipv4FromText(sender).value_or(camel::platform::kLoopbackAddress));
+        std::this_thread::sleep_for(100ms);
+        std::jthread emitting([&] { renderer.emitLastChange(R"(<TransportState val="PAUSED_PLAYBACK"/>)"); });
+        EXPECT_TRUE(waitFor([&] { return events->saw(PlayerEventKind::Paused); }, 8s)) << sender;
+    }
 }

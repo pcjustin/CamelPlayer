@@ -50,7 +50,8 @@ struct LibraryView : LibraryViewT<LibraryView> {
     // Albums as the library's walls show them, cards the playing album is marked on.
     static ui::BrowsePage albumRows(const camel::server::LibraryAlbumPage& page);
     void showArtistList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave);
-    void showTrackList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave);
+    void showTrackList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave, const wchar_t* albumColumn,
+                       const wchar_t* durationColumn);
     void hide();
     // Settings › Interface: the Folders page as one tree, as in foobar2000, instead of one folder at a time.
     void setFolderTree(bool on);
@@ -179,6 +180,8 @@ private:
         bool favoriteArtists = false; // artists and composers, so it lists groups of both fields
         bool favoritesOnly = false;   // the Artists or Composers list narrowed to its favorites
         hstring title, detail;
+        const wchar_t* albumColumn = L"Library_SortAlbum";
+        const wchar_t* durationColumn = L"Library_SortDuration";
         double offset = 0; // where its list was scrolled when another view opened over it
     };
 
@@ -204,6 +207,10 @@ private:
     void showInitials(std::vector<camel::server::LibraryInitial> initials);
     void layoutInitials();
     void loadAlbumDetail();
+    void checkAlbum();
+    void leaveAlbum(int64_t album);
+    uint64_t albumRevision_ = 0;
+    bool albumChecking_ = false;
     void loadArtist();
     void loadHealth();
     void showHealth(const camel::server::LibraryHealth& health);
@@ -267,6 +274,9 @@ private:
                   Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const& e);
     // Runs `work` off the UI thread and applies its result on it, unless the view moved on meanwhile.
     void background(std::function<std::function<void()>()> work);
+    void command(std::function<std::function<void()>()> work);
+    void run(std::function<std::function<void()>()> work, std::function<bool()> current);
+    void forgetAlbums(const std::vector<int64_t>& gone);
 
     std::shared_ptr<camel::server::IServer> server_;
     std::function<void(camel::server::Command)> submit_;
@@ -307,6 +317,7 @@ private:
     void playFolderTrack(const std::vector<camel::server::LibraryTrackRow>& folder, int64_t track);
     // Queues the tracks after `own`, the folder tracks a click just queued, to the end of their library folder.
     winrt::fire_and_forget appendFolderRest(std::shared_ptr<const std::vector<camel::server::LibraryTrackRow>> own);
+    uint64_t plays_ = 0;
     uint64_t folderRestPlay_ = 0; // the latest appendFolderRest; only it appends
     Windows::Foundation::Collections::IObservableVector<Windows::Foundation::IInspectable> treeItems_{nullptr};
     std::unordered_map<int64_t, std::vector<camel::server::LibraryTrackRow>> treeTracks_; // by folder, as listed

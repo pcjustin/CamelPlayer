@@ -98,6 +98,37 @@ TEST_F(LibraryIdentityTest, LocalRenamePreservesTracksStatsPlaylistAndQueue) {
     EXPECT_EQ(scalar(store, "SELECT COUNT(*) FROM tracks"), 1);
 }
 
+#if !defined(_WIN32)
+TEST_F(LibraryIdentityTest, ARenameOnlyInCaseOrCompositionKeepsTheRecord) {
+    const auto keeps = [&](const fs::path& from, const fs::path& to, const char* data) {
+        std::error_code error;
+        fs::remove_all(music, error);
+        fs::create_directories((music / from).parent_path());
+        fs::copy_file(testutil::testFile("16-44.1k"), music / from);
+        LibraryStore store(dir / data);
+        LibraryScanner scanner(store);
+        const auto root = scanner.addRoot(music);
+        ASSERT_TRUE(scanner.scan(root).complete);
+        const auto original = scalar(store, "SELECT id FROM files");
+        rate(store, original);
+        auto a = from.begin(), b = to.begin();
+        fs::path parent = music;
+        for (; a != from.end(); ++a, ++b) {
+            if (*a != *b) fs::rename(parent / *a, parent / *b);
+            parent /= *b;
+        }
+        const auto report = scanner.scan(root);
+        EXPECT_TRUE(report.complete) << to;
+        EXPECT_EQ(report.moved, 1) << to;
+        EXPECT_EQ(scalar(store, "SELECT id FROM files WHERE available=1"), original) << to;
+        EXPECT_EQ(scalar(store, "SELECT COUNT(*) FROM files WHERE available=1"), 1) << to;
+    };
+    keeps("song.flac", "Song.flac", "file");
+    keeps("abba/song.flac", "ABBA/song.flac", "folder");
+    keeps("caf\xC3\xA9.flac", "cafe\xCC\x81.flac", "composition");
+}
+#endif
+
 // The record a rename keeps names the file as it is now, as a playlist exported from it does.
 TEST_F(LibraryIdentityTest, ARenamedFileCarriesItsNewName) {
     const auto source = music / "old.flac";
@@ -417,7 +448,8 @@ TEST_F(LibraryIdentityTest, AScanCancelledBeforeItsWritesRunWritesNoFolder) {
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(music);
     ASSERT_TRUE(scanner.scan(root).complete);
-    auto row = store.openReader().prepare("SELECT path FROM roots");
+    auto reader = store.openReader();
+    auto row = reader.prepare("SELECT path FROM roots");
     ASSERT_TRUE(row.step());
     const fs::path stored = camel::pathFromUtf8(row.text(0));
     fs::create_directories(music / "a" / "b" / "c");
@@ -500,7 +532,8 @@ TEST_F(LibraryIdentityTest, ARemovedRootLeavesNoRowsAndComesBackAsNew) {
     const auto rootState = "SELECT COUNT(*) FROM app_state WHERE key LIKE 'library_%:" + std::to_string(root) + "'";
     EXPECT_EQ(scalar(store, rootState.c_str()), 0);
     EXPECT_EQ(scalar(store, "SELECT value FROM app_state WHERE key='library_deletions'"), 1);
-    EXPECT_FALSE(store.openReader().prepare("PRAGMA foreign_key_check").step());
+    auto reader = store.openReader();
+    EXPECT_FALSE(reader.prepare("PRAGMA foreign_key_check").step());
     EXPECT_THROW(scanner.scan(root), std::invalid_argument);
     EXPECT_FALSE(scanner.fingerprint(root).complete);
 

@@ -24,7 +24,9 @@
 #include "WaveformBar.h"
 #include "Common/util/DataMove.h"
 #include "Engine/ImpulseResponse.h"
+#include "OwnWork.h"
 #include "RepeatedPlay.h"
+#include "SkippedTrack.h"
 #include "NowPlaying.h"
 
 namespace winrt::CamelPlayer::implementation {
@@ -71,6 +73,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnQueueRemoveEntryClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnQueueKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
     void OnQueuePreviewKeyDown(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
+    void OnItemContextRequested(Microsoft::UI::Xaml::UIElement const&,
+                                Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
     void OnQueueContextRequested(Microsoft::UI::Xaml::UIElement const&,
                                  Microsoft::UI::Xaml::Input::ContextRequestedEventArgs const&);
     void OnQueueDragItemsCompleted(Microsoft::UI::Xaml::Controls::ListViewBase const&,
@@ -210,6 +214,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     winrt::fire_and_forget OnUpdateNotesClick(Windows::Foundation::IInspectable const&,
                                               Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnUpdateSkipClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnUpdateBarClosed(Microsoft::UI::Xaml::Controls::InfoBar const&,
+                           Microsoft::UI::Xaml::Controls::InfoBarClosedEventArgs const&);
     void OnUpdateCancelClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnPaneToggleRequested(Microsoft::UI::Xaml::Controls::TitleBar const&, Windows::Foundation::IInspectable const&);
     void OnTitleBackRequested(Microsoft::UI::Xaml::Controls::TitleBar const&, Windows::Foundation::IInspectable const&);
@@ -257,7 +263,7 @@ private:
     void showSignalPath(std::vector<PathStep> steps, size_t group = 0);
     void repaintTheme();
     void showLoudnessProgress();
-    void showDiscordStatus();
+    void showDiscordStatus(const camel::server::DiscordStatus& status);
     void showDspOrder();
     void showDspSummary();
     winrt::fire_and_forget loadConvolution();
@@ -275,8 +281,6 @@ private:
     // The output parameters' controls (OutputSettingsPanel's groups), filled from and read into the object given.
     void showOutputParameters(const camel::server::SettingsDto& p);
     void readOutputParameters(camel::server::SettingsDto& p);
-    // One decoder selector per format with more than one integrated decoder.
-    std::array<std::pair<Microsoft::UI::Xaml::Controls::ComboBox, camel::audio::AudioFormat>, 3> decoderCombos();
     void settingsChanged();
     void updateBackendGroups();
     void refreshFromServer();
@@ -290,7 +294,7 @@ private:
     void showPage(winrt::hstring const& tag);
     // Selects the navigation item with this tag; its page opens through the selection handler.
     void selectPage(winrt::hstring const& tag);
-    void viewAll(winrt::hstring const& list, winrt::hstring const& title, ui::BrowseFetch fetch);
+    void viewAll(winrt::hstring const& list, winrt::hstring const& title, ui::BrowseFetch fetch, bool byTime);
     void showSearchResults(winrt::hstring const& query);
     void returnToPage(winrt::hstring const& tag);
     void showSettingsCard(Microsoft::UI::Xaml::FrameworkElement const& card);
@@ -310,7 +314,7 @@ private:
     int64_t frameLast_ = 0, frameWindow_ = 0;
     std::vector<double> frameIntervals_;
     void recordFrame();
-    winrt::hstring shownTag_ = L"albums";
+    winrt::hstring shownTag_ = L"albums", pageTitle_;
     winrt::hstring shownArtist_; // the player bar's artist credit
     void removeSelectedQueueEntries();
     void moveQueueEntries(int step);
@@ -354,7 +358,8 @@ private:
     void showChanges(const camel::server::Snapshot& snapshot);
     std::string ownDevice() const;
     std::optional<camel::server::IServer::Link> shownLink_;
-    std::string changesZone_;                    // the zone whose changes are shown, the one followed
+    std::string changesZone_; // the zone whose changes are shown, the one followed
+    bool pauseTold_ = false;
     uint64_t shownChange_ = 0;                   // its last change shown or passed over
     uint64_t shownNotice_ = 0;                   // the last change of no one zone shown or passed over
     uint64_t shownTransfer_ = 0;                 // the last Transfer to… seen
@@ -365,11 +370,16 @@ private:
     camel::server::SettingsDto serverSettings_;  // the Server's, as the last snapshot had them
     std::shared_ptr<camel::server::RemoteAccess> access_;
     uint64_t computersRefresh_ = 0;
+    hstring serverName_;
     int computersTicks_ = 0;     // refresh ticks since the paired devices were last read
     bool refreshFailed_ = false; // the Server did not answer the last refresh, which the log said once
+    bool guideOpen_ = false;
     Microsoft::UI::Xaml::Controls::ListView guideFolders_{nullptr};
     // Shows the running library scan in Settings; reads counters, not the database.
-    void showScanProgress();
+    void showScanProgress(const camel::server::LibraryScanProgress& progress);
+    winrt::fire_and_forget refreshProgress();
+    bool progressReading_ = false;
+    std::optional<camel::server::LoudnessProgress> loudness_;
 
     camel::server::CancellationToken artworkToken_;
     std::string artworkPath_;
@@ -411,6 +421,7 @@ private:
     uint64_t impulseLoads_ = 0;
     // The last play request and when it came, so the second click of a double click does not play it again.
     ui::RepeatedPlay repeatedPlay_;
+    ui::OwnWork ownWork_;
     std::vector<PathStep> shownPath_;
     size_t shownPathGroup_ = 0;
     // The theme brushes the playback state shows now, painted again when the theme changes.
@@ -427,8 +438,8 @@ private:
     std::map<std::string, std::chrono::steady_clock::time_point> receiverMovedAt_;
     uint64_t shownReceiverLeft_ = 0;
     // A skip from before the first snapshot of the zone followed is not told.
-    std::optional<uint64_t> shownSkipped_;
-    std::string skipZone_;
+    ui::SkipsTold skipsTold_;
+    std::pair<std::string, std::vector<uint64_t>> shownDamage_;
     void showReceiverVolumes();
     void showStartWithWindows();
     void openNowPlaying(ui::NowPlayingState state);
@@ -607,6 +618,8 @@ private:
     // Switching backend keeps the same hardware; false when the new backend lists no matching device.
     void showStatusNotices(const camel::server::PlaybackSnapshot& s);
     void showError(camel::audio::ErrorCode code, const std::string& detail, camel::Backend backend);
+    void showFailedWork(const ui::FailedWork& work, camel::Backend backend);
+    void showErrorDot();
     void showReceiverAsking();
     void showNowPlaying(const ui::NowPlaying& was);
     winrt::fire_and_forget readPlayingFolders(int64_t file);
@@ -656,6 +669,8 @@ private:
     winrt::fire_and_forget showUpdateResult();
     std::optional<camel::server::update::Release> release_;
     camel::server::update::Prepared updateFiles_;
+    bool tempCleaned_ = false;
+    bool updateResultOpen_ = false;
     camel::server::CancellationToken updateToken_;
     Microsoft::UI::Dispatching::DispatcherQueueTimer updateTimer_{nullptr};
     // The installation check: at each start (a full one for a version not verified yet) and from Settings › About.

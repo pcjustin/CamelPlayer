@@ -13,7 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include "Common/DecoderRegistry.h"
 #include "Common/platform/Paths.h"
 #include "Engine/decode/IDecoder.h"
 
@@ -41,21 +40,7 @@ int32_t mapError(const Error& error) {
     }
 }
 
-constexpr std::pair<uint32_t, DecoderKind> kBuiltinNumbers[] = {
-    {CAMEL_DECODER_SYMPHONIA, DecoderKind::Symphonia}, {CAMEL_DECODER_DR_FLAC, DecoderKind::DrFlac},
-    {CAMEL_DECODER_SNDFILE, DecoderKind::Sndfile},     {CAMEL_DECODER_DR_WAV, DecoderKind::DrWav},
-    {CAMEL_DECODER_MPG123, DecoderKind::Mpg123},       {CAMEL_DECODER_DSD_NEXUS, DecoderKind::DsdNexus},
-    {CAMEL_DECODER_CAMEL, DecoderKind::Camel}};
-
-std::string decoderFor(uint32_t number) {
-    for (const auto& [n, kind] : kBuiltinNumbers)
-        if (n == number) return decoderId(kind);
-    if (number >= CAMEL_DECODER_REGISTERED_BASE)
-        if (const auto entry = decoderRegistry().at(number - CAMEL_DECODER_REGISTERED_BASE)) return entry->id;
-    throw Error(ErrorCode::UnsupportedStream, "unknown decoder selection");
-}
-
-int32_t openDecoderHost(void* context, uint32_t kind, const uint8_t* path, uint64_t pathLength, void** outDecoder,
+int32_t openDecoderHost(void* context, const uint8_t* path, uint64_t pathLength, void** outDecoder,
                         CamelSourceInfoV1* info) noexcept {
     if (!path || !pathLength || pathLength > std::numeric_limits<size_t>::max() || !outDecoder || !info)
         return CAMEL_DECODER_HOST_E_FORMAT;
@@ -64,9 +49,7 @@ int32_t openDecoderHost(void* context, uint32_t kind, const uint8_t* path, uint6
         const std::string_view utf8(reinterpret_cast<const char*>(path), static_cast<size_t>(pathLength));
         const std::filesystem::path file = pathFromUtf8(utf8);
         auto* opened = static_cast<OpenedDecoder*>(context);
-        auto decoder = opened && opened->decoder && opened->kind == kind && opened->path == file
-                           ? std::move(opened->decoder)
-                           : openDecoder(decoderFor(kind), file);
+        auto decoder = opened && opened->decoder && opened->path == file ? std::move(opened->decoder) : openDecoder(file);
         const auto& source = decoder->info();
         auto handle = std::make_unique<DecoderHandle>();
         handle->decoder = std::move(decoder);
@@ -85,12 +68,11 @@ int32_t openDecoderHost(void* context, uint32_t kind, const uint8_t* path, uint6
         if (source.md5) std::copy(source.md5->begin(), source.md5->end(), result.md5);
         if (opened) {
             std::lock_guard lock(opened->mutex);
-            if (opened->last && !opened->crossfading) {
-                opened->last->playsOnInto(file);
-                handle->decoder->followsOn(opened->lastPath);
+            if (!opened->open.empty() && !opened->crossfading) {
+                opened->open.back().first->playsOnInto(file);
+                handle->decoder->followsOn(opened->open.back().second);
             }
-            opened->last = handle->decoder.get();
-            opened->lastPath = file;
+            opened->open.emplace_back(handle->decoder.get(), file);
         }
         *info = result;
         *outDecoder = handle.release();
@@ -141,7 +123,7 @@ void closeDecoderHost(void* context, void* opaque) noexcept {
     auto* handle = static_cast<DecoderHandle*>(opaque);
     if (auto* opened = static_cast<OpenedDecoder*>(context); opened && handle) {
         std::lock_guard lock(opened->mutex);
-        if (opened->last == handle->decoder.get()) opened->last = nullptr;
+        std::erase_if(opened->open, [&](const auto& one) { return one.first == handle->decoder.get(); });
     }
     delete handle;
 }
@@ -152,18 +134,24 @@ int32_t lengthDecoderHost(void*, void* opaque, uint64_t* totalFrames) noexcept {
     return CAMEL_DECODER_HOST_OK;
 }
 
+int32_t damageDecoderHost(void*, void* opaque, uint64_t* out, uint64_t capacity, uint64_t* count) noexcept {
+    if (!opaque || !count || (capacity && !out)) return CAMEL_DECODER_HOST_E_FORMAT;
+    try {
+        const auto damage = static_cast<DecoderHandle*>(opaque)->decoder->damage();
+        *count = damage.size();
+        std::copy_n(damage.begin(), std::min<uint64_t>(capacity, damage.size()), out);
+        return CAMEL_DECODER_HOST_OK;
+    } catch (...) {
+        return CAMEL_DECODER_HOST_E_DECODE;
+    }
+}
+
 } // namespace
 
 CamelDecoderHostV1 makeDecoderHostV1(OpenedDecoder* opened) {
-    return {sizeof(CamelDecoderHostV1), CAMEL_ENGINE_ABI_VERSION, opened, openDecoderHost, readDecoderHost, seekDecoderHost,
-            closeDecoderHost,           lengthDecoderHost};
-}
-
-uint32_t abiDecoder(std::string_view decoder) {
-    for (const auto& [number, kind] : kBuiltinNumbers)
-        if (decoder == decoderId(kind)) return number;
-    const auto index = decoderRegistry().indexOf(decoder);
-    return index ? CAMEL_DECODER_REGISTERED_BASE + uint32_t(*index) : 0;
+    return {
+        sizeof(CamelDecoderHostV1), CAMEL_ENGINE_ABI_VERSION, opened,           openDecoderHost, readDecoderHost, seekDecoderHost,
+        closeDecoderHost,           lengthDecoderHost,        damageDecoderHost};
 }
 
 } // namespace camel::audio

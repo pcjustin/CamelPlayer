@@ -179,6 +179,7 @@ TEST(ImpulseResponse, ReadsEachChannelLayoutAtItsOwnRate) {
 TEST(ImpulseResponse, AZipYieldsItsPlayingRateAndAMissingRateIsConvertedOnceKeepingItsGain) {
     DataFolder data;
     const auto file = testutil::tempDir() / "impulse" / "rates.zip";
+    std::filesystem::create_directories(file.parent_path());
     {
         server::ZipWriter zip(file);
         zip.add("Room/filter 44100.wav", wav(44100, 2, response(4410, 2)));

@@ -74,6 +74,7 @@ struct OutputStatus {
     double periodMs = 0; // the buffer period
     // Frames rendered that the device has not played yet, where that is far more than its buffer (a network player).
     uint64_t heldFrames = 0;
+    uint32_t latencyFrames = 0;
     // A network player asked to play that has not begun to (the KECES has taken 20 s).
     bool waitingForPlayer = false;
 };
@@ -126,7 +127,7 @@ std::string defaultWasapiDevice();            // the default console render endp
 std::vector<DeviceEntry> listAsioDrivers();
 std::vector<DeviceEntry> listKsPins(); // PCM render pins
 std::vector<DeviceEntry> listCoreAudioDevices();
-std::string defaultCoreAudioDevice(); // the Mac's default output device; empty when there is none
+std::string defaultCoreAudioDevice();
 
 // Creates the output for the backend selected in `s`.
 std::unique_ptr<IOutput> createOutput(const Settings& s);

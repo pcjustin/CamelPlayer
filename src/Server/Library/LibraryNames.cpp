@@ -98,14 +98,17 @@ private:
     std::vector<Token>& out_;
 };
 
+constexpr int kDeepestNesting = 8;
+constexpr size_t kWidestName = 8;
+
 // Splits at the separators that always divide names. Text in brackets stays with its name unless the bracket opens with
 // feat., ft., featuring or with, which then divides the names before and inside it.
-void divide(std::u16string_view s, std::vector<Token>& out) {
+void divide(std::u16string_view s, std::vector<Token>& out, int nesting = 0) {
     Tokens tokens(out);
     size_t start = 0, depth = 0;
     for (size_t i = 0; i < s.size();) {
         const char16_t c = s[i];
-        if (depth == 0 && opening(c)) {
+        if (depth == 0 && nesting < kDeepestNesting && opening(c)) {
             size_t word = i + 1;
             while (word < s.size() && space(s[word])) ++word;
             if (const size_t length = keywordAt(s, word, true)) {
@@ -116,7 +119,7 @@ void divide(std::u16string_view s, std::vector<Token>& out) {
                 }
                 tokens.name(s.substr(start, i - start));
                 tokens.separator(s.substr(i, word + length - i));
-                divide(s.substr(word + length, close - word - length), out);
+                divide(s.substr(word + length, close - word - length), out, nesting + 1);
                 if (close < s.size()) tokens.separator(s.substr(close, 1));
                 i = start = std::min(close + 1, s.size());
                 continue;
@@ -214,7 +217,7 @@ void LibraryNameSplitter::learn(std::string_view credit) {
     for (const auto& token : tokens)
         if (token.name) {
             const auto key = keyOf(token.text);
-            widest_ = std::max(widest_, ambiguousSeparators(platform::utf16FromUtf8(key)).size() + 1);
+            widest_ = std::max(widest_, std::min(ambiguousSeparators(platform::utf16FromUtf8(key)).size() + 1, kWidestName));
             known_.insert(key);
         }
 }

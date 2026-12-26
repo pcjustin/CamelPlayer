@@ -43,6 +43,16 @@ final class LookTests: XCTestCase {
         XCTAssertEqual(hex(Look(theme: .light, accent: blue).nsColor(.textOnAccentFillColorPrimary)), "FFFFFFFF")
     }
 
+    func testThePlayedPartIsToldFromTheRest() {
+        let white = ui.Rgb(r: 0xFF, g: 0xFF, b: 0xFF)
+        XCTAssertEqual(hex(Look(theme: .light, accent: white).played), "FF4F4F4F")
+        for theme in [Look.Theme.dark, .black] { XCTAssertEqual(hex(Look(theme: theme, accent: white).played), "FFFFFFFF") }
+        for theme in [Look.Theme.light, .dark, .black] {
+            let look = Look(theme: theme, accent: blue)
+            XCTAssertEqual(hex(look.played), hex(look.nsColor(.accentFillColorDefault)))
+        }
+    }
+
     func testBothLanguagesHaveTheTexts() {
         let chinese = Words(language: "zh-Hant"), english = Words(language: "en")
         XCTAssertEqual(chinese("Nav_Albums.Content"), "專輯")

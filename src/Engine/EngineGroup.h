@@ -50,10 +50,9 @@ public:
     // The followers keep to the clock's file and state, and a clock that failed passes to the next member. Called often.
     void tend();
 
-    void openAndPlay(const std::filesystem::path& file, std::optional<DecoderKind> decoder = std::nullopt, double gainDb = 0.0,
-                     bool afterEnd = false);
-    void crossfadeTo(const std::filesystem::path& file, std::optional<DecoderKind> decoder = std::nullopt, double gainDb = 0.0);
-    void load(const std::filesystem::path& file, std::optional<DecoderKind> decoder = std::nullopt, double gainDb = 0.0);
+    void openAndPlay(const std::filesystem::path& file, double gainDb = 0.0, bool afterEnd = false);
+    void crossfadeTo(const std::filesystem::path& file, double gainDb = 0.0);
+    void load(const std::filesystem::path& file, double gainDb = 0.0);
     void play();
     void pause();
     void togglePause();
@@ -61,9 +60,9 @@ public:
     void seek(uint64_t frame);
     // The zone's own output's settings.
     void applySettings(const Settings& settings);
+    void fade(double db);
     bool showControlPanel();
-    bool queueNext(const std::filesystem::path& file, std::optional<DecoderKind> decoder = std::nullopt, double gainDb = 0.0,
-                   uint32_t crossfadeMs = 0);
+    bool queueNext(const std::filesystem::path& file, double gainDb = 0.0, uint32_t crossfadeMs = 0);
     bool clearNext();
     void discardPreloads();
 
@@ -83,12 +82,24 @@ private:
         std::optional<ErrorCode> lost;
         std::string detail;
         std::chrono::steady_clock::time_point resynced;
+        std::filesystem::path refused;
+        bool soughtAhead = false;
+    };
+    struct Queued {
+        std::filesystem::path file;
+        double gainDb = 0.0;
+        uint32_t crossfadeMs = 0;
     };
 
     std::unique_ptr<PlaybackEngine> makeEngine(const std::shared_ptr<GroupLink>& link, const Settings& settings) const;
     Settings sessionSettings(const Session& s, bool follower) const;
     void place(); // every session's link: alone, the clock or a follower with its delay
     void resync(Session& s, const EngineSnapshot& leader);
+    void takeOver(const EngineSnapshot& before);
+    void takeBack();
+    void trimQueued();
+    void catchUp(Session& s, const EngineSnapshot& leader, const EngineSnapshot& follower);
+    EngineSnapshot reported() const;
     template <class F> void forEach(F&& f);
     PlaybackEngine& leader() const { return *sessions_[leader_].engine; }
     double gainOf(const std::filesystem::path& file) const;
@@ -100,6 +111,9 @@ private:
     mutable std::shared_mutex mutex_; // sessions_ and leader_: shared for commands, exclusive to change them
     std::vector<Session> sessions_;   // the zone's own first
     size_t leader_ = 0;
+    uint64_t trackEnds_ = 0, transitions_ = 0;
+    std::deque<Queued> queued_;
+    double fadeDb_ = 0.0;
     std::function<void()> listener_;
     std::deque<std::pair<std::filesystem::path, double>> gains_; // recent files' ReplayGain, for a follower starting afresh
 };

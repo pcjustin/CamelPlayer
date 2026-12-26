@@ -16,20 +16,19 @@ namespace {
 std::vector<int32_t> decodeAll(IDecoder& d) {
     std::vector<int32_t> out;
     std::vector<int32_t> buf(4096 * size_t(d.info().channels));
-    while (size_t n = d.read(buf.data(), 4096)) out.insert(out.end(), buf.begin(), buf.begin() + n * d.info().channels);
+    while (size_t n = d.read(buf.data(), 4096))
+        out.insert(out.end(), buf.begin(), buf.begin() + std::ptrdiff_t(n * d.info().channels));
     return out;
 }
 
-class EveryDecoder : public ::testing::TestWithParam<DecoderKind> {};
-
 } // namespace
 
-TEST_P(EveryDecoder, MatchesReferenceBitForBit) {
+TEST(FlacDecoder, MatchesReferenceBitForBit) {
     for (const char* name : {"16-44.1k", "24-96k", "no-md5"}) {
         auto file = testutil::testFile(name);
         auto ref = testaudio::referenceDecode(file);
         ASSERT_TRUE(ref.error.empty()) << name << ": " << ref.error;
-        auto dec = openDecoder(GetParam(), file);
+        auto dec = openDecoder(file);
         EXPECT_EQ(dec->info().sampleRate, ref.info.sampleRate) << name;
         EXPECT_EQ(dec->info().bitsPerSample, ref.info.bitsPerSample) << name;
         EXPECT_EQ(dec->info().md5.has_value(), ref.info.md5.has_value()) << name;
@@ -38,10 +37,10 @@ TEST_P(EveryDecoder, MatchesReferenceBitForBit) {
     }
 }
 
-TEST_P(EveryDecoder, SeeksSampleExact) {
+TEST(FlacDecoder, SeeksSampleExact) {
     auto file = testutil::testFile("24-96k");
     auto ref = testaudio::referenceDecode(file);
-    auto dec = openDecoder(GetParam(), file);
+    auto dec = openDecoder(file);
     const size_t ch = 2;
     std::vector<int32_t> buf(1000 * ch);
     for (uint64_t target : {0ull, 1ull, 4095ull, 4096ull, 77777ull, 150000ull, 191000ull, 12345ull, 190999ull, 188000ull}) {
@@ -58,15 +57,12 @@ TEST_P(EveryDecoder, SeeksSampleExact) {
     }
 }
 
-TEST_P(EveryDecoder, DamagedFilesDoNotCrash) {
+TEST(FlacDecoder, DamagedFilesDoNotCrash) {
     for (const char* name : {"damaged", "truncated"}) {
         try {
-            auto dec = openDecoder(GetParam(), testutil::testFile(name));
+            auto dec = openDecoder(testutil::testFile(name));
             decodeAll(*dec);
         } catch (const Error&) {
         }
     }
 }
-
-INSTANTIATE_TEST_SUITE_P(Flac, EveryDecoder, ::testing::ValuesIn(decodersFor(AudioFormat::Flac)),
-                         [](const ::testing::TestParamInfo<DecoderKind>& i) { return std::string(decoderId(i.param)); });

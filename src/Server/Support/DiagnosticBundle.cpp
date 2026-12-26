@@ -13,7 +13,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include "Common/DecoderKind.h"
 #include "Common/platform/LocalTime.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/SystemInfo.h"
@@ -89,8 +88,6 @@ std::string playbackText(const DiagnosticInput& input) {
         << "\n";
     out << "Backend: " << backendName(p.backend);
     if (p.activeBackend) out << " (active " << backendName(*p.activeBackend) << ")";
-    out << "\nDecoder: " << audio::decoderName(p.decoder);
-    if (p.activeDecoder) out << " (active " << audio::decoderName(*p.activeDecoder) << ")";
     out << "\n";
     if (input.includePaths && !p.pathUtf8.empty()) out << "File: " << p.pathUtf8 << "\n";
     if (p.source)
@@ -123,6 +120,9 @@ std::string devicesText(const DiagnosticInput& input) {
 
 bool isPathStart(std::string_view text, size_t at) {
     if (text.substr(at).starts_with("\\\\")) return true;
+    if (text[at] == '/')
+        return at + 1 < text.size() && text[at + 1] != ' ' && text[at + 1] != '/' &&
+               (at == 0 || std::string_view(" \t\r\n\"'([=").find(text[at - 1]) != std::string_view::npos);
     if (at + 2 >= text.size() || !std::isalpha(uint8_t(text[at])) || text[at + 1] != ':') return false;
     if (text[at + 2] != '\\' && text[at + 2] != '/') return false;
     return at == 0 || !std::isalnum(uint8_t(text[at - 1]));

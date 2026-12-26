@@ -4,7 +4,6 @@
 
 use crate::{Error, Result, Stream, StreamInfo};
 
-/// A stream without the frames its encoder added: frame 0 is the first after `delay`, and it ends after `frames`.
 pub struct Trimmed<S> {
     inner: S,
     info: StreamInfo,
@@ -13,7 +12,6 @@ pub struct Trimmed<S> {
 }
 
 impl<S: Stream> Trimmed<S> {
-    /// `frames` is the length left, `None` for all that follows the delay.
     pub fn new(mut inner: S, delay: u64, frames: Option<u64>) -> Result<Self> {
         let mut info = inner.info().clone();
         let rest = info.frames.map(|all| all.saturating_sub(delay));
@@ -72,6 +70,17 @@ impl<S: Stream> Stream for Trimmed<S> {
         self.position = frame;
         Ok(())
     }
+
+    fn damage(&self) -> Vec<u64> {
+        let mut damage: Vec<u64> = self
+            .inner
+            .damage()
+            .iter()
+            .map(|&at| at.saturating_sub(self.delay))
+            .collect();
+        damage.dedup();
+        damage
+    }
 }
 
 #[cfg(test)]
@@ -79,7 +88,6 @@ mod tests {
     use super::*;
     use crate::Encoding;
 
-    // Stereo whose frame n is (n, -n), read 100 frames at most at a time.
     struct Counting(StreamInfo, u64);
 
     impl Stream for Counting {
