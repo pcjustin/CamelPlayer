@@ -34,6 +34,7 @@ uint32_t xingFrames(const std::filesystem::path& path);
 struct EncoderTrim {
     uint64_t priming = 0;
     uint64_t frames = 0; // 0 when an edit of length 0 leaves it to the stream, as a fragmented or empty_moov file's does
+    std::optional<uint64_t> padding;
     // The valid frames of a stream that counts `streamFrames` with the priming; 0 while neither knows.
     uint64_t validFrames(uint64_t streamFrames) const {
         return frames ? frames : streamFrames > priming ? streamFrames - priming : 0;

@@ -217,7 +217,7 @@ std::optional<EncoderTrim> itunesTrim(const File& f, const Box& moov) {
         std::istringstream fields(text.substr(8));
         uint64_t zero = 0, priming = 0, padding = 0, length = 0;
         if (!(fields >> std::hex >> zero >> priming >> padding >> length) || !length) return std::nullopt;
-        return EncoderTrim{priming, length};
+        return EncoderTrim{priming, length, padding};
     }
 }
 
