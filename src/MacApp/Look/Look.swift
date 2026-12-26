@@ -20,9 +20,10 @@ struct Look: Equatable {
 
     var theme: Theme
     var accent: ui.Rgb
+    var contrast = false
 
     static func == (a: Look, b: Look) -> Bool {
-        a.theme == b.theme && (a.accent.r, a.accent.g, a.accent.b) == (b.accent.r, b.accent.g, b.accent.b)
+        a.theme == b.theme && a.contrast == b.contrast && (a.accent.r, a.accent.g, a.accent.b) == (b.accent.r, b.accent.g, b.accent.b)
     }
 
     static var systemAccent: ui.Rgb {
@@ -31,7 +32,8 @@ struct Look: Equatable {
         return ui.Rgb(r: channel(color.redComponent), g: channel(color.greenComponent), b: channel(color.blueComponent))
     }
 
-    func nsColor(_ paint: Paint) -> NSColor {
+    func nsColor(_ asked: Paint) -> NSColor {
+        let paint = contrast ? strong(asked) : asked
         if paint == .textOnAccentFillColorPrimary || paint == .textOnAccentFillColorSecondary {
             return color(ui.textOnAccent(accent, theme != .light), alpha: alpha(of: fill(paint)))
         }
@@ -51,6 +53,16 @@ struct Look: Equatable {
         let grey = rest.redComponent * rest.alphaComponent + page.redComponent * (1 - rest.alphaComponent)
         let level = UInt8((grey * 255).rounded())
         return color(ui.playedBeside(ui.Rgb(r: level, g: level, b: level), accent, theme != .light), alpha: 1)
+    }
+
+    private func strong(_ paint: Paint) -> Paint {
+        switch paint {
+        case .textFillColorSecondary: .textFillColorPrimary
+        case .nowPlayingSecondaryText: .nowPlayingText
+        case .cardStrokeColorDefault, .dividerStrokeColorDefault, .controlStrokeColorDefault, .surfaceStrokeColorFlyout:
+            .controlStrongStrokeColorDefault
+        default: paint
+        }
     }
 
     private func fill(_ paint: Paint) -> Paint.Fill {
