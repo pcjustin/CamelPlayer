@@ -98,6 +98,17 @@ extension Server.FoundServer {
     }
 }
 
+func notPaired(with target: camel.ControlledServer, _ error: Error, _ words: Words) -> String {
+    let name = String(target.name.empty() ? target.host : target.name)
+    return switch error as? ServerFault {
+    case .serverTooOld(let theirs):
+        words("Control_ServerTooOldTitle", name) + "\n" + words("Control_ServerTooOldText", theirs, appVersion)
+    case .thisTooOld(let theirs):
+        words("Control_ThisTooOldTitle", name) + "\n" + words("Control_ThisTooOldText", theirs, appVersion)
+    default: words("Pair_Unreached", "\(target.host):\(target.port)")
+    }
+}
+
 func typedAddress(_ text: String) -> camel.ControlledServer? {
     var target = camel.ControlledServer()
     var host = text.trimmed
@@ -164,7 +175,10 @@ extension AppModel {
         do {
             let paired = try await ServerLink.answer { _ in Bridge.pairWith(asked.value.0, asked.value.1, std.string()) }
             if !paired.refused.empty() { return fail(.needsCode) }
-        } catch { return fail(.unreached) }
+        } catch {
+            guard let fault = error as? ServerFault, fault.isOfVersions else { return fail(.unreached) }
+            return fail(fault)
+        }
         _ = Bridge.saveRole(.Control, found.target)
         await open()
     }
@@ -527,9 +541,10 @@ private struct PairSheet: View {
         defer { working = false }
         let called = name.trimmed.isEmpty ? String(Bridge.computerName()) : name.trimmed
         let asked = Handed(value: (target, std.string(called), std.string(code.trimmed)))
-        guard let paired = try? await ServerLink.answer({ _ in Bridge.pairWith(asked.value.0, asked.value.1, asked.value.2) }) else {
-            return say(words("Pair_Unreached", "\(target.host):\(target.port)"))
-        }
+        let paired: Bridge.Pairing
+        do {
+            paired = try await ServerLink.answer { _ in Bridge.pairWith(asked.value.0, asked.value.1, asked.value.2) }
+        } catch { return say(notPaired(with: target, error, words)) }
         guard !Task.isCancelled else { return }
         switch String(paired.refused) {
         case "":
