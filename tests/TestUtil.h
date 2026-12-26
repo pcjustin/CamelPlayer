@@ -58,7 +58,8 @@ inline std::filesystem::path tempDir() {
         return std::string_view(index).empty() ? std::string() : "shard-" + std::string(index);
     }();
     const auto exe = camel::platform::programPath();
-    auto dir = exe.parent_path().parent_path().parent_path() / L"testtmp" / shard;
+    auto dir = exe.parent_path().parent_path().parent_path() / L"testtmp";
+    if (!shard.empty()) dir /= shard;
     std::filesystem::create_directories(dir);
     return dir;
 }
