@@ -57,8 +57,7 @@ final class AppModel {
     var guideShown = false
     @ObservationIgnored var afterGuide: (() -> Void)?
     var pairing: PairAsk?
-    var settingsAsked: SettingsSection?
-    var outputAsked: EditedOutput?
+    var settingsAsked: SettingsPlace?
     private(set) var movingTo = ""
     @ObservationIgnored private(set) var restarts = false
     @ObservationIgnored private(set) var quits = false
@@ -202,18 +201,10 @@ final class AppModel {
         submit(settings)
     }
 
-    func resetPlayback() {
-        sending?.cancel()
-        sending = nil
-        settings = Bridge.playbackReset(settings)
-        submit(settings, reset: true)
-    }
-
-    private func submit(_ settings: Server.SettingsDto, reset: Bool = false) {
+    private func submit(_ settings: Server.SettingsDto) {
         var command = Server.Command()
         command.kind = .ApplySettings
         command.settings = .init(settings)
-        command.reset = reset
         submit(command)
     }
 

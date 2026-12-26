@@ -4,7 +4,6 @@
 
 import AppKit
 import CamelServer
-import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -158,32 +157,4 @@ extension AppModel {
         let zones = Zones(shown, words)
         return zones.all.filter { $0.playback.state == .Playing }.map(zones.name)
     }
-}
-
-struct LoginSettings: View {
-    let words: Words
-    let asked: Bool
-    @State private var status = SMAppService.mainApp.status
-    @State private var failed = false
-
-    var body: some View {
-        let refused = status == .requiresApproval
-        VStack(alignment: .leading, spacing: 6) {
-            Switch(name: words("Settings_StartWithWindows.Header"), text: words("Settings_StartWithWindows.OnContent"),
-                   on: Binding { status == .enabled } set: { on in
-                let login = SMAppService.mainApp
-                do { try on ? login.register() : login.unregister() } catch { Bridge.logLine(std.string("login item: \(error)")) }
-                status = login.status
-                failed = on != (status == .enabled) && status != .requiresApproval
-            }).disabled(refused)
-            if refused { Note(words("Settings_StartWithWindowsDisabled.Text")) }
-            if failed { Note(words("Settings_StartWithWindowsFailed.Text")) }
-        }
-        .onChange(of: asked) { status = SMAppService.mainApp.status }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            status = SMAppService.mainApp.status
-        }
-    }
-
-    static func turnOff() { try? SMAppService.mainApp.unregister() }
 }

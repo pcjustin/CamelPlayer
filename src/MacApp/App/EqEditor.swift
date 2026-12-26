@@ -8,55 +8,29 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct EqEditor: View {
-    let model: AppModel
-    let rate: UInt32
+    let scope: OutputScope
 
     var body: some View {
-        let words = model.words, eq = model.settings.eq, bands = Array(eq.bands)
-        let presets = eq.presets.map { String($0.name) }, chosen = String(eq.preset), saved = presets.contains(chosen)
-        Switch(name: words("Settings_Eq.Header"), text: words("Settings_Eq.OnContent"), on: model.setting(\.eq.enabled) { $0.eq.enabled = $1 })
-            .padding(.top, 8)
-        VStack(alignment: .leading, spacing: 6) {
-            Text(words("Settings_EqPreset.Header")).accessibilityHidden(true)
-            Flow(spacing: 8) {
-                Picker(words("Settings_EqPreset.Header"), selection: Binding { saved ? chosen : "" } set: { name in
-                    guard let preset = eq.presets.first(where: { $0.name == std.string(name) }) else { return }
-                    model.change { ($0.eq.bands, $0.eq.preset) = (preset.bands, preset.name) }
-                }) {
-                    if !saved { Text(words("Settings_EqPreset.PlaceholderText")).tag("") }
-                    ForEach(presets, id: \.self) { Text($0).tag($0) }
-                }
-                .labelsHidden().frame(width: 240, height: 32, alignment: .leading).textTint()
-                Button(words("Settings_EqSavePreset.Content")) { Task { await model.saveEqPreset() } }
-                Button(words("Settings_EqDeletePreset.Content")) {
-                    model.change { s in
-                        s.eq.presets = .init(s.eq.presets.filter { $0.name != s.eq.preset })
-                        s.eq.preset = ""
+        let words = scope.model.words, bands = Array(scope.settings.eq.bands)
+        VStack(alignment: .leading, spacing: 12) {
+            EqCurve(scope: scope, bands: bands)
+            ScrollView(.horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    GridRow {
+                        ForEach(["", "Eq_Column_Type", "Eq_Column_Channels", "Eq_Column_Frequency", "Eq_Column_Gain", "Eq_Column_Q",
+                                 "Eq_Column_Slope"], id: \.self) { Text($0.isEmpty ? "" : words($0)) }
                     }
+                    .font(TextStyle.caption.font).foregroundStyle(scope.model.look.color(.textFillColorSecondary)).accessibilityHidden(true)
+                    ForEach(bands.indices, id: \.self) { BandRow(scope: scope, index: $0, band: bands[$0]) }
                 }
-                .disabled(!saved)
-                Button(words("Settings_EqImport.Content")) { Task { await model.importEq() } }
-                Button(words("Settings_EqExport.Content")) { model.exportEq(rate) }
-                Button(words("Settings_EqReset.Content")) { model.change { ($0.eq.bands, $0.eq.preset) = (camel.defaultEqBands(), "") } }
             }
-            .buttonStyle(FilledButtonStyle())
-        }
-        EqCurve(model: model, rate: rate, bands: bands)
-        ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                GridRow {
-                    ForEach(["", "Eq_Column_Type", "Eq_Column_Channels", "Eq_Column_Frequency", "Eq_Column_Gain", "Eq_Column_Q",
-                             "Eq_Column_Slope"], id: \.self) { Text($0.isEmpty ? "" : words($0)) }
-                }
-                .font(TextStyle.caption.font).foregroundStyle(model.look.color(.textFillColorSecondary)).accessibilityHidden(true)
-                ForEach(bands.indices, id: \.self) { BandRow(model: model, index: $0, band: bands[$0]) }
+            Button(words("Settings_EqAddBand.Content")) {
+                scope.changeBands { $0.append(camel.EqBand(kind: .Peaking, channels: .All, slope: 12, frequencyHz: 1000, gainDb: 0, q: 0.71, enabled: true)) }
             }
+            .buttonStyle(FilledButtonStyle()).disabled(bands.count >= Int(Bridge.kMaxEqBands))
         }
-        Button(words("Settings_EqAddBand.Content")) {
-            model.changeBands { $0.append(camel.EqBand(kind: .Peaking, channels: .All, slope: 12, frequencyHz: 1000, gainDb: 0, q: 0.71, enabled: true)) }
-        }
-        .buttonStyle(FilledButtonStyle()).disabled(bands.count >= Int(Bridge.kMaxEqBands))
-        Note(words("Settings_EqNote.Text"), folded: words)
+        .padding(16)
+        .overlay(alignment: .top) { RowDivider() }
     }
 }
 
@@ -78,14 +52,13 @@ struct EqScale {
 }
 
 private struct EqCurve: View {
-    let model: AppModel
-    let rate: UInt32
+    let scope: OutputScope
     let bands: [camel.EqBand]
     @State private var dragged: (band: Int, range: Double)?
     @Environment(\.look) private var look
 
     var body: some View {
-        let words = model.words, response = Bridge.eqResponse(model.settings.eq, rate)
+        let words = scope.model.words, response = Bridge.eqResponse(scope.settings.eq, scope.rate)
         let left = Array(response.leftDb), right = Array(response.rightDb)
         GeometryReader { space in
             let scale = EqScale(size: space.size, range: dragged?.range ?? EqScale.range(for: bands))
@@ -104,7 +77,7 @@ private struct EqCurve: View {
                             .onChanged { drag(index, to: $0.location, scale) }
                             .onEnded { _ in
                                 dragged = nil
-                                model.change { _ in }
+                                scope.model.change { _ in }
                             })
                         .position(x: scale.x(band.frequencyHz), y: scale.y(level(band, left)))
                         .accessibilityLabel(words("Eq_Band", "\(index + 1)"))
@@ -127,7 +100,7 @@ private struct EqCurve: View {
     private func drag(_ index: Int, to point: CGPoint, _ scale: EqScale) {
         if dragged == nil { dragged = (index, scale.range) }
         guard dragged?.band == index else { return }
-        model.changeBands(soon: true) { bands in
+        scope.changeBands(soon: true) { bands in
             guard bands.indices.contains(index) else { return }
             bands[index].frequencyHz = scale.hz(point.x).rounded()
             if bands[index].kind.hasGain { bands[index].gainDb = (scale.db(point.y) * 10).rounded() / 10 }
@@ -135,7 +108,7 @@ private struct EqCurve: View {
     }
 
     private func turn(_ index: Int, _ notches: Int) {
-        model.changeBands(soon: true) { bands in
+        scope.changeBands(soon: true) { bands in
             guard bands.indices.contains(index) else { return }
             bands[index].q = min(max((bands[index].q * pow(1.1, Double(notches)) * 100).rounded() / 100, 0.01), 100)
         }
@@ -159,7 +132,7 @@ private struct EqCurve: View {
             line(CGPoint(x: 0, y: y), CGPoint(x: size.width, y: y), db == 0 ? .controlStrongStrokeColorDefault : .dividerStrokeColorDefault)
             label(String(format: "%+g dB", db), 2, min(max(y - 16, 0), size.height - 32))
         }
-        picture.opacity = model.settings.eq.enabled ? 1 : 0.45
+        picture.opacity = scope.settings.eq.enabled ? 1 : 0.45
         let split = bands.contains { $0.enabled && $0.channels != .All }
         for (curve, paint) in [(split ? right : [], Paint.textFillColorSecondary), (left, .accentFillColorDefault)] {
             let points = curve.enumerated().map { CGPoint(x: size.width * Double($0) / Double(curve.count - 1), y: scale.y($1)) }
@@ -169,12 +142,12 @@ private struct EqCurve: View {
 }
 
 private struct BandRow: View {
-    let model: AppModel
+    let scope: OutputScope
     let index: Int
     let band: camel.EqBand
 
     var body: some View {
-        let words = model.words, number = "\(index + 1)"
+        let words = scope.model.words, number = "\(index + 1)"
         let named = { (column: String) in words("Eq_BandControl", number, words(column)) }
         GridRow {
             HStack(spacing: 6) {
@@ -197,7 +170,7 @@ private struct BandRow: View {
                 ForEach([6, 12, 18, 24, 36, 48] as [UInt32], id: \.self) { Text(verbatim: "\($0) dB").tag($0) }
             }
             .frame(width: 96, alignment: .leading).textTint().disabled(!band.kind.hasSlope)
-            Button { model.changeBands { if $0.indices.contains(index) { $0.remove(at: index) } } } label: {
+            Button { scope.changeBands { if $0.indices.contains(index) { $0.remove(at: index) } } } label: {
                 Icon.dismiss.text(size: 12).frame(width: 28, height: 28)
             }
             .buttonStyle(SubtleButtonStyle()).help(words("Eq_RemoveBand")).accessibilityLabel(words("Eq_RemoveBandNumber", number))
@@ -207,7 +180,7 @@ private struct BandRow: View {
 
     private func value<Value>(_ path: WritableKeyPath<camel.EqBand, Value>) -> Binding<Value> {
         Binding { band[keyPath: path] } set: { next in
-            model.changeBands { if $0.indices.contains(index) { $0[index][keyPath: path] = next } }
+            scope.changeBands { if $0.indices.contains(index) { $0[index][keyPath: path] = next } }
         }
     }
 
@@ -230,25 +203,28 @@ extension camel.EqKind {
     var hasSlope: Bool { self == .LowPass || self == .HighPass }
 }
 
-extension AppModel {
-    func changeBands(soon: Bool = false, _ edit: (inout [camel.EqBand]) -> Void) {
-        var bands = Array(settings.eq.bands)
-        edit(&bands)
-        if soon { changeSoon { $0.eq.bands = .init(bands) } } else { change { $0.eq.bands = .init(bands) } }
+extension OutputScope {
+    fileprivate func changeBands(soon: Bool = false, _ edit: (inout [camel.EqBand]) -> Void) {
+        change(soon: soon) { settings in
+            var bands = Array(settings.eq.bands)
+            edit(&bands)
+            settings.eq.bands = .init(bands)
+        }
     }
 
-    fileprivate func saveEqPreset() async {
+    func saveEqPreset() async {
+        let words = model.words
         let typed = await Dialog.text(words("Eq_SaveTitle"), label: words("Eq_PresetName"), value: String(settings.eq.preset),
                                       primary: words("Eq_Save"), cancel: words("Reset_Cancel"))
         guard let name = typed?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return }
         change { $0 = Bridge.withEqPreset($0, std.string(name), $0.eq.bands) }
     }
 
-    fileprivate func importEq() async {
-        let panel = NSOpenPanel()
+    func importEq() async {
+        let words = model.words, panel = NSOpenPanel()
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let file = panel.url else { return }
-        let found = Bridge.importEq(settings, std.string(file.path(percentEncoded: false)))
+        let found = Bridge.importEq(OutputScope(model, output).settings, std.string(file.path(percentEncoded: false)))
         guard found.read else {
             return await Dialog.tell(words("Eq_ImportTitle"), words("Eq_ImportFailed"), close: words("Move_Close"))
         }
@@ -258,13 +234,13 @@ extension AppModel {
         if !notes.isEmpty { await Dialog.tell(words("Eq_ImportTitle"), notes.joined(separator: "\n\n"), close: words("Move_Close")) }
     }
 
-    fileprivate func exportEq(_ rate: UInt32) {
+    func exportEq() {
         let panel = NSSavePanel(), name = String(settings.eq.preset)
         (panel.allowedContentTypes, panel.isExtensionHidden) = ([.plainText], false)
         panel.nameFieldStringValue = (name.isEmpty ? "CamelPlayer EQ" : name.replacing("/", with: "-")) + ".txt"
         guard panel.runModal() == .OK, let file = panel.url else { return }
         do { try Data(String(Bridge.eqText(settings.eq, rate)).utf8).write(to: file) } catch {
-            show(Notice(kind: .failed, title: words("Eq_ExportFailed"), message: file.path(percentEncoded: false)))
+            model.show(Notice(kind: .failed, title: model.words("Eq_ExportFailed"), message: file.path(percentEncoded: false)))
         }
     }
 }

@@ -586,6 +586,9 @@ void setZoneChoices(Settings& s, const ZoneChoices& choices);
 Settings resetPlayback(const Settings& s);
 Settings resetInterface(const Settings& s);
 
+enum class SettingsPage : uint8_t { Library, Playback, Interface, Connections };
+Settings resetPage(const Settings& s, SettingsPage page);
+
 // What belongs to a computer rather than to the Server it plays on (docs/Plan.md §17.8), copied from `from` into `to`:
 // the interface settings, the hotkeys, Discord, the update check, the role and the CamelPlayer it controls. A Control
 // point keeps these of its own and shows the Server's settings for the rest.

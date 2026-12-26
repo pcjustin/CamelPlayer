@@ -5,9 +5,11 @@
 import CamelServer
 import SwiftUI
 
-struct EditedOutput: Identifiable, Equatable {
+struct EditedOutput: Hashable {
     let backend: camel.Backend
     let id: String
+
+    init(_ row: Server.OutputRow) { (backend, id) = (row.backend, String(row.id)) }
 }
 
 struct Pairing: Identifiable {
@@ -22,86 +24,84 @@ private extension Server.OutputRow {
     var pairable: Bool { unsupported == "password" || unsupported == "code" }
 }
 
-struct OutputsSettings: View {
+@MainActor
+struct OutputScope {
     let model: AppModel
-    @State private var opened: [camel.Backend: Bool] = [:]
-    @State private var pairing: Pairing?
-    @State private var adding = false
-    @State private var refresh: (id: UInt64, run: UInt64)?
-    @Environment(\.look) private var look
+    let output: EditedOutput
+    let settings: Server.SettingsDto
 
-    var body: some View {
-        let words = model.words, zones = Zones(model.outputsShown, words)
-        Note(words("Settings_OutputsNote.Text"))
-        VStack(spacing: 4) {
-            ForEach([camel.Backend.CoreAudio, .Wasapi, .Asio, .Ks, .Network, .HQPlayer], id: \.self) { kind in
-                let rows = zones.outputs.filter { $0.backend == kind || kind == .Network && $0.backend == .AirPlay }
-                if !rows.isEmpty || kind == .HQPlayer {
-                    Folding(title: kind == .Network ? words("Output_NetworkGroup") : String(Bridge.backendText(kind)),
-                            open: Binding { opened[kind] ?? rows.contains { $0.enabled || $0.selected } } set: { opened[kind] = $0 }) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(rows, id: \.key) { line($0, zones) }
-                            if kind == .HQPlayer { LinkButton(words("Output_AddHQPlayer")) { adding = true } }
-                        }
-                    }
-                }
-            }
-        }
-        let refreshing = refresh.map { model.shown.run == $0.run && model.shown.command.id < $0.id } ?? false
-        HStack(spacing: 8) {
-            Button(words("Settings_Refresh.Content")) {
-                var command = Server.Command()
-                command.kind = .RefreshDevices
-                let run = model.shown.run
-                model.submit(command) { refresh = $0.map { ($0.id, run) } }
-            }
-            .buttonStyle(FilledButtonStyle()).disabled(refreshing)
-            if refreshing { ProgressView().controlSize(.small) }
-        }
-            .sheet(item: Bindable(model).outputAsked) { OutputSheet(model: model, output: $0).environment(\.look, look) }
-            .sheet(item: $pairing) { PairingSheet(model: model, pairing: $0).environment(\.look, look) }
-            .sheet(isPresented: $adding) { HQPlayerSheet(model: model).environment(\.look, look) }
-            .task { await model.askSameNames() }
+    init(_ model: AppModel, _ output: EditedOutput) {
+        (self.model, self.output) = (model, output)
+        settings = Bridge.outputSettings(model.settings, output.backend, std.string(output.id), model.devices)
     }
 
-    private func line(_ row: Server.OutputRow, _ zones: Zones) -> some View {
-        let words = model.words, label = row.backend == .AirPlay ? zones.menuLabel(row) : zones.label(row), state = state(row)
-        return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(label).fontWeight(row.selected ? .semibold : .regular).lineLimit(1).tooltip(label)
-                if !state.isEmpty {
-                    Text(state).font(TextStyle.caption.font).fixedSize(horizontal: false, vertical: true)
+    var playback: Server.PlaybackSnapshot? { model.zone(String(Server.zoneId(output.backend, std.string(output.id))))?.playback }
+    var rate: UInt32 { playback?.output.value?.sampleRate ?? 48000 }
+
+    func change(soon: Bool = false, _ edit: (inout Server.SettingsDto) -> Void) {
+        var edited = OutputScope(model, output).settings
+        edit(&edited)
+        let take = { (all: inout Server.SettingsDto) in
+            all = Bridge.withOutputSettings(all, edited, output.backend, std.string(output.id), model.devices)
+        }
+        if soon { model.changeSoon(take) } else { model.change(take) }
+    }
+
+    func bind<Value>(_ path: WritableKeyPath<Server.SettingsDto, Value>) -> Binding<Value> {
+        Binding { settings[keyPath: path] } set: { value in change { $0[keyPath: path] = value } }
+    }
+}
+
+extension SettingsPages {
+    var outputs: SettingsPage {
+        let zones = zones
+        let kinds: [camel.Backend] = [.CoreAudio, .Wasapi, .Asio, .Ks, .Network, .HQPlayer]
+        let refreshing = state.refresh.map { model.shown.run == $0.run && model.shown.command.id < $0.id } ?? false
+        var groups = kinds.compactMap { kind -> SettingsGroup? in
+            let rows = zones.outputs.filter { $0.backend == kind || kind == .Network && $0.backend == .AirPlay }
+            guard !rows.isEmpty || kind == .HQPlayer else { return nil }
+            let add = kind != .HQPlayer ? nil : AnyView(Button(words("Output_AddHQPlayer")) { state.adding = true }.buttonStyle(FilledButtonStyle()))
+            return SettingsGroup(title: kind == .Network ? words("Output_NetworkGroup") : String(Bridge.backendText(kind)),
+                                 rows: rows.map { line($0, zones) }, below: add)
+        }
+        groups += [SettingsGroup(rows: [
+            SettingsRow(words("Settings_Refresh.Content"), note: words("Settings_RefreshNote"), enabled: !refreshing).with {
+                if refreshing { ProgressView().controlSize(.small) }
+                Button(words("Settings_Refresh.Content")) {
+                    var command = Server.Command()
+                    command.kind = .RefreshDevices
+                    let run = model.shown.run
+                    model.submit(command) { state.refresh = $0.map { ($0.id, run) } }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            if !row.pair {
-                Button { model.outputAsked = EditedOutput(backend: row.backend, id: String(row.id)) } label: { icon(.settings) }
-                    .buttonStyle(SubtleButtonStyle()).help(words("Output_Settings"))
-                    .accessibilityLabel(words("Output_ButtonOn", words("Output_Settings"), label))
-            }
-            MenuButton(style: SubtleButtonStyle(), entries: { menu(row, label) }) { icon(.moreHorizontal) }
-                .help(words("Output_More")).accessibilityLabel(words("Output_ButtonOn", words("Output_More"), label))
+                .buttonStyle(FilledButtonStyle())
+            },
+        ]), resetOutputs()]
+        return SettingsPage(title: words("Settings_Outputs.Text"), subtitle: words("Settings_OutputsNote.Text"), owner: .controlled, groups: groups)
+    }
+
+    private func line(_ row: Server.OutputRow, _ zones: Zones) -> SettingsRow {
+        let label = row.backend == .AirPlay ? zones.menuLabel(row) : zones.label(row), output = EditedOutput(row)
+        let dsp = words.dsp(OutputScope(model, output).settings) == words("Output_DspNone") ? "" : words("Output_Dsp")
+        let note = [status(row), dsp].filter { !$0.isEmpty }.joined(separator: " · ")
+        return SettingsRow(label, id: row.key, note: note, words: "\(words("Output_Rename")) \(words("Output_Delete"))") {
+            state.open(.output(output))
+        }
+        .with {
             Toggle(words("Output_ButtonOn", words("Output_Enabled"), label), isOn: Binding { row.enabled } set: { on in
                 if on, row.pairable { pair(row, label, enable: true) } else { Task { await model.turn(row, label, on: on) } }
             })
             .toggleStyle(.switch).labelsHidden().help(words("Output_Enabled"))
             .disabled(row.selected || !row.unsupported.empty() && !row.pairable)
+            More(words: words, name: label) { menu(row, label) }
         }
-        .padding(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 4))
-        .background(look.color(row.selected ? .subtleFillColorSecondary : .subtleFillColorTransparent),
-                    in: RoundedRectangle(cornerRadius: Corner.control))
     }
 
-    private func icon(_ icon: Icon) -> some View { icon.text(size: 14).frame(width: 32, height: 32) }
-
-    private func state(_ row: Server.OutputRow) -> String {
-        let words = model.words
+    private func status(_ row: Server.OutputRow) -> String {
         let reason = !row.connected ? words("Device_NotConnected") : row.unsupported.empty() ? "" : words(Self.reason(String(row.unsupported)))
         return !row.selected ? reason : reason.isEmpty ? words("Output_InUse") : words("Output_InUseUnsupported", reason)
     }
 
-    static func reason(_ told: String) -> String {
+    private static func reason(_ told: String) -> String {
         switch told {
         case "encrypted": "Output_AirPlayEncrypted"
         case "password": "Output_AirPlayPassword"
@@ -113,15 +113,22 @@ struct OutputsSettings: View {
     }
 
     private func menu(_ row: Server.OutputRow, _ label: String) -> [MenuEntry] {
-        let words = model.words
-        var entries = [MenuEntry(title: words("Output_Rename"), icon: .rename) { Task { await model.askRename(row, label) } }]
+        var entries = [MenuEntry(title: words("Output_Rename") + "…", icon: .rename) { Task { await model.askRename(row, label) } }]
         if row.pairable { entries.append(MenuEntry(title: words("Output_Pair")) { pair(row, label, enable: !row.selected) }) }
-        if row.saved { entries.append(MenuEntry(title: words("Output_Delete"), icon: .delete) { Task { await model.askDelete(row, label) } }) }
+        if row.saved {
+            entries.append(MenuEntry(title: words("Output_Delete") + "…", icon: .delete) { Task { await model.askDelete(row, label) } })
+        }
         return entries
     }
 
     private func pair(_ row: Server.OutputRow, _ label: String, enable: Bool) {
-        pairing = Pairing(id: String(row.id), label: label, code: row.unsupported == "code", enable: enable)
+        state.pairing = Pairing(id: String(row.id), label: label, code: row.unsupported == "code", enable: enable)
+    }
+
+    func output(_ output: EditedOutput) -> SettingsPage? {
+        let zones = zones
+        guard let row = zones.outputs.first(where: { EditedOutput($0) == output }) else { return nil }
+        return OutputPage(pages: self, scope: OutputScope(model, output), row: row, zones: zones).page
     }
 }
 
@@ -231,7 +238,7 @@ struct Sheet<Content: View, Buttons: View>: View {
     }
 }
 
-private struct PairingSheet: View {
+struct PairingSheet: View {
     let model: AppModel
     let pairing: Pairing
     @State private var secret = ""
@@ -287,7 +294,7 @@ extension AppModel {
     }
 }
 
-private struct HQPlayerSheet: View {
+struct HQPlayerSheet: View {
     let model: AppModel
     @State private var host = ""
     @State private var port = "4321"
@@ -363,319 +370,335 @@ struct RateRules {
 
 private func kilohertz(_ rate: UInt32) -> String { String(format: "%.1f kHz", Double(rate) / 1000) }
 
-struct OutputSheet: View {
-    let model: AppModel
-    let output: EditedOutput
-    @State private var advanced = false
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.look) private var look
+@MainActor
+private struct OutputPage {
+    let pages: SettingsPages
+    let scope: OutputScope
+    let row: Server.OutputRow
+    let zones: Zones
+    private var model: AppModel { pages.model }
+    private var words: Words { pages.words }
+    private var settings: Server.SettingsDto { scope.settings }
+    private var output: EditedOutput { scope.output }
 
-    var body: some View {
-        let words = model.words, zones = Zones(model.outputsShown, words)
-        let row = zones.outputs.first { $0.backend == output.backend && $0.id == std.string(output.id) }
-        Sheet(title: row.map(zones.menuLabel) ?? "", width: 560) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    switch output.backend {
-                    case .Network: network
-                    case .HQPlayer: hqplayer
-                    case .AirPlay: airplay
-                    case .Wasapi: wasapi
-                    case .Asio: asio(inUse: row?.selected == true)
-                    case .Ks: ks
-                    default: coreaudio
-                    }
-                    zone
-                    dsp(zones)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 16)
+    var page: SettingsPage {
+        var groups: [SettingsGroup] = []
+        if row.selected { groups.append(status) }
+        groups += [volume, dsp]
+        switch output.backend {
+        case .Network: groups += network
+        case .HQPlayer: groups += hqplayer
+        case .AirPlay: groups += airplay
+        case .Wasapi: groups += wasapi
+        case .Asio: groups += asio
+        case .Ks: groups += ks
+        default: groups += coreaudio
+        }
+        let label = zones.label(row), kind = output.backend == .Network ? words("Output_NetworkGroup") : String(Bridge.backendText(output.backend))
+        groups.append(pages.reset(words("Reset_Output"), words("Reset_OutputNote"), question: words("Reset_PageQuestion", label), words("Reset_OutputText")) {
+            model.change { $0 = Bridge.outputReset($0, output.backend, std.string(output.id), model.devices) }
+        })
+        return SettingsPage(title: label, subtitle: "\(kind) · \(words("Settings_ApplyNote.Text"))", owner: .controlled, up: .outputs, groups: groups)
+    }
+
+    private var status: SettingsGroup {
+        let playback = model.shown.playback
+        var rows = [SettingsRow(words("Status_Idle"))]
+        if let output = playback.output.value {
+            let ms = output.sampleRate > 0 ? 1000 * Double(playback.bufferFrames) / Double(output.sampleRate) : 0
+            rows = [
+                SettingsRow(words("Status_Output.Text")).text(String(camel.audio.describe(output))),
+                SettingsRow(words("Status_Mode.Text")).text(SignalPath.mode(String(playback.outputMode), words)),
+                SettingsRow(words("Status_Buffer.Text")).text(words("Status_BufferValue", "\(playback.bufferFrames)", String(format: "%.1f", ms))),
+                SettingsRow(words("Status_Underruns.Text")).text("\(playback.underruns)"),
+                SettingsRow(words("Status_Details.Text"))
+                    .text(String(playback.outputDetail).replacing("; ", with: "\n").replacing(", ", with: "\n")),
+            ]
+        }
+        let lost = playback.error.value == .DeviceNotFound, adjusted = Array(playback.outputAdjustments)
+        return SettingsGroup(title: words("Settings_Status.Text"), rows: rows, content: !lost && adjusted.isEmpty ? nil : AnyView(VStack(spacing: 0) {
+            if lost { InfoBar(title: words("Status_NotConnected"), message: "", closeName: "", kind: .failed, closable: false) {} }
+            ForEach(Array(adjusted.enumerated()), id: \.offset) { _, adjustment in
+                InfoBar(title: words("Status_Adjusted"), message: words.adjusted(adjustment), closeName: "", closable: false) {}
             }
-            .frame(height: 520)
-        } buttons: {
-            Button(words("Output_SettingsClose")) { dismiss() }.buttonStyle(FilledButtonStyle()).keyboardShortcut(.cancelAction)
+        }))
+    }
+
+    private var volume: SettingsGroup {
+        let backend = output.backend
+        let note = backend == .AirPlay ? "Volume_NoteAirPlay" : backend == .HQPlayer ? "Volume_NoteHQPlayer"
+            : backend == .Network ? "Volume_NotePlayer" : "Volume_NoteLocal"
+        return SettingsGroup(title: words("Settings_VolumeAndChanges"), rows: [
+            SettingsRow(words("Settings_VolumeMode.Header"), note: words(note), folds: true).pick(scope.bind(\.volume.mode), modes),
+            SettingsRow(words("Settings_Autoplay.Header"))
+                .pick(scope.bind(\.autoplay), [(true, words("Settings_Autoplay.OnContent")), (false, words("Settings_Autoplay.OffContent"))]),
+            SettingsRow(words("Settings_Crossfade.Text"), note: words("Settings_CrossfadeNote.Text"), folds: true)
+                .toggle(scope.bind(\.crossfade.enabled)),
+            SettingsRow(words("Settings_CrossfadeSeconds.Header"), enabled: settings.crossfade.enabled)
+                .number(scope.bind(\.crossfade.seconds), 1...10, step: 0.5),
+        ])
+    }
+
+    private var modes: [(camel.VolumeMode, String)] {
+        let fixed = (camel.VolumeMode.Fixed, words("Settings_VolumeFixed.Content")), software = (camel.VolumeMode.Software, words("Volume_ModeSoftware"))
+        switch output.backend {
+        case .Network, .AirPlay: return [fixed, (.Player, words("Volume_ModePlayer"))]
+        case .HQPlayer: return [fixed, software, (.Player, words("Volume_ModeHQPlayerItem.Content"))]
+        default:
+            let own = scope.playback?.playerVolume.value != nil || settings.volume.mode == .Player
+            return [fixed, software] + (own ? [(.Player, words("Volume_ModeDevice"))] : [])
         }
     }
 
-    private var edited: Server.SettingsDto {
-        Bridge.outputSettings(model.settings, output.backend, std.string(output.id), model.devices)
+    private var dsp: SettingsGroup {
+        let others = zones.outputs.filter { ($0.enabled || $0.selected) && EditedOutput($0) != output }
+        return SettingsGroup(title: words("Output_Dsp"), rows: [
+            SettingsRow(words("Output_DspSetUp"), note: words.dsp(settings)) {
+                pages.state.dspOutput = output
+                pages.state.open(.dsp)
+            },
+            SettingsRow(words("Output_CopyDspFrom"), enabled: !others.isEmpty).with {
+                MenuButton(style: FilledButtonStyle(), entries: {
+                    others.map { other in
+                        MenuEntry(title: zones.menuLabel(other)) {
+                            let from = Bridge.outputSettings(model.settings, other.backend, other.id, model.devices)
+                            scope.change { $0 = Bridge.withDspOf($0, from) }
+                        }
+                    }
+                }) { Text(words("Output_CopyDspChoose")) }
+                    .accessibilityLabel("\(words("Output_CopyDspFrom")), \(words("Output_CopyDspChoose"))")
+            },
+            SettingsRow(words("Output_DspAllOff")).button(words("Output_DspAllOff")) { scope.change { $0 = Bridge.withoutDsp($0) } },
+        ])
     }
 
-    private func edit(_ change: (inout Server.SettingsDto) -> Void) {
-        var edited = edited
-        change(&edited)
-        model.change { $0 = Bridge.withOutputSettings($0, edited, output.backend, std.string(output.id), model.devices) }
+    private var coreaudio: [SettingsGroup] {
+        let enabled = !settings.coreaudio.shared
+        return [
+            format([
+                SettingsRow(words("Settings_WasapiShare.Header"))
+                    .pick(scope.bind(\.coreaudio.shared), [(false, words("Share_Exclusive")), (true, words("Share_Shared"))]),
+                SettingsRow(words("Settings_WasapiSharedQuality.Header"), enabled: !enabled)
+                    .pick(scope.bind(\.coreaudio.sharedResampleQuality), words.qualities),
+            ] + rates(\.coreaudio, enabled: enabled) + [maxPcm(\.coreaudio.maxSampleRate, follow: "Limit_FollowDevice", enabled: enabled)]),
+            dsd(\.coreaudio, [(.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))], follow: "Limit_FollowDevice", enabled: enabled),
+            advanced(\.coreaudio, \.coreaudio.timing, enabled: enabled),
+        ]
     }
 
-    private func bind<Value>(_ path: WritableKeyPath<Server.SettingsDto, Value>) -> Binding<Value> {
-        Binding { edited[keyPath: path] } set: { value in edit { $0[keyPath: path] = value } }
+    private var wasapi: [SettingsGroup] {
+        let own = settings.wasapi, enabled = !own.shared
+        return [
+            format([
+                SettingsRow(words("Settings_WasapiShare.Header"))
+                    .pick(scope.bind(\.wasapi.shared), [(false, words("Share_Exclusive")), (true, words("Mac_ShareWindows"))]),
+                SettingsRow(words("Settings_WasapiSharedQuality.Header"), enabled: !enabled)
+                    .pick(scope.bind(\.wasapi.sharedResampleQuality), words.qualities),
+                SettingsRow(words("Settings_WasapiMode.Header"))
+                    .pick(scope.bind(\.wasapi.eventDriven), [(true, words("Mode_Event")), (false, words("Mode_Polling"))]),
+                sampleFormat(\.wasapi.sampleType),
+            ] + rates(\.wasapi, enabled: enabled) + [maxPcm(\.wasapi.maxSampleRate, follow: "Limit_FollowDevice", enabled: enabled)]),
+            dsd(\.wasapi, [(.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))], follow: "Limit_FollowDevice", enabled: enabled),
+            advanced(\.wasapi, \.wasapi.timing, enabled: enabled, [
+                SettingsRow(words("Settings_Period.Header"))
+                    .pick(scope.bind(\.wasapi.period), [(camel.WasapiPeriod.Default, words("Period_Default")), (.Minimum, words("Period_Minimum")),
+                                                        (.Custom, words("Period_Custom"))]),
+                SettingsRow(words("Settings_PeriodMs.Header"), enabled: own.period == .Custom).number(scope.bind(\.wasapi.customPeriodMs), 1...500),
+                SettingsRow(words("Settings_PollBuffer.Header"), enabled: !own.eventDriven).number(scope.bind(\.wasapi.pollBufferMs), 20...2000),
+            ] + priority(\.wasapi.mmcssTask, \.wasapi.mmcssPriority)),
+        ]
     }
 
-    @ViewBuilder private var coreaudio: some View {
-        let words = model.words, settings = edited.coreaudio, enabled = !settings.shared
-        Choice(name: words("Settings_WasapiShare.Header"), value: bind(\.coreaudio.shared),
-               choices: [(false, words("Share_Exclusive")), (true, words("Share_Shared"))])
-        Choice(name: words("Settings_WasapiSharedQuality.Header"), value: bind(\.coreaudio.sharedResampleQuality), choices: words.qualities)
-            .disabled(enabled)
-        rates(\.coreaudio, enabled: enabled)
-        dsdOutput(\.coreaudio.dsdOutput, [(.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))])
-        dsdPcmRate(\.coreaudio, enabled: enabled)
-        maxPcm(\.coreaudio.maxSampleRate, follow: "Limit_FollowDevice").disabled(!enabled)
-        maxDsd(\.coreaudio.maxDsdRate, follow: "Limit_FollowDevice").disabled(!enabled)
-        timing(\.coreaudio.timing)
+    private var asio: [SettingsGroup] {
+        [
+            format([
+                SettingsRow(words("Settings_AsioPanel.Content"), enabled: row.selected)
+                    .button(words("Settings_AsioPanel.Content")) { model.submit(.ShowControlPanel) },
+                SettingsRow(words("Settings_AsioLeft.Header")).number(channel(\.asio.outLeft), 1...64),
+                SettingsRow(words("Settings_AsioRight.Header")).number(channel(\.asio.outRight), 1...64),
+            ] + rates(\.asio, enabled: true) + [maxPcm(\.asio.maxSampleRate, follow: "Limit_FollowDevice")]),
+            dsd(\.asio, [(.Native, words("Dsd_Native")), (.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))], follow: "Limit_FollowDevice"),
+            advanced(\.asio, \.asio.timing, [
+                SettingsRow(words("Settings_AsioBuffer.Header")).number(Binding { Double(settings.asio.bufferSize) } set: { size in
+                    scope.change { $0.asio.bufferSize = Int(size) }
+                }, 0...65536),
+            ]),
+        ]
     }
 
-    @ViewBuilder private var wasapi: some View {
-        let words = model.words, settings = edited.wasapi, enabled = !settings.shared
-        Choice(name: words("Settings_WasapiShare.Header"), value: bind(\.wasapi.shared),
-               choices: [(false, words("Share_Exclusive")), (true, words("Mac_ShareWindows"))])
-        Choice(name: words("Settings_WasapiSharedQuality.Header"), value: bind(\.wasapi.sharedResampleQuality), choices: words.qualities)
-        Choice(name: words("Settings_WasapiMode.Header"), value: bind(\.wasapi.eventDriven),
-               choices: [(true, words("Mode_Event")), (false, words("Mode_Polling"))])
-        sampleFormat(\.wasapi.sampleType)
-        rates(\.wasapi, enabled: enabled)
-        dsdOutput(\.wasapi.dsdOutput, [(.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))])
-        dsdPcmRate(\.wasapi, enabled: enabled)
-        maxPcm(\.wasapi.maxSampleRate, follow: "Limit_FollowDevice").disabled(!enabled)
-        maxDsd(\.wasapi.maxDsdRate, follow: "Limit_FollowDevice").disabled(!enabled)
-        timing(\.wasapi.timing) {
-            Choice(name: words("Settings_Period.Header"), value: bind(\.wasapi.period),
-                   choices: [(camel.WasapiPeriod.Default, words("Period_Default")), (.Minimum, words("Period_Minimum")), (.Custom, words("Period_Custom"))])
-            NumberField(name: words("Settings_PeriodMs.Header"), value: bind(\.wasapi.customPeriodMs), range: 1...500)
-                .disabled(settings.period != .Custom)
-            NumberField(name: words("Settings_PollBuffer.Header"), value: bind(\.wasapi.pollBufferMs), range: 20...2000)
-                .disabled(settings.eventDriven)
-            priority(\.wasapi.mmcssTask, \.wasapi.mmcssPriority)
-        }
+    private var ks: [SettingsGroup] {
+        [
+            format([
+                SettingsRow(words("Settings_KsMode.Header"), note: words("Settings_KsNote.Text"))
+                    .pick(scope.bind(\.ks.mode), [(camel.KsMode.Auto, words("KsMode_Auto")), (.WaveRtEvent, words("KsMode_RtEvent")),
+                                                  (.WaveRtPoll, words("KsMode_RtPoll")), (.Standard, words("KsMode_Standard"))]),
+                sampleFormat(\.ks.sampleType),
+            ] + rates(\.ks, enabled: true) + [maxPcm(\.ks.maxSampleRate, follow: "Limit_FollowDevice")]),
+            dsd(\.ks, [(.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))], follow: "Limit_FollowDevice"),
+            advanced(\.ks, \.ks.timing, [
+                SettingsRow(words("Settings_KsBuffer.Header")).number(scope.bind(\.ks.bufferMs), 2...1000),
+                SettingsRow(words("Settings_KsPacketCount.Header")).number(Binding { Double(settings.ks.packetCount) } set: { count in
+                    scope.change { $0.ks.packetCount = Int32(count) }
+                }, 2...16),
+                SettingsRow(words("Settings_KsPacketMs.Header")).number(scope.bind(\.ks.packetMs), 1...200),
+            ] + priority(\.ks.mmcssTask, \.ks.mmcssPriority)),
+        ]
     }
 
-    @ViewBuilder private func asio(inUse: Bool) -> some View {
-        let words = model.words
-        Button(words("Settings_AsioPanel.Content")) { model.submit(.ShowControlPanel) }.buttonStyle(FilledButtonStyle()).disabled(!inUse)
-        NumberField(name: words("Settings_AsioLeft.Header"), value: channel(\.asio.outLeft), range: 1...64)
-        NumberField(name: words("Settings_AsioRight.Header"), value: channel(\.asio.outRight), range: 1...64)
-        rates(\.asio, enabled: true)
-        dsdOutput(\.asio.dsdOutput, [(.Native, words("Dsd_Native")), (.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))])
-        dsdPcmRate(\.asio, enabled: true)
-        maxPcm(\.asio.maxSampleRate, follow: "Limit_FollowDevice")
-        maxDsd(\.asio.maxDsdRate, follow: "Limit_FollowDevice")
-        timing(\.asio.timing) {
-            NumberField(name: words("Settings_AsioBuffer.Header"), value: Binding { Double(edited.asio.bufferSize) } set: { size in
-                edit { $0.asio.bufferSize = Int(size) }
-            }, range: 0...65536)
-        }
+    private var network: [SettingsGroup] {
+        [
+            format(rates(\.network, enabled: true) + [
+                maxPcm(\.network.maxSampleRate, follow: "Limit_FollowPlayer"),
+                SettingsRow(words("Settings_NetworkBits.Header"))
+                    .pick(scope.bind(\.network.maxBits), [(UInt32(0), words("Limit_FollowPlayer")), (16, "16-bit")]),
+                SettingsRow(words("Settings_NetworkGapless.Header"), note: words("Settings_NetworkGaplessNote.Text"), folds: true,
+                            words: words("Settings_NetworkGapless.OnContent"))
+                    .toggle(scope.bind(\.network.gapless)),
+            ]),
+            dsd(\.network, [(.Native, words("Dsd_Dsf")), (.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))], follow: "Limit_FollowPlayer"),
+            advanced(\.network, \.network.timing),
+        ]
     }
 
-    @ViewBuilder private var ks: some View {
-        let words = model.words
-        Choice(name: words("Settings_KsMode.Header"), value: bind(\.ks.mode),
-               choices: [(camel.KsMode.Auto, words("KsMode_Auto")), (.WaveRtEvent, words("KsMode_RtEvent")), (.WaveRtPoll, words("KsMode_RtPoll")),
-                         (.Standard, words("KsMode_Standard"))])
-        sampleFormat(\.ks.sampleType)
-        rates(\.ks, enabled: true)
-        dsdOutput(\.ks.dsdOutput, [(.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))])
-        dsdPcmRate(\.ks, enabled: true)
-        maxPcm(\.ks.maxSampleRate, follow: "Limit_FollowDevice")
-        maxDsd(\.ks.maxDsdRate, follow: "Limit_FollowDevice")
-        Note(words("Settings_KsNote.Text"))
-        timing(\.ks.timing) {
-            NumberField(name: words("Settings_KsBuffer.Header"), value: bind(\.ks.bufferMs), range: 2...1000)
-            NumberField(name: words("Settings_KsPacketCount.Header"), value: Binding { Double(edited.ks.packetCount) } set: { count in
-                edit { $0.ks.packetCount = Int32(count) }
-            }, range: 2...16)
-            NumberField(name: words("Settings_KsPacketMs.Header"), value: bind(\.ks.packetMs), range: 1...200)
-            priority(\.ks.mmcssTask, \.ks.mmcssPriority)
-        }
+    private var hqplayer: [SettingsGroup] {
+        [format([dsdOutput(\.hqplayer.dsdOutput, [(.Native, words("Dsd_DsfHQPlayer")), (.Pcm, words("Dsd_Pcm"))]),
+                 SettingsRow(words("Settings_DsdPcmRate.Header"))
+                     .pick(scope.bind(\.hqplayer.dsdPcmRate), Bridge.dsdPcmRates().map { ($0, kilohertz($0)) })])]
     }
+
+    private var airplay: [SettingsGroup] {
+        let channels = SettingsRow(words("Settings_AirPlayChannels.Header"), note: words("Settings_AirPlayChannelsNote.Text"), folds: true)
+            .pick(scope.bind(\.airplay.channels), [(camel.AirPlayChannels.Stereo, words("Channels_Stereo")), (.Left, words("Channels_Left")),
+                                                   (.Right, words("Channels_Right"))])
+        return [SettingsGroup(title: words("Output_ChannelsAndConversion"), rows: (row.pair ? [] : [channels]) + [
+            SettingsRow(words("Output_AirPlayQuality"), note: words("Output_AirPlayQualityNote"))
+                .pick(model.setting(\.resampleQuality) { $0.resampleQuality = $1 }, words.qualities),
+        ])]
+    }
+
+    private func format(_ rows: [SettingsRow]) -> SettingsGroup { SettingsGroup(title: words("Output_Format"), rows: rows) }
 
     private func channel(_ path: WritableKeyPath<Server.SettingsDto, Int32>) -> Binding<Double> {
-        Binding { Double(edited[keyPath: path]) + 1 } set: { value in edit { $0[keyPath: path] = Int32(value) - 1 } }
+        Binding { Double(settings[keyPath: path]) + 1 } set: { value in scope.change { $0[keyPath: path] = Int32(value) - 1 } }
     }
 
-    private func sampleFormat(_ path: WritableKeyPath<Server.SettingsDto, Bridge.SampleChoice>) -> some View {
-        let words = model.words, kept = bind(path)
-        return Choice(name: words("Settings_SampleFormat.Header"), value: Binding { kept.wrappedValue.value } set: { type in
+    private func sampleFormat(_ path: WritableKeyPath<Server.SettingsDto, Bridge.SampleChoice>) -> SettingsRow {
+        let kept = scope.bind(path)
+        return SettingsRow(words("Settings_SampleFormat.Header")).pick(Binding { kept.wrappedValue.value } set: { type in
             kept.wrappedValue = type.map { Bridge.SampleChoice($0) } ?? Bridge.SampleChoice()
-        }, choices: [(camel.audio.SampleType?.none, words("Format_Auto")), (.Int16, "16"), (.Int24, "24"), (.Int24In32, "24-in-32"), (.Int32, "32")])
+        }, [(camel.audio.SampleType?.none, words("Format_Auto")), (.Int16, "16"), (.Int24, "24"), (.Int24In32, "24-in-32"), (.Int32, "32")])
     }
 
-    @ViewBuilder private func priority(_ task: WritableKeyPath<Server.SettingsDto, camel.MmcssTask>,
-                                       _ priority: WritableKeyPath<Server.SettingsDto, camel.MmcssPriority>) -> some View {
-        let words = model.words
-        Choice(name: words("Settings_MmcssTask.Header"), value: bind(task),
-               choices: [(camel.MmcssTask.ProAudio, "Pro Audio"), (.Playback, "Playback"), (.Disabled, words("Mmcss_Disabled"))])
-        Choice(name: words("Settings_MmcssPriority.Header"), value: bind(priority),
-               choices: [(camel.MmcssPriority.Normal, words("Priority_Normal")), (.High, words("Priority_High")), (.Critical, words("Priority_Critical"))])
+    private func priority(_ task: WritableKeyPath<Server.SettingsDto, camel.MmcssTask>,
+                          _ priority: WritableKeyPath<Server.SettingsDto, camel.MmcssPriority>) -> [SettingsRow] {
+        [
+            SettingsRow(words("Settings_MmcssTask.Header"))
+                .pick(scope.bind(task), [(camel.MmcssTask.ProAudio, "Pro Audio"), (.Playback, "Playback"), (.Disabled, words("Mmcss_Disabled"))]),
+            SettingsRow(words("Settings_MmcssPriority.Header"))
+                .pick(scope.bind(priority), [(camel.MmcssPriority.Normal, words("Priority_Normal")), (.High, words("Priority_High")),
+                                             (.Critical, words("Priority_Critical"))]),
+        ]
     }
 
-    @ViewBuilder private var network: some View {
-        let words = model.words
-        rates(\.network, enabled: true)
-        maxPcm(\.network.maxSampleRate, follow: "Limit_FollowPlayer")
-        Choice(name: words("Settings_NetworkBits.Header"), value: bind(\.network.maxBits),
-               choices: [(UInt32(0), words("Limit_FollowPlayer")), (16, "16-bit")])
-        dsdOutput(\.network.dsdOutput, [(.Native, words("Dsd_Dsf")), (.Dop, words("Dsd_Dop")), (.Pcm, words("Dsd_Pcm"))])
-        dsdPcmRate(\.network, enabled: true)
-        maxDsd(\.network.maxDsdRate, follow: "Limit_FollowPlayer")
-        Switch(name: words("Settings_NetworkGapless.Header"), text: words("Settings_NetworkGapless.OnContent"), on: bind(\.network.gapless))
-        Note(words("Settings_NetworkGaplessNote.Text"))
-        timing(\.network.timing)
-    }
-
-    @ViewBuilder private var hqplayer: some View {
-        let words = model.words
-        dsdOutput(\.hqplayer.dsdOutput, [(.Native, words("Dsd_DsfHQPlayer")), (.Pcm, words("Dsd_Pcm"))])
-        Choice(name: words("Settings_DsdPcmRate.Header"), value: bind(\.hqplayer.dsdPcmRate), choices: Bridge.dsdPcmRates().map { ($0, kilohertz($0)) })
-    }
-
-    @ViewBuilder private var airplay: some View {
-        let words = model.words
-        Choice(name: words("Settings_AirPlayChannels.Header"), value: bind(\.airplay.channels),
-               choices: [(camel.AirPlayChannels.Stereo, words("Channels_Stereo")), (.Left, words("Channels_Left")), (.Right, words("Channels_Right"))])
-        Note(words("Settings_AirPlayChannelsNote.Text"))
-    }
-
-    @ViewBuilder private func rates<S: RateSettings>(_ path: WritableKeyPath<Server.SettingsDto, S>, enabled: Bool) -> some View {
-        let words = model.words, settings = edited[keyPath: path], rules = RateRules(settings, enabled: enabled, mono: model.settings.mono)
-        Choice(name: words("Settings_FixedRate.Header"), note: words("Settings_FixedRate.Description"), value: Binding {
-            settings.fixedRate > 0 ? Int(settings.fixedRate) : -Int(settings.upsampling.rawValue)
+    private func rates<S: RateSettings>(_ path: WritableKeyPath<Server.SettingsDto, S>, enabled: Bool) -> [SettingsRow] {
+        let own = settings[keyPath: path], rules = RateRules(own, enabled: enabled, mono: model.settings.mono)
+        let rate = SettingsRow(words("Settings_FixedRate.Header"), note: words("Settings_FixedRate.Description"), enabled: rules.rate).pick(Binding {
+            own.fixedRate > 0 ? Int(own.fixedRate) : -Int(own.upsampling.rawValue)
         } set: { chosen in
-            edit {
+            scope.change {
                 $0[keyPath: path].fixedRate = UInt32(max(chosen, 0))
                 $0[keyPath: path].upsampling = camel.Upsampling(rawValue: .init(max(-chosen, 0))) ?? .Off
             }
-        }, choices: [(0, words("Rate_FollowFile")), (-Int(camel.Upsampling.IntegerHighest.rawValue), words("Rate_IntegerHighest")),
-                     (-Int(camel.Upsampling.IntegerMultiple.rawValue), words("Rate_IntegerMultiple")),
-                     (-Int(camel.Upsampling.AnyHighest.rawValue), words("Rate_AnyHighest"))]
-            + Bridge.fixedRates().map { (Int($0), kilohertz($0)) })
-            .disabled(!rules.rate)
-        if rules.multiple {
-            Choice(name: words("Settings_UpsamplingMultiple.Header"), value: bind(path.appending(path: \.upsamplingMultiple)),
-                   choices: Bridge.upsamplingMultiples().map { ($0, "\($0)×") })
-        }
-        Choice(name: words("Settings_FilterQuality.Header"), value: bind(path.appending(path: \.filter.quality)), choices: words.qualities)
-            .disabled(!rules.filter)
-        Choice(name: words("Settings_FilterPhase.Header"), value: bind(path.appending(path: \.filter.phase)),
-               choices: [(camel.FilterPhase.Linear, words("Phase_Linear")), (.Intermediate, words("Phase_Intermediate")), (.Minimum, words("Phase_Minimum"))])
-            .disabled(!rules.shape)
-        Choice(name: words("Settings_FilterPassband.Header"), value: bind(path.appending(path: \.filter.passband)),
-               choices: [(camel.FilterPassband.Standard, words("Passband_Standard")), (.Steep, words("Passband_Steep")), (.Gentle, words("Passband_Gentle"))])
-            .disabled(!rules.shape)
-        if rules.upsamples {
-            Choice(name: words("Settings_Modulator.Header"), value: bind(path.appending(path: \.filter.modulatorOrder)),
-                   choices: Bridge.modulatorOrders().map { ($0, words("Modulator_Order\($0)")) })
-        }
-        dsdUpsampling(path, rules)
+        }, [(0, words("Rate_FollowFile")), (-Int(camel.Upsampling.IntegerHighest.rawValue), words("Rate_IntegerHighest")),
+            (-Int(camel.Upsampling.IntegerMultiple.rawValue), words("Rate_IntegerMultiple")),
+            (-Int(camel.Upsampling.AnyHighest.rawValue), words("Rate_AnyHighest"))]
+            + Bridge.fixedRates().map { (Int($0), words("Rate_Always", kilohertz($0))) })
+        return [rate] + (rules.multiple ? [
+            SettingsRow(words("Settings_UpsamplingMultiple.Header"))
+                .pick(scope.bind(path.appending(path: \.upsamplingMultiple)), Bridge.upsamplingMultiples().map { ($0, "\($0)×") }),
+        ] : [])
     }
 
-    @ViewBuilder private func dsdUpsampling<S: RateSettings>(_ path: WritableKeyPath<Server.SettingsDto, S>, _ rules: RateRules) -> some View {
-        let words = model.words, upsampling = edited[keyPath: path].dsdUpsampling
-        Choice(name: words("Settings_DsdUpsampling.Header"), value: Binding {
-            upsampling.mode == .Set ? Int(upsampling.rate) : -Int(upsampling.mode.rawValue)
-        } set: { chosen in
-            edit {
-                $0[keyPath: path].dsdUpsampling.mode = chosen > 0 ? .Set : camel.DsdUpsampling(rawValue: .init(-chosen)) ?? .Off
-                if chosen > 0 { $0[keyPath: path].dsdUpsampling.rate = UInt32(chosen) }
-            }
-        }, choices: [(0, words("DsdUpsampling_Off")), (-Int(camel.DsdUpsampling.Highest.rawValue), words("DsdUpsampling_Highest")),
-                     (-Int(camel.DsdUpsampling.Multiple.rawValue), words("DsdUpsampling_Multiple"))]
-            + Bridge.dsdSetRates().map { (Int($0), "DSD\($0)") })
-            .disabled(!rules.dsdUpsampling)
+    private func maxPcm(_ path: WritableKeyPath<Server.SettingsDto, UInt32>, follow: String, enabled: Bool = true) -> SettingsRow {
+        SettingsRow(words("Settings_MaxPcmRate.Header"), note: words("Settings_MaxPcmRate.Description"), enabled: enabled)
+            .pick(scope.bind(path), [(UInt32(0), words(follow))] + Bridge.fixedRates().map { ($0, kilohertz($0)) })
+    }
+
+    private func dsdOutput(_ path: WritableKeyPath<Server.SettingsDto, camel.DsdOutput>, _ choices: [(camel.DsdOutput, String)]) -> SettingsRow {
+        let kept = scope.bind(path)
+        return SettingsRow(words("Settings_DsdOutput.Header")).pick(Binding {
+            choices.contains { $0.0 == kept.wrappedValue } ? kept.wrappedValue : choices[0].0
+        } set: { kept.wrappedValue = $0 }, choices)
+    }
+
+    private func dsd<S: RateSettings>(_ path: WritableKeyPath<Server.SettingsDto, S>, _ outputs: [(camel.DsdOutput, String)], follow: String,
+                                      enabled: Bool = true) -> SettingsGroup {
+        let own = settings[keyPath: path], upsampling = own.dsdUpsampling
+        let rules = RateRules(own, enabled: enabled, mono: model.settings.mono), dspOnDsd = scope.bind(path.appending(path: \.dspOnDsd))
+        var rows = [
+            dsdOutput(path.appending(path: \.dsdOutput), outputs),
+            SettingsRow(words("Settings_DsdPcmRate.Header"), enabled: rules.dsdPcmRate)
+                .pick(scope.bind(path.appending(path: \.dsdPcmRate)), Bridge.dsdPcmRates().map { ($0, kilohertz($0)) }),
+            SettingsRow(words("Settings_MaxDsdRate.Header"), note: words("Settings_MaxDsdRate.Description"), enabled: enabled)
+                .pick(scope.bind(path.appending(path: \.maxDsdRate)), [(UInt32(0), words(follow))] + Bridge.maxDsdRates().map { ($0, "DSD\($0)") }),
+            SettingsRow(words("Settings_DsdUpsampling.Header"), enabled: rules.dsdUpsampling).pick(Binding {
+                upsampling.mode == .Set ? Int(upsampling.rate) : -Int(upsampling.mode.rawValue)
+            } set: { chosen in
+                scope.change {
+                    $0[keyPath: path].dsdUpsampling.mode = chosen > 0 ? .Set : camel.DsdUpsampling(rawValue: .init(-chosen)) ?? .Off
+                    if chosen > 0 { $0[keyPath: path].dsdUpsampling.rate = UInt32(chosen) }
+                }
+            }, [(0, words("DsdUpsampling_Off")), (-Int(camel.DsdUpsampling.Highest.rawValue), words("DsdUpsampling_Highest")),
+                (-Int(camel.DsdUpsampling.Multiple.rawValue), words("DsdUpsampling_Multiple"))]
+                + Bridge.dsdSetRates().map { (Int($0), words("Rate_Always", "DSD\($0)")) }),
+        ]
         if rules.dsdMultiple {
-            Choice(name: words("Settings_DsdUpsamplingMultiple.Header"), value: bind(path.appending(path: \.dsdUpsampling.multiple)),
-                   choices: Bridge.dsdMultiples().map { ($0, "\($0)×") })
+            rows.append(SettingsRow(words("Settings_DsdUpsamplingMultiple.Header"))
+                .pick(scope.bind(path.appending(path: \.dsdUpsampling.multiple)), Bridge.dsdMultiples().map { ($0, "\($0)×") }))
         }
         if rules.upsamples {
-            Switch(name: words("Settings_PcmAsDsd.Header"), text: words("Settings_PcmAsDsd.OnContent"), on: bind(path.appending(path: \.dsdUpsampling.pcm)))
+            rows += [SettingsRow(words("Settings_PcmAsDsd.OnContent")).toggle(scope.bind(path.appending(path: \.dsdUpsampling.pcm))),
+                     SettingsRow(words("Settings_Modulator.Header")).pick(scope.bind(path.appending(path: \.filter.modulatorOrder)),
+                                                                         Bridge.modulatorOrders().map { ($0, words("Modulator_Order\($0)")) })]
         }
         if rules.pcmDsdRate {
-            Choice(name: words("Settings_PcmDsdRate.Header"), value: bind(path.appending(path: \.dsdUpsampling.rate)),
-                   choices: Bridge.dsdSetRates().map { ($0, "DSD\($0)") })
-                .disabled(!rules.pcmDsdRateFree)
+            rows.append(SettingsRow(words("Settings_PcmDsdRate.Header"), enabled: rules.pcmDsdRateFree)
+                .pick(scope.bind(path.appending(path: \.dsdUpsampling.rate)), Bridge.dsdSetRates().map { ($0, "DSD\($0)") }))
         }
-        let dspOnDsd = bind(path.appending(path: \.dspOnDsd))
-        Switch(name: words("Settings_DspOnDsd.Header"), text: words("Settings_DspOnDsd.OnContent"),
-               on: Binding { rules.dspOnDsdShown } set: { dspOnDsd.wrappedValue = $0 })
-            .disabled(!rules.dspOnDsd)
+        rows.append(SettingsRow(words("Settings_DspOnDsd.OnContent"), enabled: rules.dspOnDsd)
+            .toggle(Binding { rules.dspOnDsdShown } set: { dspOnDsd.wrappedValue = $0 }))
+        return SettingsGroup(title: "DSD", rows: rows)
     }
 
-    private func dsdOutput(_ path: WritableKeyPath<Server.SettingsDto, camel.DsdOutput>, _ choices: [(camel.DsdOutput, String)]) -> some View {
-        let kept = bind(path)
-        return Choice(name: model.words("Settings_DsdOutput.Header"), value: Binding {
-            choices.contains { $0.0 == kept.wrappedValue } ? kept.wrappedValue : choices[0].0
-        } set: { kept.wrappedValue = $0 }, choices: choices)
-    }
-
-    private func dsdPcmRate<S: RateSettings>(_ path: WritableKeyPath<Server.SettingsDto, S>, enabled: Bool) -> some View {
-        Choice(name: model.words("Settings_DsdPcmRate.Header"), value: bind(path.appending(path: \.dsdPcmRate)),
-               choices: Bridge.dsdPcmRates().map { ($0, kilohertz($0)) })
-            .disabled(!RateRules(edited[keyPath: path], enabled: enabled, mono: model.settings.mono).dsdPcmRate)
-    }
-
-    private func maxPcm(_ path: WritableKeyPath<Server.SettingsDto, UInt32>, follow: String) -> some View {
-        Choice(name: model.words("Settings_MaxPcmRate.Header"), note: model.words("Settings_MaxPcmRate.Description"), value: bind(path),
-               choices: [(UInt32(0), model.words(follow))] + Bridge.fixedRates().map { ($0, kilohertz($0)) })
-    }
-
-    private func maxDsd(_ path: WritableKeyPath<Server.SettingsDto, UInt32>, follow: String) -> some View {
-        Choice(name: model.words("Settings_MaxDsdRate.Header"), note: model.words("Settings_MaxDsdRate.Description"), value: bind(path),
-               choices: [(UInt32(0), model.words(follow))] + Bridge.maxDsdRates().map { ($0, "DSD\($0)") })
-    }
-
-    private func timing(_ path: WritableKeyPath<Server.SettingsDto, camel.PlaybackTiming>,
-                        @ViewBuilder _ own: () -> some View = { EmptyView() }) -> some View {
-        let words = model.words
+    private func advanced<S: RateSettings>(_ path: WritableKeyPath<Server.SettingsDto, S>, _ timing: WritableKeyPath<Server.SettingsDto, camel.PlaybackTiming>,
+                                           enabled: Bool = true, _ own: [SettingsRow] = []) -> SettingsGroup {
+        let rules = RateRules(settings[keyPath: path], enabled: enabled, mono: model.settings.mono)
         func number(_ part: WritableKeyPath<camel.PlaybackTiming, UInt32>) -> Binding<Double> {
-            let kept = bind(path.appending(path: part))
+            let kept = scope.bind(timing.appending(path: part))
             return Binding { Double(kept.wrappedValue) } set: { kept.wrappedValue = UInt32($0) }
         }
-        let own = own()
-        return Folding(title: words("Settings_Advanced.Header"), open: $advanced) {
-            VStack(alignment: .leading, spacing: 12) {
-                own
-                NumberField(name: words("Settings_Predecode.Header"), note: words("Settings_Predecode.Description"),
-                            value: number(\.predecodeSeconds), range: 1...60)
-                NumberField(name: words("Settings_FormatSilence.Header"), value: number(\.formatChangeSilenceMs), range: 0...2000)
-                NumberField(name: words("Settings_ReleaseAfterPause.Header"), value: number(\.releaseAfterPauseSeconds), range: 0...3600)
-            }
-        }
-    }
-
-    @ViewBuilder private var zone: some View {
-        let words = model.words
-        GroupHeader(words("Output_Zone"))
-        Switch(name: words("Output_ZoneAutoplay"), text: words(edited.autoplay ? "Output_ZoneAutoplayOn" : "Output_ZoneAutoplayOff"),
-               on: bind(\.autoplay))
-        Switch(name: words("Output_ZoneCrossfade"), text: words("Output_ZoneCrossfadeOn"), on: bind(\.crossfade.enabled))
-        NumberField(name: words("Output_ZoneCrossfadeSeconds"), value: bind(\.crossfade.seconds), range: 1...10, step: 0.5)
-            .disabled(!edited.crossfade.enabled)
+        var rows = [
+            SettingsRow(words("Settings_FilterQuality.Header"), enabled: rules.filter)
+                .pick(scope.bind(path.appending(path: \.filter.quality)), words.qualities),
+            SettingsRow(words("Settings_FilterPhase.Header"), enabled: rules.shape)
+                .pick(scope.bind(path.appending(path: \.filter.phase)), [(camel.FilterPhase.Linear, words("Phase_Linear")),
+                                                                         (.Intermediate, words("Phase_Intermediate")), (.Minimum, words("Phase_Minimum"))]),
+            SettingsRow(words("Settings_FilterPassband.Header"), enabled: rules.shape)
+                .pick(scope.bind(path.appending(path: \.filter.passband)), [(camel.FilterPassband.Standard, words("Passband_Standard")),
+                                                                            (.Steep, words("Passband_Steep")), (.Gentle, words("Passband_Gentle"))]),
+        ] + own + [
+            SettingsRow(words("Settings_Predecode.Header"), note: words("Settings_Predecode.Description")).number(number(\.predecodeSeconds), 1...60),
+            SettingsRow(words("Settings_FormatSilence.Header")).number(number(\.formatChangeSilenceMs), 0...2000),
+            SettingsRow(words("Settings_ReleaseAfterPause.Header")).number(number(\.releaseAfterPauseSeconds), 0...3600),
+        ]
         if camel.isLocalOutput(output.backend) {
-            NumberField(name: words("Output_GroupDelay"), value: Binding {
+            rows.append(SettingsRow(words("Output_GroupDelay"), note: words("Output_GroupDelayNote")).number(Binding {
                 Double(Bridge.groupDelay(model.settings, output.backend, std.string(output.id)))
             } set: { ms in
                 model.change { $0 = Bridge.withGroupDelay($0, output.backend, std.string(output.id), Int32(ms)) }
-            }, range: -2000...2000)
-            Note(words("Output_GroupDelayNote"))
+            }, -2000...2000))
         }
-    }
-
-    @ViewBuilder private func dsp(_ zones: Zones) -> some View {
-        let words = model.words
-        GroupHeader(words("Output_Dsp"))
-        Text(words.dsp(edited)).fixedSize(horizontal: false, vertical: true)
-        let others = zones.outputs.filter { ($0.enabled || $0.selected) && !($0.backend == output.backend && $0.id == std.string(output.id)) }
-        HStack(spacing: 8) {
-            MenuButton(style: FilledButtonStyle(), entries: {
-                others.map { other in
-                    MenuEntry(title: zones.menuLabel(other)) {
-                        let from = Bridge.outputSettings(model.settings, other.backend, other.id, model.devices)
-                        edit { $0 = Bridge.withDspOf($0, from) }
-                    }
-                }
-            }) { Text(words("Output_CopyDspFrom")) }
-                .disabled(others.isEmpty)
-            Button(words("Output_DspAllOff")) { edit { $0 = Bridge.withoutDsp($0) } }.buttonStyle(FilledButtonStyle())
-        }
+        return SettingsGroup(title: words("Output_Advanced"), rows: rows, folds: true)
     }
 }
 

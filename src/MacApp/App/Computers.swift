@@ -257,96 +257,98 @@ extension Words {
     func device(_ device: Bridge.PairedDevice) -> String { device.own ? self("Paired_This", String(device.name)) : String(device.name) }
 }
 
-struct ComputersSettings: View {
-    let model: AppModel
-    @Environment(\.look) private var look
-    @State private var pairing: PairAsk?
-    @State private var own = ""
-    @State private var name = ""
-    @State private var nameSaid = ""
-    @State private var reach: String?
-    @State private var devices: [Bridge.PairedDevice]?
-    @State private var updating = false
-    @FocusState private var naming: Bool
-
-    private struct Asked: Equatable { let allowed: Bool, name: String }
+private struct NameField: View {
+    let name: String
+    let kept: String
+    var placeholder = ""
+    let button: String
+    let take: (String) async -> String?
+    @State private var text = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
-        let words = model.words, elsewhere = model.elsewhere, controlled = model.settings.controlled
-        Text(elsewhere ? words("Role_Control", String(controlled.name), "\(controlled.host):\(controlled.port)") : words("Role_Play"))
-            .fixedSize(horizontal: false, vertical: true)
-        if !elsewhere {
-            named("Settings_OwnName.Header", $own, placeholder: String(Bridge.computerName())) {
-                let name = std.string(own.trimmed)
-                if name != model.settings.ownName { model.change { $0.ownName = name } }
-            }
-            .onChange(of: String(model.settings.ownName), initial: true) { own = $1 }
-            Note(words("Settings_OwnNameText.Text"))
-        }
         HStack(spacing: 8) {
-            Button(words("Settings_ControlAnother.Content")) { pairing = PairAsk() }
+            TextField(name, text: $text, prompt: Text(placeholder)).textFieldStyle(.roundedBorder).labelsHidden().frame(width: 200)
+                .accessibilityLabel(name).focused($focused).onSubmit(send)
+            Button(button, action: send).buttonStyle(FilledButtonStyle()).accessibilityLabel("\(button), \(name)")
+        }
+        .onChange(of: kept, initial: true) { if !focused { text = $1 } }
+    }
+
+    private func send() { Task { if let free = await take(text.trimmed) { text = free } } }
+}
+
+extension SettingsPages {
+    var connections: SettingsPage {
+        let elsewhere = model.elsewhere, controlled = settings.controlled, controls = SettingsOwner.controlled
+        var role = [SettingsRow(elsewhere ? words("Role_Control", String(controlled.name), "\(controlled.host):\(controlled.port)") : words("Role_Play"),
+                                words: words("Settings_ControlAnother.Content")).with {
+            Button(words("Settings_ControlAnother.Content")) { state.computer = PairAsk() }.buttonStyle(FilledButtonStyle())
             if elsewhere {
-                Button(words("Settings_PlayHere.Content")) { Task { await model.playHere() } }
+                Button(words("Settings_PlayHere.Content")) { Task { await model.playHere() } }.buttonStyle(FilledButtonStyle())
                 Button(words("Settings_UpdateServer.Content")) {
-                    updating = true
+                    state.updating = true
                     Task {
                         await model.updateServer()
-                        updating = false
+                        state.updating = false
                     }
                 }
-                .disabled(updating || !model.answers)
+                .buttonStyle(FilledButtonStyle()).disabled(state.updating || !model.answers)
             }
+        }]
+        let own = state.devices?.first(where: \.own)
+        if !elsewhere {
+            role.append(SettingsRow(words("Settings_OwnName.Header"), note: words("Settings_OwnNameText.Text")).with(named: true) {
+                NameField(name: words("Settings_OwnName.Header"), kept: String(settings.ownName), placeholder: String(Bridge.computerName()),
+                          button: words("Settings_RenameDevice.Content")) { typed in
+                    let name = std.string(typed)
+                    if name != model.settings.ownName { model.change { $0.ownName = name } }
+                    return typed
+                }
+            })
         }
-        .buttonStyle(FilledButtonStyle())
-        .pairs(model, $pairing)
-        Switch(name: words("Settings_AllowControl.Header"),
-               text: elsewhere ? words("Control_AllowOn", String(controlled.name)) : words("Control_Allow"),
-               on: Binding { model.settings.allowControl } set: { on in
-            Task { on ? await model.allowControl() : await model.stopControl() }
-        })
-        .disabled(!model.answers)
-        .task(id: Asked(allowed: model.settings.allowControl, name: String(model.settings.ownName))) { await follow() }
-        if model.settings.allowControl {
-            if !elsewhere {
-                if let reach { Note(reach.isEmpty ? words("Control_NotServed") : words("Control_Address", reach)).textSelection(.enabled) }
-                Note(words("Mac_ControlNetwork"))
-            }
-            if let devices { paired(devices) }
+        if let own {
+            role.append(SettingsRow(words("Settings_DeviceName.Header"), note: state.nameSaid).with(named: true) {
+                NameField(name: words("Settings_DeviceName.Header"), kept: String(own.name), button: words("Settings_RenameDevice.Content")) { await rename($0) }
+            })
         }
+        let online = SettingsGroup(title: words("Settings_OnlineServices"), owner: .this, rows: [
+            SettingsRow(words("Settings_Discord.OnContent"), note: discord).toggle(model.setting(\.discord.enabled) { $0.discord.enabled = $1 }),
+            SettingsRow(words("Settings_DiscordCovers.OnContent"), note: words("Settings_DiscordCoversNote.Text"), folds: true,
+                        enabled: settings.discord.enabled)
+                .toggle(model.setting(\.discord.covers) { $0.discord.covers = $1 }),
+        ])
+        return SettingsPage(title: words("Settings_Connections"), groups: [
+            SettingsGroup(title: words("Settings_Role"), owner: .this, rows: role),
+            SettingsGroup(title: words("Settings_ControlByOthers"), owner: controls, rows: control),
+            online,
+            SettingsGroup(owner: controls, rows: [
+                SettingsRow(words("Settings_ArtistPictures.OnContent"))
+                    .toggle(model.setting { $0.artistPictures == .Allowed } _: { $0.artistPictures = $1 ? .Allowed : .Refused }),
+            ]),
+            resetConnections(),
+        ])
     }
 
-    private func named(_ key: String, _ text: Binding<String>, placeholder: String = "", _ take: @escaping () -> Void) -> some View {
-        Labelled(name: model.words(key)) {
-            HStack(spacing: 8) {
-                TextField(model.words(key), text: text, prompt: Text(placeholder)).textFieldStyle(.roundedBorder).frame(width: 320)
-                    .accessibilityLabel(model.words(key))
-                    .onSubmit(take)
-                Button(model.words("Settings_RenameDevice.Content"), action: take).buttonStyle(FilledButtonStyle())
-            }
-        }
-    }
-
-    @ViewBuilder private func paired(_ devices: [Bridge.PairedDevice]) -> some View {
-        let words = model.words
-        if let this = devices.first(where: \.own) {
-            named("Settings_DeviceName.Header", $name) { Task { await rename() } }.focused($naming)
-                .onChange(of: String(this.name), initial: true) { if !naming { name = $1 } }
-            if !nameSaid.isEmpty { Text(nameSaid).foregroundStyle(look.color(.systemFillColorCritical)).fixedSize(horizontal: false, vertical: true) }
-        }
-        GroupHeader(words("Settings_PairedDevices.Text"))
-        if devices.isEmpty { Note(words("Paired_None")) }
-        ForEach(devices, id: \.id) { device in
-            HStack(spacing: 12) {
-                Text(line(device)).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+    private var control: [SettingsRow] {
+        let elsewhere = model.elsewhere, allowed = settings.allowControl
+        let reach = state.reach.map { $0.isEmpty ? words("Control_NotServed") : words("Control_Address", $0) }
+        let note = allowed && !elsewhere ? [reach, words("Mac_ControlNetwork")].compactMap { $0 }.joined(separator: "\n") : ""
+        let allow = SettingsRow(elsewhere ? words("Control_AllowOn", String(settings.controlled.name)) : words("Control_Allow"), note: note,
+                                enabled: model.answers)
+            .toggle(Binding { allowed } set: { on in Task { on ? await model.allowControl() : await model.stopControl() } })
+        guard allowed, let devices = state.devices else { return [allow] }
+        return [allow] + devices.map { device in
+            SettingsRow(line(device), id: "device \(device.id)").with {
                 Button(words("Paired_Revoke")) { Task { await revoke(device) } }.buttonStyle(FilledButtonStyle())
                     .accessibilityLabel(words("Paired_RevokeTitle", words.device(device)))
             }
-        }
-        HStack(spacing: 8) {
-            Button(words("Settings_ShowPairingCode.Content")) { Task { await showCode() } }
-            Button(words("Settings_ResetOwner.Content")) { Task { await resetOwner() } }
-        }
-        .buttonStyle(FilledButtonStyle())
+        } + [
+            SettingsRow(words("Settings_PairedDevices.Text"), note: words(devices.isEmpty ? "Paired_None" : "Settings_PairedNote")).with {
+                Button(words("Settings_ShowPairingCode.Content")) { Task { await showCode() } }.buttonStyle(FilledButtonStyle())
+                Button(words("Settings_ResetOwner.Content")) { Task { await resetOwner() } }.buttonStyle(FilledButtonStyle())
+            },
+        ]
     }
 
     private func line(_ device: Bridge.PairedDevice) -> String {
@@ -360,34 +362,19 @@ struct ComputersSettings: View {
         return words("Paired_ConnectedZone", name, Zones(model.shown, words).name(zone))
     }
 
-    private func follow() async {
-        (reach, devices) = (nil, nil)
-        guard model.settings.allowControl, let link = model.link else { return }
-        if link.filesHere { reach = await link.reach() }
-        while !Task.isCancelled {
-            await read()
-            try? await Task.sleep(for: .seconds(2))
-        }
-    }
-
-    private func read() async {
-        if let found = try? await model.link?.read({ bridge, _ in bridge.pairedDevices() }) { devices = found }
-    }
-
-    private func rename() async {
-        let words = model.words, asked = name.trimmed
-        guard !asked.isEmpty else { return }
+    private func rename(_ asked: String) async -> String? {
+        guard !asked.isEmpty else { return nil }
+        var free = ""
         do {
-            let free = try await model.link?.read { bridge, _ in bridge.renameDevice(std.string(asked)) } ?? ""
-            nameSaid = free.isEmpty ? "" : words("Pair_NameTaken", asked)
-            if !free.isEmpty { name = free }
-        } catch { nameSaid = words("Pair_RenameFailed") }
-        if !nameSaid.isEmpty { AccessibilityNotification.Announcement(nameSaid).post() }
-        await read()
+            free = try await model.link?.read { bridge, _ in bridge.renameDevice(std.string(asked)) } ?? ""
+            state.nameSaid = free.isEmpty ? "" : words("Pair_NameTaken", asked)
+        } catch { state.nameSaid = words("Pair_RenameFailed") }
+        if !state.nameSaid.isEmpty { announce(state.nameSaid) }
+        await state.readDevices(model)
+        return free.isEmpty ? nil : free
     }
 
     private func showCode() async {
-        let words = model.words
         do {
             let code = try await model.link?.read { bridge, _ in bridge.pairingCode() } ?? ""
             let digits = NSTextField(labelWithString: "\(code.prefix(3)) \(code.dropFirst(3))")
@@ -398,23 +385,54 @@ struct ComputersSettings: View {
         } catch {
             await Dialog.tell(words("Pairing_CodeTitle"), words("Pairing_Failed", words.why(error)), close: words("Pairing_Done"))
         }
-        await read()
+        await state.readDevices(model)
     }
 
     private func revoke(_ device: Bridge.PairedDevice) async {
-        let words = model.words, name = words.device(device), id = device.id
+        let name = words.device(device), id = device.id
         guard await Dialog.ask(words("Paired_RevokeTitle", name), device.own ? words("Paired_RevokeSelfText") : words("Paired_RevokeText", name),
                                primary: words("Paired_Revoke"), cancel: words("Reset_Cancel"), safe: true) else { return }
         _ = try? await model.link?.read { bridge, _ in bridge.revokeDevice(id) }
-        await read()
+        await state.readDevices(model)
     }
 
     private func resetOwner() async {
-        let words = model.words, names = (devices ?? []).map(words.device)
+        let names = (state.devices ?? []).map(words.device)
         let text = names.isEmpty ? words("Paired_ResetEmpty") : words("Paired_ResetText", names.joined(separator: "\n"))
         guard await Dialog.ask(words("Paired_ResetTitle"), text, primary: words("Paired_Reset"), cancel: words("Reset_Cancel"), safe: true) else { return }
         _ = try? await model.link?.read { bridge, _ in bridge.resetOwner() }
-        await read()
+        await state.readDevices(model)
+    }
+
+    private var discord: String {
+        let status = state.discord
+        var parts: [String] = []
+        if status.connection == .Connected { parts.append(words("Discord_Connected")) }
+        if status.connection == .Searching { parts.append(words("Discord_Searching")) }
+        switch status.cover {
+        case .Downloading: parts.append(words("Discord_CoverDownloading"))
+        case .Starting: parts.append(words("Discord_CoverStarting"))
+        case .Ready: parts.append(words("Discord_CoverReady"))
+        case .Failed: parts.append(words("Discord_CoverFailed", String(status.coverError)))
+        default: break
+        }
+        return parts.joined(separator: " ")
+    }
+}
+
+extension SettingsState {
+    func followDevices(_ model: AppModel) async {
+        (reach, devices) = (nil, nil)
+        guard model.settings.allowControl, let link = model.link else { return }
+        if link.filesHere { reach = await link.reach() }
+        while !Task.isCancelled {
+            await readDevices(model)
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    func readDevices(_ model: AppModel) async {
+        if let found = try? await model.link?.read({ bridge, _ in bridge.pairedDevices() }) { devices = found }
     }
 }
 

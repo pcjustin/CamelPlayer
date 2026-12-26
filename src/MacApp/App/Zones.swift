@@ -188,11 +188,10 @@ extension AppModel {
                 Task { await self.transfer(from: from, to: id) }
             })
         }
-        if let output = zones.output(of: zone), !output.pair {
+        if let output = zones.output(of: zone) {
             entries.append(MenuEntry(title: words("Zone_OutputSettings"), icon: .settings) {
                 close()
-                self.outputAsked = EditedOutput(backend: output.backend, id: String(output.id))
-                self.settingsAsked = .outputs
+                self.settingsAsked = .output(EditedOutput(output))
                 settings()
             })
         }

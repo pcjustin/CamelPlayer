@@ -41,8 +41,10 @@ server::SettingsDto outputSettings(const server::SettingsDto& settings, Backend 
 
 server::SettingsDto withOutputSettings(const server::SettingsDto& settings, const server::SettingsDto& changed, Backend backend,
                                        const std::string& id, const server::DeviceCatalog& devices) {
-    return edited(settings,
-                  [&](Settings& s) { server::keepOutputParameters(s, server::nativeSettings(changed), backend, id, devices); });
+    auto kept = edited(
+        settings, [&](Settings& s) { server::keepOutputParameters(s, server::nativeSettings(changed), backend, id, devices); });
+    kept.eq.presets = changed.eq.presets;
+    return kept;
 }
 
 server::SettingsDto withOutputEnabled(const server::SettingsDto& settings, const server::OutputRow& row, bool enabled,
@@ -168,12 +170,17 @@ std::string eqText(const EqSettings& eq, uint32_t rate) {
     return formatEqualizerApo(eq.bands, audio::analyzeDsp(audio::eqChain(shown), rate).preampDb);
 }
 
-server::SettingsDto playbackReset(const server::SettingsDto& settings) {
-    return server::settingsDto(resetPlayback(server::nativeSettings(settings)));
+server::SettingsDto pageReset(const server::SettingsDto& settings, SettingsPage page) {
+    return server::settingsDto(resetPage(server::nativeSettings(settings), page));
 }
 
-server::SettingsDto interfaceReset(const server::SettingsDto& settings) {
-    return server::settingsDto(resetInterface(server::nativeSettings(settings)));
+server::SettingsDto outputReset(const server::SettingsDto& settings, Backend backend, const std::string& id,
+                                const server::DeviceCatalog& devices) {
+    return edited(settings, [&](Settings& s) { server::resetOutput(s, backend, id, devices); });
+}
+
+server::SettingsDto outputsReset(const server::SettingsDto& settings, const server::DeviceCatalog& devices) {
+    return edited(settings, [&](Settings& s) { server::resetOutputs(s, devices); });
 }
 
 DataSizes dataSizes() {
