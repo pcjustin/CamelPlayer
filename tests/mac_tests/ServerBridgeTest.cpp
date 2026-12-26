@@ -22,6 +22,7 @@
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Network/AirPlay.h"
 #include "Server/Playback/LocalServer.h"
+#include "Server/Remote/ApiServer.h"
 #include "Server/Remote/RemoteAccess.h"
 #include "TestUtil.h"
 #include "UpdatePackage.h"
@@ -308,6 +309,27 @@ TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
     EXPECT_EQ(left.value->dataRecovery().settings, SettingsRecovery::None);
     left.value->shutdown();
     EXPECT_EQ(openServer().fault.kind, FaultKind::Unreached);
+    unsetenv("CAMELPLAYER_DATA");
+    unsetenv("CAMELPLAYER_KEY");
+}
+
+TEST_F(ServerBridgeTest, PairingTellsWhichSideNeedsAnUpdate) {
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacRoles", 1), 0);
+    ASSERT_EQ(setenv("CAMELPLAYER_DATA", (dir_ / "control").c_str(), 1), 0);
+    std::filesystem::create_directories(dir_ / "control");
+    const auto refusedBy = [&](uint32_t version) {
+        ApiServer::Options served;
+        served.port = 0;
+        served.loopbackOnly = true;
+        served.apiMin = served.apiMax = version;
+        served.appVersion = "0.6.4";
+        ApiServer api(*server_, served);
+        return pairWith({.host = "127.0.0.1", .port = api.port()}, "Study", "").fault;
+    };
+    const auto newer = refusedBy(kApiVersion + 1), older = refusedBy(kApiVersion - 1);
+    EXPECT_EQ(newer.kind, FaultKind::ThisTooOld);
+    EXPECT_EQ(older.kind, FaultKind::ServerTooOld);
+    EXPECT_EQ(older.detail, "0.6.4");
     unsetenv("CAMELPLAYER_DATA");
     unsetenv("CAMELPLAYER_KEY");
 }

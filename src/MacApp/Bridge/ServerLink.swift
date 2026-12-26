@@ -18,6 +18,13 @@ enum ServerFault: Error, Equatable {
     case serverTooOld(String), thisTooOld(String)
     case other(String, why: String = "Reason_other")
 
+    var isOfVersions: Bool {
+        switch self {
+        case .serverTooOld, .thisTooOld: true
+        default: false
+        }
+    }
+
     init(_ fault: Bridge.Fault) {
         switch fault.kind {
         case .Cancelled: self = .cancelled
