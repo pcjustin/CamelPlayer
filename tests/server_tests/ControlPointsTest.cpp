@@ -415,7 +415,8 @@ TEST_F(ControlPointsTest, UndoingAClearKeepsTheMarksOfAutoplay) {
     const auto marks = [&] {
         local->waitIdle();
         std::vector<bool> out;
-        for (const auto& e : of(local->snapshot(), 1).queue.entries) out.push_back(e.automatic);
+        const auto snapshot = local->snapshot();
+        for (const auto& e : of(snapshot, 1).queue.entries) out.push_back(e.automatic);
         return out;
     };
     Command c;
