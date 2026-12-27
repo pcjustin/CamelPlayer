@@ -356,6 +356,40 @@ TEST(LossyDecoderPolicy, HeAacPlaysItsWholeLengthWhicheverRateItsTagCountsAt) {
     }
 }
 
+TEST(LossyDecoderPolicy, HeAacPlaysAtItsFullRateAndInStereo) {
+    constexpr uint64_t kPacketFrames = 2048;
+    const auto v1 = testutil::tempDir() / "he-v1.m4a";
+    const auto v2 = testutil::tempDir() / "he-v2.aac";
+    testutil::copyFixture("aac-he.m4a", v1);
+    testutil::copyFixture("aac-he-v2.aac", v2);
+    for (const auto& [file, frames] : {std::pair{v1, uint64_t(441'000)}, std::pair{v2, 44 * kPacketFrames}}) {
+        const auto decoder = openDecoder(file);
+        EXPECT_EQ(decoder->info().sampleRate, 44'100U) << file.filename();
+        EXPECT_EQ(decoder->info().channels, 2U) << file.filename();
+        EXPECT_EQ(decodeAll(*decoder).size() / 2, frames) << file.filename();
+        EXPECT_TRUE(decoder->damage().empty()) << file.filename();
+    }
+}
+
+#ifdef __APPLE__
+TEST(LossyDecoderPolicy, HeAacSeeksToExactlyWhatItPlaysThere) {
+    for (const char* name : {"aac-he.m4a", "aac-he-v2.aac"}) {
+        const auto file = testutil::tempDir() / name;
+        testutil::copyFixture(name, file);
+        const auto decoder = openDecoder(file);
+        const auto all = decodeAll(*decoder);
+        const uint64_t frames = all.size() / 2;
+        for (const uint64_t target :
+             {frames / 2 + 777, uint64_t(0), uint64_t(1), uint64_t(1086), frames / 3, frames - 900, frames - 1}) {
+            decoder->seek(target);
+            EXPECT_EQ(decodeAll(*decoder), std::vector<int32_t>(all.begin() + ptrdiff_t(target * 2), all.end()))
+                << name << " at " << target;
+        }
+        EXPECT_THROW(decoder->seek(frames), Error) << name;
+    }
+}
+#endif
+
 TEST(LossyDecoderPolicy, AFileCutShorterThanItsTagPlaysToItsEnd) {
     const auto original = testutil::tempDir() / "he-uncut.m4a";
     testutil::copyFixture("aac-he.m4a", original);
