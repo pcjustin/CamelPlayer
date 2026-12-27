@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Common/AudioTypes.h"
+#include "Server/Playback/Outputs.h"
 
 namespace winrt::CamelPlayer::implementation::mainwindow {
 
@@ -18,5 +19,8 @@ void fill(Microsoft::UI::Xaml::Controls::ComboBox const& combo, std::vector<hstr
 void setAnnounced(Microsoft::UI::Xaml::Controls::TextBlock const& block, hstring const& value);
 void setBadgeTip(Microsoft::UI::Xaml::FrameworkElement const& badge, hstring const& name, hstring const& tip);
 hstring decibels(double db);
+hstring outputLabel(const camel::server::OutputRow& row);
+hstring outputMenuLabel(const camel::server::OutputRow& row);
+hstring outputRowLabel(const camel::server::OutputRow& row);
 
 } // namespace winrt::CamelPlayer::implementation::mainwindow

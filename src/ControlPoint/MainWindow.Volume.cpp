@@ -10,6 +10,7 @@
 #include <cmath>
 #include <utility>
 
+#include "SettingsPages.h"
 #include "UiText.h"
 #include "Common/settings/Settings.h"
 
@@ -31,8 +32,6 @@ constexpr auto kPlayerVolumeSettles = std::chrono::milliseconds(2000);
 
 } // namespace
 
-// Software volume (docs/Plan.md §5.9): the mode on the DSP card, and the playback bar's volume button, which opens the
-// slider and mute while it is Software and says who sets the level while it is Fixed.
 void MainWindow::showVolume() {
     const bool wasPopulating = std::exchange(populating_, true);
     const bool network = camel::isNetworkPlayer(settings_.backend);
@@ -40,20 +39,6 @@ void MainWindow::showVolume() {
     const bool software = settings_.volume.mode == camel::VolumeMode::Software;
     const bool wantsPlayer = settings_.volume.mode == camel::VolumeMode::Player;
     const bool player = wantsPlayer && playerVolume_.has_value();
-    const auto rename = [this](ComboBoxItem const& item, const hstring& text) {
-        if (unbox_value_or<hstring>(item.Content(), L"") == text) return;
-        VolumeModeCombo().SelectedIndex(-1);
-        item.Content(box_value(text));
-    };
-    rename(VolumeModeOwnItem(), tr(network ? L"Volume_ModePlayer" : L"Volume_ModeSoftware"));
-    const bool device = settings_.backend == Backend::CoreAudio;
-    rename(VolumeModeHQPlayerItem(), tr(device ? L"Volume_ModeDevice" : L"Volume_ModeHQPlayerItem/Content"));
-    VolumeModeHQPlayerItem().Visibility(hqplayer || device ? Visibility::Visible : Visibility::Collapsed);
-    VolumeModeCombo().SelectedIndex(software ? 1 : wantsPlayer ? (network ? 1 : 2) : 0);
-    VolumeNote().Text(tr(settings_.backend == Backend::AirPlay ? L"Volume_NoteAirPlay"
-                         : hqplayer                            ? L"Volume_NoteHQPlayer"
-                         : network                             ? L"Volume_NotePlayer"
-                                                               : L"Volume_NoteLocal"));
     FixedVolumePanel().Visibility(software || player ? Visibility::Collapsed : Visibility::Visible);
     SoftwareVolumePanel().Visibility(software ? Visibility::Visible : Visibility::Collapsed);
     PlayerVolumePanel().Visibility(player ? Visibility::Visible : Visibility::Collapsed);
@@ -73,6 +58,26 @@ void MainWindow::showVolume() {
     populating_ = wasPopulating;
     showVolumeLevel();
     showDspSummary();
+}
+
+void MainWindow::showVolumeMode(const SettingsDto& p) {
+    const bool network = camel::isNetworkPlayer(p.backend), hqplayer = p.backend == Backend::HQPlayer;
+    const bool device = p.backend == Backend::CoreAudio;
+    const auto rename = [this](ComboBoxItem const& item, const hstring& text) {
+        if (unbox_value_or<hstring>(item.Content(), L"") == text) return;
+        VolumeModeCombo().SelectedIndex(-1);
+        item.Content(box_value(text));
+    };
+    rename(VolumeModeOwnItem(), tr(network ? L"Volume_ModePlayer" : L"Volume_ModeSoftware"));
+    rename(VolumeModeHQPlayerItem(), tr(device ? L"Volume_ModeDevice" : L"Volume_ModeHQPlayerItem/Content"));
+    ui::show(VolumeModeHQPlayerItem(), hqplayer || device);
+    VolumeModeCombo().SelectedIndex(p.volume.mode == camel::VolumeMode::Software ? 1
+                                    : p.volume.mode == camel::VolumeMode::Player ? (network ? 1 : 2)
+                                                                                 : 0);
+    pages_->volume->setFoldedNote(tr(p.backend == Backend::AirPlay ? L"Volume_NoteAirPlay"
+                                     : hqplayer                    ? L"Volume_NoteHQPlayer"
+                                     : network                     ? L"Volume_NotePlayer"
+                                                                   : L"Volume_NoteLocal"));
 }
 
 // The volume button's icon, name and the level above the slider follow the level as it moves.
@@ -100,29 +105,7 @@ void MainWindow::showVolumeLevel() {
 
 void MainWindow::OnVolumeSettingsClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     VolumeFlyout().Hide();
-    showSettingsCard(VolumeCard());
-}
-
-void MainWindow::showReplayGain() {
-    const bool wasPopulating = std::exchange(populating_, true);
-    const auto& rg = settings_.replayGain;
-    ReplayGainModeCombo().SelectedIndex(int(rg.mode));
-    ReplayGainPreampBox().Value(rg.preampDb);
-    ReplayGainNoValueBox().Value(rg.noValuePreampDb);
-    ReplayGainClipSwitch().IsOn(rg.preventClipping);
-    populating_ = wasPopulating;
-    enableDependentFields();
-    showLoudnessProgress();
-    showDspSummary();
-}
-
-// A feature's own fields are disabled while it is off, so what depends on what shows.
-void MainWindow::enableDependentFields() {
-    const bool replayGain = ReplayGainModeCombo().SelectedIndex() > 0;
-    for (const Control& control :
-         {Control(ReplayGainPreampBox()), Control(ReplayGainNoValueBox()), Control(ReplayGainClipSwitch())})
-        control.IsEnabled(replayGain);
-    CrossfadeSecondsBox().IsEnabled(CrossfadeSwitch().IsOn());
+    openSettings(ui::SettingsPlace::Output, outputInUse());
 }
 
 void MainWindow::showLoudnessProgress() {
@@ -133,26 +116,20 @@ void MainWindow::showLoudnessProgress() {
         text = ui::format(L"Loudness_Progress", {ui::count(progress.analyzed), ui::count(progress.total)});
         // A sentence after a full-width full stop needs no space.
         const std::wstring separator = text.ends_with(L'。') ? L"" : L" ";
-        if (settings_.replayGain.mode == camel::ReplayGainMode::Off && progress.analyzed < progress.total)
+        if (parametersOf(dspOutput()).replayGain.mode == camel::ReplayGainMode::Off && progress.analyzed < progress.total)
             text += separator + std::wstring(tr(L"Loudness_Off"));
         else if (progress.running)
             text += separator + std::wstring(tr(L"Loudness_Analyzing"));
     }
-    if (LoudnessProgressText().Text() != text) LoudnessProgressText().Text(text);
+    pages_->loudness->setNote(hstring(text));
+    pages_->loudness->reveal(!text.empty());
 }
 
-camel::VolumeMode MainWindow::chosenVolumeMode() {
+camel::VolumeMode MainWindow::chosenVolumeMode(Backend backend) {
     const int chosen = VolumeModeCombo().SelectedIndex();
     if (chosen == 2) return camel::VolumeMode::Player;
     if (chosen != 1) return camel::VolumeMode::Fixed;
-    return camel::isNetworkPlayer(settings_.backend) ? camel::VolumeMode::Player : camel::VolumeMode::Software;
-}
-
-void MainWindow::OnVolumeModeChanged(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&) {
-    if (populating_) return;
-    settings_.volume.mode = chosenVolumeMode();
-    showVolume();
-    settingsChanged();
+    return camel::isNetworkPlayer(backend) ? camel::VolumeMode::Player : camel::VolumeMode::Software;
 }
 
 void MainWindow::OnVolumeChanged(Windows::Foundation::IInspectable const&, Primitives::RangeBaseValueChangedEventArgs const& e) {
@@ -253,26 +230,33 @@ void MainWindow::OnPlayerMuteClick(Windows::Foundation::IInspectable const&, Rou
 
 void MainWindow::OnMuteClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     settings_.volume.muted = !settings_.volume.muted;
-    showVolume();
-    settingsChanged();
+    applySettingsNow();
 }
 
 void MainWindow::OnReplayGainChanged(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&) {
-    if (populating_) return;
-    enableDependentFields();
-    settingsChanged();
+    const int index = ReplayGainModeCombo().SelectedIndex();
+    if (populating_ || index < 0) return;
+    changeDsp([index](SettingsDto& s) { s.replayGain.mode = camel::ReplayGainMode(index); });
+    showDsp();
     showLoudnessProgress();
-    showDspSummary();
 }
 
 void MainWindow::OnReplayGainValueChanged(NumberBox const&, NumberBoxValueChangedEventArgs const&) {
     if (populating_) return;
-    settingsChanged();
+    const auto preamp = [](double value, double fallback) {
+        return std::isnan(value) ? fallback
+                                 : std::clamp(std::round(value * 10) / 10, camel::ReplayGainSettings::kMinPreampDb,
+                                              camel::ReplayGainSettings::kMaxPreampDb);
+    };
+    changeDsp([&](SettingsDto& s) {
+        s.replayGain.preampDb = preamp(ReplayGainPreampBox().Value(), s.replayGain.preampDb);
+        s.replayGain.noValuePreampDb = preamp(ReplayGainNoValueBox().Value(), s.replayGain.noValuePreampDb);
+    });
 }
 
 void MainWindow::OnReplayGainToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     if (populating_) return;
-    settingsChanged();
+    changeDsp([on = ReplayGainClipSwitch().IsOn()](SettingsDto& s) { s.replayGain.preventClipping = on; });
 }
 
 } // namespace winrt::CamelPlayer::implementation
