@@ -26,6 +26,7 @@
 #include "Engine/ImpulseResponse.h"
 #include "OwnWork.h"
 #include "RepeatedPlay.h"
+#include "SettingsPages.h"
 #include "SkippedTrack.h"
 #include "NowPlaying.h"
 
@@ -98,8 +99,6 @@ struct MainWindow : MainWindowT<MainWindow> {
                           Microsoft::UI::Xaml::Controls::NavigationViewItemInvokedEventArgs const& e);
     void OnNavSelectionChanged(Microsoft::UI::Xaml::Controls::NavigationView const&,
                                Microsoft::UI::Xaml::Controls::NavigationViewSelectionChangedEventArgs const&);
-    // Settings › Playback and the queue panel switch the same autoplay setting (docs/Plan.md §8.1).
-    void OnAutoplayToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnQueueAutoplayClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnHotkeyDefaultsClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     // Shortcuts while the window is in front (docs/Plan.md §8.4); never while text is typed or a dialog or menu is open.
@@ -113,8 +112,18 @@ struct MainWindow : MainWindowT<MainWindow> {
     // The window a language change replaces: where it stood, for this one to stand there.
     void takeOverFrom(MainWindow& old);
     void OnTitleBarSizeChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::SizeChangedEventArgs const&);
-    void OnSettingsScrolled(Windows::Foundation::IInspectable const&,
-                            Microsoft::UI::Xaml::Controls::ScrollViewerViewChangedEventArgs const&);
+    void OnSettingsSizeChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::SizeChangedEventArgs const& e);
+    void OnSettingsPlaceSelected(Windows::Foundation::IInspectable const&,
+                                 Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
+    void OnSettingsPlaceClick(Windows::Foundation::IInspectable const&,
+                              Microsoft::UI::Xaml::Controls::ItemClickEventArgs const& e);
+    void OnSettingsCrumbClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnSettingsSearchChanged(Windows::Foundation::IInspectable const&,
+                                 Microsoft::UI::Xaml::Controls::TextChangedEventArgs const&);
+    void OnSettingsSearchKeyDown(Windows::Foundation::IInspectable const&,
+                                 Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const& e);
+    void OnSettingsResultClick(Windows::Foundation::IInspectable const&,
+                               Microsoft::UI::Xaml::Controls::ItemClickEventArgs const& e);
     void OnLanguageChanged(Windows::Foundation::IInspectable const&,
                            Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
     winrt::fire_and_forget OnAsioPanelClick(Windows::Foundation::IInspectable const&,
@@ -122,24 +131,13 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnRefreshDevicesClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnAddFolderClick(Windows::Foundation::IInspectable const&,
                                             Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnRootSelected(Windows::Foundation::IInspectable const&,
-                        Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
-    winrt::fire_and_forget OnOneAtATimeToggled(Windows::Foundation::IInspectable const&,
-                                               Microsoft::UI::Xaml::RoutedEventArgs const&);
-    winrt::fire_and_forget OnRemoveFolderClick(Windows::Foundation::IInspectable const&,
-                                               Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnScanNowClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     // Automatic updates (docs/Plan.md §8.6).
-    void OnUpdateSwitchToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnArtistPicturesToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnDiscordToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnFolderTreeToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnAnalysisWindowToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAnalysisTimeChanged(Microsoft::UI::Xaml::Controls::TimePicker const&,
                                Microsoft::UI::Xaml::Controls::TimePickerSelectedValueChangedEventArgs const&);
     void OnPositionPointerMoved(Windows::Foundation::IInspectable const&,
                                 Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&);
-    void OnFolderPlaysOnToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnEqToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnEqPresetChanged(Windows::Foundation::IInspectable const&,
                            Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
@@ -176,8 +174,6 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnOwnNameClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnUpdateServerClick(Windows::Foundation::IInspectable const&,
                                                Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnVolumeModeChanged(Windows::Foundation::IInspectable const&,
-                             Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
     void OnVolumeChanged(Windows::Foundation::IInspectable const&,
                          Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
     void OnVolumeWheel(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&);
@@ -185,7 +181,6 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnPlayerVolumeChanged(Windows::Foundation::IInspectable const&,
                                Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
     void OnPlayerMuteClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnNetworkGaplessToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnSettingToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnVolumeSettingsClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnPlayerRowSizeChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::SizeChangedEventArgs const&);
@@ -194,7 +189,6 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnReplayGainValueChanged(Microsoft::UI::Xaml::Controls::NumberBox const&,
                                   Microsoft::UI::Xaml::Controls::NumberBoxValueChangedEventArgs const&);
     void OnReplayGainToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
-    void OnCrossfadeToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnCrossfadeSecondsChanged(Microsoft::UI::Xaml::Controls::NumberBox const&,
                                    Microsoft::UI::Xaml::Controls::NumberBoxValueChangedEventArgs const&);
     void OnDspRestoreOrderClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -232,23 +226,67 @@ private:
     Microsoft::UI::Xaml::Media::Brush themeBrush(const wchar_t* key) const;
     void fitPlayerArtist();
     void populateSettings(); // fills every control from settings_
-    // The EQ (docs/Plan.md §5.9): the DSP card from settings_.eq, and its changes applied. A dragged point applies at
-    // most every 100 ms and is saved when released.
+    void buildSettings();
+    void addLibraryPage();
+    void addOutputsPage();
+    void addOutputPage();
+    void addPlaybackPage();
+    void addDspPage();
+    void addDspNodePages();
+    void addInterfacePage();
+    void addConnectionsPage();
+    void addAboutPage();
+    void addReset(ui::SettingsPage& page, const std::function<void()>& then, const wchar_t* textKey);
+    winrt::fire_and_forget askReset(hstring title, hstring text, std::function<void()> then);
+    void resetSettings(camel::SettingsPage page);
+    void showLibraryFolders();
+    winrt::fire_and_forget readOneAtATime(int64_t root, bool on);
+    winrt::fire_and_forget removeFolder(camel::server::LibraryRootInfo root);
+    void openSettings(ui::SettingsPlace place, const std::optional<ui::OutputKey>& output = {});
+    void showSettingsPlace(ui::SettingsPlace place, const std::optional<ui::OutputKey>& output = {},
+                           const std::optional<hstring>& focus = {});
+    void showSettingsHeader();
+    hstring settingsOwner(ui::SettingsOwner owner) const;
+    void showSettingsOwners();
+    void layOutSettings();
+    void findSettings();
+    void lightSetting(hstring const& key);
+    void enableAnalysisHours();
+    std::unique_ptr<ui::SettingsPages> pages_;
+
+    ui::OutputKey outputInUse() const;
+    ui::OutputKey dspOutput() const;
+    hstring labelOf(const ui::OutputKey& output) const;
+    camel::server::SettingsDto parametersOf(const ui::OutputKey& output) const;
+    void changeOutput(const ui::OutputKey& output, const std::function<void(camel::server::SettingsDto&)>& change);
+    void listOutputs(const std::vector<camel::server::OutputRow>& rows, const std::vector<hstring>& states);
+    void addOutputRow(ui::SettingGroup& group, const camel::server::OutputRow& row, hstring const& state);
+    void enableOutput(const camel::server::OutputRow& row, bool enabled);
+    void fillOutputPage();
+    void refreshShownOutput();
+    void setOutputPageDsp(const camel::OutputDsp& dsp);
+
     void showEq();
     void eqChanged(bool final);
-    uint32_t eqRate() const; // the playing output rate, else 48 kHz
-    // The rest of the DSP card: crossfeed, convolution, the order and the chain's headroom.
+    uint32_t eqRate() const;
     void showDsp();
+    void showChain();
+    void setDspOutput(const ui::OutputKey& output);
+    void changeDsp(const std::function<void(camel::server::SettingsDto&)>& change, bool final = true);
+    void moveDspNode(camel::audio::DspNode node, int by);
+    void placeDspNode(camel::audio::DspNode node, size_t to);
+    void pressStep(camel::audio::DspNode node, Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e);
+    void dragStep(camel::audio::DspNode node, Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e);
+    void dropStep(camel::audio::DspNode node, Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e);
+    void cancelStep(camel::audio::DspNode node, Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e);
     void showVolume();
+    void showVolumeMode(const camel::server::SettingsDto& p);
     void showVolumeLevel();
     void fitStatus();
     void changeLanguage();
     winrt::fire_and_forget replaceOnceIdle(std::shared_ptr<camel::server::IServer> server);
-    void showReplayGain();
-    void showCrossfade();
-    void enableDependentFields();
     // One row of the signal path (docs/Plan.md §8.1): a step, what follows it, its state and the stage it belongs to.
-    camel::VolumeMode chosenVolumeMode();
+    camel::VolumeMode chosenVolumeMode(camel::Backend backend);
     enum class PathState : uint8_t { BitPerfect, Lossless, Processed, Lossy, AtTrackChanges };
     enum class PathStage : uint8_t { Source, Processing, Output };
     struct PathStep {
@@ -264,7 +302,6 @@ private:
     void repaintTheme();
     void showLoudnessProgress();
     void showDiscordStatus(const camel::server::DiscordStatus& status);
-    void showDspOrder();
     void showDspSummary();
     winrt::fire_and_forget loadConvolution();
     void populateOutputs();
@@ -278,10 +315,10 @@ private:
     winrt::fire_and_forget addFirewallRule();
     winrt::fire_and_forget readFirewallRule();
     void readSettingsFromUi(); // controls -> settings_
-    // The output parameters' controls (OutputSettingsPanel's groups), filled from and read into the object given.
     void showOutputParameters(const camel::server::SettingsDto& p);
     void readOutputParameters(camel::server::SettingsDto& p);
     void settingsChanged();
+    void submitSettings();
     void updateBackendGroups();
     void refreshFromServer();
     void applySnapshot(const camel::server::Snapshot& snapshot);
@@ -297,7 +334,6 @@ private:
     void viewAll(winrt::hstring const& list, winrt::hstring const& title, ui::BrowseFetch fetch, bool byTime);
     void showSearchResults(winrt::hstring const& query);
     void returnToPage(winrt::hstring const& tag);
-    void showSettingsCard(Microsoft::UI::Xaml::FrameworkElement const& card);
     std::function<void()> openLibraryOverPage();
     void showSuggestions(const camel::server::LibrarySearchResults& results, winrt::hstring const& text);
     // What a suggestion opens; the list holds them in display order next to their items.
@@ -388,7 +424,6 @@ private:
     camel::server::SnapshotCursor cursor_;
     camel::server::Snapshot shown_; // the snapshot last applied
     std::vector<camel::server::LibraryRootInfo> roots_;
-    bool showingRoot_ = false; // the switch shows the folder chosen, which changes nothing
     void setSleep(std::optional<camel::server::SleepRequest> sleep);
     winrt::fire_and_forget askSleepMinutes();
     void showSleep(const camel::server::Snapshot& snapshot);
@@ -513,10 +548,6 @@ private:
     void showTitleBack();
     void showPlayerArtist(hstring const& artist);
     void openArtist(hstring const& artist);
-    void addSettingsLinks();
-    void wrapSettingsLinks();
-    void markSettingsSection();
-    winrt::fire_and_forget showOutputSettings(camel::Backend backend, std::string id, winrt::hstring label);
     // The zone picker the output button opens (docs/Plan.md §5.12): a row for each zone while it is open.
     struct ZoneRow {
         std::string zone;
@@ -557,27 +588,11 @@ private:
     winrt::fire_and_forget requestExit();
     bool exitAsking_ = false; // Exit's question is open
     winrt::hstring zoneName(const camel::server::Snapshot& snapshot, const std::string& id) const;
-    struct OutputEdit {
-        camel::Backend backend = camel::Backend::Wasapi;
-        std::string id;
-        camel::server::SettingsDto parameters; // this output's own, which the dialog's controls show and change
-    };
-    std::optional<OutputEdit> editingOutput_;
-    // The dialog's DSP: what its output has on, "copy DSP from" each other output listed, and turning it all off.
-    Microsoft::UI::Xaml::Controls::StackPanel outputDspSection(const OutputEdit& editing,
-                                                               const std::vector<camel::server::OutputRow>& rows);
-    void changeOutputDsp(const camel::OutputDsp& dsp);
-    Microsoft::UI::Xaml::Controls::StackPanel outputZoneSection(const OutputEdit& editing);
-    Microsoft::UI::Xaml::Controls::TextBlock outputDspText_{nullptr};
     winrt::hstring dspOutputLabel_; // the output in use, as the DSP cards and menu name it
-    // The parameters the output groups show: the dialog's while it is open, else the output in use's.
-    const camel::server::SettingsDto& outputParameters() const { return editingOutput_ ? editingOutput_->parameters : settings_; }
     // Whether the network players' firewall rule exists, read in the background: listing the rules takes 15-25 ms.
     std::optional<bool> firewallRule_;
     bool firewallReading_ = false;
     bool firewallAsk_ = false; // a player was enabled before the rule was known
-    std::vector<std::pair<Microsoft::UI::Xaml::FrameworkElement, Microsoft::UI::Xaml::Controls::HyperlinkButton>> settingsLinks_;
-    std::vector<size_t> settingsLinkRows_; // the row each link stands in
     // Goes back in the library pages, or from Listening to Home, when the title bar offers Back.
     bool goBack();
     bool listeningShown();
@@ -610,8 +625,7 @@ private:
     void submitKind(camel::server::CommandKind kind);
     bool exiting_ = false;
     bool replaced_ = false; // a new window goes on with the Server
-    std::map<camel::Backend, bool> outputGroupsOpen_;
-    bool openInterfaceCard_ = false; // this window replaced one that changed the language
+    bool openInterfacePage_ = false;
     std::function<void(std::shared_ptr<camel::server::IServer>)> replaceWindow_;
     bool inTray_ = false;
     bool minimized_ = false;

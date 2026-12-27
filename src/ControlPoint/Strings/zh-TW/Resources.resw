@@ -37,7 +37,6 @@
   <data name="Dsd_Dop" xml:space="preserve"><value>DoP（DSD over PCM）</value></data>
   <data name="Dsd_Pcm" xml:space="preserve"><value>轉換為 PCM</value></data>
   <data name="Settings_DsdPcmRate.Header" xml:space="preserve"><value>DSD 轉 PCM 取樣率</value></data>
-  <data name="Settings_ResampleQuality.Header" xml:space="preserve"><value>AirPlay 重新取樣品質</value></data>
   <data name="Quality_Quick" xml:space="preserve"><value>快速</value></data>
   <data name="Quality_High" xml:space="preserve"><value>高</value></data>
   <data name="Quality_VeryHigh" xml:space="preserve"><value>極高</value></data>
@@ -310,7 +309,6 @@
   <data name="Library_SortCombo.AutomationProperties.Name" xml:space="preserve"><value>排序方式</value></data>
   <data name="Player_Position.AutomationProperties.Name" xml:space="preserve"><value>播放位置</value></data>
   <data name="Player_Cover.AutomationProperties.Name" xml:space="preserve"><value>顯示正在播放</value></data>
-  <data name="Settings_Advanced.Header" xml:space="preserve"><value>緩衝與時序</value></data>
   <data name="Status_Output.Text" xml:space="preserve"><value>輸出格式</value></data>
   <data name="Status_Mode.Text" xml:space="preserve"><value>輸出模式</value></data>
   <data name="Status_Buffer.Text" xml:space="preserve"><value>裝置緩衝</value></data>
@@ -430,7 +428,6 @@
   <data name="Recovery_LibraryRestored" xml:space="preserve"><value>媒體庫資料庫損毀，已用最近一次的每日備份還原；之後的變更（例如新的播放清單或播放紀錄）可能遺失。</value></data>
   <data name="Recovery_LibraryRebuilt" xml:space="preserve"><value>媒體庫資料庫損毀且沒有可用的備份，已建立新的媒體庫：請到「設定」重新加入音樂資料夾。播放清單和播放統計已無法復原。</value></data>
   <data name="Recovery_Kept" xml:space="preserve"><value>損毀的檔案以 .bad 副檔名保留在 {0}。</value></data>
-  <data name="Settings_About.Text" xml:space="preserve"><value>關於</value></data>
   <data name="Settings_AboutLicense.Text" xml:space="preserve"><value>© Justin Lu · Mozilla Public License 2.0</value></data>
   <data name="Settings_AboutGitHub.Content" xml:space="preserve"><value>CamelPlayer 的 GitHub</value></data>
   <data name="Settings_Diagnostics.Text" xml:space="preserve"><value>診斷資料</value></data>
@@ -439,7 +436,6 @@
   <data name="Settings_DiagnosticButton.Content" xml:space="preserve"><value>建立診斷資料…</value></data>
   <data name="Diagnostic_Saved" xml:space="preserve"><value>診斷資料已儲存</value></data>
   <data name="Diagnostic_Failed" xml:space="preserve"><value>無法建立診斷資料</value></data>
-  <data name="Reset_Title.Text" xml:space="preserve"><value>重設與資料</value></data>
   <data name="Reset_DataHeader.Text" xml:space="preserve"><value>資料位置</value></data>
   <data name="Reset_Sizes" xml:space="preserve"><value>媒體庫 {0} · 封面 {1} · 設定 {2} · 紀錄檔 {3}</value></data>
   <data name="Reset_OpenFolder.Content" xml:space="preserve"><value>在檔案總管中開啟</value></data>
@@ -463,23 +459,9 @@
   <data name="Move_Progress" xml:space="preserve"><value>正在移動 CamelPlayer 的資料到</value></data>
   <data name="Move_Failed" xml:space="preserve"><value>CamelPlayer 無法把資料移到 {0}：{1}。資料仍在原處，沒有做任何變更。</value></data>
   <data name="Reset_Button.Content" xml:space="preserve"><value>重設</value></data>
-  <data name="Reset_PlaybackButton.Content" xml:space="preserve"><value>重設</value></data>
-  <data name="Reset_PlaybackButton.AutomationProperties.Name" xml:space="preserve"><value>重設：播放與輸出</value></data>
-  <data name="Reset_InterfaceButton.Content" xml:space="preserve"><value>重設</value></data>
-  <data name="Reset_InterfaceButton.AutomationProperties.Name" xml:space="preserve"><value>重設：介面</value></data>
-  <data name="Reset_StatisticsButton.Content" xml:space="preserve"><value>重設</value></data>
-  <data name="Reset_StatisticsButton.AutomationProperties.Name" xml:space="preserve"><value>重設：聆聽統計</value></data>
   <data name="Reset_RebuildButton.Content" xml:space="preserve"><value>重建</value></data>
   <data name="Reset_ClearButton.Content" xml:space="preserve"><value>清除</value></data>
   <data name="Reset_AllButton.Content" xml:space="preserve"><value>全部重設</value></data>
-  <data name="Reset_PlaybackTitle.Text" xml:space="preserve"><value>播放與輸出</value></data>
-  <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>後端、裝置、各後端參數、轉換與媒體庫掃描速度回到預設值（跟隨系統的預設裝置）。</value></data>
-  <data name="Reset_PlaybackQuestion" xml:space="preserve"><value>重設播放與輸出？</value></data>
-  <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>輸出會回到跟隨系統的預設裝置，各後端參數與轉換也回到預設值。媒體庫、統計與介面設定不受影響。</value></data>
-  <data name="Reset_InterfaceTitle.Text" xml:space="preserve"><value>介面</value></data>
-  <data name="Reset_InterfaceText.Text" xml:space="preserve"><value>語言、主題、關閉視窗時的行為、佇列面板、系統列提示、入門引導、快捷鍵、波形與其分析時段，以及曲目清單的欄寬回到預設值。</value></data>
-  <data name="Reset_InterfaceQuestion" xml:space="preserve"><value>重設介面？</value></data>
-  <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>語言與主題改回跟隨 Windows；關閉視窗會縮到系統列；佇列面板會關閉；系統列提示與入門引導視為尚未顯示；快捷鍵、波形與其分析時段，以及曲目清單的欄寬回到預設值。</value></data>
   <data name="Reset_LibraryTitle.Text" xml:space="preserve"><value>重建媒體庫</value></data>
   <data name="Reset_LibraryText.Text" xml:space="preserve"><value>重新讀取每個檔案的標籤與封面並重建專輯；播放統計與播放清單會保留。</value></data>
   <data name="Reset_LibraryQuestion" xml:space="preserve"><value>重建媒體庫？</value></data>
@@ -759,7 +741,6 @@
   <data name="Repair_DetailsTitle" xml:space="preserve"><value>損毀或遺失的程式檔案</value></data>
   <data name="Repair_Missing" xml:space="preserve"><value>遺失</value></data>
   <data name="Repair_Damaged" xml:space="preserve"><value>損毀</value></data>
-  <data name="Settings_Dsp.Text" xml:space="preserve"><value>DSP</value></data>
   <data name="Settings_Eq.Header" xml:space="preserve"><value>參數式等化器</value></data>
   <data name="Settings_Eq.OnContent" xml:space="preserve"><value>播放時套用等化器</value></data>
   <data name="Settings_Eq.OffContent" xml:space="preserve"><value>播放時套用等化器</value></data>
@@ -815,7 +796,6 @@
   <data name="Dsp_MoveDown" xml:space="preserve"><value>下移</value></data>
   <data name="Dsp_MenuEqPresets" xml:space="preserve"><value>等化器預設組</value></data>
   <data name="Dsp_MenuSettings" xml:space="preserve"><value>DSP 設定…</value></data>
-  <data name="Dsp_ForOutput" xml:space="preserve"><value>設定的是使用中的輸出「{0}」，每個輸出各有自己的一組。</value></data>
   <data name="Dsp_MenuForOutput" xml:space="preserve"><value>用於 {0}</value></data>
   <data name="Dsp_ButtonForOutput" xml:space="preserve"><value>用於 {0} 的 DSP：ReplayGain、等化器、Crossfeed、卷積與單聲道</value></data>
   <data name="Dsp_ButtonActive" xml:space="preserve"><value>{0}。目前正在改變訊號</value></data>
@@ -824,7 +804,6 @@
   <data name="Output_DspReplayGain" xml:space="preserve"><value>ReplayGain：{0}</value></data>
   <data name="Output_CopyDspFrom" xml:space="preserve"><value>從其他輸出複製 DSP</value></data>
   <data name="Output_DspAllOff" xml:space="preserve"><value>關閉所有 DSP</value></data>
-  <data name="Settings_DspOrder.Text" xml:space="preserve"><value>處理順序</value></data>
   <data name="Settings_DspRestoreOrder.Content" xml:space="preserve"><value>恢復預設順序</value></data>
   <data name="Settings_DspOrderNote.Text" xml:space="preserve"><value>一般不用改順序；只有左右聲道處理不同時，順序才會影響聲音。</value></data>
   <data name="Settings_Crossfeed.Header" xml:space="preserve"><value>Crossfeed</value></data>
@@ -862,7 +841,6 @@
   <data name="Settings_Mono.OnContent" xml:space="preserve"><value>兩耳都聽到左右聲道（單耳聽力用）</value></data>
   <data name="Settings_Mono.OffContent" xml:space="preserve"><value>兩耳都聽到左右聲道（單耳聽力用）</value></data>
   <data name="Settings_MonoNote.Text" xml:space="preserve"><value>在其他 DSP 之後把左右聲道混成一個，送到兩個聲道；左右各取一半，不會破音。和 Windows 內建的「單聲道音訊」不同，獨佔模式、ASIO、KS、網路播放器、AirPlay 和 HQPlayer 也有效。它套用到所有輸出，DSD 來源也會經過 DSP 一起混音。</value></data>
-  <data name="Settings_Volume.Text" xml:space="preserve"><value>音量</value></data>
   <data name="Settings_VolumeMode.Header" xml:space="preserve"><value>音量控制</value></data>
   <data name="Settings_VolumeFixed.Content" xml:space="preserve"><value>固定（bit-perfect）</value></data>
   <data name="Volume_NoteLocal" xml:space="preserve"><value>固定音量由 DAC 或擴大機控制音量。軟體音量會在播放列加上音量滑桿和靜音鍵，範圍 −80 到 0 dB；在 0 dB 時播放維持 bit-perfect。Windows 音量和媒體鍵仍然控制系統音量。</value></data>
@@ -890,8 +868,6 @@
   <data name="Dsp_OffLevelled" xml:space="preserve"><value>等化器、Crossfeed、卷積與單聲道都已關閉；軟體音量或 ReplayGain 仍可能調整音量。</value></data>
   <data name="Dsp_FlatLevelled" xml:space="preserve"><value>目前鏈上沒有任何處理改變訊號；軟體音量或 ReplayGain 仍可能調整音量。</value></data>
   <data name="Settings_Crossfade.Text" xml:space="preserve"><value>交叉淡化</value></data>
-  <data name="Settings_CrossfadeSwitch.OnContent" xml:space="preserve"><value>換曲時讓前後兩首重疊</value></data>
-  <data name="Settings_CrossfadeSwitch.OffContent" xml:space="preserve"><value>換曲時讓前後兩首重疊</value></data>
   <data name="Settings_CrossfadeSeconds.Header" xml:space="preserve"><value>重疊長度（秒）</value></data>
   <data name="Settings_CrossfadeNote.Text" xml:space="preserve"><value>不論是自然播到下一首還是手動選曲，每次換曲都會重疊；依序播放的專輯維持無縫。暫停、停止、拖動進度和重播本曲立即生效。格式不同的曲目會整首轉成目前的格式，下次開始播放時裝置才回到各檔案本身的格式。原生 DSD 不交叉淡化。</value></data>
   <data name="SignalPath_Crossfade" xml:space="preserve"><value>交叉淡化</value></data>
@@ -920,8 +896,6 @@
   <data name="Tip_RepeatAll" xml:space="preserve"><value>循環：佇列</value></data>
   <data name="Player_Cover.ToolTipService.ToolTip" xml:space="preserve"><value>顯示正在播放</value></data>
   <data name="Library_PlayButton.Text" xml:space="preserve"><value>播放</value></data>
-  <data name="Settings_VolumeCard.Text" xml:space="preserve"><value>音量與 ReplayGain</value></data>
-  <data name="Settings_DspChain.Text" xml:space="preserve"><value>DSP 處理</value></data>
   <data name="Settings_MoreInfo" xml:space="preserve"><value>了解更多</value></data>
   <data name="Settings_LessInfo" xml:space="preserve"><value>收起</value></data>
   <data name="Volume_Fixed" xml:space="preserve"><value>固定音量</value></data>
@@ -948,8 +922,6 @@
   <data name="Output_InUse" xml:space="preserve"><value>使用中</value></data>
   <data name="Output_Enabled" xml:space="preserve"><value>顯示在區域選單</value></data>
   <data name="Output_More" xml:space="preserve"><value>更多</value></data>
-  <data name="Output_Settings" xml:space="preserve"><value>設定</value></data>
-  <data name="Output_SettingsClose" xml:space="preserve"><value>關閉</value></data>
   <data name="Output_Rename" xml:space="preserve"><value>重新命名</value></data>
   <data name="Output_RenameTitle" xml:space="preserve"><value>重新命名 {0}</value></data>
   <data name="Output_RenameNote" xml:space="preserve"><value>留空則使用裝置本身的名稱</value></data>
@@ -960,13 +932,6 @@
   <data name="Output_DeleteQueueText" xml:space="preserve"><value>它的設定、名稱和區域選單中的位置都會清除，它的佇列也會刪除。之後再找到時，會從預設值開始。</value></data>
   <data name="Output_DeleteKeepQueue" xml:space="preserve"><value>先把它的佇列存成播放清單</value></data>
   <data name="Output_DeletedQueueName" xml:space="preserve"><value>{0} 的佇列</value></data>
-  <data name="Output_Zone" xml:space="preserve"><value>它的區域</value></data>
-  <data name="Output_ZoneAutoplay" xml:space="preserve"><value>播完佇列後</value></data>
-  <data name="Output_ZoneAutoplayOn" xml:space="preserve"><value>從媒體庫隨機繼續播放</value></data>
-  <data name="Output_ZoneAutoplayOff" xml:space="preserve"><value>停止</value></data>
-  <data name="Output_ZoneCrossfade" xml:space="preserve"><value>交叉淡化</value></data>
-  <data name="Output_ZoneCrossfadeOn" xml:space="preserve"><value>換曲時讓前後兩首重疊</value></data>
-  <data name="Output_ZoneCrossfadeSeconds" xml:space="preserve"><value>重疊長度（秒）</value></data>
   <data name="Output_SameNameTitle" xml:space="preserve"><value>已有另一個輸出叫做 {0}</value></data>
   <data name="Output_SameNameText" xml:space="preserve"><value>兩個輸出不能顯示相同的名稱，這樣才分得出每個區域。請替這個輸出取一個自己的名稱。</value></data>
   <data name="Output_SameNameBox" xml:space="preserve"><value>它的名稱</value></data>
@@ -1016,7 +981,6 @@
   <data name="Zone_InUseBy" xml:space="preserve"><value>{0} 正在使用</value></data>
   <data name="Zone_RowName" xml:space="preserve"><value>{0}：{1}</value></data>
   <data name="Zone_RowSelectedName" xml:space="preserve"><value>{0}，已選取：{1}</value></data>
-  <data name="Zone_SettingsFor" xml:space="preserve"><value>下方的自動播放與交叉淡化屬於 {0}，也就是目前選取的區域。每個區域各自保留。</value></data>
   <data name="Output_MenuSettings" xml:space="preserve"><value>音訊輸出設定…</value></data>
   <data name="Output_Button.AutomationProperties.Name" xml:space="preserve"><value>區域</value></data>
   <data name="Settings_AboutAirPlay.Text" xml:space="preserve"><value>AirPlay 是 Apple Inc. 的商標。</value></data>
@@ -1253,7 +1217,6 @@
   <data name="Settings_AnalysisFrom.Header" xml:space="preserve"><value>開始</value></data>
   <data name="Settings_AnalysisTo.Header" xml:space="preserve"><value>結束</value></data>
   <data name="Settings_AnalysisNote.Text" xml:space="preserve"><value>整個媒體庫的波形會在媒體庫掃描完成後於背景產生，只在這個時段（預設 01:00 到 05:00）進行，速度依照掃描速度。播放還沒有波形的歌時會當下產生，ReplayGain 分析讀到的歌也會同時產生波形。</value></data>
-  <data name="Settings_Computers.Text" xml:space="preserve"><value>這台電腦與其他電腦</value></data>
   <data name="Settings_ControlAnother.Content" xml:space="preserve"><value>控制另一台 CamelPlayer…</value></data>
   <data name="Settings_PlayHere.Content" xml:space="preserve"><value>在這台電腦播放音樂</value></data>
   <data name="Role_Play" xml:space="preserve"><value>這台電腦播放音樂，使用它自己的媒體庫與輸出。</value></data>
@@ -1344,7 +1307,6 @@
   <data name="Guide_Control" xml:space="preserve"><value>要讓網路上的其他電腦控制這台 CamelPlayer 嗎？之後可以在「設定」修改。</value></data>
   <data name="Guide_ControlNo" xml:space="preserve"><value>不要，只用這台電腦</value></data>
   <data name="Guide_ControlYes" xml:space="preserve"><value>要，讓其他電腦控制它</value></data>
-  <data name="Settings_AllowControl.Header" xml:space="preserve"><value>其他電腦</value></data>
   <data name="Firewall_ElsewhereText" xml:space="preserve"><value>網路播放器連到的是播放的電腦，也就是 {0} 上的 CamelPlayer，所以規則要在那台電腦加入：在它的「設定 › 音訊輸出」中加入，Windows 會在那裡要求系統管理員權限。</value></data>
   <data name="Convolution_NotSent" xml:space="preserve"><value>無法把 IR 傳送到播放的電腦。</value></data>
   <data name="FileDetails_OnServer" xml:space="preserve"><value>檔案在 {0} 上，所以這台電腦的檔案總管無法開啟它的資料夾。</value></data>

@@ -503,22 +503,18 @@ void MainWindow::populateComputers() {
     const auto remote = std::dynamic_pointer_cast<RemoteServer>(server_);
     const bool wasPopulating = std::exchange(populating_, true);
     showComputerName();
-    OwnNamePanel().Visibility(remote ? Visibility::Collapsed : Visibility::Visible);
+    pages_->ownName->reveal(!remote);
     OwnNameBox().PlaceholderText(toWide(computerName()));
     if (const auto root = Content().XamlRoot(); !root || Input::FocusManager::GetFocusedElement(root) != OwnNameBox())
         OwnNameBox().Text(toWide(settings_.ownName));
     const auto& controlled = settings_.controlled;
     if (remote) {
-        RoleText().Text(ui::format(L"Role_Control",
-                                   {toWide(controlled.name), toWide(controlled.host + ":" + std::to_string(controlled.port))}));
-        const auto allow = box_value(ui::format(L"Control_AllowOn", {toWide(controlled.name)}));
-        AllowControlSwitch().OnContent(allow);
-        AllowControlSwitch().OffContent(allow);
+        pages_->role->setTitle(ui::format(
+            L"Role_Control", {toWide(controlled.name), toWide(controlled.host + ":" + std::to_string(controlled.port))}));
+        pages_->allowControl->setTitle(ui::format(L"Control_AllowOn", {toWide(controlled.name)}));
     } else {
-        RoleText().Text(tr(L"Role_Play"));
-        const auto allow = box_value(tr(L"Control_Allow"));
-        AllowControlSwitch().OnContent(allow);
-        AllowControlSwitch().OffContent(allow);
+        pages_->role->setTitle(tr(L"Role_Play"));
+        pages_->allowControl->setTitle(tr(L"Control_Allow"));
     }
     PlayHereButton().Visibility(remote ? Visibility::Visible : Visibility::Collapsed);
     UpdateServerButton().Visibility(remote ? Visibility::Visible : Visibility::Collapsed);
@@ -532,8 +528,9 @@ void MainWindow::populateComputers() {
     AllowControlSwitch().IsEnabled(remote || access_);
     populating_ = wasPopulating;
     if (!settings_.allowControl) {
-        AllowControlText().Visibility(Visibility::Collapsed);
-        PairedPanel().Visibility(Visibility::Collapsed);
+        AllowControlText().Text({});
+        ui::show(PairedDeviceRows(), false);
+        pages_->paired->reveal(false);
         showNotice(ControlFirewallNotice(), false);
         showNotice(PublicNetworkNotice(), false);
         return;
@@ -579,14 +576,13 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         for (const auto& address : addresses)
             reach += (reach.empty() ? L"" : L", ") + toWide(address) + L":" + std::to_wstring(port.value_or(0));
         AllowControlText().Text(port ? ui::format(L"Control_Address", {reach}) : tr(L"Control_NotServed"));
-        AllowControlText().Visibility(Visibility::Visible);
     }
     if (access) firewallRule_ = rule;
     showNotice(ControlFirewallNotice(), access && !rule);
     showNotice(PublicNetworkNotice(), onPublic);
     // A list that could not be read, as while the Server is out of reach, leaves the one shown, not "none paired".
     if (!read) co_return;
-    RenamePanel().Visibility(ownName.empty() ? Visibility::Collapsed : Visibility::Visible);
+    pages_->deviceName->reveal(!ownName.empty());
     if (const auto root = Content().XamlRoot();
         !ownName.empty() && (!root || Input::FocusManager::GetFocusedElement(root) != DeviceNameBox()))
         if (const hstring name(toWide(ownName)); std::exchange(serverName_, name) != name) DeviceNameBox().Text(name);
@@ -597,13 +593,7 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
     };
     const bool sameDevices = !devices.empty() && std::ranges::equal(rows, devices, sameDevice);
     if (!sameDevices) rows.Clear();
-    if (devices.empty()) {
-        TextBlock none;
-        none.Text(tr(L"Paired_None"));
-        none.TextWrapping(TextWrapping::Wrap);
-        none.Foreground(themeBrush(L"TextFillColorSecondaryBrush"));
-        rows.Append(none);
-    }
+    pages_->paired->setNote(tr(devices.empty() ? L"Paired_None" : L"Settings_PairedNote"));
     const auto snapshot = server_->snapshot();
     for (uint32_t i = 0; i < devices.size(); ++i) {
         const auto& device = devices[i];
@@ -622,7 +612,7 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         }
         Grid row;
         row.Tag(box_value(deviceTag(device)));
-        row.ColumnSpacing(12);
+        row.Style(SettingsPanel().Resources().Lookup(box_value(L"ListedRowStyle")).as<Microsoft::UI::Xaml::Style>());
         row.ColumnDefinitions().Append(ColumnDefinition());
         ColumnDefinition button;
         button.Width(GridLengthHelper::Auto());
@@ -640,7 +630,8 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         row.Children().Append(revoke);
         rows.Append(row);
     }
-    PairedPanel().Visibility(Visibility::Visible);
+    ui::show(PairedDeviceRows(), !devices.empty());
+    pages_->paired->reveal(true);
 }
 
 void MainWindow::OnAllowControlToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {

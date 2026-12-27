@@ -152,694 +152,331 @@
                 <local:LibraryView x:Name="Library" Visibility="Collapsed" />
                 <local:PlaylistView x:Name="Playlists" Visibility="Collapsed" />
 
-                <!-- Settings (docs/Plan.md §6, §8.2): one card per area; rarely changed timing values sit in expanders. -->
-                <!-- The title and the links to each card stay in place while the cards scroll. -->
-                <Grid x:Name="SettingsPanel" Visibility="Collapsed" RowSpacing="12">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <StackPanel MaxWidth="820" HorizontalAlignment="Left">
-                    <TextBlock x:Uid="Settings_Title" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
-                    <!-- Filled in from the card titles in rows as wide as the page; one Tab stop, the arrow keys move along. -->
-                    <StackPanel x:Name="SettingsLinks" TabFocusNavigation="Once" XYFocusKeyboardNavigation="Enabled" />
-                </StackPanel>
-                <ScrollViewer x:Name="SettingsScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                              ViewChanged="OnSettingsScrolled">
-                    <StackPanel Spacing="16" MaxWidth="820" HorizontalAlignment="Left" Padding="0,0,16,24">
-                        <StackPanel.Resources>
-                            <Style x:Key="SettingsCardStyle" TargetType="Border">
-                                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-                                <Setter Property="BorderThickness" Value="1" />
-                                <Setter Property="CornerRadius" Value="8" />
-                                <Setter Property="Padding" Value="20,16" />
-                            </Style>
-                            <Style x:Key="CardHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
-                                <Setter Property="VerticalAlignment" Value="Center" />
-                                <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
-                            </Style>
-                            <Style x:Key="GroupHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
-                                <Setter Property="Margin" Value="0,4,0,0" />
-                                <Setter Property="AutomationProperties.HeadingLevel" Value="Level3" />
-                            </Style>
-                            <Style x:Key="StatusLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
-                                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </Style>
-                            <Style x:Key="StatusValueStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
-                                <Setter Property="IsTextSelectionEnabled" Value="True" />
-                                <Setter Property="TextWrapping" Value="Wrap" />
-                            </Style>
-                        </StackPanel.Resources>
-                        <Border x:Name="LibraryCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE8F1;" FontSize="20" />
-                                    <TextBlock x:Name="LibraryCardHeader" x:Uid="Settings_Library" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <ListView x:Name="RootList" AutomationProperties.LabeledBy="{x:Bind LibraryCardHeader}" SelectionMode="Single" MaxHeight="240" CornerRadius="4"
-                                          BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" SelectionChanged="OnRootSelected" />
-                                <!-- The folder chosen above: read one file at a time, as a hard disk is by default, to keep a NAS of hard disks quiet. -->
-                                <StackPanel x:Name="OneAtATimePanel" Spacing="4" Visibility="Collapsed">
-                                    <ToggleSwitch x:Name="OneAtATimeSwitch" x:Uid="Settings_OneAtATime" Toggled="OnOneAtATimeToggled" />
-                                    <TextBlock x:Uid="Settings_OneAtATimeNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <TextBlock x:Name="ScanText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
-                                           Visibility="Collapsed" />
-                                <ComboBox x:Name="ScanSpeedCombo" x:Uid="Settings_ScanSpeed" Width="240" SelectionChanged="OnSettingChanged">
-                                    <ComboBoxItem x:Uid="Settings_ScanSpeedLow" />
-                                    <ComboBoxItem x:Uid="Settings_ScanSpeedMedium" />
-                                    <ComboBoxItem x:Uid="Settings_ScanSpeedHigh" />
-                                </ComboBox>
-                                <TextBlock x:Uid="Settings_ScanSpeedNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <ToggleSwitch x:Name="AnalysisAnyTimeSwitch" x:Uid="Settings_AnalysisAnyTime" Toggled="OnAnalysisWindowToggled" />
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <TimePicker x:Name="AnalysisFromPicker" x:Uid="Settings_AnalysisFrom" ClockIdentifier="24HourClock"
-                                                MinuteIncrement="15" SelectedTimeChanged="OnAnalysisTimeChanged" />
-                                    <TimePicker x:Name="AnalysisToPicker" x:Uid="Settings_AnalysisTo" ClockIdentifier="24HourClock"
-                                                MinuteIncrement="15" SelectedTimeChanged="OnAnalysisTimeChanged" />
-                                </StackPanel>
-                                <TextBlock x:Uid="Settings_AnalysisNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button x:Uid="Settings_AddFolder" Click="OnAddFolderClick" Style="{StaticResource AccentButtonStyle}" />
-                                    <Button x:Name="RemoveFolderButton" x:Uid="Settings_RemoveFolder" IsEnabled="False" Click="OnRemoveFolderClick" />
-                                    <Button x:Name="ScanNowButton" x:Uid="Settings_ScanNow" Click="OnScanNowClick" />
-                                </StackPanel>
-                                <StackPanel x:Name="FileCheckPanel" Spacing="8" Visibility="Collapsed">
-                                    <TextBlock x:Uid="FileCheck_Header" Style="{StaticResource GroupHeaderStyle}" />
-                                    <TextBlock x:Uid="FileCheck_Note" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <StackPanel Orientation="Horizontal" Spacing="12">
-                                        <Button x:Name="FileCheckButton" Click="OnFileCheckClick" />
-                                        <TextBlock x:Name="FileCheckText" VerticalAlignment="Center" TextWrapping="Wrap"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                   AutomationProperties.LiveSetting="Polite" />
-                                    </StackPanel>
-                                    <ProgressBar x:Name="FileCheckBar"
-                                                 Visibility="Collapsed" AutomationProperties.LabeledBy="{x:Bind FileCheckText}" />
-                                    <ToggleSwitch x:Name="FileCheckMonthlySwitch" x:Uid="FileCheck_Monthly" Toggled="OnFileCheckMonthlyToggled" />
-                                    <ListView x:Name="FileProblemList" x:Uid="FileCheck_List" SelectionMode="None" MaxHeight="300" CornerRadius="4"
-                                              BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Visibility="Collapsed" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <Border x:Name="OutputsCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE7F5;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_Outputs" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <TextBlock x:Uid="Settings_OutputsNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <InfoBar x:Name="FirewallNotice" x:Uid="Firewall_Notice" Severity="Warning" IsOpen="False" IsClosable="False">
-                                    <InfoBar.ActionButton>
-                                        <Button x:Uid="Firewall_AddButton" Click="OnAddFirewallRuleClick" />
-                                    </InfoBar.ActionButton>
-                                </InfoBar>
-                                <StackPanel x:Name="OutputList" Spacing="4" />
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <Button x:Name="RefreshDevicesButton" x:Uid="Settings_Refresh" Click="OnRefreshDevicesClick" />
-                                    <ProgressRing x:Name="RefreshDevicesRing" IsActive="False" Width="20" Height="20" />
-                                </StackPanel>
-                                <!-- One output's settings, which a row's gear shows in a dialog. -->
-                                <Border x:Name="OutputSettingsHost" Visibility="Collapsed">
-                                <StackPanel x:Name="OutputSettingsPanel" Spacing="12">
-                                <StackPanel x:Name="WasapiGroup" Spacing="12">
-                                    <TextBlock Text="WASAPI" Style="{StaticResource GroupHeaderStyle}" />
-                                    <ComboBox x:Name="WasapiShareCombo" x:Uid="Settings_WasapiShare" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiSharedQualityCombo" x:Uid="Settings_WasapiSharedQuality" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiModeCombo" x:Uid="Settings_WasapiMode" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiFormatCombo" x:Uid="Settings_SampleFormat" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiRateCombo" x:Uid="Settings_FixedRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiMultipleCombo" x:Uid="Settings_UpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiQualityCombo" x:Uid="Settings_FilterQuality" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiPhaseCombo" x:Uid="Settings_FilterPhase" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiPassbandCombo" x:Uid="Settings_FilterPassband" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiModulatorCombo" x:Uid="Settings_Modulator" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiDsdUpsamplingCombo" x:Uid="Settings_DsdUpsampling" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiDsdMultipleCombo" x:Uid="Settings_DsdUpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="WasapiPcmAsDsdSwitch" x:Uid="Settings_PcmAsDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="WasapiPcmDsdRateCombo" x:Uid="Settings_PcmDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="WasapiDspOnDsdSwitch" x:Uid="Settings_DspOnDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="WasapiDsdCombo" x:Uid="Settings_DsdOutput" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiDsdRateCombo" x:Uid="Settings_DsdPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiMaxRateCombo" x:Uid="Settings_MaxPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="WasapiMaxDsdCombo" x:Uid="Settings_MaxDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <Expander x:Uid="Settings_Advanced" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                        <StackPanel Spacing="12">
-                                            <ComboBox x:Name="WasapiPeriodCombo" x:Uid="Settings_Period" Width="360" SelectionChanged="OnSettingChanged" />
-                                            <NumberBox x:Name="WasapiPeriodBox" x:Uid="Settings_PeriodMs" Width="200" HorizontalAlignment="Left" Minimum="1" Maximum="500"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="WasapiPollBufferBox" x:Uid="Settings_PollBuffer" Width="200" HorizontalAlignment="Left" Minimum="20" Maximum="2000"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <ComboBox x:Name="WasapiMmcssTaskCombo" x:Uid="Settings_MmcssTask" Width="360" SelectionChanged="OnSettingChanged" />
-                                            <ComboBox x:Name="WasapiMmcssPriorityCombo" x:Uid="Settings_MmcssPriority" Width="360" SelectionChanged="OnSettingChanged" />
-                                            <NumberBox x:Name="WasapiPredecodeBox" x:Uid="Settings_Predecode" Width="320" HorizontalAlignment="Left" Minimum="1" Maximum="60"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="WasapiSilenceBox" x:Uid="Settings_FormatSilence" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="2000"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="WasapiReleaseBox" x:Uid="Settings_ReleaseAfterPause" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="3600"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                        </StackPanel>
-                                    </Expander>
-                                </StackPanel>
-
-                                <StackPanel x:Name="AsioGroup" Spacing="12">
-                                    <TextBlock Text="ASIO" Style="{StaticResource GroupHeaderStyle}" />
-                                    <Button x:Name="AsioPanelButton" x:Uid="Settings_AsioPanel" Click="OnAsioPanelClick" />
-                                    <StackPanel Orientation="Horizontal" Spacing="12">
-                                        <NumberBox x:Name="AsioLeftBox" x:Uid="Settings_AsioLeft" Width="160" Minimum="1" Maximum="64"
-                                                   SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                        <NumberBox x:Name="AsioRightBox" x:Uid="Settings_AsioRight" Width="160" Minimum="1" Maximum="64"
-                                                   SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                    </StackPanel>
-                                    <ComboBox x:Name="AsioRateCombo" x:Uid="Settings_FixedRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioMultipleCombo" x:Uid="Settings_UpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioQualityCombo" x:Uid="Settings_FilterQuality" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioPhaseCombo" x:Uid="Settings_FilterPhase" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioPassbandCombo" x:Uid="Settings_FilterPassband" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioModulatorCombo" x:Uid="Settings_Modulator" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioDsdUpsamplingCombo" x:Uid="Settings_DsdUpsampling" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioDsdMultipleCombo" x:Uid="Settings_DsdUpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="AsioPcmAsDsdSwitch" x:Uid="Settings_PcmAsDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="AsioPcmDsdRateCombo" x:Uid="Settings_PcmDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="AsioDspOnDsdSwitch" x:Uid="Settings_DspOnDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="AsioDsdCombo" x:Uid="Settings_DsdOutput" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioDsdRateCombo" x:Uid="Settings_DsdPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioMaxRateCombo" x:Uid="Settings_MaxPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="AsioMaxDsdCombo" x:Uid="Settings_MaxDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <Expander x:Uid="Settings_Advanced" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                        <StackPanel Spacing="12">
-                                            <NumberBox x:Name="AsioBufferBox" x:Uid="Settings_AsioBuffer" Width="200" HorizontalAlignment="Left" Minimum="0" Maximum="65536"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="AsioPredecodeBox" x:Uid="Settings_Predecode" Width="320" HorizontalAlignment="Left" Minimum="1" Maximum="60"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="AsioSilenceBox" x:Uid="Settings_FormatSilence" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="2000"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="AsioReleaseBox" x:Uid="Settings_ReleaseAfterPause" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="3600"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                        </StackPanel>
-                                    </Expander>
-                                </StackPanel>
-
-                                <StackPanel x:Name="KsGroup" Spacing="12">
-                                    <TextBlock Text="Kernel Streaming" Style="{StaticResource GroupHeaderStyle}" />
-                                    <ComboBox x:Name="KsModeCombo" x:Uid="Settings_KsMode" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsFormatCombo" x:Uid="Settings_SampleFormat" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsRateCombo" x:Uid="Settings_FixedRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsMultipleCombo" x:Uid="Settings_UpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsQualityCombo" x:Uid="Settings_FilterQuality" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsPhaseCombo" x:Uid="Settings_FilterPhase" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsPassbandCombo" x:Uid="Settings_FilterPassband" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsModulatorCombo" x:Uid="Settings_Modulator" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsDsdUpsamplingCombo" x:Uid="Settings_DsdUpsampling" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsDsdMultipleCombo" x:Uid="Settings_DsdUpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="KsPcmAsDsdSwitch" x:Uid="Settings_PcmAsDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="KsPcmDsdRateCombo" x:Uid="Settings_PcmDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="KsDspOnDsdSwitch" x:Uid="Settings_DspOnDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="KsDsdCombo" x:Uid="Settings_DsdOutput" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsDsdRateCombo" x:Uid="Settings_DsdPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsMaxRateCombo" x:Uid="Settings_MaxPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="KsMaxDsdCombo" x:Uid="Settings_MaxDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <Expander x:Uid="Settings_Advanced" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                        <StackPanel Spacing="12">
-                                            <NumberBox x:Name="KsBufferBox" x:Uid="Settings_KsBuffer" Width="200" HorizontalAlignment="Left" Minimum="2" Maximum="1000"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                                <NumberBox x:Name="KsPacketCountBox" x:Uid="Settings_KsPacketCount" Width="160" Minimum="2" Maximum="16"
-                                                           SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                                <NumberBox x:Name="KsPacketMsBox" x:Uid="Settings_KsPacketMs" Width="160" Minimum="1" Maximum="200"
-                                                           SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            </StackPanel>
-                                            <ComboBox x:Name="KsMmcssTaskCombo" x:Uid="Settings_MmcssTask" Width="360" SelectionChanged="OnSettingChanged" />
-                                            <ComboBox x:Name="KsMmcssPriorityCombo" x:Uid="Settings_MmcssPriority" Width="360" SelectionChanged="OnSettingChanged" />
-                                            <NumberBox x:Name="KsPredecodeBox" x:Uid="Settings_Predecode" Width="320" HorizontalAlignment="Left" Minimum="1" Maximum="60"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="KsSilenceBox" x:Uid="Settings_FormatSilence" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="2000"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="KsReleaseBox" x:Uid="Settings_ReleaseAfterPause" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="3600"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                        </StackPanel>
-                                    </Expander>
-                                    <TextBlock x:Uid="Settings_KsNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-
-                                <StackPanel x:Name="CoreAudioGroup" Spacing="12">
-                                    <TextBlock Text="CoreAudio" Style="{StaticResource GroupHeaderStyle}" />
-                                    <ComboBox x:Name="CoreAudioShareCombo" x:Uid="Settings_WasapiShare" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioSharedQualityCombo" x:Uid="Settings_WasapiSharedQuality" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioRateCombo" x:Uid="Settings_FixedRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioMultipleCombo" x:Uid="Settings_UpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioQualityCombo" x:Uid="Settings_FilterQuality" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioPhaseCombo" x:Uid="Settings_FilterPhase" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioPassbandCombo" x:Uid="Settings_FilterPassband" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioModulatorCombo" x:Uid="Settings_Modulator" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioDsdUpsamplingCombo" x:Uid="Settings_DsdUpsampling" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioDsdMultipleCombo" x:Uid="Settings_DsdUpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="CoreAudioPcmAsDsdSwitch" x:Uid="Settings_PcmAsDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="CoreAudioPcmDsdRateCombo" x:Uid="Settings_PcmDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="CoreAudioDspOnDsdSwitch" x:Uid="Settings_DspOnDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="CoreAudioDsdCombo" x:Uid="Settings_DsdOutput" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioDsdRateCombo" x:Uid="Settings_DsdPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioMaxRateCombo" x:Uid="Settings_MaxPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="CoreAudioMaxDsdCombo" x:Uid="Settings_MaxDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <Expander x:Uid="Settings_Advanced" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                        <StackPanel Spacing="12">
-                                            <NumberBox x:Name="CoreAudioPredecodeBox" x:Uid="Settings_Predecode" Width="320" HorizontalAlignment="Left" Minimum="1" Maximum="60"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="CoreAudioSilenceBox" x:Uid="Settings_FormatSilence" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="2000"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="CoreAudioReleaseBox" x:Uid="Settings_ReleaseAfterPause" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="3600"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                        </StackPanel>
-                                    </Expander>
-                                </StackPanel>
-
-                                <StackPanel x:Name="NetworkGroup" Spacing="12">
-                                    <TextBlock x:Uid="Settings_NetworkGroup" Style="{StaticResource GroupHeaderStyle}" />
-                                    <ComboBox x:Name="NetworkSampleRateCombo" x:Uid="Settings_FixedRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkMultipleCombo" x:Uid="Settings_UpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkQualityCombo" x:Uid="Settings_FilterQuality" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkPhaseCombo" x:Uid="Settings_FilterPhase" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkPassbandCombo" x:Uid="Settings_FilterPassband" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkModulatorCombo" x:Uid="Settings_Modulator" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkDsdUpsamplingCombo" x:Uid="Settings_DsdUpsampling" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkDsdMultipleCombo" x:Uid="Settings_DsdUpsamplingMultiple" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="NetworkPcmAsDsdSwitch" x:Uid="Settings_PcmAsDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="NetworkPcmDsdRateCombo" x:Uid="Settings_PcmDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="NetworkDspOnDsdSwitch" x:Uid="Settings_DspOnDsd" Toggled="OnSettingToggled" />
-                                    <ComboBox x:Name="NetworkRateCombo" x:Uid="Settings_MaxPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkBitsCombo" x:Uid="Settings_NetworkBits" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkDsdCombo" x:Uid="Settings_DsdOutput" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkDsdRateCombo" x:Uid="Settings_DsdPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="NetworkMaxDsdCombo" x:Uid="Settings_MaxDsdRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ToggleSwitch x:Name="NetworkGaplessSwitch" x:Uid="Settings_NetworkGapless" Toggled="OnNetworkGaplessToggled" />
-                                    <TextBlock x:Uid="Settings_NetworkGaplessNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <Expander x:Uid="Settings_Advanced" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                        <StackPanel Spacing="12">
-                                            <NumberBox x:Name="NetworkPredecodeBox" x:Uid="Settings_Predecode" Width="320" HorizontalAlignment="Left" Minimum="1" Maximum="60"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="NetworkSilenceBox" x:Uid="Settings_FormatSilence" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="2000"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                            <NumberBox x:Name="NetworkReleaseBox" x:Uid="Settings_ReleaseAfterPause" Width="320" HorizontalAlignment="Left" Minimum="0" Maximum="3600"
-                                                       SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
-                                        </StackPanel>
-                                    </Expander>
-                                </StackPanel>
-
-                                <StackPanel x:Name="HQPlayerGroup" Spacing="12">
-                                    <TextBlock Text="HQPlayer" Style="{StaticResource GroupHeaderStyle}" />
-                                    <ComboBox x:Name="HQPlayerDsdCombo" x:Uid="Settings_DsdOutput" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <ComboBox x:Name="HQPlayerDsdRateCombo" x:Uid="Settings_DsdPcmRate" Width="360" SelectionChanged="OnSettingChanged" />
-                                </StackPanel>
-
-                                <StackPanel x:Name="AirPlayGroup" Spacing="12">
-                                    <TextBlock Text="AirPlay" Style="{StaticResource GroupHeaderStyle}" />
-                                    <ComboBox x:Name="AirPlayChannelsCombo" x:Uid="Settings_AirPlayChannels" Width="360" SelectionChanged="OnSettingChanged" />
-                                    <TextBlock x:Uid="Settings_AirPlayChannelsNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </Border>
-                        <Border x:Name="PlaybackCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE768;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_Playback" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <TextBlock x:Name="PlaybackZoneText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Uid="Settings_ApplyNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <ComboBox x:Name="ConvertCombo" x:Uid="Settings_Convert" Width="520" SelectionChanged="OnSettingChanged" />
-                                <ComboBox x:Name="ResampleQualityCombo" x:Uid="Settings_ResampleQuality" Width="360" SelectionChanged="OnSettingChanged" />
-                                <ComboBox x:Name="ConvertDsdCombo" x:Uid="Settings_ConvertDsd" Width="520" SelectionChanged="OnSettingChanged" />
-                                <ToggleSwitch x:Name="AutoplaySwitch" x:Uid="Settings_Autoplay" Toggled="OnAutoplayToggled" />
-                                <ToggleSwitch x:Name="FolderPlaysOnSwitch" x:Uid="Settings_FolderPlaysOn" Toggled="OnFolderPlaysOnToggled" />
-                            </StackPanel>
-                        </Border>
-
-                        <!-- The DSP chain (docs/Plan.md §5.9), one global setting: EQ, crossfeed and convolution in the order set here,
-                             after one automatic preamp. EqEditor draws the EQ curve and band rows; the order rows are built in code. -->
-                        <!-- DSP settings in three cards: volume and ReplayGain, crossfade, and the processing chain. -->
-                        <Border x:Name="VolumeCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE767;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_VolumeCard" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <TextBlock x:Name="VolumeOutputText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                                <TextBlock x:Uid="Settings_Volume" Style="{StaticResource GroupHeaderStyle}" />
-                                <ComboBox x:Name="VolumeModeCombo" x:Uid="Settings_VolumeMode" Width="240" SelectionChanged="OnVolumeModeChanged">
-                                    <ComboBoxItem x:Uid="Settings_VolumeFixed" />
-                                    <ComboBoxItem x:Name="VolumeModeOwnItem" />
-                                    <ComboBoxItem x:Name="VolumeModeHQPlayerItem" x:Uid="Volume_ModeHQPlayerItem" />
-                                </ComboBox>
-                                <TextBlock x:Name="VolumeNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                                <TextBlock x:Uid="Settings_ReplayGain" Style="{StaticResource GroupHeaderStyle}" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <ComboBox x:Name="ReplayGainModeCombo" x:Uid="Settings_ReplayGainMode" Width="160"
-                                              SelectionChanged="OnReplayGainChanged">
-                                        <ComboBoxItem x:Uid="Settings_ReplayGainOff" />
-                                        <ComboBoxItem x:Uid="Settings_ReplayGainTrack" />
-                                        <ComboBoxItem x:Uid="Settings_ReplayGainAlbum" />
-                                        <ComboBoxItem x:Uid="Settings_ReplayGainAuto" />
-                                    </ComboBox>
-                                    <NumberBox x:Name="ReplayGainPreampBox" x:Uid="Settings_ReplayGainPreamp" Width="170" Minimum="-15" Maximum="15"
-                                               SmallChange="0.5" LargeChange="3" SpinButtonPlacementMode="Compact"
-                                               ValueChanged="OnReplayGainValueChanged" />
-                                    <NumberBox x:Name="ReplayGainNoValueBox" x:Uid="Settings_ReplayGainNoValue" Width="170" Minimum="-15" Maximum="15"
-                                               SmallChange="0.5" LargeChange="3" SpinButtonPlacementMode="Compact"
-                                               ValueChanged="OnReplayGainValueChanged" />
-                                </StackPanel>
-                                <ToggleSwitch x:Name="ReplayGainClipSwitch" x:Uid="Settings_ReplayGainClip" Toggled="OnReplayGainToggled" />
-                                <TextBlock x:Name="LoudnessProgressText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="ReplayGainNote" x:Uid="Settings_ReplayGainNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                            </StackPanel>
-                        </Border>
-
-                        <Border x:Name="CrossfadeCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE8D6;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_Crossfade" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <TextBlock x:Name="CrossfadeZoneText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <ToggleSwitch x:Name="CrossfadeSwitch" x:Uid="Settings_CrossfadeSwitch" Toggled="OnCrossfadeToggled" />
-                                <NumberBox x:Name="CrossfadeSecondsBox" x:Uid="Settings_CrossfadeSeconds" Width="170" HorizontalAlignment="Left"
-                                           Minimum="1" Maximum="10" SmallChange="0.5" LargeChange="1" SpinButtonPlacementMode="Compact"
-                                           ValueChanged="OnCrossfadeSecondsChanged" />
-                                <TextBlock x:Name="CrossfadeNote" x:Uid="Settings_CrossfadeNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                            </StackPanel>
-                        </Border>
-
-                        <Border x:Name="DspCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE7F6;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_DspChain" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <ToggleSwitch x:Name="MonoSwitch" x:Uid="Settings_Mono" Toggled="OnMonoToggled" />
-                                <TextBlock x:Name="MonoNote" x:Uid="Settings_MonoNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="DspOutputText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="DspSummaryText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                                <TextBlock x:Uid="Settings_DspOrder" Style="{StaticResource GroupHeaderStyle}" />
-                                <StackPanel x:Name="DspOrderList" Spacing="4" />
-                                <Button x:Name="DspRestoreOrderButton" x:Uid="Settings_DspRestoreOrder" Click="OnDspRestoreOrderClick" />
-                                <TextBlock x:Name="DspOrderNote" x:Uid="Settings_DspOrderNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                                <ToggleSwitch x:Name="EqSwitch" x:Uid="Settings_Eq" Margin="0,8,0,0" Toggled="OnEqToggled" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <ComboBox x:Name="EqPresetCombo" x:Uid="Settings_EqPreset" Width="240" SelectionChanged="OnEqPresetChanged" />
-                                    <Button x:Uid="Settings_EqSavePreset" VerticalAlignment="Bottom" Click="OnEqSavePresetClick" />
-                                    <Button x:Name="EqDeletePresetButton" x:Uid="Settings_EqDeletePreset" VerticalAlignment="Bottom"
-                                            Click="OnEqDeletePresetClick" />
-                                    <Button x:Uid="Settings_EqImport" VerticalAlignment="Bottom" Click="OnEqImportClick" />
-                                    <Button x:Uid="Settings_EqExport" VerticalAlignment="Bottom" Click="OnEqExportClick" />
-                                    <Button x:Uid="Settings_EqReset" VerticalAlignment="Bottom" Click="OnEqResetClick" />
-                                </StackPanel>
-                                <Border CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                                    <Canvas x:Name="EqCurve" Height="220" Background="Transparent" />
-                                </Border>
-                                <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled">
-                                    <StackPanel x:Name="EqBands" Spacing="6" />
-                                </ScrollViewer>
-                                <Button x:Name="EqAddBandButton" x:Uid="Settings_EqAddBand" />
-                                <TextBlock x:Name="EqNote" x:Uid="Settings_EqNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                                <ToggleSwitch x:Name="CrossfeedSwitch" x:Uid="Settings_Crossfeed" Margin="0,8,0,0" Toggled="OnCrossfeedToggled" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <ComboBox x:Name="CrossfeedPresetCombo" x:Uid="Settings_CrossfeedPreset" Width="240"
-                                              SelectionChanged="OnCrossfeedPresetChanged">
-                                        <ComboBoxItem x:Uid="Settings_CrossfeedDefault" />
-                                        <x:String>Chu Moy</x:String>
-                                        <x:String>Jan Meier</x:String>
-                                        <ComboBoxItem x:Uid="Settings_CrossfeedCustom" />
-                                    </ComboBox>
-                                    <NumberBox x:Name="CrossfeedCutoffBox" x:Uid="Settings_CrossfeedCutoff" Width="150" Minimum="300" Maximum="2000"
-                                               SmallChange="10" LargeChange="100" SpinButtonPlacementMode="Compact" ValueChanged="OnCrossfeedValueChanged" />
-                                    <NumberBox x:Name="CrossfeedFeedBox" x:Uid="Settings_CrossfeedFeed" Width="150" Minimum="1" Maximum="15"
-                                               SmallChange="0.5" LargeChange="1" SpinButtonPlacementMode="Compact" ValueChanged="OnCrossfeedValueChanged" />
-                                </StackPanel>
-                                <TextBlock x:Name="CrossfeedNote" x:Uid="Settings_CrossfeedNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                                <ToggleSwitch x:Name="ConvolutionSwitch" x:Uid="Settings_Convolution" Margin="0,8,0,0" Toggled="OnConvolutionToggled" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button x:Uid="Settings_ConvolutionChoose" Click="OnConvolutionChooseClick" />
-                                    <Button x:Name="ConvolutionRemoveButton" x:Uid="Settings_ConvolutionRemove" Click="OnConvolutionRemoveClick" />
-                                </StackPanel>
-                                <TextBlock x:Name="ConvolutionFileText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                                <TextBlock x:Name="ConvolutionInfoText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="ConvolutionNote" x:Uid="Settings_ConvolutionNote" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Status area (read-only, docs/Plan.md §6) -->
-                        <Border x:Name="StatusCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE9D9;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_Status" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <StackPanel x:Name="StatusNotices" Spacing="8" />
-                                <TextBlock x:Name="StatusIdleText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                                <Grid x:Name="StatusGrid" ColumnSpacing="24" RowSpacing="8" Visibility="Collapsed">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-                                    <TextBlock x:Uid="Status_Output" Style="{StaticResource StatusLabelStyle}" />
-                                    <TextBlock x:Name="StatusOutputText" Grid.Column="1" Style="{StaticResource StatusValueStyle}" />
-                                    <TextBlock x:Uid="Status_Mode" Grid.Row="1" Style="{StaticResource StatusLabelStyle}" />
-                                    <TextBlock x:Name="StatusModeText" Grid.Row="1" Grid.Column="1" Style="{StaticResource StatusValueStyle}" />
-                                    <TextBlock x:Uid="Status_Buffer" Grid.Row="2" Style="{StaticResource StatusLabelStyle}" />
-                                    <TextBlock x:Name="StatusBufferText" Grid.Row="2" Grid.Column="1" Style="{StaticResource StatusValueStyle}" />
-                                    <TextBlock x:Uid="Status_Underruns" Grid.Row="3" Style="{StaticResource StatusLabelStyle}" />
-                                    <TextBlock x:Name="StatusUnderrunText" Grid.Row="3" Grid.Column="1" Style="{StaticResource StatusValueStyle}" />
-                                    <TextBlock x:Uid="Status_Details" Grid.Row="4" Style="{StaticResource StatusLabelStyle}" />
-                                    <TextBlock x:Name="StatusDetailText" Grid.Row="4" Grid.Column="1" Style="{StaticResource StatusValueStyle}" />
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <Border x:Name="InterfaceCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE771;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_Interface" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <ComboBox x:Name="LanguageCombo" x:Uid="Settings_Language" Width="360" SelectionChanged="OnLanguageChanged" />
-                                <ComboBox x:Name="ThemeCombo" x:Uid="Settings_Theme" Width="360" SelectionChanged="OnSettingChanged" />
-                                <!-- Windows' accent, a preset or a colour of one's own, taken as it is (OP-R122). -->
-                                <StackPanel Spacing="8">
-                                    <TextBlock x:Uid="Settings_AccentHeader" />
-                                    <VariableSizedWrapGrid x:Name="AccentSwatches" Orientation="Horizontal" ItemWidth="44" ItemHeight="44"
-                                                           HorizontalAlignment="Left" MaxWidth="660" />
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="AccentWindowsButton" x:Uid="Settings_AccentWindows" Click="OnAccentWindowsClick" />
-                                        <Button x:Name="AccentCustomButton" x:Uid="Settings_AccentCustom" Click="OnAccentCustomClick" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="AccentText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <ComboBox x:Name="CloseActionCombo" x:Uid="Settings_CloseAction" Width="360" SelectionChanged="OnSettingChanged" />
-                                <!-- Windows starts CamelPlayer at sign-in in the notification area; its own startup settings can turn it off. -->
-                                <StackPanel Spacing="4">
-                                    <ToggleSwitch x:Name="StartWithWindowsSwitch" x:Uid="Settings_StartWithWindows" Toggled="OnStartWithWindowsToggled" />
-                                    <TextBlock x:Name="StartWithWindowsNote" x:Uid="Settings_StartWithWindowsDisabled" TextWrapping="Wrap"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
-                                    <TextBlock x:Name="StartWithWindowsError" x:Uid="Settings_StartWithWindowsFailed" TextWrapping="Wrap"
-                                               Foreground="{ThemeResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
-                                </StackPanel>
-                                <ToggleSwitch x:Name="AutoUpdateSwitch" x:Uid="Settings_AutoUpdate" Toggled="OnUpdateSwitchToggled" />
-                                <ToggleSwitch x:Name="ArtistPicturesSwitch" x:Uid="Settings_ArtistPictures" Toggled="OnArtistPicturesToggled" />
-                                <!-- Discord Rich Presence (docs/Plan.md §8.4); the cover goes out through a tunnel, so it has a switch
-                                     of its own, which waits for the first. -->
-                                <ToggleSwitch x:Name="DiscordSwitch" x:Uid="Settings_Discord" Toggled="OnDiscordToggled" />
-                                <ToggleSwitch x:Name="DiscordCoversSwitch" x:Uid="Settings_DiscordCovers" Toggled="OnDiscordToggled" />
-                                <TextBlock x:Uid="Settings_DiscordCoversNote" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="DiscordStatusText" TextWrapping="Wrap" Visibility="Collapsed"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <ToggleSwitch x:Name="FolderTreeSwitch" x:Uid="Settings_FolderTree" Toggled="OnFolderTreeToggled" />
-                                <ToggleSwitch x:Name="WaveformSwitch" x:Uid="Settings_Waveform" Toggled="OnFolderTreeToggled" />
-                                <Button x:Uid="Settings_Guide" Click="OnGuideClick" />
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Global hotkeys (docs/Plan.md §8.4): click a combination, then press the new one. -->
-                        <Border x:Name="HotkeysCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE765;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_Hotkeys" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <TextBlock x:Uid="Settings_HotkeysText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <StackPanel x:Name="HotkeyRows" Spacing="8" />
-                                <Button x:Uid="Settings_HotkeysDefaults" Click="OnHotkeyDefaultsClick" />
-                                <TextBlock x:Uid="Settings_WindowKeys" Style="{StaticResource GroupHeaderStyle}" />
-                                <TextBlock x:Uid="Settings_WindowKeysText" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Border>
-
-                        <!-- This computer's role, and other computers controlling it (docs/Plan.md §17.8). -->
-                        <Border x:Name="ComputersCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE977;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_Computers" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <TextBlock x:Name="RoleText" TextWrapping="Wrap" />
-                                <!-- The name this computer's Server is found by. -->
-                                <StackPanel x:Name="OwnNamePanel" Spacing="4" Visibility="Collapsed">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBox x:Name="OwnNameBox" x:Uid="Settings_OwnName" Width="320" />
-                                        <Button x:Uid="Settings_RenameDevice" Click="OnOwnNameClick" VerticalAlignment="Bottom" />
-                                    </StackPanel>
-                                    <TextBlock x:Uid="Settings_OwnNameText" TextWrapping="Wrap"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button x:Uid="Settings_ControlAnother" Click="OnControlAnotherClick" />
-                                    <Button x:Name="PlayHereButton" x:Uid="Settings_PlayHere" Click="OnPlayHereClick" Visibility="Collapsed" />
-                                    <Button x:Name="UpdateServerButton" x:Uid="Settings_UpdateServer" Click="OnUpdateServerClick" Visibility="Collapsed" />
-                                </StackPanel>
-                                <StackPanel Spacing="4">
-                                    <ToggleSwitch x:Name="AllowControlSwitch" x:Uid="Settings_AllowControl" Toggled="OnAllowControlToggled" />
-                                    <TextBlock x:Name="AllowControlText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
-                                </StackPanel>
-                                <InfoBar x:Name="ControlFirewallNotice" Visibility="Collapsed" x:Uid="Control_FirewallNotice" Severity="Warning" IsClosable="False">
-                                    <InfoBar.ActionButton>
-                                        <Button x:Uid="Firewall_AddButton" Click="OnAddControlFirewallRuleClick" />
-                                    </InfoBar.ActionButton>
-                                </InfoBar>
-                                <InfoBar x:Name="PublicNetworkNotice" Visibility="Collapsed" x:Uid="Control_PublicNotice" Severity="Warning" IsClosable="False">
-                                    <InfoBar.ActionButton>
-                                        <Button x:Uid="Control_NetworkSettings" Click="OnNetworkSettingsClick" />
-                                    </InfoBar.ActionButton>
-                                </InfoBar>
-                                <!-- A Control point's own name, as the paired devices list it. -->
-                                <StackPanel x:Name="RenamePanel" Spacing="4" Visibility="Collapsed">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBox x:Name="DeviceNameBox" x:Uid="Settings_DeviceName" Width="320" />
-                                        <Button x:Uid="Settings_RenameDevice" Click="OnRenameDeviceClick" VerticalAlignment="Bottom" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="RenameText" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"
-                                               Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
-                                </StackPanel>
-                                <StackPanel x:Name="PairedPanel" Spacing="8" Visibility="Collapsed">
-                                    <TextBlock x:Uid="Settings_PairedDevices" Style="{StaticResource GroupHeaderStyle}" />
-                                    <StackPanel x:Name="PairedDeviceRows" Spacing="4" />
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Uid="Settings_ShowPairingCode" Click="OnShowPairingCodeClick" />
-                                        <Button x:Uid="Settings_ResetOwner" Click="OnResetOwnerClick" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <Border x:Name="ResetCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE72C;" FontSize="20" />
-                                    <TextBlock x:Uid="Reset_Title" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <TextBlock x:Uid="Reset_DataHeader" Style="{StaticResource GroupHeaderStyle}" />
-                                <TextBlock x:Name="DataLocationText" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                                <TextBlock x:Name="DataSizesText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button x:Uid="Reset_OpenFolder" Click="OnOpenDataFolderClick" />
-                                    <Button x:Name="MoveDataButton" x:Uid="Reset_MoveFolder" Click="OnMoveDataClick" />
-                                </StackPanel>
-                                <Grid ColumnSpacing="16" RowSpacing="16" Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-                                    <StackPanel>
-                                        <TextBlock x:Uid="Reset_PlaybackTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock x:Uid="Reset_PlaybackText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                    <Button Grid.Column="1" x:Uid="Reset_PlaybackButton" HorizontalAlignment="Stretch" Tag="playback" Click="OnResetClick" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Row="1">
-                                        <TextBlock x:Uid="Reset_InterfaceTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock x:Uid="Reset_InterfaceText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                    <Button Grid.Row="1" Grid.Column="1" x:Uid="Reset_InterfaceButton" HorizontalAlignment="Stretch" Tag="interface" Click="OnResetClick" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Row="2">
-                                        <TextBlock x:Uid="Reset_LibraryTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock x:Uid="Reset_LibraryText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                    <Button Grid.Row="2" Grid.Column="1" x:Uid="Reset_RebuildButton" HorizontalAlignment="Stretch" Tag="library" Click="OnResetClick" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Row="3">
-                                        <TextBlock x:Uid="Reset_CoversTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock x:Uid="Reset_CoversText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                    <Button Grid.Row="3" Grid.Column="1" x:Uid="Reset_ClearButton" HorizontalAlignment="Stretch" Tag="covers" Click="OnResetClick" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Row="4">
-                                        <TextBlock x:Uid="Reset_StatisticsTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock x:Uid="Reset_StatisticsText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                    <Button Grid.Row="4" Grid.Column="1" x:Uid="Reset_StatisticsButton" HorizontalAlignment="Stretch" Tag="statistics" Click="OnResetClick" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Row="5">
-                                        <TextBlock x:Uid="Reset_AllTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock x:Uid="Reset_AllText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                    <Button Grid.Row="5" Grid.Column="1" x:Uid="Reset_AllButton" HorizontalAlignment="Stretch" Tag="all" Click="OnResetClick" VerticalAlignment="Center" />
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <Border x:Name="AboutCard" Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="&#xE946;" FontSize="20" />
-                                    <TextBlock x:Uid="Settings_About" Style="{StaticResource CardHeaderStyle}" />
-                                </StackPanel>
-                                <StackPanel Spacing="4">
-                                    <TextBlock x:Name="AboutVersionText" Style="{StaticResource BodyStrongTextBlockStyle}" IsTextSelectionEnabled="True" />
-                                    <TextBlock x:Uid="Settings_AboutLicense" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <HyperlinkButton x:Name="AboutGitHubLink" x:Uid="Settings_AboutGitHub" Padding="0"
-                                                     NavigateUri="https://github.com/pcjustin/CamelPlayer" />
-                                    <TextBlock x:Uid="Settings_AboutAirPlay" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <Button x:Name="CheckUpdatesButton" x:Uid="Settings_CheckUpdates" Click="OnCheckUpdatesClick" />
-                                    <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" TextWrapping="Wrap"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <Button x:Name="CheckInstallButton" x:Uid="Settings_CheckInstall" Click="OnCheckInstallClick" />
-                                    <TextBlock x:Name="InstallStatusText" VerticalAlignment="Center" TextWrapping="Wrap"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                                <TextBlock x:Uid="Settings_Diagnostics" Style="{StaticResource GroupHeaderStyle}" />
-                                <TextBlock x:Uid="Settings_DiagnosticsText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <CheckBox x:Name="DiagnosticPathsCheck" x:Uid="Settings_DiagnosticPaths" />
-                                <Button x:Name="DiagnosticButton" x:Uid="Settings_DiagnosticButton" Click="OnDiagnosticBundleClick" />
-                            </StackPanel>
-                        </Border>
+                <Grid x:Name="SettingsPanel" Visibility="Collapsed" ColumnSpacing="24" RowSpacing="12" SizeChanged="OnSettingsSizeChanged">
+                    <Grid.Resources>
+                        <Style x:Key="SettingsCardStyle" TargetType="Border">
+                            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                            <Setter Property="BorderThickness" Value="1" />
+                            <Setter Property="CornerRadius" Value="8" />
+                        </Style>
+                        <Style x:Key="SettingRowStyle" TargetType="Border">
+                            <Setter Property="MinHeight" Value="52" />
+                            <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Setter Property="BorderThickness" Value="0,1,0,0" />
+                        </Style>
+                        <Style x:Key="ListedRowStyle" TargetType="Grid">
+                            <Setter Property="MinHeight" Value="52" />
+                            <Setter Property="Padding" Value="16,10" />
+                            <Setter Property="ColumnSpacing" Value="12" />
+                            <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <Setter Property="BorderThickness" Value="0,1,0,0" />
+                        </Style>
+                        <Style x:Key="SettingTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                        </Style>
+                        <Style x:Key="SettingNoteStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Style>
+                        <Style x:Key="SettingValueStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Setter Property="IsTextSelectionEnabled" Value="True" />
+                        </Style>
+                        <Style x:Key="SettingHeadingStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+                        </Style>
+                        <Style x:Key="SettingBadgeStyle" TargetType="Border">
+                            <Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
+                            <Setter Property="BorderThickness" Value="1" />
+                            <Setter Property="CornerRadius" Value="8" />
+                            <Setter Property="Padding" Value="8,1,8,2" />
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                        </Style>
+                        <Style x:Key="SettingOpenerStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="CornerRadius" Value="4" />
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="HorizontalAlignment" Value="Stretch" />
+                            <Setter Property="VerticalAlignment" Value="Stretch" />
+                        </Style>
+                    </Grid.Resources>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="SettingsSideColumn" Width="236" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel x:Name="SettingsSide" Grid.RowSpan="2" Spacing="12">
+                        <TextBlock x:Uid="Settings_Title" Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1" />
+                        <TextBox x:Name="SettingsSearchBox" TextChanged="OnSettingsSearchChanged" KeyDown="OnSettingsSearchKeyDown" />
+                        <ListView x:Name="SettingsList" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="OnSettingsPlaceClick"
+                                  SelectionChanged="OnSettingsPlaceSelected" />
                     </StackPanel>
-                </ScrollViewer>
+                    <ScrollViewer x:Name="SettingsScroller" Grid.Column="1" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel MaxWidth="760" HorizontalAlignment="Stretch" Padding="0,0,16,24">
+                            <HyperlinkButton x:Name="SettingsCrumb" Padding="0,2" Click="OnSettingsCrumbClick" />
+                            <Grid ColumnSpacing="10" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="SettingsPageTitle" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
+                                <Border x:Name="SettingsPageBadge" Grid.Column="1" Style="{StaticResource SettingBadgeStyle}" Visibility="Collapsed">
+                                    <TextBlock x:Name="SettingsPageOwner" Style="{StaticResource CaptionTextBlockStyle}" />
+                                </Border>
+                            </Grid>
+                            <TextBlock x:Name="SettingsPageNote" Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <StackPanel x:Name="SettingsBody" />
+                            <Border x:Name="SettingsFound" Style="{StaticResource SettingsCardStyle}" Margin="0,14,0,0" Visibility="Collapsed">
+                                <ListView x:Name="SettingsResults" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnSettingsResultClick" />
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <StackPanel x:Name="SettingsControls" Visibility="Collapsed">
+                        <Button x:Name="AddFolderButton" x:Uid="Settings_AddFolder" Click="OnAddFolderClick" Style="{StaticResource AccentButtonStyle}" />
+                        <Button x:Name="ScanNowButton" x:Uid="Settings_ScanNow" Click="OnScanNowClick" />
+                        <TextBlock x:Name="ScanText" Style="{StaticResource SettingNoteStyle}" Visibility="Collapsed" />
+                        <ComboBox x:Name="ScanSpeedCombo" SelectionChanged="OnSettingChanged"><ComboBoxItem x:Uid="Settings_ScanSpeedLow" /><ComboBoxItem x:Uid="Settings_ScanSpeedMedium" /><ComboBoxItem x:Uid="Settings_ScanSpeedHigh" /></ComboBox>
+                        <ToggleSwitch x:Name="WaveformSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="AnalysisWhenCombo" SelectionChanged="OnSettingChanged" />
+                        <TimePicker x:Name="AnalysisFromPicker" ClockIdentifier="24HourClock" MinuteIncrement="15" SelectedTimeChanged="OnAnalysisTimeChanged" />
+                        <TimePicker x:Name="AnalysisToPicker" ClockIdentifier="24HourClock" MinuteIncrement="15" SelectedTimeChanged="OnAnalysisTimeChanged" />
+                        <Button x:Name="FileCheckButton" Click="OnFileCheckClick" />
+                        <TextBlock x:Name="FileCheckText" Style="{StaticResource SettingNoteStyle}" AutomationProperties.LiveSetting="Polite" />
+                        <ProgressBar x:Name="FileCheckBar" Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.LabeledBy="{x:Bind FileCheckText}" />
+                        <ToggleSwitch x:Name="FileCheckMonthlySwitch" Toggled="OnFileCheckMonthlyToggled" />
+                        <ListView x:Name="FileProblemList" x:Uid="FileCheck_List" SelectionMode="None" MaxHeight="300" Visibility="Collapsed">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Margin" Value="0" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                        </ListView>
+                        <InfoBar x:Name="FirewallNotice" x:Uid="Firewall_Notice" Severity="Warning" Margin="0,14,0,0" Visibility="Collapsed" IsOpen="False" IsClosable="False">
+                            <InfoBar.ActionButton><Button x:Uid="Firewall_AddButton" Click="OnAddFirewallRuleClick" /></InfoBar.ActionButton>
+                        </InfoBar>
+                        <Button x:Name="RefreshDevicesButton" x:Uid="Settings_Refresh" Click="OnRefreshDevicesClick" />
+                        <ProgressRing x:Name="RefreshDevicesRing" IsActive="False" Width="20" Height="20" />
+                        <ComboBox x:Name="VolumeModeCombo" SelectionChanged="OnSettingChanged">
+                            <ComboBoxItem x:Uid="Settings_VolumeFixed" />
+                            <ComboBoxItem x:Name="VolumeModeOwnItem" />
+                            <ComboBoxItem x:Name="VolumeModeHQPlayerItem" x:Uid="Volume_ModeHQPlayerItem" />
+                        </ComboBox>
+                        <ComboBox x:Name="AutoplayCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="CrossfadeSwitch" Toggled="OnSettingToggled" />
+                        <NumberBox x:Name="CrossfadeSecondsBox" Minimum="1" Maximum="10" SmallChange="0.5" LargeChange="1" SpinButtonPlacementMode="Compact" ValueChanged="OnCrossfadeSecondsChanged" />
+                        <ComboBox x:Name="WasapiShareCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiSharedQualityCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiModeCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiFormatCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiQualityCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiPhaseCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiPassbandCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiModulatorCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiDsdUpsamplingCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiDsdMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="WasapiPcmAsDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="WasapiPcmDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="WasapiDspOnDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="WasapiDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiMaxRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiMaxDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <NumberBox x:Name="WasapiPredecodeBox" Minimum="1" Maximum="60" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="WasapiSilenceBox" Minimum="0" Maximum="2000" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="WasapiReleaseBox" Minimum="0" Maximum="3600" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <ComboBox x:Name="WasapiPeriodCombo" SelectionChanged="OnSettingChanged" />
+                        <NumberBox x:Name="WasapiPeriodBox" Minimum="1" Maximum="500" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="WasapiPollBufferBox" Minimum="20" Maximum="2000" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <ComboBox x:Name="WasapiMmcssTaskCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="WasapiMmcssPriorityCombo" SelectionChanged="OnSettingChanged" />
+                        <Button x:Name="AsioPanelButton" x:Uid="Settings_AsioPanel" Click="OnAsioPanelClick" />
+                        <NumberBox x:Name="AsioLeftBox" Minimum="1" Maximum="64" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="AsioRightBox" Minimum="1" Maximum="64" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <ComboBox x:Name="AsioRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioQualityCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioPhaseCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioPassbandCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioModulatorCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioDsdUpsamplingCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioDsdMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="AsioPcmAsDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="AsioPcmDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="AsioDspOnDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="AsioDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioMaxRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AsioMaxDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <NumberBox x:Name="AsioPredecodeBox" Minimum="1" Maximum="60" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="AsioSilenceBox" Minimum="0" Maximum="2000" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="AsioReleaseBox" Minimum="0" Maximum="3600" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="AsioBufferBox" Minimum="0" Maximum="65536" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <ComboBox x:Name="KsModeCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsFormatCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsQualityCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsPhaseCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsPassbandCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsModulatorCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsDsdUpsamplingCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsDsdMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="KsPcmAsDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="KsPcmDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="KsDspOnDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="KsDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsMaxRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsMaxDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <NumberBox x:Name="KsPredecodeBox" Minimum="1" Maximum="60" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="KsSilenceBox" Minimum="0" Maximum="2000" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="KsReleaseBox" Minimum="0" Maximum="3600" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="KsBufferBox" Minimum="2" Maximum="1000" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="KsPacketCountBox" Minimum="2" Maximum="16" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="KsPacketMsBox" Minimum="1" Maximum="200" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <ComboBox x:Name="KsMmcssTaskCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="KsMmcssPriorityCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioShareCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioSharedQualityCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioQualityCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioPhaseCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioPassbandCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioModulatorCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioDsdUpsamplingCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioDsdMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="CoreAudioPcmAsDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="CoreAudioPcmDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="CoreAudioDspOnDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="CoreAudioDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioMaxRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="CoreAudioMaxDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <NumberBox x:Name="CoreAudioPredecodeBox" Minimum="1" Maximum="60" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="CoreAudioSilenceBox" Minimum="0" Maximum="2000" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="CoreAudioReleaseBox" Minimum="0" Maximum="3600" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <ComboBox x:Name="NetworkSampleRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkQualityCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkPhaseCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkPassbandCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkModulatorCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkDsdUpsamplingCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkDsdMultipleCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="NetworkPcmAsDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="NetworkPcmDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="NetworkDspOnDsdSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="NetworkDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="NetworkMaxDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <NumberBox x:Name="NetworkPredecodeBox" Minimum="1" Maximum="60" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="NetworkSilenceBox" Minimum="0" Maximum="2000" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <NumberBox x:Name="NetworkReleaseBox" Minimum="0" Maximum="3600" SpinButtonPlacementMode="Compact" ValueChanged="OnNumberChanged" />
+                        <ComboBox x:Name="NetworkBitsCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="NetworkGaplessSwitch" Toggled="OnSettingToggled" />
+                        <ComboBox x:Name="HQPlayerDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="HQPlayerDsdRateCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AirPlayChannelsCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="ResampleQualityCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="ConvertCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="ConvertDsdCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="FolderPlaysOnCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="ReplayGainModeCombo" SelectionChanged="OnReplayGainChanged"><ComboBoxItem x:Uid="Settings_ReplayGainOff" /><ComboBoxItem x:Uid="Settings_ReplayGainTrack" /><ComboBoxItem x:Uid="Settings_ReplayGainAlbum" /><ComboBoxItem x:Uid="Settings_ReplayGainAuto" /></ComboBox>
+                        <NumberBox x:Name="ReplayGainPreampBox" Minimum="-15" Maximum="15" SmallChange="0.5" LargeChange="3" SpinButtonPlacementMode="Compact" ValueChanged="OnReplayGainValueChanged" />
+                        <NumberBox x:Name="ReplayGainNoValueBox" Minimum="-15" Maximum="15" SmallChange="0.5" LargeChange="3" SpinButtonPlacementMode="Compact" ValueChanged="OnReplayGainValueChanged" />
+                        <ToggleSwitch x:Name="ReplayGainClipSwitch" Toggled="OnReplayGainToggled" />
+                        <ToggleSwitch x:Name="MonoSwitch" Toggled="OnMonoToggled" />
+                        <Button x:Name="DspRestoreOrderButton" x:Uid="Settings_DspRestoreOrder" Click="OnDspRestoreOrderClick" />
+                        <ToggleSwitch x:Name="EqSwitch" Toggled="OnEqToggled" />
+                        <ComboBox x:Name="EqPresetCombo" SelectionChanged="OnEqPresetChanged" />
+                        <Button x:Name="EqSavePresetButton" x:Uid="Settings_EqSavePreset" Click="OnEqSavePresetClick" />
+                        <StackPanel x:Name="EqPanel" Spacing="12" Margin="16,4,16,14">
+                            <Border CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                                <Canvas x:Name="EqCurve" Height="220" Background="Transparent" />
+                            </Border>
+                            <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled">
+                                <StackPanel x:Name="EqBands" Spacing="6" />
+                            </ScrollViewer>
+                            <Button x:Name="EqAddBandButton" x:Uid="Settings_EqAddBand" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="CrossfeedSwitch" Toggled="OnCrossfeedToggled" />
+                        <ComboBox x:Name="CrossfeedPresetCombo" SelectionChanged="OnCrossfeedPresetChanged">
+                            <ComboBoxItem x:Uid="Settings_CrossfeedDefault" />
+                            <x:String>Chu Moy</x:String>
+                            <x:String>Jan Meier</x:String>
+                            <ComboBoxItem x:Uid="Settings_CrossfeedCustom" />
+                        </ComboBox>
+                        <NumberBox x:Name="CrossfeedCutoffBox" Minimum="300" Maximum="2000" SmallChange="10" LargeChange="100" SpinButtonPlacementMode="Compact" ValueChanged="OnCrossfeedValueChanged" />
+                        <NumberBox x:Name="CrossfeedFeedBox" Minimum="1" Maximum="15" SmallChange="0.5" LargeChange="1" SpinButtonPlacementMode="Compact" ValueChanged="OnCrossfeedValueChanged" />
+                        <ToggleSwitch x:Name="ConvolutionSwitch" Toggled="OnConvolutionToggled" />
+                        <Button x:Name="ConvolutionChooseButton" x:Uid="Settings_ConvolutionChoose" Click="OnConvolutionChooseClick" />
+                        <Button x:Name="ConvolutionRemoveButton" x:Uid="Settings_ConvolutionRemove" Click="OnConvolutionRemoveClick" />
+                        <TextBlock x:Name="ConvolutionFileText" Style="{StaticResource SettingNoteStyle}" IsTextSelectionEnabled="True" />
+                        <TextBlock x:Name="ConvolutionInfoText" Style="{StaticResource SettingNoteStyle}" />
+                        <StackPanel x:Name="StatusNotices" Spacing="8" Margin="0,8,0,0" />
+                        <TextBlock x:Name="StatusOutputText" Style="{StaticResource SettingValueStyle}" />
+                        <TextBlock x:Name="StatusModeText" Style="{StaticResource SettingValueStyle}" />
+                        <TextBlock x:Name="StatusBufferText" Style="{StaticResource SettingValueStyle}" />
+                        <TextBlock x:Name="StatusUnderrunText" Style="{StaticResource SettingValueStyle}" />
+                        <TextBlock x:Name="StatusDetailText" Style="{StaticResource SettingValueStyle}" />
+                        <ComboBox x:Name="LanguageCombo" SelectionChanged="OnLanguageChanged" />
+                        <ComboBox x:Name="ThemeCombo" SelectionChanged="OnSettingChanged" />
+                        <VariableSizedWrapGrid x:Name="AccentSwatches" Orientation="Horizontal" ItemWidth="36" ItemHeight="36" />
+                        <Button x:Name="AccentWindowsButton" x:Uid="Settings_AccentWindows" Click="OnAccentWindowsClick" />
+                        <Button x:Name="AccentCustomButton" x:Uid="Settings_AccentCustom" Click="OnAccentCustomClick" />
+                        <ComboBox x:Name="CloseActionCombo" SelectionChanged="OnSettingChanged" />
+                        <ToggleSwitch x:Name="StartWithWindowsSwitch" Toggled="OnStartWithWindowsToggled" />
+                        <TextBlock x:Name="StartWithWindowsNote" Style="{StaticResource SettingNoteStyle}" x:Uid="Settings_StartWithWindowsDisabled" Visibility="Collapsed" />
+                        <TextBlock x:Name="StartWithWindowsError" x:Uid="Settings_StartWithWindowsFailed" Style="{StaticResource SettingNoteStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
+                        <ToggleSwitch x:Name="FolderTreeSwitch" Toggled="OnSettingToggled" />
+                        <Button x:Name="GuideButton" x:Uid="Settings_Guide" Click="OnGuideClick" />
+                        <Button x:Name="HotkeyDefaultsButton" x:Uid="Settings_HotkeysDefaults" Click="OnHotkeyDefaultsClick" />
+                        <Button x:Name="ControlAnotherButton" x:Uid="Settings_ControlAnother" Click="OnControlAnotherClick" />
+                        <Button x:Name="PlayHereButton" x:Uid="Settings_PlayHere" Click="OnPlayHereClick" Visibility="Collapsed" />
+                        <Button x:Name="UpdateServerButton" x:Uid="Settings_UpdateServer" Click="OnUpdateServerClick" Visibility="Collapsed" />
+                        <TextBox x:Name="OwnNameBox" Width="260" />
+                        <Button x:Name="OwnNameButton" x:Uid="Settings_RenameDevice" Click="OnOwnNameClick" />
+                        <TextBox x:Name="DeviceNameBox" Width="260" />
+                        <Button x:Name="RenameDeviceButton" x:Uid="Settings_RenameDevice" Click="OnRenameDeviceClick" />
+                        <TextBlock x:Name="RenameText" Style="{StaticResource SettingNoteStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" />
+                        <ToggleSwitch x:Name="AllowControlSwitch" Toggled="OnAllowControlToggled" />
+                        <TextBlock x:Name="AllowControlText" Style="{StaticResource SettingNoteStyle}" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+                        <InfoBar x:Name="ControlFirewallNotice" x:Uid="Control_FirewallNotice" Severity="Warning" Margin="0,8,0,0" Visibility="Collapsed" IsClosable="False">
+                            <InfoBar.ActionButton><Button x:Uid="Firewall_AddButton" Click="OnAddControlFirewallRuleClick" /></InfoBar.ActionButton>
+                        </InfoBar>
+                        <InfoBar x:Name="PublicNetworkNotice" x:Uid="Control_PublicNotice" Severity="Warning" Margin="0,8,0,0" Visibility="Collapsed" IsClosable="False">
+                            <InfoBar.ActionButton><Button x:Uid="Control_NetworkSettings" Click="OnNetworkSettingsClick" /></InfoBar.ActionButton>
+                        </InfoBar>
+                        <StackPanel x:Name="PairedDeviceRows" Visibility="Collapsed" />
+                        <Button x:Name="ShowPairingCodeButton" x:Uid="Settings_ShowPairingCode" Click="OnShowPairingCodeClick" />
+                        <Button x:Name="ResetOwnerButton" x:Uid="Settings_ResetOwner" Click="OnResetOwnerClick" />
+                        <ToggleSwitch x:Name="ArtistPicturesSwitch" Toggled="OnSettingToggled" />
+                        <ToggleSwitch x:Name="DiscordSwitch" Toggled="OnDiscordToggled" />
+                        <ToggleSwitch x:Name="DiscordCoversSwitch" Toggled="OnDiscordToggled" />
+                        <TextBlock x:Name="DiscordStatusText" Style="{StaticResource SettingNoteStyle}" Visibility="Collapsed" />
+                        <HyperlinkButton x:Name="AboutGitHubLink" x:Uid="Settings_AboutGitHub" NavigateUri="https://github.com/pcjustin/CamelPlayer" />
+                        <ToggleSwitch x:Name="AutoUpdateSwitch" Toggled="OnSettingToggled" />
+                        <Button x:Name="CheckUpdatesButton" x:Uid="Settings_CheckUpdates" Click="OnCheckUpdatesClick" />
+                        <TextBlock x:Name="UpdateStatusText" Style="{StaticResource SettingNoteStyle}" />
+                        <Button x:Name="CheckInstallButton" x:Uid="Settings_CheckInstall" Click="OnCheckInstallClick" />
+                        <TextBlock x:Name="InstallStatusText" Style="{StaticResource SettingNoteStyle}" />
+                        <ToggleSwitch x:Name="DiagnosticPathsSwitch" />
+                        <Button x:Name="DiagnosticButton" x:Uid="Settings_DiagnosticButton" Click="OnDiagnosticBundleClick" />
+                        <Button x:Name="OpenDataFolderButton" x:Uid="Reset_OpenFolder" Click="OnOpenDataFolderClick" />
+                        <Button x:Name="MoveDataButton" x:Uid="Reset_MoveFolder" Click="OnMoveDataClick" />
+                    </StackPanel>
                 </Grid>
 
                 <!-- Quick playlist actions (docs/Plan.md §8.3): name, count, a link and Undo while it is shown. -->

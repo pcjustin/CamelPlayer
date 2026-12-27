@@ -37,7 +37,6 @@
   <data name="Dsd_Dop" xml:space="preserve"><value>DoP (DSD over PCM)</value></data>
   <data name="Dsd_Pcm" xml:space="preserve"><value>Convert to PCM</value></data>
   <data name="Settings_DsdPcmRate.Header" xml:space="preserve"><value>DSD to PCM sample rate</value></data>
-  <data name="Settings_ResampleQuality.Header" xml:space="preserve"><value>AirPlay resampling quality</value></data>
   <data name="Quality_Quick" xml:space="preserve"><value>Quick</value></data>
   <data name="Quality_High" xml:space="preserve"><value>High</value></data>
   <data name="Quality_VeryHigh" xml:space="preserve"><value>Very high</value></data>
@@ -310,7 +309,6 @@
   <data name="Library_SortCombo.AutomationProperties.Name" xml:space="preserve"><value>Sort by</value></data>
   <data name="Player_Position.AutomationProperties.Name" xml:space="preserve"><value>Playback position</value></data>
   <data name="Player_Cover.AutomationProperties.Name" xml:space="preserve"><value>Show Now Playing</value></data>
-  <data name="Settings_Advanced.Header" xml:space="preserve"><value>Buffers and timing</value></data>
   <data name="Status_Output.Text" xml:space="preserve"><value>Output format</value></data>
   <data name="Status_Mode.Text" xml:space="preserve"><value>Output mode</value></data>
   <data name="Status_Buffer.Text" xml:space="preserve"><value>Device buffer</value></data>
@@ -430,7 +428,6 @@ Details: {0}</value></data>
   <data name="Recovery_LibraryRestored" xml:space="preserve"><value>The library database was damaged and was restored from the latest daily backup; changes since then, such as new playlists or plays, may be missing.</value></data>
   <data name="Recovery_LibraryRebuilt" xml:space="preserve"><value>The library database was damaged and no usable backup was left, so a new library was started: add your music folders again in Settings. Playlists and play statistics are gone.</value></data>
   <data name="Recovery_Kept" xml:space="preserve"><value>The damaged files are kept in {0} with the .bad extension.</value></data>
-  <data name="Settings_About.Text" xml:space="preserve"><value>About</value></data>
   <data name="Settings_AboutLicense.Text" xml:space="preserve"><value>© Justin Lu · Mozilla Public License 2.0</value></data>
   <data name="Settings_AboutGitHub.Content" xml:space="preserve"><value>CamelPlayer on GitHub</value></data>
   <data name="Settings_Diagnostics.Text" xml:space="preserve"><value>Diagnostics</value></data>
@@ -439,7 +436,6 @@ Details: {0}</value></data>
   <data name="Settings_DiagnosticButton.Content" xml:space="preserve"><value>Create diagnostic bundle…</value></data>
   <data name="Diagnostic_Saved" xml:space="preserve"><value>Diagnostic bundle saved</value></data>
   <data name="Diagnostic_Failed" xml:space="preserve"><value>Could not create the diagnostic bundle</value></data>
-  <data name="Reset_Title.Text" xml:space="preserve"><value>Reset and data</value></data>
   <data name="Reset_DataHeader.Text" xml:space="preserve"><value>Data location</value></data>
   <data name="Reset_Sizes" xml:space="preserve"><value>Library {0} · Covers {1} · Settings {2} · Logs {3}</value></data>
   <data name="Reset_OpenFolder.Content" xml:space="preserve"><value>Open in File Explorer</value></data>
@@ -463,23 +459,9 @@ Details: {0}</value></data>
   <data name="Move_Progress" xml:space="preserve"><value>Moving CamelPlayer's data to</value></data>
   <data name="Move_Failed" xml:space="preserve"><value>CamelPlayer could not move its data to {0}: {1}. The data stays where it was, and nothing was changed.</value></data>
   <data name="Reset_Button.Content" xml:space="preserve"><value>Reset</value></data>
-  <data name="Reset_PlaybackButton.Content" xml:space="preserve"><value>Reset</value></data>
-  <data name="Reset_PlaybackButton.AutomationProperties.Name" xml:space="preserve"><value>Reset: Playback and output</value></data>
-  <data name="Reset_InterfaceButton.Content" xml:space="preserve"><value>Reset</value></data>
-  <data name="Reset_InterfaceButton.AutomationProperties.Name" xml:space="preserve"><value>Reset: Interface</value></data>
-  <data name="Reset_StatisticsButton.Content" xml:space="preserve"><value>Reset</value></data>
-  <data name="Reset_StatisticsButton.AutomationProperties.Name" xml:space="preserve"><value>Reset: Listening statistics</value></data>
   <data name="Reset_RebuildButton.Content" xml:space="preserve"><value>Rebuild</value></data>
   <data name="Reset_ClearButton.Content" xml:space="preserve"><value>Clear</value></data>
   <data name="Reset_AllButton.Content" xml:space="preserve"><value>Reset everything</value></data>
-  <data name="Reset_PlaybackTitle.Text" xml:space="preserve"><value>Playback and output</value></data>
-  <data name="Reset_PlaybackText.Text" xml:space="preserve"><value>Backend, devices, every backend setting, conversion and the library scan's speed return to their defaults (following the system's default device).</value></data>
-  <data name="Reset_PlaybackQuestion" xml:space="preserve"><value>Reset playback and output?</value></data>
-  <data name="Reset_PlaybackConfirm" xml:space="preserve"><value>Output goes back to following the system's default device, and every backend setting and conversion to its default. The library, statistics and interface settings stay.</value></data>
-  <data name="Reset_InterfaceTitle.Text" xml:space="preserve"><value>Interface</value></data>
-  <data name="Reset_InterfaceText.Text" xml:space="preserve"><value>Language, theme, what closing the window does, the queue panel, the tray notice, the first-run guide, the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
-  <data name="Reset_InterfaceQuestion" xml:space="preserve"><value>Reset the interface?</value></data>
-  <data name="Reset_InterfaceConfirm" xml:space="preserve"><value>The language and the theme follow Windows again; closing the window minimizes to the notification area; the queue panel closes; the tray notice and the first-run guide count as not shown; the hotkeys, the waveform with the hours of its analysis and the widths of the track list columns return to their defaults.</value></data>
   <data name="Reset_LibraryTitle.Text" xml:space="preserve"><value>Rebuild the library</value></data>
   <data name="Reset_LibraryText.Text" xml:space="preserve"><value>Reads the tags and covers of every file again and rebuilds the albums. Play statistics and playlists stay.</value></data>
   <data name="Reset_LibraryQuestion" xml:space="preserve"><value>Rebuild the library?</value></data>
@@ -759,7 +741,6 @@ Details: {0}</value></data>
   <data name="Repair_DetailsTitle" xml:space="preserve"><value>Damaged or missing program files</value></data>
   <data name="Repair_Missing" xml:space="preserve"><value>Missing</value></data>
   <data name="Repair_Damaged" xml:space="preserve"><value>Damaged</value></data>
-  <data name="Settings_Dsp.Text" xml:space="preserve"><value>DSP</value></data>
   <data name="Settings_Eq.Header" xml:space="preserve"><value>Parametric EQ</value></data>
   <data name="Settings_Eq.OnContent" xml:space="preserve"><value>Apply the EQ to playback</value></data>
   <data name="Settings_Eq.OffContent" xml:space="preserve"><value>Apply the EQ to playback</value></data>
@@ -815,7 +796,6 @@ Details: {0}</value></data>
   <data name="Dsp_MoveDown" xml:space="preserve"><value>Move down</value></data>
   <data name="Dsp_MenuEqPresets" xml:space="preserve"><value>EQ presets</value></data>
   <data name="Dsp_MenuSettings" xml:space="preserve"><value>DSP settings…</value></data>
-  <data name="Dsp_ForOutput" xml:space="preserve"><value>For {0}, the output in use. Each output keeps its own.</value></data>
   <data name="Dsp_MenuForOutput" xml:space="preserve"><value>For {0}</value></data>
   <data name="Dsp_ButtonForOutput" xml:space="preserve"><value>DSP for {0}: ReplayGain, equalizer, crossfeed, convolution and mono</value></data>
   <data name="Dsp_ButtonActive" xml:space="preserve"><value>{0}. Changing the signal now</value></data>
@@ -824,7 +804,6 @@ Details: {0}</value></data>
   <data name="Output_DspReplayGain" xml:space="preserve"><value>ReplayGain: {0}</value></data>
   <data name="Output_CopyDspFrom" xml:space="preserve"><value>Copy DSP from</value></data>
   <data name="Output_DspAllOff" xml:space="preserve"><value>Turn all DSP off</value></data>
-  <data name="Settings_DspOrder.Text" xml:space="preserve"><value>Order</value></data>
   <data name="Settings_DspRestoreOrder.Content" xml:space="preserve"><value>Restore default order</value></data>
   <data name="Settings_DspOrderNote.Text" xml:space="preserve"><value>The order rarely needs a change; it matters only where left and right are treated differently.</value></data>
   <data name="Settings_Crossfeed.Header" xml:space="preserve"><value>Crossfeed</value></data>
@@ -862,7 +841,6 @@ Details: {0}</value></data>
   <data name="Settings_Mono.OnContent" xml:space="preserve"><value>Both ears hear both channels, for listeners who hear with one ear</value></data>
   <data name="Settings_Mono.OffContent" xml:space="preserve"><value>Both ears hear both channels, for listeners who hear with one ear</value></data>
   <data name="Settings_MonoNote.Text" xml:space="preserve"><value>Mixes left and right into one and sends it to both channels after the rest of the DSP, at half of each so nothing clips. Unlike Windows' own Mono audio, it works in exclusive mode, with ASIO and KS, and on network players, AirPlay and HQPlayer. It applies to every output, and takes DSD sources through the DSP as well, so they are mixed too.</value></data>
-  <data name="Settings_Volume.Text" xml:space="preserve"><value>Volume</value></data>
   <data name="Settings_VolumeMode.Header" xml:space="preserve"><value>Volume control</value></data>
   <data name="Settings_VolumeFixed.Content" xml:space="preserve"><value>Fixed (bit-perfect)</value></data>
   <data name="Volume_NoteLocal" xml:space="preserve"><value>Fixed leaves the level to your DAC or amplifier. Software adds a volume slider and mute to the playback bar, from −80 to 0 dB; at 0 dB playback stays bit-perfect. The Windows volume and media keys keep controlling the system volume.</value></data>
@@ -890,8 +868,6 @@ Details: {0}</value></data>
   <data name="Dsp_OffLevelled" xml:space="preserve"><value>EQ, crossfeed, convolution and mono are off; the software volume or ReplayGain can still change the level.</value></data>
   <data name="Dsp_FlatLevelled" xml:space="preserve"><value>Nothing in the chain changes the signal now; the software volume or ReplayGain can still change the level.</value></data>
   <data name="Settings_Crossfade.Text" xml:space="preserve"><value>Crossfade</value></data>
-  <data name="Settings_CrossfadeSwitch.OnContent" xml:space="preserve"><value>Overlap tracks as they change</value></data>
-  <data name="Settings_CrossfadeSwitch.OffContent" xml:space="preserve"><value>Overlap tracks as they change</value></data>
   <data name="Settings_CrossfadeSeconds.Header" xml:space="preserve"><value>Overlap (seconds)</value></data>
   <data name="Settings_CrossfadeNote.Text" xml:space="preserve"><value>Every change of track overlaps, whether the next one follows by itself or you pick another; an album played in order stays gapless. Pause, stop, seeking and restarting a track act at once. A track in another format is converted to the current one for all of its length, and the device takes each file's own format again when playback next starts. Raw DSD never crossfades.</value></data>
   <data name="SignalPath_Crossfade" xml:space="preserve"><value>Crossfade</value></data>
@@ -920,8 +896,6 @@ Details: {0}</value></data>
   <data name="Tip_RepeatAll" xml:space="preserve"><value>Repeat: the queue</value></data>
   <data name="Player_Cover.ToolTipService.ToolTip" xml:space="preserve"><value>Show Now Playing</value></data>
   <data name="Library_PlayButton.Text" xml:space="preserve"><value>Play</value></data>
-  <data name="Settings_VolumeCard.Text" xml:space="preserve"><value>Volume and ReplayGain</value></data>
-  <data name="Settings_DspChain.Text" xml:space="preserve"><value>DSP processing</value></data>
   <data name="Settings_MoreInfo" xml:space="preserve"><value>Learn more</value></data>
   <data name="Settings_LessInfo" xml:space="preserve"><value>Show less</value></data>
   <data name="Volume_Fixed" xml:space="preserve"><value>Fixed volume</value></data>
@@ -948,8 +922,6 @@ Details: {0}</value></data>
   <data name="Output_InUse" xml:space="preserve"><value>In use</value></data>
   <data name="Output_Enabled" xml:space="preserve"><value>Show in the zone picker</value></data>
   <data name="Output_More" xml:space="preserve"><value>More</value></data>
-  <data name="Output_Settings" xml:space="preserve"><value>Settings</value></data>
-  <data name="Output_SettingsClose" xml:space="preserve"><value>Close</value></data>
   <data name="Output_Rename" xml:space="preserve"><value>Rename</value></data>
   <data name="Output_RenameTitle" xml:space="preserve"><value>Rename {0}</value></data>
   <data name="Output_RenameNote" xml:space="preserve"><value>Leave empty to use the device's own name</value></data>
@@ -960,13 +932,6 @@ Details: {0}</value></data>
   <data name="Output_DeleteQueueText" xml:space="preserve"><value>Its settings, name and place in the zone picker are cleared, and its queue is deleted. If it is found again, it starts from the defaults.</value></data>
   <data name="Output_DeleteKeepQueue" xml:space="preserve"><value>Save its queue as a playlist first</value></data>
   <data name="Output_DeletedQueueName" xml:space="preserve"><value>Queue of {0}</value></data>
-  <data name="Output_Zone" xml:space="preserve"><value>Its zone</value></data>
-  <data name="Output_ZoneAutoplay" xml:space="preserve"><value>When the queue ends</value></data>
-  <data name="Output_ZoneAutoplayOn" xml:space="preserve"><value>Keep playing random tracks from the library</value></data>
-  <data name="Output_ZoneAutoplayOff" xml:space="preserve"><value>Stop</value></data>
-  <data name="Output_ZoneCrossfade" xml:space="preserve"><value>Crossfade</value></data>
-  <data name="Output_ZoneCrossfadeOn" xml:space="preserve"><value>Overlap tracks as they change</value></data>
-  <data name="Output_ZoneCrossfadeSeconds" xml:space="preserve"><value>Overlap (seconds)</value></data>
   <data name="Output_SameNameTitle" xml:space="preserve"><value>Another output is called {0}</value></data>
   <data name="Output_SameNameText" xml:space="preserve"><value>No two outputs may show the same name, so that each zone can be told apart. Give this one a name of its own.</value></data>
   <data name="Output_SameNameBox" xml:space="preserve"><value>Its name</value></data>
@@ -1016,7 +981,6 @@ Details: {0}</value></data>
   <data name="Zone_InUseBy" xml:space="preserve"><value>In use by {0}</value></data>
   <data name="Zone_RowName" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="Zone_RowSelectedName" xml:space="preserve"><value>{0}, selected: {1}</value></data>
-  <data name="Zone_SettingsFor" xml:space="preserve"><value>Autoplay and crossfade below are for {0}, the zone selected. Each zone keeps its own.</value></data>
   <data name="Output_MenuSettings" xml:space="preserve"><value>Audio output settings…</value></data>
   <data name="Output_Button.AutomationProperties.Name" xml:space="preserve"><value>Zones</value></data>
   <data name="Settings_AboutAirPlay.Text" xml:space="preserve"><value>AirPlay is a trademark of Apple Inc.</value></data>
@@ -1253,7 +1217,6 @@ Details: {0}</value></data>
   <data name="Settings_AnalysisFrom.Header" xml:space="preserve"><value>From</value></data>
   <data name="Settings_AnalysisTo.Header" xml:space="preserve"><value>To</value></data>
   <data name="Settings_AnalysisNote.Text" xml:space="preserve"><value>Waveforms for the whole library are made in the background once the library is scanned, only in this window (01:00 to 05:00 by default), at the scan speed. A track that plays without one gets it at once, and ReplayGain analysis makes the waveforms of the tracks it reads.</value></data>
-  <data name="Settings_Computers.Text" xml:space="preserve"><value>This computer and others</value></data>
   <data name="Settings_ControlAnother.Content" xml:space="preserve"><value>Control another CamelPlayer…</value></data>
   <data name="Settings_PlayHere.Content" xml:space="preserve"><value>Play music on this computer</value></data>
   <data name="Role_Play" xml:space="preserve"><value>This computer plays music, with its own library and outputs.</value></data>
@@ -1344,7 +1307,6 @@ The next computer to connect needs no code and becomes the owner.</value></data>
   <data name="Guide_Control" xml:space="preserve"><value>May other computers on your network control this CamelPlayer? You can change it later in Settings.</value></data>
   <data name="Guide_ControlNo" xml:space="preserve"><value>No, only this computer</value></data>
   <data name="Guide_ControlYes" xml:space="preserve"><value>Yes, let other computers control it</value></data>
-  <data name="Settings_AllowControl.Header" xml:space="preserve"><value>Other computers</value></data>
   <data name="Firewall_ElsewhereText" xml:space="preserve"><value>Network players reach the computer that plays, CamelPlayer on {0}, so the rule is added there: in its Settings › Audio outputs, where Windows asks for an administrator.</value></data>
   <data name="Convolution_NotSent" xml:space="preserve"><value>The impulse response could not be sent to the computer that plays.</value></data>
   <data name="FileDetails_OnServer" xml:space="preserve"><value>The file is on {0}, so File Explorer on this computer cannot open its folder.</value></data>
