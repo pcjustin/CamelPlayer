@@ -316,7 +316,8 @@ std::string pairedBy(uint16_t port, const std::string& body, std::string* reply 
         camel::platform::Reach::Connected)
         return {};
     camel::platform::setBlocking(s, true);
-    remote::sendAll(s, "POST /pair HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: " +
+    remote::sendAll(s, "POST /pair HTTP/1.1\r\nHost: x\r\nx-camelplayer-backends: coreaudio\r\nContent-Type: "
+                       "application/json\r\nContent-Length: " +
                            std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
     std::string rest;
     const auto head = remote::readHead(s, rest, 16384, 5s);

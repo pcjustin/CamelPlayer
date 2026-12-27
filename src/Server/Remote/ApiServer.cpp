@@ -237,6 +237,13 @@ struct ApiServer::Impl {
         platform::closeSocket(s);
     }
 
+    json versionsServedTo([[maybe_unused]] const websocket::HttpHead& request) const {
+#if !defined(_WIN32)
+        if (request.header(kKnowsBackends).empty()) return {{"min", options.apiMax + 1}, {"max", options.apiMax + 1}};
+#endif
+        return {{"min", options.apiMin}, {"max", options.apiMax}};
+    }
+
     void servePair(uint64_t id, platform::Socket s, const websocket::HttpHead& request, std::string& rest) {
         const auto lengthText = request.header("content-length");
         const size_t length = lengthText.empty() ? 0 : size_t(std::stoull(lengthText));
@@ -248,6 +255,15 @@ struct ApiServer::Impl {
         const auto text = [&](const char* key) {
             return asked.contains(key) && asked[key].is_string() ? asked[key].get<std::string>() : std::string();
         };
+        const auto versions = versionsServedTo(request);
+        const auto spoken = asked.value("api", options.apiMax);
+        if (spoken < versions.at("min").get<uint32_t>() || spoken > versions.at("max").get<uint32_t>()) {
+            auto refusal = errorBody("versionMismatch", "pairing refused: no version in common");
+            refusal["error"]["api"] = versions;
+            refusal["error"]["version"] = options.appVersion;
+            respond(s, 426, "Upgrade Required", "application/json", refusal.dump());
+            return;
+        }
         const auto computer = text("server");
         const auto challenge = text("challenge");
         const auto proof = text("proof");
@@ -385,13 +401,9 @@ struct ApiServer::Impl {
         sendAll(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
                        websocket::acceptKey(key) + "\r\n\r\n");
         auto connection = std::make_shared<Connection>(s, false, std::move(rest));
-        json versions{{"min", options.apiMin}, {"max", options.apiMax}};
-#if !defined(_WIN32)
-        if (request.header(kKnowsBackends).empty()) versions = {{"min", options.apiMax + 1}, {"max", options.apiMax + 1}};
-#endif
         auto session = std::make_shared<ApiSession>(
             server, [connection](const std::string& message) { connection->send(message); },
-            json{{"api", std::move(versions)},
+            json{{"api", versionsServedTo(request)},
                  {"server", {{"id", options.serverId}, {"name", options.serverName}, {"version", options.appVersion}}},
                  {"features", options.features},
                  {"device", device}},
