@@ -242,6 +242,7 @@ struct ListeningPage: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) { ForEach(shown.artists, id: \.value) { ArtistChip(model: model, row: $0) } }
         }
+        .contentMargins(.bottom, 0)
         .scrollIndicators(.never)
         header(.topTracks)
         tracks(shown.tracks, lead: nil) { $0.number }

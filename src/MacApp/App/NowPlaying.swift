@@ -59,6 +59,7 @@ extension AppModel {
 struct NowPlayingView: View {
     let model: AppModel
     let showQueue: () -> Void
+    @Environment(\.barRoom) private var barRoom
     @State private var verses = Verses()
     @State private var hasLyrics = false
     @State private var cover: CGImage?
@@ -91,7 +92,8 @@ struct NowPlayingView: View {
                 controls.opacity(resting ? 0 : 1).allowsHitTesting(!resting)
             }
         }
-        .padding(EdgeInsets(top: 24, leading: 32, bottom: 16, trailing: 32))
+        .padding(EdgeInsets(top: 24, leading: 32, bottom: 16 + barRoom, trailing: 32))
+        .contentMargins(.bottom, 0)
         .background { backdrop(ui.nowPlayingBackdrop(layout, picture != nil) == .ArtistPicture ? picture : cover, look) }
         .foregroundStyle(look.color(.nowPlayingText))
         .environment(\.look, look)
