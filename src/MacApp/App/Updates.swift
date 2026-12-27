@@ -39,10 +39,10 @@ final class Updates {
     func start() {
         guard daily == nil else { return }
         showResult(installedOnly: false)
-        daily = Task {
-            await inspect(asked: false)
+        daily = Task { [weak self] in
+            await self?.inspect(asked: false)
             var wait = Duration.seconds(10)
-            while (try? await Task.sleep(for: wait)) != nil {
+            while (try? await Task.sleep(for: wait)) != nil, let self {
                 if model.settings.checkUpdates {
                     await check(asked: false)
                 } else {
