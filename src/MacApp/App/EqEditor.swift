@@ -125,7 +125,9 @@ private struct EqCurve: View {
         for hz in [20.0, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000] {
             let x = scale.x(hz)
             line(CGPoint(x: x, y: 0), CGPoint(x: x, y: size.height), .dividerStrokeColorDefault)
-            label(String(format: hz < 1000 ? "%g" : "%gk", hz < 1000 ? hz : hz / 1000), min(x + 2, size.width - 28), size.height - 16)
+            let last = size.width - 28
+            guard hz == EqScale.high || x + 26 <= last else { continue }
+            label(String(format: hz < 1000 ? "%g" : "%gk", hz < 1000 ? hz : hz / 1000), min(x + 2, last), size.height - 16)
         }
         for db in [-scale.range, -scale.range / 2, 0, scale.range / 2, scale.range] {
             let y = scale.y(db)

@@ -283,17 +283,19 @@ extension SettingsPages {
         let elsewhere = model.elsewhere, controlled = settings.controlled, controls = SettingsOwner.controlled
         var role = [SettingsRow(elsewhere ? words("Role_Control", String(controlled.name), "\(controlled.host):\(controlled.port)") : words("Role_Play"),
                                 words: words("Settings_ControlAnother.Content")).with {
-            Button(words("Settings_ControlAnother.Content")) { state.computer = PairAsk() }.buttonStyle(FilledButtonStyle())
-            if elsewhere {
-                Button(words("Settings_PlayHere.Content")) { Task { await model.playHere() } }.buttonStyle(FilledButtonStyle())
-                Button(words("Settings_UpdateServer.Content")) {
-                    state.updating = true
-                    Task {
-                        await model.updateServer()
-                        state.updating = false
+            Flow(spacing: 8) {
+                Button(words("Settings_ControlAnother.Content")) { state.computer = PairAsk() }.buttonStyle(FilledButtonStyle())
+                if elsewhere {
+                    Button(words("Settings_PlayHere.Content")) { Task { await model.playHere() } }.buttonStyle(FilledButtonStyle())
+                    Button(words("Settings_UpdateServer.Content")) {
+                        state.updating = true
+                        Task {
+                            await model.updateServer()
+                            state.updating = false
+                        }
                     }
+                    .buttonStyle(FilledButtonStyle()).disabled(state.updating || !model.answers)
                 }
-                .buttonStyle(FilledButtonStyle()).disabled(state.updating || !model.answers)
             }
         }]
         let own = state.devices?.first(where: \.own)
