@@ -22,10 +22,10 @@ A Server listens on TCP port 9440. When another program holds that port, it uses
 
 Every request carries the token of a paired device as `Authorization: Bearer <token>`: the WebSocket's opening request and every HTTP request, covers included. A request without a token the Server knows is answered with 401 and the error `notPaired`. Only finding the Server and asking to pair go without a token.
 
-To pair, send `POST /pair` with the device's name, and with a code unless the Server has no owner yet. A CamelPlayer also sends its own Server ID as `server`, which the Server keeps with the device:
+To pair, send `POST /pair` with the device's name, and with a code unless the Server has no owner yet. From 0.7.0 a CamelPlayer also tells the API version it speaks as `api`, and it sends its own Server ID as `server`, which the Server keeps with the device:
 
 ```json
-{"name": "Laptop", "code": "123456", "server": "…"}
+{"name": "Laptop", "code": "123456", "api": 2, "server": "…"}
 ```
 
 The answer is the device's token and ID:
@@ -48,6 +48,7 @@ Pairing errors:
 | 403 | `codeNeeded` | The Server has an owner; ask a paired device for a code. |
 | 403 | `wrongCode` | The code is wrong, used or expired. |
 | 409 | `nameTaken` | A paired device has the name; `suggestion` is a free one, such as `Laptop (2)`. |
+| 426 | `versionMismatch` | The device speaks no API version the Server serves, and is not paired. `api` is the range served, as in `hello`, and `version` the Server's CamelPlayer release. A request without `api` is not refused for its version. |
 | 429 | `stopped` | Pairing has stopped after wrong codes, until `until` (milliseconds since 1970). |
 
 A paired device may make these calls on the WebSocket:
@@ -75,7 +76,7 @@ Once the connection is open, the Server sends a `hello` message and then its fir
 
 `api` is the range of API versions the Server serves: after a new version it keeps serving the one before for a while, so updating either computer first keeps the link. A Control point whose version is outside the range closes the connection and says which side needs an update: the Server when its own version is above `max`, itself when below `min`. `version` is the Server's CamelPlayer release.
 
-A Server on a Mac has zones whose backend is `coreaudio`, which CamelPlayer before 0.7.0 does not know. A client that does says so in the header `x-camelplayer-backends: coreaudio` of its `GET /api`. To one that does not, a Mac's Server answers with an `api` range above its own, so that it does not connect: its log says that it needs an update, its pairing dialog only that the Server does not answer. A Windows Server does not look at the header.
+A Server on a Mac has zones whose backend is `coreaudio`, which CamelPlayer before 0.7.0 does not know. A client that does says so in the header `x-camelplayer-backends: coreaudio` of its `GET /api` and its `POST /pair`. To one that does not, a Mac's Server answers with an `api` range above its own, so that it is neither paired nor connected; the pairing dialog of CamelPlayer 0.6.4 and before says only that the Server does not answer. A Windows Server does not look at the header.
 
 `device` is the ID the Server gave the connecting device when it paired, as `pairedDevices` lists it.
 

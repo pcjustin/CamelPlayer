@@ -149,7 +149,7 @@ The [user guide](guide/UserGuide.md#on-a-mac) has the rest of what differs on th
 | ADPCM WAV (IMA, Microsoft) | A lossy source decoded to exact 16-bit PCM. |
 | DTS-CD WAV | Played and downmixed only when conversion is allowed. |
 | ALAC | |
-| AAC-LC | Decoded to 24-bit PCM with encoder delay and padding trimmed. The sound of an MP4 video plays as a track. |
+| AAC-LC, HE-AAC | Decoded to 24-bit PCM with encoder delay and padding trimmed. HE-AAC plays at its full rate, v2 in stereo; an MP4 whose header names HE-AAC itself, rather than its AAC-LC core, is not supported. The sound of an MP4 video plays as a track. |
 | MP3 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end. MP3 inside an MP4 file is not supported. |
 | DSF, DSDIFF | Raw DSD; DST-compressed DSDIFF is not supported. |
 
