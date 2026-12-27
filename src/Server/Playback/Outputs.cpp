@@ -785,8 +785,15 @@ void renameOutput(Settings& s, Backend backend, const std::string& id, const std
 
 void deleteOutput(Settings& s, Backend backend, const std::string& id, const DeviceCatalog& devices) {
     if (id.empty()) return;
+    const SavedOutput* saved = findOutput(s, backend, id);
+    const std::string name = saved ? saved->name : std::string();
     std::erase_if(s.outputs, [&](const SavedOutput& o) { return o.backend == backend && o.id == id; });
-    if (s.backend == backend && deviceInUse(s) == id) loadParameters(s, backend, id, selectedId(s));
+    if (s.backend == backend && deviceInUse(s) == id) {
+        const VolumeSettings volume = s.volume;
+        loadParameters(s, backend, id, selectedId(s));
+        s.volume = volume;
+        savedOutput(s, backend, id).name = name;
+    }
     if (backend == Backend::AirPlay && (s.backend != backend || selectedId(s) != id)) std::erase(s.airplayGroup, id);
     syncOutputs(s, devices);
 }

@@ -898,6 +898,82 @@ TEST_F(ZonesTest, DeletingAnOutputDeletesItsQueueOnceSavedAsAPlaylistWhenAsked) 
     EXPECT_FALSE(hasSavedSession(db, zone(2)));
 }
 
+TEST_F(ZonesTest, DeletingTheOutputInUseWhileUnpluggedPutsTheDefaultOutputInUse) {
+    localDevices.emplace();
+    localDevices->wasapi = {{device(1), "Zone 1", ""}, {device(2), "Zone 2", ""}};
+    localDevices->defaultCoreAudio = "speakers";
+    start(2, {}, true);
+    send({.kind = CommandKind::RefreshDevices});
+    const Backend usual = newSettings().backend;
+    const std::string byDefault = zoneId(usual, "");
+    const auto setDefaultEnabled = [&](bool enabled) {
+        Settings s = nativeSettings(server->snapshot().settings);
+        setOutputEnabled(s, usual, "", enabled, server->snapshot().devices);
+        Command apply;
+        apply.kind = CommandKind::ApplySettings;
+        apply.settings = settingsDto(s);
+        send(std::move(apply));
+    };
+    setDefaultEnabled(true);
+    Command queue;
+    queue.kind = CommandKind::QueueAdd;
+    queue.zone = byDefault;
+    queue.sources.emplace_back(utf8Of(track(3, 1.0)));
+    const auto queued = send(std::move(queue));
+    ASSERT_FALSE(queued.commandError);
+    ASSERT_EQ(std::ranges::find(queued.zones, byDefault, &ZoneSnapshot::id)->queue.entries.size(), 1U);
+    setDefaultEnabled(false);
+    send(play(1, {track(1, 6.0)}));
+    send(play(2, {track(2, 6.0)}));
+    {
+        std::scoped_lock lock(mutex);
+        localDevices->wasapi.erase(localDevices->wasapi.begin());
+    }
+    send({.kind = CommandKind::RefreshDevices});
+    ASSERT_EQ(server->snapshot().selectedZone, zone(1));
+
+    const auto s = send(command(CommandKind::DeleteOutput, 1));
+    EXPECT_FALSE(s.commandError);
+    EXPECT_EQ(s.selectedZone, byDefault);
+    EXPECT_TRUE(std::ranges::none_of(s.zones, [](const ZoneSnapshot& z) { return z.id == zone(1); }));
+    EXPECT_TRUE(std::ranges::none_of(outputRows(nativeSettings(s.settings), s.devices),
+                                     [](const OutputRow& r) { return r.id == device(1); }));
+    const auto inUse = std::ranges::find(s.zones, byDefault, &ZoneSnapshot::id);
+    ASSERT_NE(inUse, s.zones.end());
+    EXPECT_NE(inUse->playback.state, PlaybackState::Playing);
+    EXPECT_EQ(inUse->queue.entries.size(), 1U);
+    EXPECT_EQ(opened(1), closed(1));
+    EXPECT_EQ(of(s, 2).playback.state, PlaybackState::Playing);
+    server->shutdown();
+    LibraryStore store(dir / "data");
+    auto db = store.openReader();
+    EXPECT_FALSE(hasSavedSession(db, zone(1)));
+}
+
+TEST_F(ZonesTest, DeletingTheDefaultDevicesEntryKeepsThePlayingVolume) {
+    localDevices.emplace();
+    localDevices->wasapi = {{device(1), "Zone 1", ""}};
+    localDevices->defaultWasapi = device(1);
+    start(1, [](Settings& s) {
+        s.wasapi.deviceId.clear();
+        s.outputs.clear();
+    });
+    Settings settings = nativeSettings(send({.kind = CommandKind::RefreshDevices}).settings);
+    const VolumeSettings quiet{VolumeMode::Software, -40.0, false};
+    settings.volume = quiet;
+    Command apply;
+    apply.kind = CommandKind::ApplySettings;
+    apply.settings = settingsDto(settings);
+    send(std::move(apply));
+    Command queue = play(1, {track(1, 6.0)});
+    queue.zone = zoneId(Backend::Wasapi, "");
+    send(std::move(queue));
+    ASSERT_TRUE(waitFor([](const Snapshot& s) { return playing(s.zones.front()); }));
+    const auto s = send(command(CommandKind::DeleteOutput, 1));
+    EXPECT_EQ(s.zones.front().playback.state, PlaybackState::Playing);
+    EXPECT_EQ(nativeSettings(s.settings).volume, quiet);
+}
+
 TEST_F(ZonesTest, PlaysInTwoZonesAtOnceAreEachCountedOnceUnderTheirZonesNames) {
     start(2, {}, true);
     const Settings settings = nativeSettings(server->snapshot().settings);
