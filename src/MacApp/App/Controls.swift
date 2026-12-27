@@ -19,9 +19,17 @@ struct Glass: ViewModifier {
     static let gap: CGFloat = 12
     static var offered: Bool { if #available(macOS 26, *) { true } else { false } }
     let radius: CGFloat
+    @Environment(\.look) private var look
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        if #available(macOS 26, *) { content.glassEffect(.regular, in: .rect(cornerRadius: radius)) } else { content }
+        if #available(macOS 26, *) {
+            content.glassEffect(.regular, in: .rect(cornerRadius: radius)).overlay {
+                if contrast == .increased { RoundedRectangle(cornerRadius: radius).strokeBorder(look.color(.cardStrokeColorDefault)) }
+            }
+        } else {
+            content
+        }
     }
 }
 
