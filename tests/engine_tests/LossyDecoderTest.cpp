@@ -12,6 +12,7 @@
 #include <fstream>
 #include <mutex>
 #include <numbers>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -78,6 +79,12 @@ const std::vector<int32_t>& reference() {
         testutil::writeMp3(path(kFixtures[3]), pcm, kRate, kBits, kChannels, false);
     });
     return pcm;
+}
+
+double loudness(std::span<const int32_t> samples) {
+    double sum = 0;
+    for (const int32_t sample : samples) sum += double(sample) * sample;
+    return 10 * std::log10(sum / double(samples.size()) + 1e-9);
 }
 
 std::vector<int32_t> decodeAll(IDecoder& decoder) {
@@ -368,6 +375,35 @@ TEST(LossyDecoderPolicy, HeAacPlaysAtItsFullRateAndInStereo) {
         EXPECT_EQ(decoder->info().channels, 2U) << file.filename();
         EXPECT_EQ(decodeAll(*decoder).size() / 2, frames) << file.filename();
         EXPECT_TRUE(decoder->damage().empty()) << file.filename();
+    }
+}
+
+TEST(LossyDecoderPolicy, HeAacStartsWithItsFirstSound) {
+    const auto file = testutil::tempDir() / "he-start.m4a";
+    testutil::copyFixture("aac-he.m4a", file);
+    const auto decoder = openDecoder(file);
+    const auto all = decodeAll(*decoder);
+    const std::span<const int32_t> sound(all);
+    EXPECT_NEAR(loudness(sound.first(1800)), loudness(sound.subspan(200'000, 20'000)), 3);
+}
+
+TEST(LossyDecoderPolicy, HeAacSoundsWholeRightAfterASeek) {
+    for (const char* name : {"aac-he.m4a", "aac-he-v2.aac"}) {
+        const auto file = testutil::tempDir() / name;
+        testutil::copyFixture(name, file);
+        const auto decoder = openDecoder(file);
+        const auto all = decodeAll(*decoder);
+        const uint64_t frames = all.size() / 2;
+        for (const uint64_t target : {frames / 2 + 777, frames * 3 / 4, frames / 3, uint64_t(1), frames - 5000}) {
+            decoder->seek(target);
+            const auto got = decodeAll(*decoder);
+            ASSERT_EQ(got.size(), (frames - target) * 2) << name << " at " << target;
+            const size_t compared = std::min<size_t>(got.size(), 8192);
+            std::vector<int32_t> wrong(compared);
+            for (size_t i = 0; i < compared; i++) wrong[i] = got[i] - all[size_t(target) * 2 + i];
+            EXPECT_LT(loudness(wrong), loudness(std::span(got).first(compared)) - 40) << name << " at " << target;
+        }
+        EXPECT_THROW(decoder->seek(frames), Error) << name;
     }
 }
 
