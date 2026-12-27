@@ -80,19 +80,19 @@ extension SettingsPages {
     }
 
     private func line(_ row: Server.OutputRow, _ zones: Zones) -> SettingsRow {
-        let label = row.backend == .AirPlay ? zones.menuLabel(row) : zones.label(row), output = EditedOutput(row)
+        let label = row.backend == .AirPlay ? zones.menuLabel(row) : zones.label(row), output = EditedOutput(row), kept = Handed(value: row)
         let dsp = words.dsp(OutputScope(model, output).settings) == words("Output_DspNone") ? "" : words("Output_Dsp")
         let note = [status(row), dsp].filter { !$0.isEmpty }.joined(separator: " · ")
         return SettingsRow(label, id: row.key, note: note, words: "\(words("Output_Rename")) \(words("Output_Delete"))") {
             state.open(.output(output))
         }
         .with {
-            Toggle(words("Output_ButtonOn", words("Output_Enabled"), label), isOn: Binding { row.enabled } set: { on in
-                if on, row.pairable { pair(row, label, enable: true) } else { Task { await model.turn(row, label, on: on) } }
+            Toggle(words("Output_ButtonOn", words("Output_Enabled"), label), isOn: Binding { kept.value.enabled } set: { on in
+                if on, kept.value.pairable { pair(kept.value, label, enable: true) } else { Task { await model.turn(kept.value, label, on: on) } }
             })
             .toggleStyle(.switch).labelsHidden().help(words("Output_Enabled"))
             .disabled(row.selected || !row.unsupported.empty() && !row.pairable)
-            More(words: words, name: label) { menu(row, label) }
+            More(words: words, name: label) { menu(kept.value, label) }
         }
     }
 
