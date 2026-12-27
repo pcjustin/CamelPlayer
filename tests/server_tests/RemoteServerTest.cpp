@@ -838,9 +838,12 @@ std::optional<std::string> answerTo(uint16_t port, const std::string& request) {
     return head;
 }
 
-std::string pairRequest(const std::string& body, const std::string& length = {}) {
-    return "POST /pair HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: " +
-           (length.empty() ? std::to_string(body.size()) : length) + "\r\nConnection: close\r\n\r\n" + body;
+constexpr const char* kKnowsTheMac = "x-camelplayer-backends: coreaudio\r\n";
+
+std::string pairRequest(const std::string& body, const std::string& length = {}, const std::string& headers = kKnowsTheMac) {
+    return "POST /pair HTTP/1.1\r\nHost: x\r\n" + headers +
+           "Content-Type: application/json\r\nContent-Length: " + (length.empty() ? std::to_string(body.size()) : length) +
+           "\r\nConnection: close\r\n\r\n" + body;
 }
 
 } // namespace
@@ -854,6 +857,28 @@ TEST_F(RemoteServerTest, AMalformedPairingRequestIsAnsweredWithBadRequest) {
         EXPECT_TRUE(head->starts_with("HTTP/1.1 400")) << request << "\n" << *head;
     }
     EXPECT_TRUE(remote->connected());
+}
+
+TEST_F(RemoteServerTest, AComputerOfAnotherVersionIsRefusedBeforeItIsPaired) {
+    ApiServer::Options options;
+    options.port = 0;
+    options.loopbackOnly = true;
+    options.appVersion = "9.9.9";
+    ApiServer unowned(*local, options);
+    const auto speaking = [](uint32_t version) { return R"({"name":"Old","api":)" + std::to_string(version) + "}"; };
+    std::vector refused{pairRequest(speaking(kApiOldest - 1)), pairRequest(speaking(kApiVersion + 1))};
+#if !defined(_WIN32)
+    refused.push_back(pairRequest(R"({"name":"Old"})", {}, {}));
+#endif
+    for (const auto& request : refused) {
+        const auto head = answerTo(unowned.port(), request);
+        ASSERT_TRUE(head) << request;
+        EXPECT_TRUE(head->starts_with("HTTP/1.1 426")) << request << "\n" << *head;
+    }
+    EXPECT_FALSE(RemoteServer::pair("127.0.0.1", unowned.port(), "First", "").token.empty()) << "it still has no owner";
+    const auto told = answerTo(unowned.port(), pairRequest(R"({"name":"Told no version"})"));
+    ASSERT_TRUE(told);
+    EXPECT_TRUE(told->starts_with("HTTP/1.1 403")) << *told;
 }
 
 // A computer without a code learns nothing of the paired devices: a name already paired is told only to one that may

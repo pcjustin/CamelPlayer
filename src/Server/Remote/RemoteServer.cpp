@@ -641,7 +641,7 @@ RemoteServer::Paired RemoteServer::pair(const std::string& host, uint16_t port, 
     options.port = port;
     options.timeout = timeout;
     const Impl impl(options);
-    json asked{{"name", name}};
+    json asked{{"name", name}, {"api", options.apiVersion}};
     if (!code.empty()) asked["code"] = code;
     if (!from.server.empty()) asked["server"] = from.server;
     try {
@@ -661,8 +661,9 @@ RemoteServer::Paired RemoteServer::askToPair(const Impl& impl, const std::string
     const auto closeSocket = ScopeExit([&] { platform::closeSocket(s); });
     const auto body = asked.dump();
     std::string rest;
-    const bool sent = sendAll(s, "POST /pair HTTP/1.1\r\nHost: " + host + "\r\nContent-Length: " + std::to_string(body.size()) +
-                                     "\r\nConnection: close\r\n\r\n" + body);
+    const bool sent =
+        sendAll(s, "POST /pair HTTP/1.1\r\nHost: " + host + "\r\n" + kKnowsBackends +
+                       ": coreaudio\r\nContent-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
     const auto head = sent ? readHead(s, rest, kMaxHead, timeout) : std::nullopt;
     std::optional<std::string> answer;
     websocket::HttpHead parsed;
@@ -675,6 +676,8 @@ RemoteServer::Paired RemoteServer::askToPair(const Impl& impl, const std::string
     const auto reply = json::parse(*answer);
     if (parsed.second == "200") return {reply.at("token").get<std::string>(), reply.at("device").get<std::string>()};
     const auto& error = reply.at("error");
+    if (error.value("code", std::string()) == "versionMismatch")
+        throw VersionMismatch(asked.at("api") > error.at("api").at("max"), error.value("version", std::string()));
     throw PairingRefused(error.value("code", std::string("refused")), error.value("suggestion", std::string()),
                          error.value("until", int64_t{0}), error.value("challenge", std::string()));
 }
