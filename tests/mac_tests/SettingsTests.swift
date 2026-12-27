@@ -190,6 +190,11 @@ final class SettingsTests: XCTestCase {
         state.open(find("filter phase")[0])
         XCTAssertTrue(state.advanced && state.query.isEmpty)
         XCTAssertEqual(state.hit, words("Settings_FilterPhase.Header"))
+
+        XCTAssertTrue(state.canGoBack)
+        state.goBack()
+        XCTAssertEqual(state.place, .outputs)
+        XCTAssertFalse(state.canGoBack)
     }
 
     func testAnOutputNotInUseTakesItsVolumeControlDspAndPresets() throws {

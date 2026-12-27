@@ -181,6 +181,7 @@ struct SettingsView: View {
         .tint(look.color(.accentFillColorDefault))
         .environment(\.look, look)
         .navigationTitle(model.words("Settings_Title.Text"))
+        .focusedSceneValue(state)
         .sheet(item: $state.pairing) { PairingSheet(model: model, pairing: $0).environment(\.look, look) }
         .sheet(isPresented: $state.adding) { HQPlayerSheet(model: model).environment(\.look, look) }
         .pairs(model, $state.computer)
@@ -203,6 +204,7 @@ struct SettingsView: View {
 private struct SettingsSidebar: View {
     let model: AppModel
     @Bindable var state: SettingsState
+    @FocusState private var typing: Bool
     @Environment(\.look) private var look
 
     var body: some View {
@@ -210,6 +212,8 @@ private struct SettingsSidebar: View {
         VStack(spacing: 4) {
             TextField(words("Settings_Search"), text: $state.query, prompt: Text(words("Settings_Search")))
                 .textFieldStyle(.roundedBorder).accessibilityLabel(words("Settings_Search"))
+                .focused($typing)
+                .onChange(of: state.searchAsked) { typing = true }
                 .onSubmit { if searching { state.entered += 1 } }
                 .onExitCommand { state.query = "" }
                 .padding(EdgeInsets(top: 0, leading: 4, bottom: 8, trailing: 4))
@@ -250,7 +254,7 @@ private struct SettingsPageView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 4) {
                         if let up = page.up {
-                            Button { state.open(up) } label: {
+                            Button { state.goBack() } label: {
                                 HStack(spacing: 6) {
                                     Icon.chevronLeft.text(size: 12).accessibilityHidden(true)
                                     Text(words(up.title))
@@ -258,6 +262,7 @@ private struct SettingsPageView: View {
                                 .foregroundStyle(look.color(.accentTextFillColorPrimary)).padding(.horizontal, 8).frame(height: 28)
                             }
                             .buttonStyle(SubtleButtonStyle()).padding(.leading, -8)
+                            .modifier(TakesFocus(name: SettingsState.backLink, state: state))
                         }
                         HStack(spacing: 10) {
                             Text(page.title).font(TextStyle.title.font).accessibilityAddTraits(.isHeader)
@@ -422,15 +427,16 @@ struct SettingsRowView: View {
     var body: some View {
         RowLayout {
             VStack(alignment: .leading, spacing: 2) {
-                if let go = row.go {
-                    Button(action: go) { Text(row.title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                if row.go != nil {
+                    Button { state.enter(row) } label: { Text(row.title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                         .buttonStyle(.plain)
+                        .modifier(TakesFocus(name: row.id, state: state))
                 } else { Text(row.title).fixedSize(horizontal: false, vertical: true).accessibilityHidden(row.named) }
                 if !row.note.isEmpty { Note(row.note, folded: row.folds ? words : nil).font(TextStyle.caption.font) }
             }
             .opacity(row.enabled && !row.dimmed ? 1 : 0.5)
             HStack(spacing: 8) {
-                row.control.disabled(!row.enabled)
+                row.control.disabled(!row.enabled).modifier(TakesFocus(name: row.go == nil ? row.id : "", state: state))
                 if row.go != nil {
                     Icon.chevronRight.text(size: 14).foregroundStyle(look.color(.textFillColorSecondary)).accessibilityHidden(true)
                 }
@@ -444,8 +450,22 @@ struct SettingsRowView: View {
         }
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
-        .gesture(TapGesture().onEnded { row.go?() }, isEnabled: row.go != nil)
+        .gesture(TapGesture().onEnded { state.enter(row) }, isEnabled: row.go != nil)
         .id(row.id)
+    }
+}
+
+private struct TakesFocus: ViewModifier {
+    let name: String
+    let state: SettingsState
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content.focused($focused).onAppear {
+            guard !name.isEmpty, state.focus == name else { return }
+            state.focus = ""
+            DispatchQueue.main.async { focused = true }
+        }
     }
 }
 
@@ -509,12 +529,34 @@ final class SettingsState {
     private(set) var problems: [Server.FileProblem] = []
     private(set) var discord = Server.DiscordStatus()
 
-    func open(_ place: SettingsPlace) { (self.place, query, hit) = (place, "", "") }
+    static let backLink = "back"
+    var searchAsked = 0
+    @ObservationIgnored var focus = ""
+    @ObservationIgnored private var entry = ""
+    var canGoBack: Bool { place.category != place }
+
+    private var byKey: Bool { [.keyDown, .keyUp].contains(NSApplication.shared.currentEvent?.type) }
+
+    func open(_ place: SettingsPlace) { (self.place, query, hit, focus) = (place, "", "", "") }
+
+    func enter(_ row: SettingsRow) {
+        let keyed = byKey
+        entry = row.id
+        row.go?()
+        if keyed { focus = Self.backLink }
+    }
+
+    func goBack() {
+        let keyed = byKey
+        open(place.category)
+        if keyed { focus = entry }
+    }
 
     func open(_ found: SettingsHit) {
         open(found.place)
         if found.folded { advanced = true }
         hit = found.row.id
+        if found.place != .hotkeys { focus = found.row.id }
         announce(found.row.title)
     }
 
