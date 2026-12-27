@@ -1192,10 +1192,11 @@ TEST(OutputsFollowTest, OutputsAScanChangedReachTheSettings) {
     server.outputs.emplace_back();
     server.outputs.back().id = "new-dac";
     server.followedDefault = "new-dac";
-    EXPECT_EQ(ui::followServerOutputs(settings, server), ui::OutputsRefill::Outputs);
+    EXPECT_EQ(ui::followServerOutputs(settings, server), ui::OutputsRefill::Settings);
     ASSERT_EQ(settings.outputs.size(), 1u);
     EXPECT_EQ(settings.outputs.front().id, "new-dac");
     EXPECT_EQ(settings.followedDefault, "new-dac");
+    EXPECT_EQ(ui::followServerOutputs(settings, server), ui::OutputsRefill::Outputs);
 }
 
 // One name that is not UTF-8, kept from a device, stopped every later save of the settings.
