@@ -10,6 +10,7 @@ Added in 0.7.0:
 - **Windows and Mac together:** a Mac can control CamelPlayer on a Windows computer and the other way round. The library, queues, zones and settings shown are those of the computer that plays, the settings of a Mac's CoreAudio outputs included.
 - **CUE sheets:** an album kept as one file with a `.cue` beside it, or with a sheet embedded in its tags, shows and plays as its tracks, gapless from one to the next. Before, it was one long track.
 - **Damaged files play on:** where part of a file is damaged, CamelPlayer plays silence of the same length and goes on, and a bar says where, in place of ending the track or losing its place. The file check names the first damaged place too.
+- **HE-AAC:** AAC files in HE-AAC, versions 1 and 2, now play whole, with their highs and in stereo. Before, only AAC-LC was supported. An MP4 file whose header names HE-AAC itself, rather than its AAC-LC core, still does not play.
 - **Lyrics in older encodings:** a `.lrc` file saved in Big5, GB18030, Shift-JIS or EUC-KR is recognized and shown as it should be.
 
 Changed in 0.7.0:
