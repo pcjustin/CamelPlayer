@@ -32,7 +32,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 | ![Output menu](assets/screenshots/output-menu.png) | ![Audio outputs](assets/screenshots/outputs.png) |
 | The output menu: a DAC, the computer's speakers, network players, AirPlay and HQPlayer | Settings: audio outputs with names of your choice |
 | ![Output settings](assets/screenshots/output-settings.png) | ![Upsampling in the signal path](assets/screenshots/upsampling.png) |
-| An output's own settings: integer upsampling to the highest rate, with its filter | The signal path while upsampling 44.1 kHz to 705.6 kHz |
+| An output's own page in Settings: upsampling to the highest whole multiple of the file's rate | The signal path while upsampling 44.1 kHz to 705.6 kHz |
 | ![Parametric EQ](assets/screenshots/dsp.png) | ![DSP menu](assets/screenshots/dsp-menu.png) |
 | The parametric EQ of the output in use, shown as processed | The DSP menu of the output in use |
 | ![Folder tree](assets/screenshots/folders.png) | ![Listening](assets/screenshots/listening.png) |
