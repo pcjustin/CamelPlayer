@@ -204,7 +204,13 @@ void HelperProcess::end() {
         while (waitpid(process, nullptr, 0) < 0 && errno == EINTR) {
         }
     };
-    if (!std::exchange(handles_->reaped, true)) reap(handles_->process);
+    if (!std::exchange(handles_->reaped, true)) {
+        siginfo_t ended;
+        while (waitid(P_PID, id_t(handles_->process), &ended, WEXITED | WNOWAIT) < 0 && errno == EINTR) {
+        }
+        kill(-handles_->process, SIGKILL);
+        reap(handles_->process);
+    }
     if (handles_->watcher > 0) reap(handles_->watcher);
 }
 
