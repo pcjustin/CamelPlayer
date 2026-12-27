@@ -111,7 +111,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 ### Mac
 
-- **Page for page as on Windows**, in SwiftUI, with the Mac's own window buttons, menus and ⌘ shortcuts.
+- **Page for page as on Windows**, in SwiftUI, with the Mac's own window buttons, menus and ⌘ shortcuts, and from macOS 26 its Liquid Glass on the playback bar and the sidebar.
 - **Media keys** and Control Center's Now Playing show and control the zone selected, and system-wide hotkeys can be changed.
 - **The menu bar icon** keeps CamelPlayer running after its window closes, and **Open at login** starts it there, paused.
 - **NAS shares** are read as macOS mounts them in Finder.
