@@ -1270,9 +1270,17 @@ private:
         Backend backend{};
         if (colon == std::string::npos || !backendFromId(std::string_view(zone).substr(0, colon), backend))
             throw std::invalid_argument("no such output: " + zone);
+        const auto id = zone.substr(colon + 1);
+        const auto rows = outputRows(settings_, state_.devices);
+        if (std::ranges::any_of(rows, [&](const OutputRow& row) {
+                return row.selected && !row.connected && row.backend == backend && row.id == id;
+            })) {
+            selectOutput(settings_, newSettings().backend, {}, state_.devices);
+            syncZones();
+        }
         const auto outputs = settings_.outputs;
         forgetZoneQueue(zone);
-        deleteOutput(settings_, backend, zone.substr(colon + 1), state_.devices);
+        deleteOutput(settings_, backend, id, state_.devices);
         forgetDeletedReceivers(outputs);
         followAirPlayGroup();
         syncZones();

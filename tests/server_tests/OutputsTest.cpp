@@ -308,12 +308,37 @@ TEST(OutputsTest, DeletingTheOutputInUseKeepsItSelectedWithTheDefaults) {
     Settings s = fresh();
     selectOutput(s, Backend::Asio, "a-dave", catalog());
     s.asio.bufferSize = 512;
+    const VolumeSettings quiet{VolumeMode::Software, -40.0, true};
+    s.volume = quiet;
     syncOutputs(s, catalog());
     deleteOutput(s, Backend::Asio, "a-dave", catalog());
     EXPECT_EQ(s.backend, Backend::Asio);
     EXPECT_EQ(s.asio.driverClsid, "a-dave");
     EXPECT_EQ(s.asio.bufferSize, 0);
+    EXPECT_EQ(s.volume, quiet);
+    EXPECT_EQ(saved(s, Backend::Asio, "a-dave")->volumeMode, VolumeMode::Software);
     EXPECT_TRUE(saved(s, Backend::Asio, "a-dave")->enabled);
+}
+
+TEST(OutputsTest, DeletingTheDefaultDevicesEntryWhileItIsFollowedKeepsTheVolume) {
+    Settings s = fresh();
+    selectOutput(s, Backend::Wasapi, "", catalog());
+    const VolumeSettings quiet{VolumeMode::Software, -40.0, false};
+    s.volume = quiet;
+    syncOutputs(s, catalog());
+    deleteOutput(s, Backend::Wasapi, s.followedDefault, catalog());
+    EXPECT_TRUE(s.wasapi.deviceId.empty());
+    EXPECT_EQ(s.volume, quiet);
+}
+
+TEST(OutputsTest, DeletingTheOutputInUseBeforeTheFirstScanKeepsItsName) {
+    Settings s = fresh();
+    selectOutput(s, Backend::Wasapi, "w-dave", catalog());
+    deleteOutput(s, Backend::Wasapi, "w-dave", DeviceCatalog{});
+    auto without = catalog();
+    without.wasapi.pop_back();
+    syncOutputs(s, without);
+    EXPECT_EQ(row(outputRows(s, without), Backend::Wasapi, "w-dave").name, "DAVE");
 }
 
 TEST(OutputsTest, TheWindowsDefaultEntryCannotBeDeleted) {
