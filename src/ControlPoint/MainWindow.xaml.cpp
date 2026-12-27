@@ -32,6 +32,7 @@
 #include "FileDetailsWindow.h"
 #include "CommandSubmit.h"
 #include "OutputsFollow.h"
+#include "SettingsPages.h"
 #include "SnapshotForward.h"
 #include "ThemeBrush.h"
 #include "CaptionButtons.h"
@@ -166,50 +167,6 @@ hstring clauseLines(const std::string& detail) {
     return hstring(text);
 }
 
-// A long settings note shows its first sentence and a link that shows the rest, and then hides it again.
-void foldNote(TextBlock const& note) {
-    const std::wstring whole(note.Text());
-    size_t end = whole.find(L'。');
-    end = std::min(end, whole.find(L". "));
-    if (end == std::wstring::npos || end + 2 >= whole.size()) return;
-    Documents::Run text;
-    Documents::Run label;
-    Documents::Hyperlink link;
-    link.Inlines().Append(label);
-    note.Inlines().Clear();
-    note.Inlines().Append(text);
-    note.Inlines().Append(link);
-    const auto show = [text, label, first = whole.substr(0, end + 1), whole](bool open) {
-        text.Text(hstring((open ? whole : first) + L" "));
-        label.Text(tr(open ? L"Settings_LessInfo" : L"Settings_MoreInfo"));
-    };
-    show(false);
-    link.Click([show, open = false](auto&&, auto&&) mutable { show(open = !open); });
-}
-
-// WinUI shows a box's text note on one line, cut off at the box's edge; as a text block of its own it wraps.
-void wrapNotes(UIElement const& element) {
-    const auto wrap = [](IInspectable const& description) -> IInspectable {
-        const hstring text = unbox_value_or<hstring>(description, {});
-        if (text.empty()) return description;
-        TextBlock note;
-        note.Text(text);
-        note.TextWrapping(TextWrapping::Wrap);
-        return note;
-    };
-    if (const auto box = element.try_as<ComboBox>())
-        box.Description(wrap(box.Description()));
-    else if (const auto number = element.try_as<NumberBox>())
-        number.Description(wrap(number.Description()));
-    else if (const auto panel = element.try_as<Panel>())
-        for (const auto& child : panel.Children()) wrapNotes(child);
-    else if (const auto border = element.try_as<Border>()) {
-        if (border.Child()) wrapNotes(border.Child());
-    } else if (const auto content = element.try_as<ContentControl>()) {
-        if (const auto inner = content.Content().try_as<UIElement>()) wrapNotes(inner);
-    }
-}
-
 std::wstring sizeText(uintmax_t n) {
     wchar_t text[32];
     if (n >= (1ull << 30))
@@ -332,11 +289,6 @@ void MainWindow::InitializeComponent() {
     ui::setFileDetailsOpener([this](const std::string& path, hstring const& title) { showFileDetails(path, title); });
     get_self<LibraryView>(Library())->setBackChanged([this](bool) { showTitleBack(); });
     Library().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(), [this](auto&&, auto&&) { showTitleBack(); });
-    addSettingsLinks();
-    SettingsScroller().SizeChanged([this](auto&&, SizeChangedEventArgs const& e) {
-        if (e.PreviousSize().Width != e.NewSize().Width) wrapSettingsLinks();
-        markSettingsSection();
-    });
     waveformBar_ = std::make_unique<ui::WaveformBar>(WaveformLayer(), PositionSlider());
     // Resting the pointer on the position slider shows the time there.
     positionTip_ = ToolTip();
@@ -401,7 +353,7 @@ void MainWindow::InitializeComponent() {
     eqTimer_ = dq.CreateTimer();
     eqTimer_.Interval(100ms);
     eqTimer_.IsRepeating(false);
-    eqTimer_.Tick([this](auto&&, auto&&) { settingsChanged(); });
+    eqTimer_.Tick([this](auto&&, auto&&) { submitSettings(); });
     stillTimer_ = dq.CreateTimer();
     stillTimer_.Interval(3s);
     stillTimer_.IsRepeating(false);
@@ -431,11 +383,7 @@ void MainWindow::InitializeComponent() {
     setButtonTip(ShuffleButton(), L"Tip_Shuffle");
     setButtonTip(RepeatButton(), L"Tip_RepeatOff");
     setButtonTip(QueueToggleButton(), L"Tip_Queue");
-    for (const TextBlock& note : {VolumeNote(), ReplayGainNote(), CrossfadeNote(), DspOrderNote(), EqNote(), CrossfeedNote(),
-                                  ConvolutionNote(), MonoNote()})
-        foldNote(note);
-    wrapNotes(SettingsScroller().Content().as<UIElement>());
-
+    buildSettings();
     populateSettings();
     const ui::PlaylistMenu playlistMenu = [this](MenuFlyout const& menu, const std::function<ui::SourceFetch()>& selection) {
         extendPlaylistMenu(menu, selection);
@@ -502,7 +450,7 @@ void MainWindow::InitializeComponent() {
             camel::log::info("measure: main window loaded %.0f ms after process start", camel::measure::sinceProcessStart());
         repaintTheme(); // what was painted before the window had a theme
         fitStatus();
-        if (openInterfaceCard_) showSettingsCard(InterfaceCard());
+        if (openInterfacePage_) openSettings(ui::SettingsPlace::Interface);
         showFirstRunGuideIfDue(); // a dialog needs a XamlRoot
         showUpdateResult();
         showDataRecovery();
@@ -939,14 +887,12 @@ bool MainWindow::movesOnlyThePosition(const Snapshot& snapshot) const {
 
 // A device scan can change what the Server keeps: the outputs, and the parameters when the Windows default moved on.
 void MainWindow::showOutputsOf(const SettingsDto& server) {
-    switch (ui::followServerOutputs(settings_, server, editingOutput_.has_value())) {
+    switch (ui::followServerOutputs(settings_, server)) {
     case ui::OutputsRefill::Settings:
         populateSettings();
         break;
     case ui::OutputsRefill::Outputs:
         populateOutputs();
-        break;
-    case ui::OutputsRefill::None:
         break;
     }
 }
@@ -1007,7 +953,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         serverSettings_ = snapshot.settings;
         if (snapshot.settings != settings_) {
             settings_ = snapshot.settings;
-            if (!editingOutput_) populateSettings();
+            populateSettings();
         }
     }
     if (snapshot.playback.receivers != receivers_) {
@@ -1434,9 +1380,8 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
     }
 
     // Status area on the settings page (docs/Plan.md §6)
-    StatusGrid().Visibility(s.output ? Visibility::Visible : Visibility::Collapsed);
-    StatusIdleText().Visibility(s.output ? Visibility::Collapsed : Visibility::Visible);
-    StatusIdleText().Text(tr(L"Status_Idle"));
+    pages_->statusIdle->reveal(!s.output);
+    for (auto* row : pages_->statusRows) row->reveal(s.output.has_value());
     if (s.output) {
         StatusOutputText().Text(ui::utf8(describe(*s.output)));
         StatusModeText().Text(outputModeText(s.outputMode));
@@ -1632,7 +1577,10 @@ void MainWindow::showPage(hstring const& tag) {
         refreshRoots();
         refreshFileCheck();
         showDataLocation();
-        AboutVersionText().Text(L"CamelPlayer " CAMEL_VERSION_STRING);
+        showDsp();
+        pages_->listShown = true;
+        layOutSettings();
+        showSettingsHeader();
     }
     showTitleBack();
 }
@@ -1669,25 +1617,10 @@ void MainWindow::showRoots(ListView const& list) {
     }
 }
 
-// The switch shows what the folder chosen is read as; a Server of 0.6.1 reads every folder its own way, without one.
-void MainWindow::OnRootSelected(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&) {
-    const int index = RootList().SelectedIndex();
-    RemoveFolderButton().IsEnabled(index >= 0);
-    const bool shown = index >= 0 && size_t(index) < roots_.size() && server_ && server_->serves("oneAtATime");
-    OneAtATimePanel().Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
-    if (!shown) return;
-    showingRoot_ = true;
-    OneAtATimeSwitch().IsOn(roots_[size_t(index)].oneAtATime);
-    showingRoot_ = false;
-}
-
-winrt::fire_and_forget MainWindow::OnOneAtATimeToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+winrt::fire_and_forget MainWindow::readOneAtATime(int64_t root, bool on) {
     auto strong = get_strong();
-    const int index = RootList().SelectedIndex();
-    if (showingRoot_ || index < 0 || size_t(index) >= roots_.size() || !server_) co_return;
-    const auto root = roots_[size_t(index)].id;
-    const bool on = OneAtATimeSwitch().IsOn();
     auto server = server_;
+    if (!server) co_return;
     co_await winrt::resume_background();
     try {
         server->setRootOneAtATime(root, on);
@@ -1713,10 +1646,8 @@ winrt::fire_and_forget MainWindow::refreshRoots() {
     queue.TryEnqueue([weak, roots] {
         auto self = weak.get();
         if (!self) return;
-        const int selected = self->RootList().SelectedIndex();
         self->roots_ = roots;
-        self->showRoots(self->RootList());
-        if (selected >= 0 && std::cmp_less(selected, roots.size())) self->RootList().SelectedIndex(selected);
+        self->showLibraryFolders();
         if (self->guideFolders_) self->showRoots(self->guideFolders_);
     });
 }
@@ -1744,12 +1675,10 @@ void MainWindow::OnScanNowClick(Windows::Foundation::IInspectable const&, Routed
     LibraryView::scanNow(server_, std::nullopt, ContentLayout().XamlRoot());
 }
 
-winrt::fire_and_forget MainWindow::OnRemoveFolderClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+winrt::fire_and_forget MainWindow::removeFolder(LibraryRootInfo root) {
     auto strong = get_strong();
-    const int index = RootList().SelectedIndex();
-    if (index < 0 || size_t(index) >= roots_.size() || !server_) co_return;
-    const auto root = roots_[size_t(index)];
     auto server = server_;
+    if (!server) co_return;
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
     LibraryRootContents contents;
@@ -1810,24 +1739,12 @@ void MainWindow::applyHotkeys() {
 // One row per action: its combination (click to record a new one), Clear, and whether another program holds it.
 void MainWindow::showHotkeys() {
     using Action = ui::GlobalHotkeys::Action;
-    HotkeyRows().Children().Clear();
+    auto& group = *pages_->hotkeys;
+    group.clearRows();
     const std::array<const wchar_t*, ui::GlobalHotkeys::kActions> names{L"Hotkey_PlayPause", L"Hotkey_Previous", L"Hotkey_Next",
                                                                         L"Hotkey_PauseAll"};
     for (size_t i = 0; i < names.size(); ++i) {
         const auto action = Action(i);
-        Grid row;
-        row.ColumnSpacing(12);
-        for (const auto width : {GridLengthHelper::FromPixels(160), GridLengthHelper::FromPixels(220), GridLengthHelper::Auto(),
-                                 GridLengthHelper::FromValueAndType(1, GridUnitType::Star)}) {
-            ColumnDefinition column;
-            column.Width(width);
-            row.ColumnDefinitions().Append(column);
-        }
-        TextBlock label;
-        label.Text(tr(names[i]));
-        label.VerticalAlignment(VerticalAlignment::Center);
-        row.Children().Append(label);
-
         // Each row's buttons say the action they belong to, which their text leaves out.
         const auto show = [named = std::wstring(tr(names[i]))](Button const& button, hstring const& text) {
             button.Content(box_value(text));
@@ -1836,8 +1753,7 @@ void MainWindow::showHotkeys() {
         Button combination;
         const auto current = ui::GlobalHotkeys::describe(ui::GlobalHotkeys::of(settings_.hotkeys, action));
         show(combination, capturing_ == action ? tr(L"Hotkey_Press") : current.empty() ? tr(L"Hotkey_None") : hstring(current));
-        combination.HorizontalAlignment(HorizontalAlignment::Stretch);
-        Grid::SetColumn(combination, 1);
+        combination.MinWidth(180);
         combination.Click([this, action, show](auto&& sender, auto&&) {
             capturing_ = action;
             hotkeys_->suspend(); // pressing a current combination must reach the box, not play or skip
@@ -1879,30 +1795,27 @@ void MainWindow::showHotkeys() {
             const auto text = ui::GlobalHotkeys::describe(ui::GlobalHotkeys::of(settings_.hotkeys, action));
             show(sender.template as<Button>(), text.empty() ? tr(L"Hotkey_None") : hstring(text));
         });
-        row.Children().Append(combination);
-
         Button clear;
         clear.Content(box_value(tr(L"Hotkey_Clear")));
         Automation::AutomationProperties::SetName(clear, ui::format(L"Hotkey_ClearNamed", {std::wstring(tr(names[i]))}));
         clear.IsEnabled(!current.empty());
-        Grid::SetColumn(clear, 2);
         clear.Click([this, action](auto&&, auto&&) {
             ui::GlobalHotkeys::set(settings_.hotkeys, action, {});
             capturing_.reset();
             settingsChanged();
             applyHotkeys();
         });
-        row.Children().Append(clear);
-
-        TextBlock status;
-        status.Text(hotkeysTaken_[i] ? tr(L"Hotkey_Taken") : hstring{});
-        status.TextWrapping(TextWrapping::Wrap);
-        status.VerticalAlignment(VerticalAlignment::Center);
-        status.Foreground(themeBrush(L"SystemFillColorCautionBrush"));
-        Grid::SetColumn(status, 3);
-        row.Children().Append(status);
-        HotkeyRows().Children().Append(row);
+        TextBlock taken;
+        taken.Style(pages_->styles.note);
+        taken.Text(hotkeysTaken_[i] ? tr(L"Hotkey_Taken") : hstring{});
+        taken.Foreground(themeBrush(L"SystemFillColorCautionBrush"));
+        ui::RowParts parts;
+        parts.title = tr(names[i]);
+        parts.controls = {combination, clear};
+        parts.details = {taken};
+        group.row(std::move(parts));
     }
+    group.settle();
 }
 
 void MainWindow::OnWindowKeyDown(Windows::Foundation::IInspectable const&, Input::KeyRoutedEventArgs const& e) {
@@ -2044,9 +1957,7 @@ void MainWindow::repaintTheme() {
     if (playbackFavorite_) PlaybackFavoriteIcon().Foreground(themeBrush(L"AccentTextFillColorPrimaryBrush"));
     showSignalPath(std::exchange(shownPath_, {}), shownPathGroup_);
     showHotkeys();
-    showRoots(RootList());
     if (eqEditor_) eqEditor_->repaint();
-    markSettingsSection();
 }
 
 // The minimize, maximize and close buttons sit on our title bar, so they follow the app's light or dark theme.
@@ -2059,94 +1970,6 @@ void MainWindow::OnPaneToggleRequested(TitleBar const&, Windows::Foundation::IIn
 }
 
 // Back sits in the title bar, as in other Windows apps, while a library page has somewhere to return to.
-void MainWindow::addSettingsLinks() {
-    const std::pair<const wchar_t*, FrameworkElement> cards[] = {
-        {L"Settings_Library/Text", LibraryCard()},   {L"Settings_Outputs/Text", OutputsCard()},
-        {L"Settings_Playback/Text", PlaybackCard()}, {L"Settings_Dsp/Text", VolumeCard()},
-        {L"Settings_Status/Text", StatusCard()},     {L"Settings_Interface/Text", InterfaceCard()},
-        {L"Settings_Hotkeys/Text", HotkeysCard()},   {L"Settings_Computers/Text", ComputersCard()},
-        {L"Reset_Title/Text", ResetCard()},          {L"Settings_About/Text", AboutCard()},
-    };
-    for (const auto& [title, card] : cards) {
-        HyperlinkButton link;
-        link.Content(box_value(tr(title)));
-        link.Padding(ThicknessHelper::FromLengths(0, 5, 0, 6));
-        link.Click([card](auto&&, auto&&) {
-            BringIntoViewOptions options;
-            options.VerticalAlignmentRatio(0);
-            options.AnimationDesired(true);
-            card.StartBringIntoView(options);
-        });
-        // A link has its width only once it is in the window, so the rows are made again when the links get there.
-        link.Loaded([this](auto&&, auto&&) { wrapSettingsLinks(); });
-        settingsLinks_.emplace_back(card, link);
-    }
-}
-
-// The links in rows no wider than the cards below them, so that none is cut off with the queue open or in a longer
-// language.
-void MainWindow::wrapSettingsLinks() {
-    const double width = std::min(820.0, SettingsScroller().ActualWidth());
-    if (width <= 0) return;
-    constexpr double kSpacing = 20;
-    std::vector<size_t> rowOf;
-    double used = 0;
-    for (const auto& [card, link] : settingsLinks_) {
-        link.Measure({std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity()});
-        const double linkWidth = link.DesiredSize().Width;
-        if (rowOf.empty()) {
-            rowOf.push_back(0);
-            used = linkWidth;
-        } else if (used + kSpacing + linkWidth > width) {
-            rowOf.push_back(rowOf.back() + 1);
-            used = linkWidth;
-        } else {
-            rowOf.push_back(rowOf.back());
-            used += kSpacing + linkWidth;
-        }
-    }
-    if (rowOf == settingsLinkRows_) return;
-    settingsLinkRows_ = rowOf;
-    auto rows = SettingsLinks().Children();
-    for (const auto& row : rows) row.as<StackPanel>().Children().Clear();
-    rows.Clear();
-    for (size_t i = 0; i < settingsLinks_.size(); ++i) {
-        if (rows.Size() <= rowOf[i]) {
-            StackPanel row;
-            row.Orientation(Orientation::Horizontal);
-            row.Spacing(kSpacing);
-            rows.Append(row);
-        }
-        rows.GetAt(static_cast<uint32_t>(rowOf[i])).as<StackPanel>().Children().Append(settingsLinks_[i].second);
-    }
-}
-
-// The last card whose top has reached the upper third of the view, or the last card at the end of the scroll.
-void MainWindow::markSettingsSection() {
-    if (SettingsPanel().Visibility() != Visibility::Visible) return;
-    const auto scroller = SettingsScroller();
-    size_t current = 0;
-    if (scroller.ScrollableHeight() > 0 && scroller.VerticalOffset() >= scroller.ScrollableHeight() - 1) {
-        current = settingsLinks_.size() - 1;
-    } else {
-        for (size_t i = 0; i < settingsLinks_.size(); ++i)
-            if (settingsLinks_[i].first.TransformToVisual(scroller).TransformPoint({0, 0}).Y <= scroller.ViewportHeight() / 3)
-                current = i;
-    }
-    for (size_t i = 0; i < settingsLinks_.size(); ++i) {
-        const auto& link = settingsLinks_[i].second;
-        link.FontWeight(Windows::UI::Text::FontWeight{uint16_t(i == current ? 600 : 400)});
-        if (i == current)
-            link.Foreground(themeBrush(L"TextFillColorPrimaryBrush"));
-        else
-            link.ClearValue(Controls::Control::ForegroundProperty());
-    }
-}
-
-void MainWindow::OnSettingsScrolled(Windows::Foundation::IInspectable const&, ScrollViewerViewChangedEventArgs const&) {
-    markSettingsSection();
-}
-
 void MainWindow::showTitleBack() {
     AppTitleBar().IsBackButtonVisible(
         nowPlaying_ != ui::NowPlayingState::Closed || listeningShown() ||
@@ -2293,23 +2116,6 @@ void MainWindow::showSearchResults(hstring const& query) {
     get_self<LibraryView>(Library())->showSearch(query, std::move(leave));
 }
 
-// Opens Settings at `card`. A page just shown has no layout yet, so the card is scrolled to after the first pass that
-// gives it one.
-void MainWindow::showSettingsCard(FrameworkElement const& card) {
-    const auto bringIntoView = [card] {
-        BringIntoViewOptions options;
-        options.VerticalAlignmentRatio(0);
-        card.StartBringIntoView(options);
-    };
-    if (SettingsPanel().Visibility() == Visibility::Visible) return bringIntoView();
-    returnToPage(L"settings");
-    auto pending = std::make_shared<FrameworkElement::LayoutUpdated_revoker>();
-    *pending = card.LayoutUpdated(auto_revoke, [pending, bringIntoView](auto&&, auto&&) {
-        pending->revoke();
-        bringIntoView();
-    });
-}
-
 void MainWindow::returnToPage(hstring const& tag) {
     if (tag == L"settings") {
         Nav().SelectedItem(Nav().SettingsItem());
@@ -2368,10 +2174,7 @@ void MainWindow::recordFrame() {
 }
 
 void MainWindow::applySettingsNow() {
-    Command command;
-    command.kind = CommandKind::ApplySettings;
-    command.settings = settings_;
-    submitCommand(std::move(command));
+    submitSettings();
     populateSettings();
 }
 
@@ -2379,7 +2182,6 @@ void MainWindow::applySettingsNow() {
 // section) and how large it is.
 winrt::fire_and_forget MainWindow::showDataLocation() {
     const auto data = camel::dataDirectory();
-    DataLocationText().Text(hstring(data.wstring()));
     // Test runs keep the folder CAMELPLAYER_DATA names.
     MoveDataButton().Visibility(GetEnvironmentVariableW(L"CAMELPLAYER_DATA", nullptr, 0) ? Visibility::Collapsed
                                                                                          : Visibility::Visible);
@@ -2392,7 +2194,7 @@ winrt::fire_and_forget MainWindow::showDataLocation() {
     queue.TryEnqueue([weak, library, covers, settings, logs] {
         auto self = weak.get();
         if (!self) return;
-        self->DataSizesText().Text(
+        self->pages_->data->setNote(
             ui::format(L"Reset_Sizes", {sizeText(library), sizeText(covers), sizeText(settings), sizeText(logs)}));
     });
 }
@@ -2490,8 +2292,7 @@ winrt::fire_and_forget MainWindow::OnDiagnosticBundleClick(Windows::Foundation::
     const auto chosen = ui::pickFile(Microsoft::UI::GetWindowFromWindowId(AppWindow().Id()), types, true, L"zip", name.data());
     if (!chosen) co_return;
     const std::filesystem::path& file = *chosen;
-    const auto checked = DiagnosticPathsCheck().IsChecked();
-    const bool includePaths = checked && checked.Value();
+    const bool includePaths = DiagnosticPathsSwitch().IsOn();
     DiagnosticButton().IsEnabled(false);
     auto server = server_;
     auto weak = get_weak();
@@ -2534,9 +2335,7 @@ winrt::fire_and_forget MainWindow::OnDiagnosticBundleClick(Windows::Foundation::
 winrt::fire_and_forget MainWindow::OnResetClick(Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&) {
     auto strong = get_strong();
     const hstring kind = unbox_value_or<hstring>(sender.as<FrameworkElement>().Tag(), L"");
-    const std::wstring key = kind == L"playback"     ? L"Playback"
-                             : kind == L"interface"  ? L"Interface"
-                             : kind == L"library"    ? L"Library"
+    const std::wstring key = kind == L"library"      ? L"Library"
                              : kind == L"covers"     ? L"Covers"
                              : kind == L"statistics" ? L"Statistics"
                                                      : L"All";
@@ -2569,22 +2368,7 @@ winrt::fire_and_forget MainWindow::OnResetClick(Windows::Foundation::IInspectabl
     }
     if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) co_return;
 
-    if (kind == L"playback") {
-        settings_ = settingsDto(camel::resetPlayback(nativeSettings(settings_)));
-        Command command;
-        command.kind = CommandKind::ApplySettings;
-        command.settings = settings_;
-        command.reset = true; // the other devices are told who did it
-        submitCommand(std::move(command));
-        populateSettings();
-    } else if (kind == L"interface") {
-        camel::startup::disable();
-        settings_ = settingsDto(camel::resetInterface(nativeSettings(settings_)));
-        queueOpen_ = false;
-        updateQueuePanel();
-        applySettingsNow();
-        changeLanguage();
-    } else if (kind == L"statistics") {
+    if (kind == L"statistics") {
         Command command;
         command.kind = CommandKind::ResetAllPlayStatistics;
         submitCommand(std::move(command));
@@ -2713,10 +2497,7 @@ void MainWindow::OnLanguageChanged(Windows::Foundation::IInspectable const&, Sel
     if (populating_) return;
     const int i = LanguageCombo().SelectedIndex();
     settings_.language = i == 1 ? "zh-TW" : i == 2 ? "en-US" : "";
-    Command command;
-    command.kind = CommandKind::ApplySettings;
-    command.settings = settings_;
-    submitCommand(std::move(command));
+    submitSettings();
     changeLanguage();
 }
 
@@ -2775,29 +2556,13 @@ void MainWindow::takeOverFrom(MainWindow& old) {
     if (const auto presenter = before.Presenter().try_as<OverlappedPresenter>();
         presenter && presenter.State() == OverlappedPresenterState::Maximized)
         AppWindow().Presenter().as<OverlappedPresenter>().Maximize();
-    openInterfaceCard_ = true;
+    openInterfacePage_ = true;
 }
 
 // The pane toggle and title on the left and the caption buttons on the right keep their room.
 void MainWindow::OnTitleBarSizeChanged(Windows::Foundation::IInspectable const&, SizeChangedEventArgs const& e) {
     constexpr double kAroundSearch = 420, kSearchMin = 160, kSearchMax = 420;
     SearchBox().Width(std::clamp(e.NewSize().Width - kAroundSearch, kSearchMin, kSearchMax));
-}
-
-void MainWindow::OnUpdateSwitchToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    settingsChanged();
-}
-
-void MainWindow::OnArtistPicturesToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    settingsChanged();
-}
-
-void MainWindow::OnFolderTreeToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    settingsChanged();
-}
-
-void MainWindow::OnAnalysisWindowToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    settingsChanged();
 }
 
 void MainWindow::OnAnalysisTimeChanged(TimePicker const&, TimePickerSelectedValueChangedEventArgs const&) {
@@ -2828,10 +2593,6 @@ winrt::fire_and_forget MainWindow::fetchWaveform() {
     co_await foreground;
     waveformFetching_ = false;
     if (peaks && !peaks->empty() && path == waveformPath_ && settings_.waveform.enabled) waveformBar_->show(std::move(*peaks));
-}
-
-void MainWindow::OnFolderPlaysOnToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    settingsChanged();
 }
 
 void MainWindow::OnDiscordToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {

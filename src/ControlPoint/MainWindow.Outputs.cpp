@@ -14,6 +14,7 @@
 #include "CommandSubmit.h"
 #include "DialogPlacement.h"
 #include "GroupRows.h"
+#include "SettingsPages.h"
 #include "UiText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
@@ -41,6 +42,10 @@ hstring defaultDeviceLabel(Backend backend) {
     return tr(backend == Backend::CoreAudio ? L"Mac_DeviceDefault" : L"Device_Default");
 }
 
+} // namespace
+
+namespace mainwindow {
+
 hstring outputLabel(const camel::server::OutputRow& row) {
     if (!row.alias.empty()) return ui::utf8(row.alias);
     if (row.id.empty()) return defaultDeviceLabel(row.backend);
@@ -56,6 +61,14 @@ hstring outputMenuLabel(const camel::server::OutputRow& row) {
     if (!row.alias.empty() || row.id.empty()) return label;
     return label + L" (" + ui::utf8(camel::backendName(row.backend)) + L")";
 }
+
+hstring outputRowLabel(const camel::server::OutputRow& row) {
+    return row.backend == Backend::AirPlay ? outputMenuLabel(row) : outputLabel(row);
+}
+
+} // namespace mainwindow
+
+namespace {
 
 // A receiver that asks for a password or a code, which the user can give it.
 bool pairable(const camel::server::OutputRow& row) {
@@ -187,192 +200,192 @@ void MainWindow::nameZoneButton(const Snapshot& snapshot) {
     fitStatus();
 }
 
-void MainWindow::populateOutputs() {
+hstring MainWindow::labelOf(const ui::OutputKey& output) const {
     const auto rows = camel::server::outputRows(nativeSettings(settings_), server_->snapshot().devices);
+    const auto row = std::ranges::find_if(rows, [&](const OutputRow& r) { return ui::OutputKey{r.backend, r.id} == output; });
+    return row == rows.end() ? hstring{} : outputRowLabel(*row);
+}
+
+void MainWindow::populateOutputs() {
+    const auto devices = server_->snapshot().devices;
+    const auto real = nativeSettings(settings_);
+    const auto rows = camel::server::outputRows(real, devices);
     const auto inUse = std::ranges::find_if(rows, &camel::server::OutputRow::selected);
     if (inUse != rows.end()) {
         nameZoneButton(server_->snapshot());
         dspOutputLabel_ = outputMenuLabel(*inUse);
-        const hstring forOutput = ui::format(L"Dsp_ForOutput", {std::wstring(dspOutputLabel_)});
-        DspOutputText().Text(forOutput);
-        VolumeOutputText().Text(forOutput);
-        // Autoplay and crossfade are the selected zone's, as its output keeps them.
-        const hstring forZone = ui::format(L"Zone_SettingsFor", {std::wstring(dspOutputLabel_)});
-        PlaybackZoneText().Text(forZone);
-        CrossfadeZoneText().Text(forZone);
         dspButtonName_ = ui::format(L"Dsp_ButtonForOutput", {std::wstring(dspOutputLabel_)});
         nameDspButton();
+        pages_->perOutput->setNote(ui::format(L"Settings_PerOutputNote", {std::wstring(dspOutputLabel_)}));
     }
-    auto list = OutputList().Children();
-    list.Clear();
-    StackPanel groupRows{nullptr}, hqplayerRows{nullptr};
-    std::optional<Backend> group;
-    const auto addGroup = [&](Backend rowGroup, const hstring& header) {
-        // A group in use stays open; one the user opened or closed stays so until the program restarts.
-        const bool used = std::ranges::any_of(rows, [&](const camel::server::OutputRow& r) {
-            return (camel::isNetworkPlayer(r.backend) ? Backend::Network : r.backend) == rowGroup && (r.enabled || r.selected);
-        });
-        const auto remembered = outputGroupsOpen_.find(rowGroup);
-        Expander expander;
-        expander.Header(box_value(header));
-        expander.HorizontalAlignment(HorizontalAlignment::Stretch);
-        expander.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-        expander.IsExpanded(remembered == outputGroupsOpen_.end() ? used : remembered->second);
-        expander.Expanding([this, rowGroup](auto&&, auto&&) { outputGroupsOpen_[rowGroup] = true; });
-        expander.Collapsed([this, rowGroup](auto&&, auto&&) { outputGroupsOpen_[rowGroup] = false; });
-        StackPanel panel;
-        panel.Spacing(4);
-        expander.Content(panel);
-        list.Append(expander);
-        return panel;
-    };
+    std::vector<hstring> states;
+    std::wstring shown;
     for (const auto& row : rows) {
-        const bool player = camel::isNetworkPlayer(row.backend);
-        if (const Backend rowGroup = player ? Backend::Network : row.backend; rowGroup != group) {
-            group = rowGroup;
-            groupRows = addGroup(rowGroup, player ? tr(L"Output_NetworkGroup") : ui::utf8(camel::backendName(row.backend)));
-            if (rowGroup == Backend::HQPlayer) hqplayerRows = groupRows;
-        }
-        const hstring label = row.backend == Backend::AirPlay ? outputMenuLabel(row) : outputLabel(row);
-        Grid line;
-        line.ColumnSpacing(8);
-        for (const GridLength width : {GridLength{1, GridUnitType::Star}, GridLength{1, GridUnitType::Auto},
-                                       GridLength{1, GridUnitType::Auto}, GridLength{1, GridUnitType::Auto}}) {
-            ColumnDefinition column;
-            column.Width(width);
-            line.ColumnDefinitions().Append(column);
-        }
-        if (row.selected) { // the output in use stands out of a long list
-            line.Background(themeBrush(L"SubtleFillColorSecondaryBrush"));
-            line.CornerRadius(CornerRadiusHelper::FromUniformRadius(4));
-            line.Padding(ThicknessHelper::FromLengths(8, 4, 0, 4));
-        }
-        StackPanel names;
-        names.VerticalAlignment(VerticalAlignment::Center);
-        TextBlock name;
-        name.Text(label);
-        name.TextTrimming(TextTrimming::CharacterEllipsis);
-        if (row.selected) name.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
-        names.Children().Append(name);
-        if (row.selected || !row.connected || !row.unsupported.empty()) {
-            TextBlock state;
-            // One in use that its receiver now refuses says why, as its stream ends.
-            state.Text(row.selected && !row.connected
-                           ? ui::format(L"Output_InUseUnsupported", {std::wstring(tr(L"Device_NotConnected"))})
-                       : row.selected && !row.unsupported.empty()
-                           ? ui::format(L"Output_InUseUnsupported", {std::wstring(tr(unsupportedReason(row.unsupported)))})
-                           : tr(row.selected     ? L"Output_InUse"
-                                : !row.connected ? L"Device_NotConnected"
-                                                 : unsupportedReason(row.unsupported)));
-            state.TextWrapping(TextWrapping::Wrap);
-            state.Style(unbox_value<Microsoft::UI::Xaml::Style>(
-                Application::Current().Resources().Lookup(box_value(L"CaptionTextBlockStyle"))));
-            names.Children().Append(state);
-        }
-        line.Children().Append(names);
-
-        MenuFlyout actions;
-        MenuFlyoutItem rename;
-        rename.Text(tr(L"Output_Rename"));
-        rename.Click([this, row, label](auto&&, auto&&) { askRenameOutput(row.backend, row.id, row.alias, label); });
-        actions.Items().Append(rename);
-        if (pairable(row)) {
-            MenuFlyoutItem pair;
-            pair.Text(tr(L"Output_Pair"));
-            pair.Click([this, row, label](auto&&, auto&&) {
-                askAirPlayPairing(row, label, [this, row] {
-                    if (row.selected) return;
-                    changeOutputs([&](camel::Settings& s, const DeviceCatalog& devices) {
-                        camel::server::setOutputEnabled(s, row.backend, row.id, true, devices);
-                    });
-                });
-            });
-            actions.Items().Append(pair);
-        }
-        if (row.saved) {
-            MenuFlyoutItem remove;
-            remove.Text(tr(L"Output_Delete"));
-            remove.Click([this, row, label](auto&&, auto&&) { askDeleteOutput(row.backend, row.id, label); });
-            actions.Items().Append(remove);
-        }
-        if (row.backend != Backend::AirPlay || !row.pair) { // a stereo pair has nothing to set
-            Button gear;
-            FontIcon gearIcon;
-            gearIcon.Glyph(L"\xE713");
-            gearIcon.FontSize(14);
-            gear.Content(gearIcon);
-            gear.VerticalAlignment(VerticalAlignment::Center);
-            ToolTipService::SetToolTip(gear, box_value(tr(L"Output_Settings")));
-            Automation::AutomationProperties::SetName(
-                gear, ui::format(L"Output_ButtonOn", {std::wstring(tr(L"Output_Settings")), std::wstring(label)}));
-            gear.Click([this, row, label](auto&&, auto&&) { showOutputSettings(row.backend, row.id, label); });
-            Grid::SetColumn(gear, 1);
-            line.Children().Append(gear);
-        }
-        Button more;
-        FontIcon moreIcon;
-        moreIcon.Glyph(L"\xE712");
-        moreIcon.FontSize(14);
-        more.Content(moreIcon);
-        more.Flyout(actions);
-        more.VerticalAlignment(VerticalAlignment::Center);
-        ToolTipService::SetToolTip(more, box_value(tr(L"Output_More")));
-        Automation::AutomationProperties::SetName(
-            more, ui::format(L"Output_ButtonOn", {std::wstring(tr(L"Output_More")), std::wstring(label)}));
-        Grid::SetColumn(more, 2);
-        line.Children().Append(more);
-
-        ToggleSwitch enabled;
-        enabled.IsOn(row.enabled);
-        enabled.IsEnabled(!row.selected && (row.unsupported.empty() || pairable(row))); // the output in use stays in the menu
-        enabled.OnContent(box_value(L""));
-        enabled.OffContent(box_value(L""));
-        enabled.MinWidth(0);
-        enabled.VerticalAlignment(VerticalAlignment::Center);
-        ToolTipService::SetToolTip(enabled, box_value(tr(L"Output_Enabled")));
-        Automation::AutomationProperties::SetName(
-            enabled, ui::format(L"Output_ButtonOn", {std::wstring(tr(L"Output_Enabled")), std::wstring(label)}));
-        enabled.Toggled([this, row, label](Windows::Foundation::IInspectable const& sender, auto&&) {
-            const bool on = sender.as<ToggleSwitch>().IsOn(); // not the switch itself, which the handler would keep
-            if (on && pairable(row)) {
-                askAirPlayPairing(row, label, [this, row] {
-                    changeOutputs([&](camel::Settings& s, const DeviceCatalog& devices) {
-                        camel::server::setOutputEnabled(s, row.backend, row.id, true, devices);
-                    });
-                });
-                return;
-            }
-            if (!on && zonePlays(row)) {
-                askTurnOffOutput(row, label);
-                return;
-            }
-            if (on) {
-                auto enabledRow = row;
-                enabledRow.enabled = true;
-                if (camel::server::nameTaken(camel::server::outputRows(nativeSettings(settings_), server_->snapshot().devices),
-                                             enabledRow)) {
-                    askOutputName(row, true, {});
-                    return;
-                }
-            }
-            changeOutputs([&](camel::Settings& s, const DeviceCatalog& devices) {
-                camel::server::setOutputEnabled(s, row.backend, row.id, on, devices);
-            });
-            if (camel::server::needsFirewallRule(row) && on) askFirewallRule();
-        });
-        Grid::SetColumn(enabled, 3);
-        line.Children().Append(enabled);
-        groupRows.Children().Append(line);
+        hstring state;
+        if (!row.connected)
+            state = tr(L"Device_NotConnected");
+        else if (!row.unsupported.empty())
+            state = tr(unsupportedReason(row.unsupported));
+        if (row.selected)
+            state = state.empty() ? tr(L"Output_InUse") : ui::format(L"Output_InUseUnsupported", {std::wstring(state)});
+        const auto own = settingsDto(camel::server::withOutputParameters(real, row.backend, row.id, devices));
+        const bool processed = own.mono || own.replayGain.mode != ReplayGainMode::Off || own.eq.enabled ||
+                               own.crossfeed.enabled || (own.convolution.enabled && !own.convolution.file.empty());
+        if (processed) state = state.empty() ? tr(L"Output_Dsp") : state + L" · " + tr(L"Output_Dsp");
+        states.push_back(state);
+        shown += std::to_wstring(int(row.backend)) + L'\t' + ui::utf8(row.id) + L'\t' + outputRowLabel(row) + L'\t' + state +
+                 (row.enabled ? L"\t1" : L"\t0") + (row.saved ? L"1" : L"0") + (row.pair ? L"1" : L"0") +
+                 (pairable(row) ? L"1" : L"0") + (row.selected ? L"1\n" : L"0\n");
     }
-    if (!hqplayerRows) hqplayerRows = addGroup(Backend::HQPlayer, ui::utf8(camel::backendName(Backend::HQPlayer)));
-    HyperlinkButton addHQPlayer;
-    addHQPlayer.Content(box_value(tr(L"Output_AddHQPlayer")));
-    addHQPlayer.Click([this](auto&&, auto&&) { askAddHQPlayer(); });
-    hqplayerRows.Children().Append(addHQPlayer);
+    if (shown != pages_->shownOutputs) {
+        pages_->shownOutputs = shown;
+        listOutputs(rows, states);
+    }
     const bool players = std::ranges::any_of(
         rows, [](const camel::server::OutputRow& r) { return camel::server::needsFirewallRule(r) && r.enabled; });
-    if (players && !firewallRule_) readFirewallRule(); // the notice opens once it is known
+    if (players && !firewallRule_) readFirewallRule();
     FirewallNotice().IsOpen(players && firewallRule_ == false);
+    ui::show(FirewallNotice(), FirewallNotice().IsOpen());
+    if (pages_->place == ui::SettingsPlace::Output) {
+        fillOutputPage();
+        showSettingsHeader();
+    }
+    showDsp();
+}
+
+void MainWindow::listOutputs(const std::vector<OutputRow>& rows, const std::vector<hstring>& states) {
+    auto& pages = *pages_;
+    auto& page = pages.pages[ui::SettingsPlace::Outputs];
+    hstring focusedKey;
+    std::optional<size_t> focusedControl;
+    if (const auto root = SettingsPanel().XamlRoot())
+        if (const auto focused = Input::FocusManager::GetFocusedElement(root).try_as<FrameworkElement>())
+            for (const auto& group : pages.outputKinds)
+                for (const auto& row : group->rows()) {
+                    const auto control = std::ranges::find(row->controls, focused);
+                    if (control == row->controls.end() && row->opener != focused) continue;
+                    focusedKey = row->key;
+                    if (control != row->controls.end()) focusedControl = size_t(control - row->controls.begin());
+                }
+    std::erase_if(page.groups,
+                  [&](const auto& group) { return std::ranges::find(pages.outputKinds, group) != pages.outputKinds.end(); });
+    pages.outputKinds.clear();
+    pages.outputList.Children().Clear();
+    const auto addKind = [&](hstring const& title) {
+        auto group = std::make_shared<ui::SettingGroup>(pages.styles, title);
+        page.groups.insert(page.groups.begin() + ptrdiff_t(pages.outputKinds.size()), group);
+        pages.outputKinds.push_back(group);
+        pages.outputList.Children().Append(group->element());
+        return group;
+    };
+    std::shared_ptr<ui::SettingGroup> kind, hqplayer;
+    std::optional<Backend> last;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const auto& row = rows[i];
+        const bool player = camel::isNetworkPlayer(row.backend);
+        if (const auto of = player ? Backend::Network : row.backend; of != last) {
+            last = of;
+            kind = addKind(player ? tr(L"Output_NetworkGroup") : ui::utf8(camel::backendName(row.backend)));
+            if (of == Backend::HQPlayer) hqplayer = kind;
+        }
+        addOutputRow(*kind, row, states[i]);
+    }
+    if (!hqplayer) hqplayer = addKind(ui::utf8(camel::backendName(Backend::HQPlayer)));
+    Button add;
+    add.Content(box_value(tr(L"Output_AddHQPlayer")));
+    add.Margin(ThicknessHelper::FromLengths(0, 10, 0, 0));
+    add.Click([this](auto&&, auto&&) { askAddHQPlayer(); });
+    hqplayer->after(add);
+    for (const auto& group : pages.outputKinds) group->settle();
+    if (focusedKey.empty()) return;
+    DispatcherQueue().TryEnqueue(Microsoft::UI::Dispatching::DispatcherQueuePriority::Low,
+                                 [weak = get_weak(), key = focusedKey, control = focusedControl] {
+                                     const auto self = weak.get();
+                                     if (!self) return;
+                                     for (const auto& group : self->pages_->outputKinds)
+                                         for (const auto& row : group->rows()) {
+                                             if (row->key != key) continue;
+                                             if (control)
+                                                 row->controls[*control].Focus(FocusState::Programmatic);
+                                             else
+                                                 row->focus();
+                                         }
+                                 });
+}
+
+void MainWindow::addOutputRow(ui::SettingGroup& group, const OutputRow& row, hstring const& state) {
+    const hstring label = outputRowLabel(row);
+    MenuFlyout actions;
+    const auto action = [&](const wchar_t* key, const auto& click) {
+        MenuFlyoutItem item;
+        item.Text(tr(key));
+        item.Click(click);
+        actions.Items().Append(item);
+    };
+    action(L"Output_Rename", [this, row, label](auto&&, auto&&) { askRenameOutput(row.backend, row.id, row.alias, label); });
+    if (pairable(row))
+        action(L"Output_Pair", [this, row, label](auto&&, auto&&) {
+            askAirPlayPairing(row, label, [this, row] {
+                if (!row.selected) enableOutput(row, true);
+                populateOutputs();
+            });
+        });
+    if (row.saved) action(L"Output_Delete", [this, row, label](auto&&, auto&&) { askDeleteOutput(row.backend, row.id, label); });
+    const auto named = [&](const wchar_t* key) {
+        return ui::format(L"Output_ButtonOn", {std::wstring(tr(key)), std::wstring(label)});
+    };
+    const auto more = ui::iconButton(L"\xE712", named(L"Output_More"), tr(L"Output_More"));
+    more.Flyout(actions);
+    ToggleSwitch enabled;
+    enabled.IsOn(row.enabled);
+    enabled.IsEnabled(!row.selected && (row.unsupported.empty() || pairable(row)));
+    ToolTipService::SetToolTip(enabled, box_value(tr(L"Output_Enabled")));
+    Automation::AutomationProperties::SetName(enabled, named(L"Output_Enabled"));
+    enabled.Toggled([this, row, label](Windows::Foundation::IInspectable const& sender, auto&&) {
+        const bool on = sender.as<ToggleSwitch>().IsOn();
+        if (on && pairable(row)) {
+            pages_->shownOutputs.clear();
+            askAirPlayPairing(row, label, [this, row] {
+                enableOutput(row, true);
+                populateOutputs();
+            });
+            return;
+        }
+        if (!on && zonePlays(row)) {
+            pages_->shownOutputs.clear();
+            askTurnOffOutput(row, label);
+            return;
+        }
+        if (on) {
+            auto enabledRow = row;
+            enabledRow.enabled = true;
+            if (camel::server::nameTaken(camel::server::outputRows(nativeSettings(settings_), server_->snapshot().devices),
+                                         enabledRow)) {
+                pages_->shownOutputs.clear();
+                askOutputName(row, true, {});
+                return;
+            }
+        }
+        enableOutput(row, on);
+        if (camel::server::needsFirewallRule(row) && on) askFirewallRule();
+    });
+    ui::RowParts parts;
+    parts.title = label;
+    parts.note = state;
+    parts.key = ui::utf8(zoneId(row.backend, row.id));
+    parts.controls = {more, enabled};
+    if (row.backend != Backend::AirPlay || !row.pair)
+        parts.open = [this, output = ui::OutputKey{row.backend, row.id}] {
+            showSettingsPlace(ui::SettingsPlace::Output, output, hstring{});
+        };
+    auto& line = group.row(std::move(parts));
+    if (row.selected) line.title.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
+}
+
+void MainWindow::enableOutput(const OutputRow& row, bool enabled) {
+    changeOutputs([&](camel::Settings& s, const DeviceCatalog& devices) {
+        camel::server::setOutputEnabled(s, row.backend, row.id, enabled, devices);
+    });
 }
 
 winrt::fire_and_forget MainWindow::readFirewallRule() {
@@ -461,176 +474,57 @@ void MainWindow::changeOutputs(std::function<void(camel::Settings&, const Device
     submitCommand(std::move(command));
 }
 
-// Any output's parameters, in use or not, in the controls of the settings page; changes apply as they are made.
-winrt::fire_and_forget MainWindow::showOutputSettings(Backend backend, std::string id, hstring label) {
-    auto strong = get_strong();
-    const auto real = nativeSettings(settings_);
-    const auto rows = camel::server::outputRows(real, server_->snapshot().devices);
-    const bool inUse = std::ranges::any_of(
-        rows, [&](const camel::server::OutputRow& r) { return r.selected && r.backend == backend && r.id == id; });
-    const OutputEdit& editing = editingOutput_.emplace(OutputEdit{
-        backend, id, settingsDto(camel::server::withOutputParameters(real, backend, id, server_->snapshot().devices))});
-    populating_ = true;
-    showOutputParameters(editing.parameters);
-    populating_ = false;
-    updateBackendGroups();
-    AsioPanelButton().IsEnabled(inUse); // the driver's panel opens for the driver in use
-    const auto panel = OutputSettingsPanel();
-    OutputSettingsHost().Child(nullptr);
-    ScrollViewer scroller;
-    StackPanel content;
-    content.Children().Append(panel);
-    content.Children().Append(outputZoneSection(editing));
-    content.Children().Append(outputDspSection(editing, rows));
-    scroller.Content(content);
-    panel.Padding(ThicknessHelper::FromLengths(0, 0, 16, 0));
-    ContentDialog dialog;
-    ui::placeDialog(dialog, ContentLayout().XamlRoot());
-    dialog.Title(box_value(label));
-    dialog.Content(scroller);
-    dialog.CloseButtonText(tr(L"Output_SettingsClose"));
-    try {
-        co_await ui::showDialog(dialog);
-    } catch (const hresult_error& e) { // the page shows the settings' own parameters again all the same
-        camel::log::warn("output settings dialog: %ls", e.message().c_str());
+void MainWindow::fillOutputPage() {
+    auto& pages = *pages_;
+    const auto output = *pages.output;
+    const auto rows = camel::server::outputRows(nativeSettings(settings_), server_->snapshot().devices);
+    const auto row = std::ranges::find_if(rows, [&](const OutputRow& r) { return ui::OutputKey{r.backend, r.id} == output; });
+    if (row == rows.end()) {
+        showSettingsPlace(ui::SettingsPlace::Outputs);
+        return;
     }
-    scroller.Content(nullptr);
-    content.Children().Clear();
-    outputDspText_ = nullptr;
-    OutputSettingsHost().Child(panel);
-    editingOutput_.reset();
-    AsioPanelButton().IsEnabled(true);
-    populateSettings();
-    updateBackendGroups();
-}
-
-StackPanel MainWindow::outputDspSection(const OutputEdit& editing, const std::vector<camel::server::OutputRow>& rows) {
-    StackPanel section;
-    section.Spacing(8);
-    section.Margin(ThicknessHelper::FromLengths(0, 16, 16, 0));
-    TextBlock header;
-    header.Text(tr(L"Output_Dsp"));
-    header.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
-    section.Children().Append(header);
-    outputDspText_ = TextBlock{};
-    outputDspText_.Text(dspSummary(editing.parameters));
-    outputDspText_.TextWrapping(TextWrapping::Wrap);
-    section.Children().Append(outputDspText_);
-
-    ComboBox copy;
-    copy.Header(box_value(tr(L"Output_CopyDspFrom")));
-    copy.MinWidth(240);
-    std::vector<std::pair<Backend, std::string>> sources;
-    for (const auto& row : rows)
-        if ((row.enabled || row.selected) && (row.backend != editing.backend || row.id != editing.id)) {
-            copy.Items().Append(box_value(outputMenuLabel(row)));
-            sources.emplace_back(row.backend, row.id);
-        }
-    copy.IsEnabled(!sources.empty());
-    copy.SelectionChanged([this, sources](Windows::Foundation::IInspectable const& sender, auto&&) {
-        const auto box = sender.as<ComboBox>();
-        const int index = box.SelectedIndex();
-        if (index < 0 || size_t(index) >= sources.size()) return;
-        const auto& [backend, id] = sources[size_t(index)];
-        changeOutputDsp(camel::outputDsp(
-            camel::server::withOutputParameters(nativeSettings(settings_), backend, id, server_->snapshot().devices)));
-        box.SelectedIndex(-1);
-    });
-    section.Children().Append(copy);
-
-    Button allOff;
-    allOff.Content(box_value(tr(L"Output_DspAllOff")));
-    allOff.Click([this](auto&&, auto&&) { changeOutputDsp({}); });
-    section.Children().Append(allOff);
-    return section;
-}
-
-// The dialog's zone: what its output's zone does when the queue ends and at track changes (MZ-R07).
-StackPanel MainWindow::outputZoneSection(const OutputEdit& editing) {
-    StackPanel section;
-    section.Spacing(8);
-    section.Margin(ThicknessHelper::FromLengths(0, 16, 16, 0));
-    TextBlock header;
-    header.Text(tr(L"Output_Zone"));
-    header.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
-    section.Children().Append(header);
-    ToggleSwitch autoplay;
-    autoplay.Header(box_value(tr(L"Output_ZoneAutoplay")));
-    autoplay.OnContent(box_value(tr(L"Output_ZoneAutoplayOn")));
-    autoplay.OffContent(box_value(tr(L"Output_ZoneAutoplayOff")));
-    autoplay.IsOn(editing.parameters.autoplay);
-    autoplay.Toggled([this](Windows::Foundation::IInspectable const& sender, auto&&) {
-        if (!editingOutput_) return;
-        editingOutput_->parameters.autoplay = sender.as<ToggleSwitch>().IsOn();
-        settingsChanged();
-    });
-    section.Children().Append(autoplay);
-    ToggleSwitch crossfade;
-    crossfade.Header(box_value(tr(L"Output_ZoneCrossfade")));
-    crossfade.OnContent(box_value(tr(L"Output_ZoneCrossfadeOn")));
-    crossfade.OffContent(box_value(tr(L"Output_ZoneCrossfadeOn")));
-    crossfade.IsOn(editing.parameters.crossfade.enabled);
-    NumberBox seconds;
-    seconds.Header(box_value(tr(L"Output_ZoneCrossfadeSeconds")));
-    seconds.Minimum(camel::CrossfadeSettings::kMinSeconds);
-    seconds.Maximum(camel::CrossfadeSettings::kMaxSeconds);
-    seconds.SmallChange(0.5);
-    seconds.SpinButtonPlacementMode(NumberBoxSpinButtonPlacementMode::Inline);
-    seconds.Width(170);
-    seconds.HorizontalAlignment(HorizontalAlignment::Left);
-    seconds.Value(editing.parameters.crossfade.seconds);
-    seconds.IsEnabled(editing.parameters.crossfade.enabled);
-    crossfade.Toggled([this, weak = winrt::make_weak(seconds)](Windows::Foundation::IInspectable const& sender, auto&&) {
-        if (!editingOutput_) return;
-        editingOutput_->parameters.crossfade.enabled = sender.as<ToggleSwitch>().IsOn();
-        if (const auto box = weak.get()) box.IsEnabled(editingOutput_->parameters.crossfade.enabled);
-        settingsChanged();
-    });
-    seconds.ValueChanged([this](NumberBox const& box, auto&&) {
-        if (!editingOutput_ || std::isnan(box.Value())) return;
-        editingOutput_->parameters.crossfade.seconds = std::clamp(
-            std::round(box.Value() * 2) / 2, camel::CrossfadeSettings::kMinSeconds, camel::CrossfadeSettings::kMaxSeconds);
-        settingsChanged();
-    });
-    section.Children().Append(crossfade);
-    section.Children().Append(seconds);
-    // How long after its group's clock this output plays, aligned by ear (MZ-R25).
-    if (camel::isLocalOutput(editing.backend)) {
-        const auto& outputs = settings_.outputs;
+    const auto p = parametersOf(output);
+    const bool wasPopulating = std::exchange(populating_, true);
+    showOutputParameters(p);
+    showVolumeMode(p);
+    AutoplayCombo().SelectedIndex(p.autoplay ? 0 : 1);
+    CrossfadeSwitch().IsOn(p.crossfade.enabled);
+    CrossfadeSecondsBox().Value(p.crossfade.seconds);
+    CrossfadeSecondsBox().IsEnabled(p.crossfade.enabled);
+    AsioPanelButton().IsEnabled(row->selected);
+    pages.dspSetUp->setNote(dspSummary(p));
+    pages.copyDspMenu.Items().Clear();
+    for (const auto& other : rows) {
+        const ui::OutputKey source{other.backend, other.id};
+        if ((!other.enabled && !other.selected) || source == output) continue;
+        MenuFlyoutItem item;
+        item.Text(outputMenuLabel(other));
+        item.Click([this, source](auto&&, auto&&) { setOutputPageDsp(camel::outputDsp(nativeSettings(parametersOf(source)))); });
+        pages.copyDspMenu.Items().Append(item);
+    }
+    pages.copyDsp.IsEnabled(pages.copyDspMenu.Items().Size() > 0);
+    if (const auto delay = pages.groupDelays.find(output.backend); delay != pages.groupDelays.end()) {
         const auto saved = std::ranges::find_if(
-            outputs, [&](const camel::SavedOutput& o) { return o.backend == editing.backend && o.id == editing.id; });
-        NumberBox delay;
-        delay.Header(box_value(tr(L"Output_GroupDelay")));
-        delay.Minimum(-camel::SavedOutput::kMaxGroupDelayMs);
-        delay.Maximum(camel::SavedOutput::kMaxGroupDelayMs);
-        delay.SmallChange(1);
-        delay.SpinButtonPlacementMode(NumberBoxSpinButtonPlacementMode::Inline);
-        delay.Width(170);
-        delay.HorizontalAlignment(HorizontalAlignment::Left);
-        delay.Value(saved == outputs.end() ? 0 : saved->groupDelayMs);
-        delay.ValueChanged([this, backend = editing.backend, output = editing.id](NumberBox const& box, auto&&) {
-            if (std::isnan(box.Value())) return;
-            const auto ms = int32_t(std::lround(box.Value()));
-            changeOutputs(
-                [&](camel::Settings& s, const DeviceCatalog&) { camel::server::setGroupDelay(s, backend, output, ms); });
-        });
-        TextBlock note;
-        note.Text(tr(L"Output_GroupDelayNote"));
-        note.TextWrapping(TextWrapping::Wrap);
-        note.Foreground(themeBrush(L"TextFillColorSecondaryBrush"));
-        section.Children().Append(delay);
-        section.Children().Append(note);
+            settings_.outputs, [&](const camel::SavedOutput& o) { return o.backend == output.backend && o.id == output.id; });
+        delay->second.Value(saved == settings_.outputs.end() ? 0 : saved->groupDelayMs);
     }
-    return section;
+    populating_ = wasPopulating;
+    for (const auto& [group, applies] : pages.outputGroups) group->allow(applies(output.backend));
+    pages.status->allow(row->selected);
+    updateBackendGroups();
 }
 
-void MainWindow::changeOutputDsp(const camel::OutputDsp& dsp) {
-    if (!editingOutput_) return;
-    auto edited = nativeSettings(editingOutput_->parameters);
-    camel::setOutputDsp(edited, dsp);
-    editingOutput_->parameters = settingsDto(edited);
-    if (outputDspText_) outputDspText_.Text(dspSummary(editingOutput_->parameters));
-    settingsChanged();
+void MainWindow::refreshShownOutput() {
+    if (pages_->place == ui::SettingsPlace::Output) fillOutputPage();
+}
+
+void MainWindow::setOutputPageDsp(const camel::OutputDsp& dsp) {
+    changeOutput(*pages_->output, [&](SettingsDto& p) {
+        auto edited = nativeSettings(p);
+        camel::setOutputDsp(edited, dsp);
+        p = settingsDto(edited);
+    });
+    applySettingsNow();
 }
 
 winrt::fire_and_forget MainWindow::askRenameOutput(Backend backend, std::string id, std::string alias, hstring label) {
@@ -1179,7 +1073,7 @@ void MainWindow::openZonePicker() {
     auto open = pickerRow(glyph(L"\xE713"), settings, nullptr);
     open.Click([this](auto&&, auto&&) {
         if (zonePicker_) zonePicker_.Hide();
-        showSettingsCard(OutputsCard());
+        openSettings(ui::SettingsPlace::Outputs);
     });
     Grid::SetColumn(open, 1);
     foot.Children().Append(open);
@@ -1354,8 +1248,7 @@ void MainWindow::fillZoneActions(MenuFlyout const& menu, const std::string& id) 
     settings.Icon(glyph(L"\xE713"));
     settings.Click([this, output](auto&&, auto&&) {
         if (zonePicker_) zonePicker_.Hide();
-        showOutputSettings(output.backend, output.id,
-                           output.backend == Backend::AirPlay ? outputMenuLabel(output) : outputLabel(output));
+        openSettings(ui::SettingsPlace::Output, ui::OutputKey{output.backend, output.id});
     });
     menu.Items().Append(settings);
 }

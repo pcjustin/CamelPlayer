@@ -16,12 +16,14 @@
 
 #include "DialogPlacement.h"
 #include "FilePicker.h"
+#include "SettingsPages.h"
 #include "UiText.h"
 #include "Common/settings/EqText.h"
 #include "Common/settings/Settings.h"
 #include "Common/util/Log.h"
 #include "Common/platform/win/WideText.h"
 #include "Engine/Dsp.h"
+#include "Server/Playback/Outputs.h"
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
@@ -71,55 +73,89 @@ hstring impulseProblemText(ImpulseProblem problem) {
 
 } // namespace
 
-void MainWindow::OnEqToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    if (populating_) return;
-    settings_.eq.enabled = EqSwitch().IsOn();
-    eqEditor_->show(settings_.eq, eqRate());
-    eqChanged(true);
+ui::OutputKey MainWindow::dspOutput() const {
+    return pages_->dspOutput.value_or(outputInUse());
 }
 
-uint32_t MainWindow::eqRate() const {
-    if (server_)
-        if (const auto output = server_->snapshot().playback.output) return output->sampleRate;
-    return 48000;
+void MainWindow::setDspOutput(const ui::OutputKey& output) {
+    pages_->dspOutput = output == outputInUse() ? std::nullopt : std::optional(output);
+    showDsp();
+    showSettingsHeader();
 }
 
-void MainWindow::showEq() {
-    if (!eqEditor_) return;
-    const bool wasPopulating = std::exchange(populating_, true);
-    EqSwitch().IsOn(settings_.eq.enabled);
-    EqPresetCombo().Items().Clear();
-    int selected = -1;
-    for (size_t i = 0; i < settings_.eq.presets.size(); ++i) {
-        EqPresetCombo().Items().Append(box_value(ui::utf8(settings_.eq.presets[i].name)));
-        if (settings_.eq.presets[i].name == settings_.eq.preset) selected = int(i);
-    }
-    EqPresetCombo().SelectedIndex(selected);
-    EqDeletePresetButton().IsEnabled(selected >= 0);
-    eqEditor_->show(settings_.eq, eqRate());
-    populating_ = wasPopulating;
-    showDspSummary();
-}
-
-void MainWindow::eqChanged(bool final) {
-    settings_.eq.bands = eqEditor_->settings().bands;
+void MainWindow::changeDsp(const std::function<void(SettingsDto&)>& change, bool final) {
+    if (!server_) return;
+    changeOutput(dspOutput(), change);
+    showChain();
     showDspSummary();
     if (final) {
         eqTimer_.Stop();
-        settingsChanged();
+        submitSettings();
     } else if (!eqTimer_.IsRunning()) {
         eqTimer_.Start();
     }
 }
 
+void MainWindow::OnEqToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    if (populating_) return;
+    changeDsp([on = EqSwitch().IsOn()](SettingsDto& s) { s.eq.enabled = on; });
+    eqEditor_->show(parametersOf(dspOutput()).eq, eqRate());
+}
+
+uint32_t MainWindow::eqRate() const {
+    if (!server_) return 48000;
+    const auto snapshot = server_->snapshot();
+    const auto shown = dspOutput();
+    const auto zone = std::ranges::find(snapshot.zones, zoneId(shown.backend, shown.id), &ZoneSnapshot::id);
+    const auto& playback = zone == snapshot.zones.end() ? snapshot.playback : zone->playback;
+    const bool known = zone != snapshot.zones.end() || !pages_->dspOutput;
+    return known && playback.output ? playback.output->sampleRate : 48000;
+}
+
+void MainWindow::showEq() {
+    if (!eqEditor_) return;
+    const auto eq = parametersOf(dspOutput()).eq;
+    const bool wasPopulating = std::exchange(populating_, true);
+    EqSwitch().IsOn(eq.enabled);
+    EqPresetCombo().Items().Clear();
+    int selected = -1;
+    for (size_t i = 0; i < eq.presets.size(); ++i) {
+        EqPresetCombo().Items().Append(box_value(ui::utf8(eq.presets[i].name)));
+        if (eq.presets[i].name == eq.preset) selected = int(i);
+    }
+    EqPresetCombo().SelectedIndex(selected);
+    pages_->deletePreset.IsEnabled(selected >= 0);
+    eqEditor_->show(eq, eqRate());
+    populating_ = wasPopulating;
+}
+
+void MainWindow::eqChanged(bool final) {
+    changeDsp([this](SettingsDto& s) { s.eq.bands = eqEditor_->settings().bands; }, final);
+}
+
 void MainWindow::OnEqPresetChanged(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&) {
     const int index = EqPresetCombo().SelectedIndex();
     if (populating_ || index < 0 || size_t(index) >= settings_.eq.presets.size()) return;
-    settings_.eq.bands = settings_.eq.presets[size_t(index)].bands;
-    settings_.eq.preset = settings_.eq.presets[size_t(index)].name;
+    changeDsp([&preset = settings_.eq.presets[size_t(index)]](SettingsDto& s) {
+        s.eq.bands = preset.bands;
+        s.eq.preset = preset.name;
+    });
     showEq();
-    settingsChanged();
 }
+
+namespace {
+
+void keepPreset(SettingsDto& s, const std::string& name, const std::vector<EqBand>& bands) {
+    const auto found = std::ranges::find(s.eq.presets, name, &camel::EqPreset::name);
+    if (found != s.eq.presets.end())
+        found->bands = bands;
+    else
+        s.eq.presets.push_back({name, bands});
+    s.eq.bands = bands;
+    s.eq.preset = name;
+}
+
+} // namespace
 
 winrt::fire_and_forget MainWindow::OnEqSavePresetClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     auto strong = get_strong();
@@ -128,7 +164,7 @@ winrt::fire_and_forget MainWindow::OnEqSavePresetClick(Windows::Foundation::IIns
     dialog.Title(box_value(tr(L"Eq_SaveTitle")));
     TextBox name;
     name.Header(box_value(tr(L"Eq_PresetName")));
-    name.Text(ui::utf8(settings_.eq.preset));
+    name.Text(ui::utf8(parametersOf(dspOutput()).eq.preset));
     name.SelectAll();
     dialog.Content(name);
     dialog.PrimaryButtonText(tr(L"Eq_Save"));
@@ -139,33 +175,27 @@ winrt::fire_and_forget MainWindow::OnEqSavePresetClick(Windows::Foundation::IIns
     text.erase(0, text.find_first_not_of(L" \t"));
     text.erase(text.find_last_not_of(L" \t") + 1);
     if (text.empty()) co_return;
-    const auto utf8 = camel::toUtf8(text);
-    auto& presets = settings_.eq.presets;
-    const auto found = std::ranges::find(presets, utf8, &camel::EqPreset::name);
-    if (found != presets.end())
-        found->bands = eqEditor_->settings().bands;
-    else
-        presets.push_back({utf8, eqEditor_->settings().bands});
-    settings_.eq.preset = utf8;
+    changeDsp([&](SettingsDto& s) { keepPreset(s, camel::toUtf8(text), eqEditor_->settings().bands); });
     showEq();
-    settingsChanged();
 }
 
 void MainWindow::OnEqDeletePresetClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     const int index = EqPresetCombo().SelectedIndex();
     if (index < 0 || size_t(index) >= settings_.eq.presets.size()) return;
-    settings_.eq.presets.erase(settings_.eq.presets.begin() + index);
-    settings_.eq.preset.clear();
+    changeDsp([index](SettingsDto& s) {
+        s.eq.presets.erase(s.eq.presets.begin() + index);
+        s.eq.preset.clear();
+    });
     showEq();
-    settingsChanged();
 }
 
 // Back to the 5 flat bands a new EQ starts with; saved presets stay.
 void MainWindow::OnEqResetClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    settings_.eq.bands = camel::defaultEqBands();
-    settings_.eq.preset.clear();
+    changeDsp([](SettingsDto& s) {
+        s.eq.bands = camel::defaultEqBands();
+        s.eq.preset.clear();
+    });
     showEq();
-    settingsChanged();
 }
 
 // Equalizer APO and AutoEq ParametricEQ.txt: the filters become a preset named after the file, and the EQ turns on.
@@ -183,17 +213,11 @@ void MainWindow::OnEqImportClick(Windows::Foundation::IInspectable const&, Route
         return;
     }
     const auto name = camel::toUtf8(file.stem().wstring());
-    auto& presets = settings_.eq.presets;
-    const auto found = std::ranges::find(presets, name, &camel::EqPreset::name);
-    if (found != presets.end())
-        found->bands = bands;
-    else
-        presets.push_back({name, bands});
-    settings_.eq.bands = bands;
-    settings_.eq.preset = name;
-    settings_.eq.enabled = true;
+    changeDsp([&](SettingsDto& s) {
+        keepPreset(s, name, bands);
+        s.eq.enabled = true;
+    });
     showEq();
-    settingsChanged();
     const auto lines = [](const std::vector<int>& numbers) {
         std::wstring text;
         for (const int number : numbers) text += (text.empty() ? L"" : L", ") + std::to_wstring(number);
@@ -208,27 +232,19 @@ void MainWindow::OnEqImportClick(Windows::Foundation::IInspectable const&, Route
 
 void MainWindow::OnEqExportClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     constexpr COMDLG_FILTERSPEC types[] = {{L"Equalizer APO", L"*.txt"}};
-    const auto name = settings_.eq.preset.empty() ? std::wstring(L"CamelPlayer EQ") : camel::toWide(settings_.eq.preset);
+    auto shown = parametersOf(dspOutput()).eq;
+    const auto name = shown.preset.empty() ? std::wstring(L"CamelPlayer EQ") : camel::toWide(shown.preset);
     const auto chosen = ui::pickFile(Microsoft::UI::GetWindowFromWindowId(AppWindow().Id()), types, true, L"txt", name + L".txt");
     if (!chosen) return;
     const std::filesystem::path& file = *chosen;
-    auto shown = settings_.eq;
     shown.enabled = true;
-    const auto text = camel::formatEqualizerApo(settings_.eq.bands, analyzeDsp(eqChain(shown), eqRate()).preampDb);
+    const auto text = camel::formatEqualizerApo(shown.bands, analyzeDsp(eqChain(shown), eqRate()).preampDb);
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
     out.write(text.data(), std::streamsize(text.size()));
     out.close();
     if (out) return;
     camel::log::warn("EQ export: cannot write %s", camel::toUtf8(file.wstring()).c_str());
     showPlaylistNotice(tr(L"Eq_ExportFailed"), hstring(file.wstring()), true);
-}
-
-void MainWindow::showCrossfade() {
-    const bool wasPopulating = std::exchange(populating_, true);
-    CrossfadeSwitch().IsOn(settings_.crossfade.enabled);
-    CrossfadeSecondsBox().Value(settings_.crossfade.seconds);
-    populating_ = wasPopulating;
-    enableDependentFields();
 }
 
 // Rebuilds the signal path rows only when a step changed; snapshots arrive many times a second.
@@ -385,124 +401,225 @@ void MainWindow::showSignalPath(std::vector<PathStep> steps, size_t group) {
     }
 }
 
-void MainWindow::OnCrossfadeToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    if (populating_) return;
-    enableDependentFields();
-    settingsChanged();
-}
-
 void MainWindow::OnCrossfadeSecondsChanged(NumberBox const&, NumberBoxValueChangedEventArgs const&) {
     if (populating_) return;
     settingsChanged();
-    // A typed length shows as the half second it is kept at.
-    showCrossfade();
+    refreshShownOutput();
 }
 
-// The DSP card (docs/Plan.md §5.9): every node from settings_, the order rows and the chain's headroom.
 void MainWindow::showDsp() {
+    if (!server_) return;
+    auto& pages = *pages_;
+    const auto rows = camel::server::outputRows(nativeSettings(settings_), server_->snapshot().devices);
+    pages.dspChoices.clear();
+    std::vector<hstring> names;
+    int chosen = -1, inUse = 0;
+    for (const auto& row : rows) {
+        if (row.selected) inUse = int(names.size());
+        if (pages.dspOutput == ui::OutputKey{row.backend, row.id}) chosen = int(names.size());
+        pages.dspChoices.push_back({row.backend, row.id});
+        names.push_back(row.selected ? outputMenuLabel(row) + L" (" + tr(L"Output_InUse") + L")" : outputMenuLabel(row));
+    }
+    if (chosen < 0) {
+        pages.dspOutput.reset();
+        chosen = inUse;
+    }
+    const auto p = parametersOf(dspOutput());
     const bool wasPopulating = std::exchange(populating_, true);
-    CrossfeedSwitch().IsOn(settings_.crossfeed.enabled);
-    CrossfeedPresetCombo().SelectedIndex(int(settings_.crossfeed.preset));
-    const auto [cutoff, feed] = camel::crossfeedValues(settings_.crossfeed);
+    fill(pages.dspOutputs, names, chosen);
+    CrossfeedSwitch().IsOn(p.crossfeed.enabled);
+    CrossfeedPresetCombo().SelectedIndex(int(p.crossfeed.preset));
+    const auto [cutoff, feed] = camel::crossfeedValues(p.crossfeed);
     CrossfeedCutoffBox().Value(cutoff);
     CrossfeedFeedBox().Value(feed);
-    const bool custom = settings_.crossfeed.preset == camel::CrossfeedPreset::Custom;
+    const bool custom = p.crossfeed.preset == camel::CrossfeedPreset::Custom;
     CrossfeedCutoffBox().IsEnabled(custom);
     CrossfeedFeedBox().IsEnabled(custom);
-    const bool hasFile = !settings_.convolution.file.empty();
-    ConvolutionSwitch().IsOn(settings_.convolution.enabled && hasFile);
+    const bool hasFile = !p.convolution.file.empty();
+    ConvolutionSwitch().IsOn(p.convolution.enabled && hasFile);
     ConvolutionSwitch().IsEnabled(hasFile);
     ConvolutionRemoveButton().IsEnabled(hasFile);
-    ConvolutionFileText().Text(hasFile ? ui::utf8(settings_.convolution.file) : tr(L"Convolution_NoFile"));
-    MonoSwitch().IsOn(settings_.mono);
+    ConvolutionFileText().Text(hasFile ? ui::utf8(p.convolution.file) : tr(L"Convolution_NoFile"));
+    const auto& gain = p.replayGain;
+    ReplayGainModeCombo().SelectedIndex(int(gain.mode));
+    ReplayGainPreampBox().Value(gain.preampDb);
+    ReplayGainNoValueBox().Value(gain.noValuePreampDb);
+    ReplayGainClipSwitch().IsOn(gain.preventClipping);
+    for (const Control& control :
+         {Control(ReplayGainPreampBox()), Control(ReplayGainNoValueBox()), Control(ReplayGainClipSwitch())})
+        control.IsEnabled(gain.mode != ReplayGainMode::Off);
     populating_ = wasPopulating;
-    showDspOrder();
     showEq();
-    if (settings_.convolution.file != impulseFile_ || eqRate() != impulseRate_) loadConvolution();
+    showChain();
+    showDspSummary();
+    if (p.convolution.file != impulseFile_ || eqRate() != impulseRate_) loadConvolution();
 }
 
-void MainWindow::showDspOrder() {
-    auto rows = DspOrderList().Children();
-    rows.Clear();
-    const auto& order = settings_.dspOrder;
-    for (size_t i = 0; i < order.size(); ++i) {
-        Grid row;
-        row.ColumnSpacing(8);
-        for (const auto width : {GridLengthHelper::FromPixels(24), GridLengthHelper::FromPixels(200),
-                                 GridLength{1, GridUnitType::Auto}, GridLength{1, GridUnitType::Auto}}) {
-            ColumnDefinition column;
-            column.Width(width);
-            row.ColumnDefinitions().Append(column);
+void MainWindow::showChain() {
+    auto& pages = *pages_;
+    const auto p = parametersOf(dspOutput());
+    const bool wasPopulating = std::exchange(populating_, true);
+    pages.chainGainMode.SelectedIndex(int(p.replayGain.mode));
+    MonoSwitch().IsOn(p.mono);
+    std::array<wchar_t, 16> preamp{};
+    swprintf_s(preamp.data(), preamp.size(), L"%g", p.replayGain.preampDb);
+    const bool gain = p.replayGain.mode != ReplayGainMode::Off;
+    pages.chainGain->setNote(gain ? ui::format(L"Dsp_Preamp", {preamp.data()}) : hstring{});
+    pages.chainGain->dim(!gain);
+    pages.chainMono->dim(!p.mono);
+    const auto frames = pages.chain->rowPanel().Children();
+    for (size_t place = 0; place < p.dspOrder.size(); ++place) {
+        const auto node = p.dspOrder[place];
+        const auto& step = *std::ranges::find(pages.steps, node, &ui::ChainStep::node);
+        bool on = p.eq.enabled, usable = true;
+        hstring note;
+        if (node == DspNode::Eq) {
+            const auto bands = ui::counted(L"Dsp_Bands", int64_t(p.eq.bands.size()));
+            note = p.eq.preset.empty() ? bands : ui::utf8(p.eq.preset) + L" · " + bands;
+        } else if (node == DspNode::Crossfeed) {
+            on = p.crossfeed.enabled;
+            const auto item = CrossfeedPresetCombo().Items().GetAt(uint32_t(p.crossfeed.preset));
+            const auto named = item.try_as<ComboBoxItem>();
+            note = unbox_value_or<hstring>(named ? named.Content() : item, {});
+        } else {
+            usable = !p.convolution.file.empty();
+            on = p.convolution.enabled && usable;
+            note = usable ? ui::utf8(p.convolution.file) : tr(L"Convolution_NoFile");
         }
-        TextBlock number;
-        number.Text(to_hstring(i + 1) + L".");
-        number.VerticalAlignment(VerticalAlignment::Center);
-        row.Children().Append(number);
-        TextBlock name;
-        name.Text(tr(dspNodeKey(order[i])));
-        name.VerticalAlignment(VerticalAlignment::Center);
-        Grid::SetColumn(name, 1);
-        row.Children().Append(name);
-        const auto move = [&](const wchar_t* glyph, const wchar_t* key, size_t to, int column) {
-            Button button;
-            button.Padding(ThicknessHelper::FromUniformLength(6));
-            FontIcon icon;
-            icon.Glyph(glyph);
-            icon.FontSize(12);
-            button.Content(icon);
-            button.IsEnabled(to < order.size());
-            ToolTipService::SetToolTip(button, box_value(tr(key)));
-            Automation::AutomationProperties::SetName(button, tr(key) + L" " + name.Text());
-            button.Click([this, from = i, to](auto&&, auto&&) {
-                std::swap(settings_.dspOrder[from], settings_.dspOrder[to]);
-                // The row's own click is still being handled; rebuild once it returns.
-                DispatcherQueue().TryEnqueue([this] { showDspOrder(); });
-                showDspSummary();
-                settingsChanged();
-            });
-            Grid::SetColumn(button, column);
-            row.Children().Append(button);
-        };
-        move(L"\xE70E", L"Dsp_MoveUp", i - 1, 2); // wraps past the end for the first row, which disables it
-        move(L"\xE70D", L"Dsp_MoveDown", i + 1, 3);
-        rows.Append(row);
+        step.use.IsOn(on);
+        step.use.IsEnabled(usable);
+        step.row->setNote(note);
+        step.row->dim(!on);
+        step.up.IsEnabled(place > 0);
+        step.down.IsEnabled(place + 1 < p.dspOrder.size());
+        uint32_t at = 0;
+        if (frames.IndexOf(step.row->frame, at) && at != place + 1) {
+            frames.RemoveAt(at);
+            frames.InsertAt(uint32_t(place + 1), step.row->frame);
+        }
     }
-    DspRestoreOrderButton().IsEnabled(order != camel::audio::kDefaultDspOrder);
+    ui::show(DspRestoreOrderButton(), p.dspOrder != camel::audio::kDefaultDspOrder);
+    populating_ = wasPopulating;
 }
 
 void MainWindow::showDspSummary() {
+    const auto p = parametersOf(dspOutput());
     const uint32_t rate = eqRate();
-    auto chain = camel::audio::dspChain(settings_.eq, settings_.crossfeed, settings_.convolution, settings_.dspOrder,
-                                        impulseRate_ == rate ? impulse_ : nullptr);
-    chain.mono = settings_.mono;
-    const bool anyOn = settings_.eq.enabled || settings_.crossfeed.enabled || settings_.mono ||
-                       (settings_.convolution.enabled && !settings_.convolution.file.empty());
+    auto chain = camel::audio::dspChain(p.eq, p.crossfeed, p.convolution, p.dspOrder, impulseRate_ == rate ? impulse_ : nullptr);
+    chain.mono = p.mono;
+    const bool anyOn = p.eq.enabled || p.crossfeed.enabled || p.mono || (p.convolution.enabled && !p.convolution.file.empty());
     const auto analysis = camel::audio::analyzeDsp(chain, rate);
     // The software volume and ReplayGain change the level whatever the chain does.
-    const bool levelled = camel::volumeDb(settings_.volume) != 0.0 || settings_.replayGain.mode != camel::ReplayGainMode::Off;
+    const bool levelled = camel::volumeDb(p.volume) != 0.0 || p.replayGain.mode != camel::ReplayGainMode::Off;
+    hstring text;
     if (!anyOn) {
-        DspSummaryText().Text(tr(levelled ? L"Dsp_OffLevelled" : L"Dsp_Off"));
+        text = tr(levelled ? L"Dsp_OffLevelled" : L"Dsp_Off");
     } else if (!analysis.active) {
-        DspSummaryText().Text(tr(levelled ? L"Dsp_FlatLevelled" : L"Dsp_Flat"));
+        text = tr(levelled ? L"Dsp_FlatLevelled" : L"Dsp_Flat");
     } else if (const double attenuation = std::round(-analysis.preampDb * 10.0) / 10.0; attenuation <= 0.0) {
-        DspSummaryText().Text(tr(L"Dsp_NoHeadroom"));
+        text = tr(L"Dsp_NoHeadroom");
     } else {
-        wchar_t db[16];
-        swprintf_s(db, L"%.1f", attenuation);
-        DspSummaryText().Text(ui::format(L"Dsp_Headroom", {db}));
+        std::array<wchar_t, 16> db{};
+        swprintf_s(db.data(), db.size(), L"%.1f", attenuation);
+        text = ui::format(L"Dsp_Headroom", {db.data()});
     }
+    pages_->dspNow->setNote(text);
+}
+
+void MainWindow::moveDspNode(DspNode node, int by) {
+    const auto order = parametersOf(dspOutput()).dspOrder;
+    const auto from = std::ranges::find(order, node) - order.begin();
+    placeDspNode(node, size_t(std::clamp<ptrdiff_t>(from + by, 0, ptrdiff_t(order.size()) - 1)));
+}
+
+void MainWindow::placeDspNode(DspNode node, size_t to) {
+    DispatcherQueue().TryEnqueue([weak = get_weak(), node, to] {
+        const auto self = weak.get();
+        if (!self) return;
+        self->changeDsp([node, to](SettingsDto& s) {
+            const auto from = size_t(std::ranges::find(s.dspOrder, node) - s.dspOrder.begin());
+            for (size_t i = from; i < to; ++i) std::swap(s.dspOrder[i], s.dspOrder[i + 1]);
+            for (size_t i = from; i > to; --i) std::swap(s.dspOrder[i], s.dspOrder[i - 1]);
+        });
+        std::ranges::find(self->pages_->steps, node, &ui::ChainStep::node)->grip.Focus(FocusState::Programmatic);
+    });
+}
+
+void MainWindow::pressStep(DspNode node, Input::PointerRoutedEventArgs const& e) {
+    const auto panel = pages_->chain->rowPanel();
+    if (!e.GetCurrentPoint(panel).Properties().IsLeftButtonPressed()) return;
+    const auto order = parametersOf(dspOutput()).dspOrder;
+    const auto from = size_t(std::ranges::find(order, node) - order.begin());
+    pages_->drag = {.from = from, .to = from, .pressedAt = e.GetCurrentPoint(panel).Position().Y, .pressed = true};
+}
+
+void MainWindow::dragStep(DspNode node, Input::PointerRoutedEventArgs const& e) {
+    constexpr double kStarts = 5;
+    auto& drag = pages_->drag;
+    if (!drag.pressed) return;
+    const auto point = e.GetCurrentPoint(pages_->chain->rowPanel());
+    if (!point.IsInContact()) return cancelStep(node, e);
+    double moved = point.Position().Y - drag.pressedAt;
+    if (!drag.moved && std::abs(moved) < kStarts) return;
+    drag.moved = true;
+    const auto order = parametersOf(dspOutput()).dspOrder;
+    const auto frameAt = [&](size_t place) {
+        return std::ranges::find(pages_->steps, order[place], &ui::ChainStep::node)->row->frame;
+    };
+    double above = 0, beneath = 0;
+    drag.to = drag.from;
+    for (size_t i = drag.from; i > 0; --i) {
+        const double height = frameAt(i - 1).ActualHeight();
+        if (-moved > above + height / 2) drag.to = i - 1;
+        above += height;
+    }
+    for (size_t i = drag.from + 1; i < order.size(); ++i) {
+        const double height = frameAt(i).ActualHeight();
+        if (moved > beneath + height / 2) drag.to = i;
+        beneath += height;
+    }
+    moved = std::clamp(moved, -above, beneath);
+    const double own = frameAt(drag.from).ActualHeight();
+    for (size_t i = 0; i < order.size(); ++i) {
+        Media::TranslateTransform shift;
+        shift.Y(i == drag.from ? moved : i > drag.from && i <= drag.to ? -own : i < drag.from && i >= drag.to ? own : 0);
+        const auto frame = frameAt(i);
+        frame.RenderTransform(shift);
+        Canvas::SetZIndex(frame, i == drag.from ? 1 : 0);
+    }
+    frameAt(drag.from).Background(themeBrush(L"SolidBackgroundFillColorTertiaryBrush"));
+}
+
+void MainWindow::dropStep(DspNode node, Input::PointerRoutedEventArgs const& e) {
+    const auto drag = pages_->drag;
+    cancelStep(node, e);
+    if (drag.moved && drag.to != drag.from) placeDspNode(node, drag.to);
+}
+
+void MainWindow::cancelStep(DspNode, Input::PointerRoutedEventArgs const&) {
+    auto& drag = pages_->drag;
+    if (!drag.pressed) return;
+    drag.pressed = false;
+    if (!drag.moved) return;
+    for (const auto& step : pages_->steps) {
+        step.row->frame.RenderTransform(nullptr);
+        step.row->frame.ClearValue(Border::BackgroundProperty());
+        Canvas::SetZIndex(step.row->frame, 0);
+    }
+    DispatcherQueue().TryEnqueue([weak = get_weak()] {
+        if (const auto self = weak.get()) self->pages_->drag.moved = false;
+    });
 }
 
 // Reads the impulse response for the playing rate off the UI thread, then shows what it holds.
 winrt::fire_and_forget MainWindow::loadConvolution() {
-    const auto file = settings_.convolution.file;
+    const auto file = parametersOf(dspOutput()).convolution.file;
     const uint32_t rate = eqRate();
     const uint64_t load = ++impulseLoads_;
     impulse_ = nullptr;
     impulseFile_ = file;
     impulseRate_ = rate;
     ConvolutionInfoText().Text(file.empty() ? hstring{} : tr(L"Convolution_Loading"));
-    showDspSummary();
     if (file.empty()) co_return;
     auto weak = get_weak();
     auto queue = DispatcherQueue();
@@ -532,55 +649,45 @@ winrt::fire_and_forget MainWindow::loadConvolution() {
 }
 
 void MainWindow::OnDspRestoreOrderClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    settings_.dspOrder = camel::audio::kDefaultDspOrder;
-    showDspOrder();
-    showDspSummary();
-    settingsChanged();
+    changeDsp([](SettingsDto& s) { s.dspOrder = camel::audio::kDefaultDspOrder; });
 }
 
 void MainWindow::OnMonoToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     if (populating_) return;
-    settings_.mono = MonoSwitch().IsOn();
-    showDspSummary();
-    settingsChanged();
+    changeDsp([on = MonoSwitch().IsOn()](SettingsDto& s) { s.mono = on; });
 }
 
 void MainWindow::OnCrossfeedToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     if (populating_) return;
-    settings_.crossfeed.enabled = CrossfeedSwitch().IsOn();
-    showDspSummary();
-    settingsChanged();
+    changeDsp([on = CrossfeedSwitch().IsOn()](SettingsDto& s) { s.crossfeed.enabled = on; });
 }
 
 void MainWindow::OnCrossfeedPresetChanged(Windows::Foundation::IInspectable const&, SelectionChangedEventArgs const&) {
     const int index = CrossfeedPresetCombo().SelectedIndex();
     if (populating_ || index < 0) return;
-    const auto preset = camel::CrossfeedPreset(index);
-    if (preset == camel::CrossfeedPreset::Custom && settings_.crossfeed.preset != preset) {
+    changeDsp([preset = camel::CrossfeedPreset(index)](SettingsDto& s) {
         // Custom starts from the preset it replaces.
-        std::tie(settings_.crossfeed.cutoffHz, settings_.crossfeed.feedDb) = camel::crossfeedValues(settings_.crossfeed);
-    }
-    settings_.crossfeed.preset = preset;
+        if (preset == camel::CrossfeedPreset::Custom && s.crossfeed.preset != preset)
+            std::tie(s.crossfeed.cutoffHz, s.crossfeed.feedDb) = camel::crossfeedValues(s.crossfeed);
+        s.crossfeed.preset = preset;
+    });
     showDsp();
-    settingsChanged();
 }
 
 void MainWindow::OnCrossfeedValueChanged(NumberBox const&, NumberBoxValueChangedEventArgs const&) {
     const double cutoff = CrossfeedCutoffBox().Value(), feed = CrossfeedFeedBox().Value();
     if (populating_ || std::isnan(cutoff) || std::isnan(feed)) return;
-    settings_.crossfeed.cutoffHz = uint32_t(std::clamp(std::lround(cutoff), long(camel::CrossfeedSettings::kMinCutoffHz),
-                                                       long(camel::CrossfeedSettings::kMaxCutoffHz)));
-    settings_.crossfeed.feedDb =
-        std::clamp(std::round(feed * 10) / 10, camel::CrossfeedSettings::kMinFeedDb, camel::CrossfeedSettings::kMaxFeedDb);
-    showDspSummary();
-    settingsChanged();
+    changeDsp([cutoff, feed](SettingsDto& s) {
+        s.crossfeed.cutoffHz = uint32_t(std::clamp(std::lround(cutoff), long(camel::CrossfeedSettings::kMinCutoffHz),
+                                                   long(camel::CrossfeedSettings::kMaxCutoffHz)));
+        s.crossfeed.feedDb =
+            std::clamp(std::round(feed * 10) / 10, camel::CrossfeedSettings::kMinFeedDb, camel::CrossfeedSettings::kMaxFeedDb);
+    });
 }
 
 void MainWindow::OnConvolutionToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     if (populating_) return;
-    settings_.convolution.enabled = ConvolutionSwitch().IsOn();
-    showDspSummary();
-    settingsChanged();
+    changeDsp([on = ConvolutionSwitch().IsOn()](SettingsDto& s) { s.convolution.enabled = on; });
 }
 
 // A Control point sends the file to the Server, which keeps it in its data folder (docs/Plan.md §17.8).
@@ -591,6 +698,7 @@ winrt::fire_and_forget MainWindow::OnConvolutionChooseClick(Windows::Foundation:
     const auto chosen = ui::pickFile(Microsoft::UI::GetWindowFromWindowId(AppWindow().Id()), filter);
     if (!chosen) co_return;
     const auto server = server_;
+    const auto output = dspOutput();
     const auto& file = *chosen; // in this coroutine's frame, so it outlives the co_await
     winrt::apartment_context foreground;
     ConvolutionInfoText().Text(tr(L"Convolution_Loading"));
@@ -606,16 +714,17 @@ winrt::fire_and_forget MainWindow::OnConvolutionChooseClick(Windows::Foundation:
         ConvolutionInfoText().Text(tr(L"Convolution_NotSent"));
         co_return;
     }
-    settings_.convolution.file = kept;
-    settings_.convolution.enabled = true;
+    changeOutput(output, [&](SettingsDto& s) {
+        s.convolution.file = kept;
+        s.convolution.enabled = true;
+    });
+    submitSettings();
     showDsp();
-    settingsChanged();
 }
 
 void MainWindow::OnConvolutionRemoveClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    settings_.convolution = {};
+    changeDsp([](SettingsDto& s) { s.convolution = {}; });
     showDsp();
-    settingsChanged();
 }
 
 // The playback-bar DSP button: each node on or off, the EQ presets, and the DSP settings.
@@ -629,8 +738,7 @@ void MainWindow::OnDspMenuOpening(Windows::Foundation::IInspectable const&, Wind
         item.IsEnabled(available);
         item.Click([this, flip](auto&&, auto&&) {
             flip();
-            showDsp();
-            settingsChanged();
+            applySettingsNow();
         });
         items.Append(item);
     };
@@ -672,8 +780,7 @@ void MainWindow::OnDspMenuOpening(Windows::Foundation::IInspectable const&, Wind
         item.IsChecked(int(settings_.replayGain.mode) == mode);
         item.Click([this, mode](auto&&, auto&&) {
             settings_.replayGain.mode = camel::ReplayGainMode(mode);
-            showReplayGain();
-            settingsChanged();
+            applySettingsNow();
         });
         replayGain.Items().Append(item);
     }
@@ -682,8 +789,7 @@ void MainWindow::OnDspMenuOpening(Windows::Foundation::IInspectable const&, Wind
     crossfade.IsChecked(settings_.crossfade.enabled);
     crossfade.Click([this](auto&&, auto&&) {
         settings_.crossfade.enabled = !settings_.crossfade.enabled;
-        showCrossfade();
-        settingsChanged();
+        applySettingsNow();
     });
     items.Append(MenuFlyoutSeparator());
     items.Append(crossfade);
@@ -701,8 +807,7 @@ void MainWindow::OnDspMenuOpening(Windows::Foundation::IInspectable const&, Wind
                 if (found == settings_.eq.presets.end()) return;
                 settings_.eq.bands = found->bands;
                 settings_.eq.preset = name;
-                showDsp();
-                settingsChanged();
+                applySettingsNow();
             });
             presets.Items().Append(item);
         }
@@ -712,7 +817,10 @@ void MainWindow::OnDspMenuOpening(Windows::Foundation::IInspectable const&, Wind
     items.Append(MenuFlyoutSeparator());
     MenuFlyoutItem open;
     open.Text(tr(L"Dsp_MenuSettings"));
-    open.Click([this](auto&&, auto&&) { showSettingsCard(DspCard()); });
+    open.Click([this](auto&&, auto&&) {
+        pages_->dspOutput.reset();
+        openSettings(ui::SettingsPlace::Dsp);
+    });
     items.Append(open);
 }
 

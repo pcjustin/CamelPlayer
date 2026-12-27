@@ -1187,19 +1187,15 @@ TEST(AirPlayGroupTest, ChannelsAndTheGroupSurviveInTheSettingsFile) {
     EXPECT_EQ(fromJson(toJson(Settings{})).airplay.channels, AirPlayChannels::Stereo);
 }
 
-// A device scan while an output's settings dialog is open: its outputs reach the settings the window keeps at once,
-// so closing it neither shows the outputs from before nor writes them back over the Server's; the page is filled once
-// the dialog closes.
-TEST(OutputsFollowTest, OutputsChangedWhileAnOutputsDialogIsOpenReachTheSettings) {
+TEST(OutputsFollowTest, OutputsAScanChangedReachTheSettings) {
     SettingsDto settings, server;
     server.outputs.emplace_back();
     server.outputs.back().id = "new-dac";
     server.followedDefault = "new-dac";
-    EXPECT_EQ(ui::followServerOutputs(settings, server, true), ui::OutputsRefill::None);
+    EXPECT_EQ(ui::followServerOutputs(settings, server), ui::OutputsRefill::Outputs);
     ASSERT_EQ(settings.outputs.size(), 1u);
     EXPECT_EQ(settings.outputs.front().id, "new-dac");
     EXPECT_EQ(settings.followedDefault, "new-dac");
-    EXPECT_EQ(ui::followServerOutputs(settings, server, false), ui::OutputsRefill::Outputs);
 }
 
 // One name that is not UTF-8, kept from a device, stopped every later save of the settings.
@@ -1457,14 +1453,14 @@ TEST(OutputsFollowTest, TheDspOfTheDefaultDeviceMovedToReachesTheWindow) {
     syncOutputs(server, moved);
     window.eq.presets.push_back({"Flat", defaultEqBands()});
 
-    EXPECT_EQ(ui::followServerOutputs(window, settingsDto(server), false), ui::OutputsRefill::Settings);
+    EXPECT_EQ(ui::followServerOutputs(window, settingsDto(server)), ui::OutputsRefill::Settings);
     Settings shown = nativeSettings(window);
     EXPECT_EQ(outputDsp(shown), OutputDsp{});
     EXPECT_EQ(shown.eq.presets.size(), 2U);
 
     SettingsDto unmoved = settingsDto(server);
     unmoved.eq.enabled = true; // a change the window made that the Server has not taken yet
-    EXPECT_EQ(ui::followServerOutputs(unmoved, settingsDto(server), false), ui::OutputsRefill::Outputs);
+    EXPECT_EQ(ui::followServerOutputs(unmoved, settingsDto(server)), ui::OutputsRefill::Outputs);
     EXPECT_TRUE(unmoved.eq.enabled);
 }
 

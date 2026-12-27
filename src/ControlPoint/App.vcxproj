@@ -123,6 +123,9 @@
     <ClInclude Include="PlaylistMenu.h" />
     <ClInclude Include="TrackMarks.h" />
     <ClInclude Include="EqEditor.h" />
+    <ClInclude Include="OutputControls.h" />
+    <ClInclude Include="SettingsPages.h" />
+    <ClInclude Include="SettingsRows.h" />
     <ClInclude Include="FileDetailsWindow.h" />
     <ClInclude Include="WaveformBar.h" />
     <ClInclude Include="PlaylistCollection.h" />
@@ -157,11 +160,13 @@
     <ClCompile Include="MainWindow.Playlists.cpp" />
     <ClCompile Include="MainWindow.Queue.cpp" />
     <ClCompile Include="MainWindow.Settings.cpp" />
+    <ClCompile Include="MainWindow.SettingsPages.cpp" />
     <ClCompile Include="MainWindow.Updates.cpp" />
     <ClCompile Include="MainWindow.Volume.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="UiText.cpp" />
     <ClCompile Include="ThemeBrush.cpp" />
+    <ClCompile Include="SettingsRows.cpp" />
     <ClCompile Include="TrackMarks.cpp" />
     <ClCompile Include="EqEditor.cpp" />
     <ClCompile Include="FileDetailsWindow.cpp" />

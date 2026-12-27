@@ -8,6 +8,7 @@
 #include "MainWindowParts.h"
 
 #include <cmath>
+#include <map>
 #include <span>
 #include <utility>
 
@@ -15,8 +16,10 @@
 
 #include "AccentShades.h"
 #include "DialogPlacement.h"
-#include "UiText.h"
+#include "OutputControls.h"
+#include "SettingsPages.h"
 #include "TrackColumns.h"
+#include "UiText.h"
 #include "Common/settings/Settings.h"
 #include "Server/Playback/Outputs.h"
 
@@ -102,16 +105,6 @@ uint32_t maxDsdAt(int index) {
     return index > 0 && size_t(index) <= std::size(kMaxDsdRates) ? kMaxDsdRates[size_t(index) - 1] : 0;
 }
 
-// An output's sample-rate choice, conversion filter and DSD upsampling (docs/Plan.md §6), as WASAPI exclusive, ASIO, KS
-// and network players have them. The choice lists follow the file, the three upsampling modes, then the set rates; DSD
-// upsampling lists off, its two modes, then the set DSD rates.
-struct RateControls {
-    ComboBox rate, multiple, quality, phase, passband, dsdRate, modulator, dsdUpsampling, dsdMultiple;
-    ToggleSwitch pcmAsDsd;
-    ComboBox pcmDsdRate;
-    ToggleSwitch dspOnDsd;
-};
-
 constexpr int kDsdUpsamplingModes = 3;
 
 int indexIn(std::span<const uint32_t> values, uint32_t value) {
@@ -127,6 +120,7 @@ constexpr int kUpsamplingModes = 3;
 
 template <class T> void showRateControls(const RateControls& c, const T& t, bool mono) {
     auto rates = rateItems();
+    for (auto& rate : rates | std::views::drop(1)) rate = ui::format(L"Rate_Always", {std::wstring(rate)});
     rates.insert(rates.begin() + 1, {tr(L"Rate_IntegerHighest"), tr(L"Rate_IntegerMultiple"), tr(L"Rate_AnyHighest")});
     const int setRate = rateIndex(t.fixedRate);
     fill(c.rate, rates, setRate ? setRate + kUpsamplingModes : int(t.upsampling));
@@ -141,7 +135,7 @@ template <class T> void showRateControls(const RateControls& c, const T& t, bool
     std::vector<hstring> dsdRates;
     for (const uint32_t rate : kDsdSetRates) dsdRates.emplace_back(L"DSD" + to_hstring(rate));
     std::vector<hstring> modes{tr(L"DsdUpsampling_Off"), tr(L"DsdUpsampling_Highest"), tr(L"DsdUpsampling_Multiple")};
-    modes.insert(modes.end(), dsdRates.begin(), dsdRates.end());
+    for (const auto& rate : dsdRates) modes.push_back(ui::format(L"Rate_Always", {std::wstring(rate)}));
     const auto& d = t.dsdUpsampling;
     fill(c.dsdUpsampling, modes,
          d.mode == DsdUpsampling::Set ? kDsdUpsamplingModes + indexIn(kDsdSetRates, d.rate) : int(d.mode));
@@ -174,67 +168,25 @@ template <class T> void readRateControls(const RateControls& c, T& t) {
     if (c.dspOnDsd.IsEnabled()) t.dspOnDsd = c.dspOnDsd.IsOn();
 }
 
-// The multiple only for upsampling by one, phase and passband not for soxr's quick cubic interpolator, and DSD to PCM's
-// own rate only while the choice follows the file, as DSD converted to PCM otherwise follows the choice. DSD upsampling
-// only while DSD is sent as DSD, the modulator and PCM as DSD only while it is on, its multiple only by a multiple, and
-// PCM's DSD rate only while PCM goes as DSD by a multiple, showing the set rate otherwise, as both lists hold the one
-// rate; PCM sent as DSD takes no PCM rate. What depends on a choice not made is not shown; what shows a value in effect
-// is greyed.
 template <class T> void enableRateControls(const RateControls& c, const T& t, bool enabled, bool mono) {
-    const auto shown = [](bool on) { return on ? Visibility::Visible : Visibility::Collapsed; };
-    const auto& d = t.dsdUpsampling;
-    const bool dsd = enabled && t.dsdOutput != DsdOutput::Pcm;
-    const bool upsampling = dsd && d.mode != DsdUpsampling::Off;
-    const bool pcmRate = enabled && !(upsampling && d.pcm);
-    c.rate.IsEnabled(pcmRate);
-    c.multiple.Visibility(shown(pcmRate && !t.fixedRate && t.upsampling == Upsampling::IntegerMultiple));
-    c.quality.IsEnabled(enabled);
-    c.phase.IsEnabled(enabled && t.filter.quality != ResampleQuality::Quick);
-    c.passband.IsEnabled(enabled && t.filter.quality != ResampleQuality::Quick);
-    c.dsdRate.IsEnabled(!enabled || (!t.fixedRate && t.upsampling == Upsampling::Off));
-    c.modulator.Visibility(shown(upsampling));
-    c.dsdUpsampling.IsEnabled(dsd);
-    c.dsdMultiple.Visibility(shown(upsampling && d.mode == DsdUpsampling::Multiple));
-    c.pcmAsDsd.Visibility(shown(upsampling));
-    c.pcmDsdRate.Visibility(shown(upsampling && d.pcm));
-    if (const int rate = indexIn(kDsdSetRates, d.rate); d.mode == DsdUpsampling::Set && c.pcmDsdRate.SelectedIndex() != rate)
+    const auto rules = rateRules(t, enabled, mono);
+    c.rate.IsEnabled(rules.rate);
+    ui::show(c.multiple, rules.multiple);
+    c.quality.IsEnabled(rules.quality);
+    c.phase.IsEnabled(rules.shape);
+    c.passband.IsEnabled(rules.shape);
+    c.dsdRate.IsEnabled(rules.dsdRate);
+    ui::show(c.modulator, rules.upsampling);
+    c.dsdUpsampling.IsEnabled(rules.dsd);
+    ui::show(c.dsdMultiple, rules.dsdMultiple);
+    ui::show(c.pcmAsDsd, rules.upsampling);
+    ui::show(c.pcmDsdRate, rules.pcmAsDsd);
+    if (const int rate = indexIn(kDsdSetRates, t.dsdUpsampling.rate);
+        t.dsdUpsampling.mode == DsdUpsampling::Set && c.pcmDsdRate.SelectedIndex() != rate)
         c.pcmDsdRate.SelectedIndex(rate);
-    // DSD upsampling always takes DSD sources through the DSP. Greyed first, so that showing it on is not read back as
-    // the output's own choice.
-    c.dspOnDsd.IsEnabled(dsd && !upsampling && !mono);
-    if (const bool on = t.dspOnDsd || d.mode != DsdUpsampling::Off || mono; c.dspOnDsd.IsOn() != on) c.dspOnDsd.IsOn(on);
-    c.pcmDsdRate.IsEnabled(upsampling && d.pcm && d.mode == DsdUpsampling::Multiple);
-}
-
-RateControls wasapiRateControls(MainWindow& w) {
-    return {w.WasapiRateCombo(),        w.WasapiMultipleCombo(),  w.WasapiQualityCombo(),    w.WasapiPhaseCombo(),
-            w.WasapiPassbandCombo(),    w.WasapiDsdRateCombo(),   w.WasapiModulatorCombo(),  w.WasapiDsdUpsamplingCombo(),
-            w.WasapiDsdMultipleCombo(), w.WasapiPcmAsDsdSwitch(), w.WasapiPcmDsdRateCombo(), w.WasapiDspOnDsdSwitch()};
-}
-
-RateControls coreAudioRateControls(MainWindow& w) {
-    return {w.CoreAudioRateCombo(),      w.CoreAudioMultipleCombo(),      w.CoreAudioQualityCombo(),
-            w.CoreAudioPhaseCombo(),     w.CoreAudioPassbandCombo(),      w.CoreAudioDsdRateCombo(),
-            w.CoreAudioModulatorCombo(), w.CoreAudioDsdUpsamplingCombo(), w.CoreAudioDsdMultipleCombo(),
-            w.CoreAudioPcmAsDsdSwitch(), w.CoreAudioPcmDsdRateCombo(),    w.CoreAudioDspOnDsdSwitch()};
-}
-
-RateControls asioRateControls(MainWindow& w) {
-    return {w.AsioRateCombo(),        w.AsioMultipleCombo(),  w.AsioQualityCombo(),    w.AsioPhaseCombo(),
-            w.AsioPassbandCombo(),    w.AsioDsdRateCombo(),   w.AsioModulatorCombo(),  w.AsioDsdUpsamplingCombo(),
-            w.AsioDsdMultipleCombo(), w.AsioPcmAsDsdSwitch(), w.AsioPcmDsdRateCombo(), w.AsioDspOnDsdSwitch()};
-}
-
-RateControls ksRateControls(MainWindow& w) {
-    return {w.KsRateCombo(),        w.KsMultipleCombo(),  w.KsQualityCombo(),    w.KsPhaseCombo(),
-            w.KsPassbandCombo(),    w.KsDsdRateCombo(),   w.KsModulatorCombo(),  w.KsDsdUpsamplingCombo(),
-            w.KsDsdMultipleCombo(), w.KsPcmAsDsdSwitch(), w.KsPcmDsdRateCombo(), w.KsDspOnDsdSwitch()};
-}
-
-RateControls networkRateControls(MainWindow& w) {
-    return {w.NetworkSampleRateCombo(),  w.NetworkMultipleCombo(),  w.NetworkQualityCombo(),    w.NetworkPhaseCombo(),
-            w.NetworkPassbandCombo(),    w.NetworkDsdRateCombo(),   w.NetworkModulatorCombo(),  w.NetworkDsdUpsamplingCombo(),
-            w.NetworkDsdMultipleCombo(), w.NetworkPcmAsDsdSwitch(), w.NetworkPcmDsdRateCombo(), w.NetworkDspOnDsdSwitch()};
+    c.dspOnDsd.IsEnabled(rules.dspOnDsd);
+    if (c.dspOnDsd.IsOn() != rules.dspOnDsdShown) c.dspOnDsd.IsOn(rules.dspOnDsdShown);
+    c.pcmDsdRate.IsEnabled(rules.pcmDsdRate);
 }
 
 void showTiming(NumberBox const& predecode, NumberBox const& silence, NumberBox const& release, const PlaybackTiming& t) {
@@ -251,7 +203,61 @@ void readTiming(NumberBox const& predecode, NumberBox const& silence, NumberBox 
 
 } // namespace
 
-// The groups of OutputSettingsPanel, from `p`.
+namespace mainwindow {
+
+RateControls rateControls(MainWindow& w, Backend backend) {
+    switch (backend) {
+    case Backend::Asio:
+        return {w.AsioRateCombo(),        w.AsioMultipleCombo(),  w.AsioQualityCombo(),    w.AsioPhaseCombo(),
+                w.AsioPassbandCombo(),    w.AsioDsdRateCombo(),   w.AsioModulatorCombo(),  w.AsioDsdUpsamplingCombo(),
+                w.AsioDsdMultipleCombo(), w.AsioPcmAsDsdSwitch(), w.AsioPcmDsdRateCombo(), w.AsioDspOnDsdSwitch(),
+                w.AsioDsdCombo(),         w.AsioMaxRateCombo(),   w.AsioMaxDsdCombo(),     w.AsioPredecodeBox(),
+                w.AsioSilenceBox(),       w.AsioReleaseBox()};
+    case Backend::Ks:
+        return {w.KsRateCombo(),        w.KsMultipleCombo(),  w.KsQualityCombo(),    w.KsPhaseCombo(),
+                w.KsPassbandCombo(),    w.KsDsdRateCombo(),   w.KsModulatorCombo(),  w.KsDsdUpsamplingCombo(),
+                w.KsDsdMultipleCombo(), w.KsPcmAsDsdSwitch(), w.KsPcmDsdRateCombo(), w.KsDspOnDsdSwitch(),
+                w.KsDsdCombo(),         w.KsMaxRateCombo(),   w.KsMaxDsdCombo(),     w.KsPredecodeBox(),
+                w.KsSilenceBox(),       w.KsReleaseBox()};
+    case Backend::Network:
+        return {w.NetworkSampleRateCombo(),  w.NetworkMultipleCombo(),  w.NetworkQualityCombo(),    w.NetworkPhaseCombo(),
+                w.NetworkPassbandCombo(),    w.NetworkDsdRateCombo(),   w.NetworkModulatorCombo(),  w.NetworkDsdUpsamplingCombo(),
+                w.NetworkDsdMultipleCombo(), w.NetworkPcmAsDsdSwitch(), w.NetworkPcmDsdRateCombo(), w.NetworkDspOnDsdSwitch(),
+                w.NetworkDsdCombo(),         w.NetworkRateCombo(),      w.NetworkMaxDsdCombo(),     w.NetworkPredecodeBox(),
+                w.NetworkSilenceBox(),       w.NetworkReleaseBox()};
+    case Backend::CoreAudio:
+        return {w.CoreAudioRateCombo(),      w.CoreAudioMultipleCombo(),      w.CoreAudioQualityCombo(),
+                w.CoreAudioPhaseCombo(),     w.CoreAudioPassbandCombo(),      w.CoreAudioDsdRateCombo(),
+                w.CoreAudioModulatorCombo(), w.CoreAudioDsdUpsamplingCombo(), w.CoreAudioDsdMultipleCombo(),
+                w.CoreAudioPcmAsDsdSwitch(), w.CoreAudioPcmDsdRateCombo(),    w.CoreAudioDspOnDsdSwitch(),
+                w.CoreAudioDsdCombo(),       w.CoreAudioMaxRateCombo(),       w.CoreAudioMaxDsdCombo(),
+                w.CoreAudioPredecodeBox(),   w.CoreAudioSilenceBox(),         w.CoreAudioReleaseBox()};
+    default:
+        return {w.WasapiRateCombo(),        w.WasapiMultipleCombo(),  w.WasapiQualityCombo(),    w.WasapiPhaseCombo(),
+                w.WasapiPassbandCombo(),    w.WasapiDsdRateCombo(),   w.WasapiModulatorCombo(),  w.WasapiDsdUpsamplingCombo(),
+                w.WasapiDsdMultipleCombo(), w.WasapiPcmAsDsdSwitch(), w.WasapiPcmDsdRateCombo(), w.WasapiDspOnDsdSwitch(),
+                w.WasapiDsdCombo(),         w.WasapiMaxRateCombo(),   w.WasapiMaxDsdCombo(),     w.WasapiPredecodeBox(),
+                w.WasapiSilenceBox(),       w.WasapiReleaseBox()};
+    }
+}
+
+RateRules rateRules(const SettingsDto& s, Backend backend) {
+    switch (backend) {
+    case Backend::Asio:
+        return rateRules(s.asio, true, s.mono);
+    case Backend::Ks:
+        return rateRules(s.ks, true, s.mono);
+    case Backend::Network:
+        return rateRules(s.network, true, s.mono);
+    case Backend::CoreAudio:
+        return rateRules(s.coreaudio, !s.coreaudio.shared, s.mono);
+    default:
+        return rateRules(s.wasapi, !s.wasapi.shared, s.mono);
+    }
+}
+
+} // namespace mainwindow
+
 // A page's list or grid, chosen by its button, is kept with the other interface settings.
 void MainWindow::showLibraryGrids() {
     get_self<LibraryView>(Library())->setGrids(settings_.folderGrid, settings_.artistGrid, settings_.composerGrid,
@@ -287,7 +293,7 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     const auto rates = rateItems();
     const std::vector<hstring> tasks = {L"Pro Audio", L"Playback", tr(L"Mmcss_Disabled")};
     const std::vector<hstring> priorities = {tr(L"Priority_Normal"), tr(L"Priority_High"), tr(L"Priority_Critical")};
-    showRateControls(wasapiRateControls(*this), p.wasapi, p.mono);
+    showRateControls(rateControls(*this, Backend::Wasapi), p.wasapi, p.mono);
     // WASAPI and KS have no native DSD; a stored Native plays as DoP.
     const std::vector<hstring> dopOrPcm = {tr(L"Dsd_Dop"), tr(L"Dsd_Pcm")};
     const auto dsdRates = dsdRateItems();
@@ -306,7 +312,7 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     fill(CoreAudioShareCombo(), {tr(L"Share_Exclusive"), tr(L"Mac_ShareShared")}, p.coreaudio.shared ? 1 : 0);
     fill(CoreAudioSharedQualityCombo(), {tr(L"Quality_Quick"), tr(L"Quality_High"), tr(L"Quality_VeryHigh")},
          int(p.coreaudio.sharedResampleQuality));
-    showRateControls(coreAudioRateControls(*this), p.coreaudio, p.mono);
+    showRateControls(rateControls(*this, Backend::CoreAudio), p.coreaudio, p.mono);
     fill(CoreAudioDsdCombo(), dopOrPcm, p.coreaudio.dsdOutput == DsdOutput::Pcm ? 1 : 0);
     fill(CoreAudioDsdRateCombo(), dsdRates, dsdRateIndex(p.coreaudio.dsdPcmRate));
     fill(CoreAudioMaxRateCombo(), deviceLimits, rateIndex(p.coreaudio.maxSampleRate));
@@ -316,7 +322,7 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     AsioBufferBox().Value(double(p.asio.bufferSize));
     AsioLeftBox().Value(p.asio.outLeft + 1);
     AsioRightBox().Value(p.asio.outRight + 1);
-    showRateControls(asioRateControls(*this), p.asio, p.mono);
+    showRateControls(rateControls(*this, Backend::Asio), p.asio, p.mono);
     fill(AsioDsdCombo(), {tr(L"Dsd_Native"), tr(L"Dsd_Dop"), tr(L"Dsd_Pcm")}, int(p.asio.dsdOutput));
     fill(AsioDsdRateCombo(), dsdRates, dsdRateIndex(p.asio.dsdPcmRate));
     fill(AsioMaxRateCombo(), deviceLimits, rateIndex(p.asio.maxSampleRate));
@@ -329,7 +335,7 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     KsPacketCountBox().Value(p.ks.packetCount);
     KsPacketMsBox().Value(p.ks.packetMs);
     fill(KsFormatCombo(), formats, formatIndex(p.ks.sampleType));
-    showRateControls(ksRateControls(*this), p.ks, p.mono);
+    showRateControls(rateControls(*this, Backend::Ks), p.ks, p.mono);
     fill(KsDsdCombo(), dopOrPcm, p.ks.dsdOutput == DsdOutput::Pcm ? 1 : 0);
     fill(KsDsdRateCombo(), dsdRates, dsdRateIndex(p.ks.dsdPcmRate));
     fill(KsMaxRateCombo(), deviceLimits, rateIndex(p.ks.maxSampleRate));
@@ -338,7 +344,7 @@ void MainWindow::showOutputParameters(const SettingsDto& p) {
     fill(KsMmcssPriorityCombo(), priorities, int(p.ks.mmcssPriority));
     showTiming(KsPredecodeBox(), KsSilenceBox(), KsReleaseBox(), p.ks.timing);
 
-    showRateControls(networkRateControls(*this), p.network, p.mono);
+    showRateControls(rateControls(*this, Backend::Network), p.network, p.mono);
     auto limits = rates;
     limits.front() = tr(L"Limit_FollowPlayer");
     fill(NetworkRateCombo(), limits, rateIndex(p.network.maxSampleRate));
@@ -359,19 +365,17 @@ void MainWindow::populateSettings() {
     fill(ResampleQualityCombo(), {tr(L"Quality_Quick"), tr(L"Quality_High"), tr(L"Quality_VeryHigh")},
          int(settings_.resampleQuality));
     fill(ConvertDsdCombo(), {tr(L"Convert_Off"), tr(L"ConvertDsd_On")}, settings_.convertDsdWhenUnsupported ? 1 : 0);
-    AutoplaySwitch().IsOn(settings_.autoplay);
     QueueAutoplayItem().IsChecked(settings_.autoplay);
-    FolderPlaysOnSwitch().IsOn(settings_.folderPlaysOn);
+    FolderPlaysOnCombo().SelectedIndex(settings_.folderPlaysOn ? 1 : 0);
     AutoUpdateSwitch().IsOn(settings_.checkUpdates);
     ArtistPicturesSwitch().IsOn(settings_.artistPictures == camel::OnlineLookup::Allowed);
     FolderTreeSwitch().IsOn(settings_.folderTree);
     ScanSpeedCombo().SelectedIndex(int(settings_.scanSpeed));
     WaveformSwitch().IsOn(settings_.waveform.enabled);
-    AnalysisAnyTimeSwitch().IsOn(settings_.waveform.anyTime);
+    AnalysisWhenCombo().SelectedIndex(settings_.waveform.anyTime ? 0 : 1);
     AnalysisFromPicker().SelectedTime(Windows::Foundation::TimeSpan(std::chrono::minutes(settings_.waveform.fromMinute)));
     AnalysisToPicker().SelectedTime(Windows::Foundation::TimeSpan(std::chrono::minutes(settings_.waveform.toMinute)));
-    AnalysisFromPicker().IsEnabled(!settings_.waveform.anyTime);
-    AnalysisToPicker().IsEnabled(!settings_.waveform.anyTime);
+    enableAnalysisHours();
     DiscordSwitch().IsOn(settings_.discord.enabled);
     DiscordCoversSwitch().IsOn(settings_.discord.covers);
     DiscordCoversSwitch().IsEnabled(settings_.discord.enabled);
@@ -381,13 +385,8 @@ void MainWindow::populateSettings() {
     layOutNowPlaying();
     get_self<LibraryView>(Library())->setFolderPlaysOn(settings_.folderPlaysOn);
     ui::trackColumns().columns(settings_.trackColumns);
-    showDsp();
     showVolume();
-    showReplayGain();
-    showCrossfade();
     applyHotkeys();
-
-    showOutputParameters(outputParameters());
 
     const int lang = settings_.language == "zh-TW" ? 1 : settings_.language == "en-US" ? 2 : 0;
     fill(LanguageCombo(), {tr(L"Lang_System"), L"繁體中文", L"English"}, lang);
@@ -396,13 +395,12 @@ void MainWindow::populateSettings() {
     populateComputers();
     fill(ThemeCombo(), {tr(L"Theme_System"), tr(L"Theme_Light"), tr(L"Theme_Dark"), tr(L"Theme_Black")}, int(settings_.theme));
     populateAccent();
-    populateOutputs();
     populating_ = false;
-    updateBackendGroups();
+    populateOutputs();
+    showSettingsOwners();
     applyTheme();
 }
 
-// The groups of OutputSettingsPanel, into `p`.
 void MainWindow::readOutputParameters(SettingsDto& p) {
     auto idx = [](ComboBox const& c) { return std::max(0, c.SelectedIndex()); };
     p.wasapi.shared = idx(WasapiShareCombo()) == 1;
@@ -411,7 +409,7 @@ void MainWindow::readOutputParameters(SettingsDto& p) {
     p.wasapi.period = WasapiPeriod(std::min(idx(WasapiPeriodCombo()), 2));
     p.wasapi.customPeriodMs = numberOr(WasapiPeriodBox(), p.wasapi.customPeriodMs);
     p.wasapi.sampleType = kFormatChoices[std::min(idx(WasapiFormatCombo()), 4)];
-    readRateControls(wasapiRateControls(*this), p.wasapi);
+    readRateControls(rateControls(*this, Backend::Wasapi), p.wasapi);
     p.wasapi.dsdOutput = idx(WasapiDsdCombo()) == 1 ? DsdOutput::Pcm : DsdOutput::Dop;
     p.wasapi.dsdPcmRate = dsdRateAt(idx(WasapiDsdRateCombo()));
     p.wasapi.maxSampleRate = rateAt(idx(WasapiMaxRateCombo()));
@@ -423,7 +421,7 @@ void MainWindow::readOutputParameters(SettingsDto& p) {
 
     p.coreaudio.shared = idx(CoreAudioShareCombo()) == 1;
     p.coreaudio.sharedResampleQuality = ResampleQuality(std::min(idx(CoreAudioSharedQualityCombo()), 2));
-    readRateControls(coreAudioRateControls(*this), p.coreaudio);
+    readRateControls(rateControls(*this, Backend::CoreAudio), p.coreaudio);
     p.coreaudio.dsdOutput = idx(CoreAudioDsdCombo()) == 1 ? DsdOutput::Pcm : DsdOutput::Dop;
     p.coreaudio.dsdPcmRate = dsdRateAt(idx(CoreAudioDsdRateCombo()));
     p.coreaudio.maxSampleRate = rateAt(idx(CoreAudioMaxRateCombo()));
@@ -433,7 +431,7 @@ void MainWindow::readOutputParameters(SettingsDto& p) {
     p.asio.bufferSize = long(numberOr(AsioBufferBox(), double(p.asio.bufferSize)));
     p.asio.outLeft = int(numberOr(AsioLeftBox(), p.asio.outLeft + 1)) - 1;
     p.asio.outRight = int(numberOr(AsioRightBox(), p.asio.outRight + 1)) - 1;
-    readRateControls(asioRateControls(*this), p.asio);
+    readRateControls(rateControls(*this, Backend::Asio), p.asio);
     p.asio.dsdOutput = DsdOutput(std::min(idx(AsioDsdCombo()), 2));
     p.asio.dsdPcmRate = dsdRateAt(idx(AsioDsdRateCombo()));
     p.asio.maxSampleRate = rateAt(idx(AsioMaxRateCombo()));
@@ -445,7 +443,7 @@ void MainWindow::readOutputParameters(SettingsDto& p) {
     p.ks.packetCount = int(numberOr(KsPacketCountBox(), p.ks.packetCount));
     p.ks.packetMs = numberOr(KsPacketMsBox(), p.ks.packetMs);
     p.ks.sampleType = kFormatChoices[std::min(idx(KsFormatCombo()), 4)];
-    readRateControls(ksRateControls(*this), p.ks);
+    readRateControls(rateControls(*this, Backend::Ks), p.ks);
     p.ks.dsdOutput = idx(KsDsdCombo()) == 1 ? DsdOutput::Pcm : DsdOutput::Dop;
     p.ks.dsdPcmRate = dsdRateAt(idx(KsDsdRateCombo()));
     p.ks.maxSampleRate = rateAt(idx(KsMaxRateCombo()));
@@ -454,7 +452,7 @@ void MainWindow::readOutputParameters(SettingsDto& p) {
     p.ks.mmcssPriority = MmcssPriority(std::min(idx(KsMmcssPriorityCombo()), 2));
     readTiming(KsPredecodeBox(), KsSilenceBox(), KsReleaseBox(), p.ks.timing);
 
-    readRateControls(networkRateControls(*this), p.network);
+    readRateControls(rateControls(*this, Backend::Network), p.network);
     p.network.maxSampleRate = rateAt(idx(NetworkRateCombo()));
     p.network.maxBits = idx(NetworkBitsCombo()) == 1 ? 16 : 0;
     p.network.dsdOutput = DsdOutput(std::min(idx(NetworkDsdCombo()), 2));
@@ -472,8 +470,7 @@ void MainWindow::readSettingsFromUi() {
     settings_.convertWhenUnsupported = idx(ConvertCombo()) == 1;
     settings_.resampleQuality = ResampleQuality(std::min(idx(ResampleQualityCombo()), 2));
     settings_.convertDsdWhenUnsupported = idx(ConvertDsdCombo()) == 1;
-    settings_.autoplay = AutoplaySwitch().IsOn();
-    settings_.folderPlaysOn = FolderPlaysOnSwitch().IsOn();
+    settings_.folderPlaysOn = FolderPlaysOnCombo().SelectedIndex() == 1;
     settings_.checkUpdates = AutoUpdateSwitch().IsOn();
     // Off stays unanswered until it was on, so the artist page still asks.
     if (ArtistPicturesSwitch().IsOn())
@@ -483,57 +480,26 @@ void MainWindow::readSettingsFromUi() {
     settings_.folderTree = FolderTreeSwitch().IsOn();
     if (const int speed = ScanSpeedCombo().SelectedIndex(); speed >= 0) settings_.scanSpeed = camel::ScanSpeed(speed);
     settings_.waveform.enabled = WaveformSwitch().IsOn();
-    settings_.waveform.anyTime = AnalysisAnyTimeSwitch().IsOn();
+    settings_.waveform.anyTime = AnalysisWhenCombo().SelectedIndex() != 1;
     const auto minuteOf = [](TimePicker const& picker, int fallback) {
         const auto time = picker.SelectedTime();
         return time ? int(std::chrono::duration_cast<std::chrono::minutes>(time.Value()).count()) % 1440 : fallback;
     };
     settings_.waveform.fromMinute = minuteOf(AnalysisFromPicker(), settings_.waveform.fromMinute);
     settings_.waveform.toMinute = minuteOf(AnalysisToPicker(), settings_.waveform.toMinute);
-    AnalysisFromPicker().IsEnabled(!settings_.waveform.anyTime);
-    AnalysisToPicker().IsEnabled(!settings_.waveform.anyTime);
+    enableAnalysisHours();
     if (!settings_.waveform.enabled) waveformBar_->clear();
     settings_.discord.enabled = DiscordSwitch().IsOn();
     settings_.discord.covers = DiscordCoversSwitch().IsOn();
-    settings_.eq.enabled = EqSwitch().IsOn();
-    if (eqEditor_) settings_.eq.bands = eqEditor_->settings().bands;
-    settings_.crossfeed.enabled = CrossfeedSwitch().IsOn();
-    settings_.convolution.enabled = ConvolutionSwitch().IsOn();
-    settings_.mono = MonoSwitch().IsOn();
-    settings_.volume.mode = chosenVolumeMode();
-    settings_.volume.db = std::round(VolumeSlider().Value() * 2) / 2;
-    auto& rg = settings_.replayGain;
-    if (ReplayGainModeCombo().SelectedIndex() >= 0) rg.mode = camel::ReplayGainMode(ReplayGainModeCombo().SelectedIndex());
-    const auto preamp = [](double value, double fallback) {
-        return std::isnan(value) ? fallback
-                                 : std::clamp(std::round(value * 10) / 10, camel::ReplayGainSettings::kMinPreampDb,
-                                              camel::ReplayGainSettings::kMaxPreampDb);
-    };
-    rg.preampDb = preamp(ReplayGainPreampBox().Value(), rg.preampDb);
-    rg.noValuePreampDb = preamp(ReplayGainNoValueBox().Value(), rg.noValuePreampDb);
-    rg.preventClipping = ReplayGainClipSwitch().IsOn();
-    settings_.crossfade.enabled = CrossfadeSwitch().IsOn();
-    if (const double seconds = CrossfadeSecondsBox().Value(); !std::isnan(seconds))
-        settings_.crossfade.seconds =
-            std::clamp(std::round(seconds * 2) / 2, camel::CrossfadeSettings::kMinSeconds, camel::CrossfadeSettings::kMaxSeconds);
-
-    readOutputParameters(settings_);
     settings_.closeAction = idx(CloseActionCombo()) == 1 ? CloseAction::Exit : CloseAction::Tray;
     settings_.theme = Theme(std::clamp(idx(ThemeCombo()), 0, 3));
 }
 
-void MainWindow::OnAutoplayToggled(Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&) {
-    if (populating_) return;
-    const bool on = sender.as<ToggleSwitch>().IsOn();
-    populating_ = true;
-    AutoplaySwitch().IsOn(on);
-    QueueAutoplayItem().IsChecked(on);
-    populating_ = false;
-    settingsChanged();
-}
-
-void MainWindow::OnNetworkGaplessToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    settingsChanged();
+void MainWindow::enableAnalysisHours() {
+    const bool chosen = !settings_.waveform.anyTime;
+    AnalysisFromPicker().IsEnabled(chosen);
+    AnalysisToPicker().IsEnabled(chosen);
+    pages_->analysisHours->dim(!chosen);
 }
 
 void MainWindow::OnSettingToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -541,58 +507,90 @@ void MainWindow::OnSettingToggled(Windows::Foundation::IInspectable const&, Rout
 }
 
 void MainWindow::OnQueueAutoplayClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    AutoplaySwitch().IsOn(QueueAutoplayItem().IsChecked());
+    settings_.autoplay = QueueAutoplayItem().IsChecked();
+    submitSettings();
+    refreshShownOutput();
 }
 
-void MainWindow::settingsChanged() {
-    if (populating_ || !server_) return;
-    if (editingOutput_) {
-        auto& editing = *editingOutput_;
-        readOutputParameters(editing.parameters);
-        auto real = nativeSettings(settings_);
-        camel::server::keepOutputParameters(real, nativeSettings(editing.parameters), editing.backend, editing.id,
-                                            server_->snapshot().devices);
-        settings_ = settingsDto(real);
-        Command command;
-        command.kind = CommandKind::ApplySettings;
-        command.settings = settings_;
-        submitCommand(std::move(command));
-        updateBackendGroups();
-        return;
-    }
-    readSettingsFromUi();
-    applyTheme();
-    get_self<LibraryView>(Library())->setFolderTree(settings_.folderTree);
-    showLibraryGrids();
-    get_self<LibraryView>(Library())->setFolderPlaysOn(settings_.folderPlaysOn);
+void MainWindow::submitSettings() {
     Command command;
     command.kind = CommandKind::ApplySettings;
     command.settings = settings_;
     submitCommand(std::move(command));
-    updateBackendGroups();
+}
+
+void MainWindow::settingsChanged() {
+    if (populating_ || !server_) return;
+    readSettingsFromUi();
+    if (pages_->place == ui::SettingsPlace::Output) {
+        const auto output = *pages_->output;
+        changeOutput(output, [this, backend = output.backend](SettingsDto& p) {
+            readOutputParameters(p);
+            p.volume.mode = chosenVolumeMode(backend);
+            p.autoplay = AutoplayCombo().SelectedIndex() != 1;
+            p.crossfade.enabled = CrossfadeSwitch().IsOn();
+            if (const double seconds = CrossfadeSecondsBox().Value(); !std::isnan(seconds))
+                p.crossfade.seconds =
+                    std::clamp(std::round(seconds * 2) / 2, CrossfadeSettings::kMinSeconds, CrossfadeSettings::kMaxSeconds);
+        });
+        CrossfadeSecondsBox().IsEnabled(CrossfadeSwitch().IsOn());
+        updateBackendGroups();
+        QueueAutoplayItem().IsChecked(settings_.autoplay);
+        showVolume();
+    }
+    applyTheme();
+    get_self<LibraryView>(Library())->setFolderTree(settings_.folderTree);
+    showLibraryGrids();
+    get_self<LibraryView>(Library())->setFolderPlaysOn(settings_.folderPlaysOn);
+    submitSettings();
+}
+
+ui::OutputKey MainWindow::outputInUse() const {
+    const auto& s = settings_;
+    return {s.backend, s.backend == Backend::Asio        ? s.asio.driverClsid
+                       : s.backend == Backend::Ks        ? s.ks.deviceId
+                       : s.backend == Backend::Network   ? s.network.udn
+                       : s.backend == Backend::AirPlay   ? s.airplay.deviceId
+                       : s.backend == Backend::HQPlayer  ? s.hqplayer.address
+                       : s.backend == Backend::CoreAudio ? s.coreaudio.deviceId
+                                                         : s.wasapi.deviceId};
+}
+
+SettingsDto MainWindow::parametersOf(const ui::OutputKey& output) const {
+    if (!server_ || output == outputInUse()) return settings_;
+    return settingsDto(
+        camel::server::withOutputParameters(nativeSettings(settings_), output.backend, output.id, server_->snapshot().devices));
+}
+
+void MainWindow::changeOutput(const ui::OutputKey& output, const std::function<void(SettingsDto&)>& change) {
+    auto edited = parametersOf(output);
+    change(edited);
+    const auto native = nativeSettings(edited);
+    auto kept = nativeSettings(settings_);
+    camel::server::keepOutputParameters(kept, native, output.backend, output.id, server_->snapshot().devices);
+    kept.eq.presets = native.eq.presets;
+    kept.mono = native.mono;
+    settings_ = settingsDto(kept);
 }
 
 void MainWindow::updateBackendGroups() {
-    const auto& p = outputParameters();
-    WasapiGroup().Visibility(p.backend == Backend::Wasapi ? Visibility::Visible : Visibility::Collapsed);
-    CoreAudioGroup().Visibility(p.backend == Backend::CoreAudio ? Visibility::Visible : Visibility::Collapsed);
-    AsioGroup().Visibility(p.backend == Backend::Asio ? Visibility::Visible : Visibility::Collapsed);
-    KsGroup().Visibility(p.backend == Backend::Ks ? Visibility::Visible : Visibility::Collapsed);
-    NetworkGroup().Visibility(p.backend == Backend::Network ? Visibility::Visible : Visibility::Collapsed);
-    AirPlayGroup().Visibility(p.backend == Backend::AirPlay ? Visibility::Visible : Visibility::Collapsed);
-    HQPlayerGroup().Visibility(p.backend == Backend::HQPlayer ? Visibility::Visible : Visibility::Collapsed);
+    if (pages_->place != ui::SettingsPlace::Output) return;
+    const auto p = parametersOf(*pages_->output);
+    const bool wasPopulating = std::exchange(populating_, true);
+    enableRateControls(rateControls(*this, Backend::Wasapi), p.wasapi, !p.wasapi.shared, p.mono);
+    enableRateControls(rateControls(*this, Backend::CoreAudio), p.coreaudio, !p.coreaudio.shared, p.mono);
+    enableRateControls(rateControls(*this, Backend::Asio), p.asio, true, p.mono);
+    enableRateControls(rateControls(*this, Backend::Ks), p.ks, true, p.mono);
+    enableRateControls(rateControls(*this, Backend::Network), p.network, true, p.mono);
     WasapiPeriodBox().IsEnabled(p.wasapi.period == WasapiPeriod::Custom);
-    enableRateControls(wasapiRateControls(*this), p.wasapi, !p.wasapi.shared, p.mono); // the mixer sets the rate in shared mode
-    enableRateControls(coreAudioRateControls(*this), p.coreaudio, !p.coreaudio.shared, p.mono);
-    enableRateControls(asioRateControls(*this), p.asio, true, p.mono);
-    enableRateControls(ksRateControls(*this), p.ks, true, p.mono);
-    enableRateControls(networkRateControls(*this), p.network, true, p.mono);
+    WasapiSharedQualityCombo().IsEnabled(p.wasapi.shared);
     WasapiMaxRateCombo().IsEnabled(!p.wasapi.shared);
     WasapiMaxDsdCombo().IsEnabled(!p.wasapi.shared);
     WasapiPollBufferBox().IsEnabled(!p.wasapi.eventDriven);
     CoreAudioSharedQualityCombo().IsEnabled(p.coreaudio.shared);
     CoreAudioMaxRateCombo().IsEnabled(!p.coreaudio.shared);
     CoreAudioMaxDsdCombo().IsEnabled(!p.coreaudio.shared);
+    populating_ = wasPopulating;
 }
 
 winrt::fire_and_forget MainWindow::OnAsioPanelClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -635,7 +633,7 @@ void MainWindow::populateAccent() {
         swatch.Click([this, hex = std::string(hex)](auto&&, auto&&) { chooseAccent(hex); });
         swatches.Append(swatch);
     }
-    AccentText().Text(chosen ? ui::format(L"Accent_Own", {toWide(ui::accentText(*chosen))}) : tr(L"Accent_FollowsWindows"));
+    pages_->accent->setNote(chosen ? ui::format(L"Accent_Own", {toWide(ui::accentText(*chosen))}) : tr(L"Accent_FollowsWindows"));
 }
 
 // Taken as it is: no colour is refused or changed, whatever the theme (the owner, 2026-11-28).

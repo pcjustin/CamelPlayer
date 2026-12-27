@@ -55,7 +55,7 @@ winrt::fire_and_forget MainWindow::refreshFileCheck() {
     auto server = server_;
     if (!server || fileCheckReading_) co_return;
     if (!server->serves("fileCheck")) {
-        FileCheckPanel().Visibility(Visibility::Collapsed);
+        pages_->fileCheck->allow(false);
         co_return;
     }
     fileCheckReading_ = true;
@@ -84,7 +84,7 @@ winrt::fire_and_forget MainWindow::refreshFileCheck() {
 }
 
 void MainWindow::showFileCheck(const FileCheckProgress& progress, std::optional<std::vector<FileProblem>> problems) {
-    FileCheckPanel().Visibility(Visibility::Visible);
+    pages_->fileCheck->allow(true);
     shownFileCheck_ = progress;
     FileCheckButton().Content(box_value(tr(progress.running ? L"FileCheck_Stop" : L"FileCheck_Now")));
     hstring text;
@@ -110,13 +110,13 @@ void MainWindow::showFileCheck(const FileCheckProgress& progress, std::optional<
     const bool here = server_ && server_->filesHere();
     for (const auto& problem : *problems) {
         Grid row;
-        row.ColumnSpacing(12);
-        row.Padding(ThicknessHelper::FromLengths(0, 4, 0, 4));
+        row.Style(SettingsPanel().Resources().Lookup(box_value(L"ListedRowStyle")).as<Microsoft::UI::Xaml::Style>());
         row.ColumnDefinitions().Append(ColumnDefinition());
         ColumnDefinition button;
         button.Width(GridLengthHelper::Auto());
         row.ColumnDefinitions().Append(button);
         StackPanel lines;
+        lines.VerticalAlignment(VerticalAlignment::Center);
         TextBlock path;
         path.Text(camel::toWide(problem.path));
         path.TextTrimming(TextTrimming::CharacterEllipsis);
@@ -124,7 +124,7 @@ void MainWindow::showFileCheck(const FileCheckProgress& progress, std::optional<
         lines.Children().Append(path);
         TextBlock what;
         what.Text(tr(problemKey(problem.kind)));
-        what.Foreground(Application::Current().Resources().Lookup(box_value(L"TextFillColorSecondaryBrush")).as<Media::Brush>());
+        what.Style(SettingsPanel().Resources().Lookup(box_value(L"SettingNoteStyle")).as<Microsoft::UI::Xaml::Style>());
         if (const auto at = camel::server::firstDamageAt(problem.detail))
             ToolTipService::SetToolTip(what, box_value(ui::format(L"FileCheck_DamagedAt", {ui::formatTime(double(*at))})));
         lines.Children().Append(what);

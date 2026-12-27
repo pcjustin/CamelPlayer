@@ -10,14 +10,9 @@
 
 namespace ui {
 
-enum class OutputsRefill : uint8_t { None, Outputs, Settings };
+enum class OutputsRefill : uint8_t { Outputs, Settings };
 
-// The outputs a device scan changed on the Server, and the parameters it can move with the Windows default, reach
-// `target`, the settings the window keeps; so does the DSP of the device the default moved to, the EQ presets
-// excepted. Returns what of the page must be filled again: nothing while an output's settings dialog is open, as the
-// page is filled once it closes.
-inline OutputsRefill followServerOutputs(camel::server::SettingsDto& target, const camel::server::SettingsDto& server,
-                                         bool dialogOpen) {
+inline OutputsRefill followServerOutputs(camel::server::SettingsDto& target, const camel::server::SettingsDto& server) {
     const bool moved = server.backend != target.backend || server.followedDefault != target.followedDefault;
     const bool parameters = moved || server.wasapi != target.wasapi || server.asio != target.asio || server.ks != target.ks ||
                             server.coreaudio != target.coreaudio || server.volume.mode != target.volume.mode;
@@ -40,7 +35,6 @@ inline OutputsRefill followServerOutputs(camel::server::SettingsDto& target, con
     target.volume.mode = server.volume.mode;
     target.airplay = server.airplay;
     target.airplayGroup = server.airplayGroup;
-    if (dialogOpen) return OutputsRefill::None;
     return parameters ? OutputsRefill::Settings : OutputsRefill::Outputs;
 }
 
