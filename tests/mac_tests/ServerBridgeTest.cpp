@@ -20,6 +20,7 @@
 #include "MacApp/Bridge/UpdateBridge.h"
 #include "OutputBridge/PaceCheck.h"
 #include "Server/Library/LibraryScanner.h"
+#include "Server/Library/LibraryText.h"
 #include "Server/Network/AirPlay.h"
 #include "Server/Playback/LocalServer.h"
 #include "Server/Remote/ApiServer.h"
@@ -43,6 +44,7 @@ protected:
             LibraryStore store(dir_);
             LibraryScanner scanner(store);
             ASSERT_TRUE(scanner.scan(scanner.addRoot(dir_ / "music")).complete);
+            LibraryTextIndex(store).waitIdle();
         }
         server_ = std::make_shared<LocalServer>(Settings{}, dir_ / "settings.json");
         bridge_.emplace(server_);
