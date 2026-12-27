@@ -493,10 +493,7 @@ void MainWindow::showChain() {
         step.up.IsEnabled(place > 0);
         step.down.IsEnabled(place + 1 < p.dspOrder.size());
         uint32_t at = 0;
-        if (frames.IndexOf(step.row->frame, at) && at != place + 1) {
-            frames.RemoveAt(at);
-            frames.InsertAt(uint32_t(place + 1), step.row->frame);
-        }
+        if (frames.IndexOf(step.row->frame, at) && at != place + 1) frames.Move(at, uint32_t(place + 1));
     }
     ui::show(DspRestoreOrderButton(), p.dspOrder != camel::audio::kDefaultDspOrder);
     populating_ = wasPopulating;

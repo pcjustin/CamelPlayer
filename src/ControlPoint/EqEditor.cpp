@@ -87,6 +87,7 @@ EqEditor::EqEditor(Canvas curve, StackPanel rows, Button addBand, Changed change
     for (int i = 0; i < kCurvePoints; ++i)
         frequencies_[size_t(i)] = kLowHz * std::pow(kHighHz / kLowHz, double(i) / (kCurvePoints - 1));
     curve_.SizeChanged([this](auto&&, auto&&) { redraw(); });
+    rows_.Loaded([this](auto&&, auto&&) { rebuildRows(); });
     addBand_.Click([this](auto&&, auto&&) { this->addBand(); });
 }
 
@@ -163,14 +164,14 @@ void EqEditor::rebuildRows() {
     };
     StackPanel titles;
     titles.Orientation(Orientation::Horizontal);
-    titles.Spacing(8);
-    for (const auto& [key, width] : {std::pair<const wchar_t*, double>{nullptr, 56},
-                                     {L"Eq_Column_Type", 120},
-                                     {L"Eq_Column_Channels", 96},
-                                     {L"Eq_Column_Frequency", 96},
-                                     {L"Eq_Column_Gain", 80},
-                                     {L"Eq_Column_Q", 72},
-                                     {L"Eq_Column_Slope", 96}})
+    titles.Spacing(6);
+    for (const auto& [key, width] : {std::pair<const wchar_t*, double>{nullptr, 48},
+                                     {L"Eq_Column_Type", 112},
+                                     {L"Eq_Column_Channels", 92},
+                                     {L"Eq_Column_Frequency", 84},
+                                     {L"Eq_Column_Gain", 68},
+                                     {L"Eq_Column_Q", 64},
+                                     {L"Eq_Column_Slope", 88}})
         titles.Children().Append(header(key, width));
     rows_.Children().Append(titles);
 
@@ -178,12 +179,12 @@ void EqEditor::rebuildRows() {
         const auto& band = eq_.bands[i];
         StackPanel row;
         row.Orientation(Orientation::Horizontal);
-        row.Spacing(8);
+        row.Spacing(6);
 
         CheckBox on;
         on.IsChecked(band.enabled);
         on.MinWidth(0);
-        on.Width(56);
+        on.Width(48);
         on.Content(box_value(to_hstring(i + 1)));
         Automation::AutomationProperties::SetName(on, bandNumber(L"Eq_Band", i));
         on.Click([this, i](Windows::Foundation::IInspectable const& sender, auto&&) {
@@ -195,20 +196,20 @@ void EqEditor::rebuildRows() {
 
         auto kind = comboBox({tr(kKindKeys[0]), tr(kKindKeys[1]), tr(kKindKeys[2]), tr(kKindKeys[3]), tr(kKindKeys[4]),
                               tr(kKindKeys[5]), tr(kKindKeys[6]), tr(kKindKeys[7])},
-                             int(band.kind) - 1, 120);
+                             int(band.kind) - 1, 112);
         row.Children().Append(kind);
-        auto channels = comboBox({tr(kChannelKeys[0]), tr(kChannelKeys[1]), tr(kChannelKeys[2])}, int(band.channels), 96);
+        auto channels = comboBox({tr(kChannelKeys[0]), tr(kChannelKeys[1]), tr(kChannelKeys[2])}, int(band.channels), 92);
         row.Children().Append(channels);
 
         Row controls;
-        controls.frequency = numberBox(band.frequencyHz, EqBand::kMinFrequencyHz, EqBand::kMaxFrequencyHz, 1, 96);
-        controls.gain = numberBox(band.gainDb, EqBand::kMinGainDb, EqBand::kMaxGainDb, 0.1, 80);
-        controls.q = numberBox(band.q, EqBand::kMinQ, EqBand::kMaxQ, 0.01, 72);
+        controls.frequency = numberBox(band.frequencyHz, EqBand::kMinFrequencyHz, EqBand::kMaxFrequencyHz, 1, 84);
+        controls.gain = numberBox(band.gainDb, EqBand::kMinGainDb, EqBand::kMaxGainDb, 0.1, 68);
+        controls.q = numberBox(band.q, EqBand::kMinQ, EqBand::kMaxQ, 0.01, 64);
         int slope = 1;
         for (size_t s = 0; s < std::size(kSlopes); ++s) {
             if (kSlopes[s] == band.slope) slope = int(s);
         }
-        controls.slope = comboBox({L"6 dB", L"12 dB", L"18 dB", L"24 dB", L"36 dB", L"48 dB"}, slope, 96);
+        controls.slope = comboBox({L"6 dB", L"12 dB", L"18 dB", L"24 dB", L"36 dB", L"48 dB"}, slope, 88);
         enableControls(controls, band);
         row.Children().Append(controls.frequency);
         row.Children().Append(controls.gain);

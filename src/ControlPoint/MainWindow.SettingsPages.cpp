@@ -939,6 +939,14 @@ void MainWindow::OnSettingsCrumbClick(IInspectable const&, RoutedEventArgs const
         item.Focus(FocusState::Programmatic);
 }
 
+bool MainWindow::settingsBack() {
+    if (!pages_ || SettingsPanel().Visibility() != Visibility::Visible || !SettingsSearchBox().Text().empty()) return false;
+    auto& pages = *pages_;
+    if (pages.narrow ? pages.listShown : !pages.pages[pages.place].up) return false;
+    OnSettingsCrumbClick({}, {});
+    return true;
+}
+
 void MainWindow::OnSettingsSearchChanged(IInspectable const&, TextChangedEventArgs const&) {
     if (!pages_) return;
     if (SettingsSearchBox().Text().empty()) {
