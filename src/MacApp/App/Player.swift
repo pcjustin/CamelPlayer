@@ -88,6 +88,7 @@ final class Alerts {
     @ObservationIgnored private var left: UInt64 = 0
     @ObservationIgnored private var skips: UInt64?
     @ObservationIgnored private var asking = ""
+    @ObservationIgnored private var logged = ""
     @ObservationIgnored private var damage: (path: String, count: Int) = ("", 0)
 
     func hear(_ playback: Server.PlaybackSnapshot, _ words: Words) {
@@ -106,9 +107,16 @@ final class Alerts {
         own.submitted(id, command.kind, command.kind == .AddLibraryRoot ? command.path : "")
     }
 
+    private func tell(_ words: Words, _ code: camel.audio.ErrorCode, _ detail: String, _ backend: camel.Backend) {
+        error = Bar(words, code, detail, backend)
+        guard !detail.isEmpty, detail != logged else { return }
+        logged = detail
+        Bridge.logLine(std.string("told in the window: \(words.error(code)): \(detail)"))
+    }
+
     func take(_ snapshot: Server.Snapshot, _ words: Words) {
         let playback = snapshot.playback, backend = snapshot.settings.backend
-        func failed(_ failure: Server.Failure) { error = Bar(words, failure.code, String(failure.detail), backend) }
+        func failed(_ failure: Server.Failure) { tell(words, failure.code, String(failure.detail), backend) }
 
         let selected = String(snapshot.selectedZone), another = selected != zone
         if another { (zone, skips) = (selected, nil) }
@@ -117,7 +125,7 @@ final class Alerts {
         if another || playback.revision != revision {
             revision = playback.revision
             if let code = playback.error.value, !standing {
-                error = Bar(words, code, String(playback.errorDetail), backend)
+                tell(words, code, String(playback.errorDetail), backend)
             } else if !asking.isEmpty {
                 error = ask(words)
             } else if let seconds = playback.bufferingSeconds.value {
@@ -172,7 +180,7 @@ final class Alerts {
 extension Alerts.Bar {
     init(_ words: Words, _ code: camel.audio.ErrorCode, _ detail: String, _ backend: camel.Backend) {
         let reason = words.reason(code, detail, backend)
-        self.init(title: reason ?? words.error(code), message: reason == nil && (code == .Other || code == .DriverError) ? detail : "")
+        self.init(title: reason ?? words.error(code), message: reason == nil && (code == .Other || code == .DriverError) ? words("Reason_other") : "")
     }
 }
 

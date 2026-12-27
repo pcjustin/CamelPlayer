@@ -78,7 +78,7 @@ final class PlayerTests: XCTestCase {
         snapshot.playback.revision = 1
         alerts.take(snapshot, words)
         XCTAssertEqual(alerts.error, .init(title: words("Error_DeviceInUse")))
-        XCTAssertEqual(Alerts.Bar(words, .DriverError, "code 1", .CoreAudio), .init(title: words("Error_DriverError"), message: "code 1"))
+        XCTAssertEqual(Alerts.Bar(words, .DriverError, "code 1", .CoreAudio), .init(title: words("Error_DriverError"), message: words("Reason_other")))
         alerts.error = nil
         alerts.take(snapshot, words)
         XCTAssertNil(alerts.error)
