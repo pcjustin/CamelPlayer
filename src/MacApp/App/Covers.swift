@@ -254,6 +254,7 @@ struct CardRow: View {
                         }
                     }
                 }
+                .contentMargins(.bottom, 0)
                 .scrollDisabled(fitted)
                 .frame(height: size.height)
                 .padding(.horizontal, -CardView.padding)
@@ -336,7 +337,10 @@ struct CoverWall: NSViewRepresentable {
         return scroll
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) { context.coordinator.update(self) }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        scroll.leave(context.environment.barRoom)
+        context.coordinator.update(self)
+    }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) { coordinator.rows.arrived = nil }
 

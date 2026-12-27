@@ -141,7 +141,7 @@ final class ListPosition {
     func apply(to scroll: NSScrollView) {
         guard restore > 0 else { return }
         scroll.layoutSubtreeIfNeeded()
-        guard let list = scroll.documentView, list.frame.height >= restore + scroll.contentView.bounds.height - 1 else { return }
+        guard let list = scroll.documentView, list.frame.height + scroll.contentInsets.bottom >= restore + scroll.contentView.bounds.height - 1 else { return }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: restore))
         scroll.reflectScrolledClipView(scroll.contentView)
         restore = 0
@@ -173,6 +173,7 @@ struct RowTable: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        scroll.leave(context.environment.barRoom)
         context.coordinator.update(self, look: context.environment.look)
     }
 

@@ -7,6 +7,7 @@ import SwiftUI
 
 struct PageView: View {
     let model: AppModel
+    @Environment(\.barRoom) private var barRoom
 
     var body: some View {
         Group {
@@ -20,7 +21,7 @@ struct PageView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(EdgeInsets(top: 24, leading: 32, bottom: 16, trailing: 32))
+        .padding(EdgeInsets(top: 24, leading: 32, bottom: barRoom > 0 ? 0 : 16, trailing: 32))
     }
 
     private var key: String {
@@ -168,6 +169,7 @@ private struct ListPage: View {
     @State private var favoritesOnly = false
     @State private var initials: [String: Int]?
     @Environment(\.look) private var look
+    @Environment(\.barRoom) private var barRoom
 
     private var kind: Kind {
         switch page {
@@ -228,7 +230,7 @@ private struct ListPage: View {
                 }
                 HStack(spacing: 8) {
                     list(rows)
-                    if let initials { JumpBar(model: model, offsets: initials) { model.show($0) } }
+                    if let initials { JumpBar(model: model, offsets: initials) { model.show($0) }.padding(.bottom, barRoom) }
                 }
             }
         }
@@ -1024,6 +1026,7 @@ private struct SearchPage: View {
                     }
                 }
             }
+            .contentMargins(.bottom, 0)
             .scrollIndicators(.automatic)
         }
     }
