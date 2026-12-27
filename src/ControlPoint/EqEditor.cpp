@@ -327,7 +327,8 @@ void EqEditor::redraw() {
     };
     for (double f : {20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0}) {
         line(xOf(f), 0, xOf(f), height, L"DividerStrokeColorDefaultBrush");
-        label(hertz(f), std::min(xOf(f) + 2, width - 28), height - 16);
+        const double last = width - 28;
+        if (f == kHighHz || xOf(f) + 26 <= last) label(hertz(f), std::min(xOf(f) + 2, last), height - 16);
     }
     for (double db : {-rangeDb_, -rangeDb_ / 2, 0.0, rangeDb_ / 2, rangeDb_}) {
         line(0, yOf(db), width, yOf(db), db == 0 ? L"ControlStrongStrokeColorDefaultBrush" : L"DividerStrokeColorDefaultBrush");
