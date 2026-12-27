@@ -236,6 +236,7 @@ private:
     void addInterfacePage();
     void addConnectionsPage();
     void addAboutPage();
+    bool settingsBack();
     void addReset(ui::SettingsPage& page, const std::function<void()>& then, const wchar_t* textKey);
     winrt::fire_and_forget askReset(hstring title, hstring text, std::function<void()> then);
     void resetSettings(camel::SettingsPage page);
