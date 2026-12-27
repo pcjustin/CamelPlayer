@@ -15,6 +15,36 @@ struct Backdrop: NSViewRepresentable {
     func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
+struct Glass: ViewModifier {
+    static let gap: CGFloat = 12
+    static var offered: Bool { if #available(macOS 26, *) { true } else { false } }
+    let radius: CGFloat
+    @Environment(\.look) private var look
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.glassEffect(.regular, in: .rect(cornerRadius: radius)).overlay {
+                if contrast == .increased { RoundedRectangle(cornerRadius: radius).strokeBorder(look.color(.cardStrokeColorDefault)) }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var barRoom: CGFloat = 0
+}
+
+extension NSScrollView {
+    func leave(_ room: CGFloat) {
+        guard contentInsets.bottom != room else { return }
+        automaticallyAdjustsContentInsets = false
+        contentInsets.bottom = room
+    }
+}
+
 struct TitleBarHeight: NSViewRepresentable {
     let height: CGFloat
 
