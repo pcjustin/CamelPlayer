@@ -125,14 +125,15 @@ struct SettingsPages {
         let marks = [root.oneAtATime ? words("Settings_OneAtATimeMark") : "", root.online ? "" : words("Settings_FolderOffline")]
             .filter { !$0.isEmpty }.map { " (\($0))" }.joined()
         let remove = words("Settings_RemoveFolder.Content") + "…", oneAtATime = words("Settings_OneAtATime.Header"), name = String(root.name)
+        let kept = Handed(value: root)
         return SettingsRow(name + marks, id: "folder \(root.id)", note: String(root.location), words: "\(oneAtATime) \(remove)").with {
             More(words: words, name: name) {
                 var entries: [MenuEntry] = []
                 if model.serves("oneAtATime") {
                     entries = [
-                        MenuEntry(title: oneAtATime, checked: root.oneAtATime) {
+                        MenuEntry(title: oneAtATime, checked: kept.value.oneAtATime) {
                             Task {
-                                _ = try? await model.link?.read { [id = root.id, on = !root.oneAtATime] bridge, _ in bridge.setOneAtATime(id, on) }
+                                _ = try? await model.link?.read { [id = kept.value.id, on = !kept.value.oneAtATime] bridge, _ in bridge.setOneAtATime(id, on) }
                                 await model.readRoots()
                             }
                         },
@@ -142,7 +143,7 @@ struct SettingsPages {
                         .separator,
                     ]
                 }
-                return entries + [MenuEntry(title: remove, icon: .delete) { Task { await model.askRemove(root) } }]
+                return entries + [MenuEntry(title: remove, icon: .delete) { Task { await model.askRemove(kept.value) } }]
             }
         }
     }

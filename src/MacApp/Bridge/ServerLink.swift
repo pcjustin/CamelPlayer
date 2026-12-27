@@ -46,8 +46,10 @@ protocol ServerOutcome: SendableMetatype {
     var result: Result<Answer, ServerFault> { get }
 }
 
-struct Handed<Value>: @unchecked Sendable {
+final class Handed<Value>: @unchecked Sendable {
     let value: Value
+
+    init(value: Value) { self.value = value }
 }
 
 private final class Relay: @unchecked Sendable {
