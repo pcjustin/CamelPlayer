@@ -1990,6 +1990,7 @@ bool MainWindow::goBack() {
         openNowPlaying(*next);
         return true;
     }
+    if (settingsBack()) return true;
     if (!AppTitleBar().IsBackButtonVisible()) return false;
     if (listeningShown())
         showPage(L"home");
