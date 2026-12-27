@@ -343,9 +343,11 @@ TEST_F(AirPlayZonesTest, TheFirstReceiverTakenOutOfAPlayingGroupLeavesItsZoneToT
     ASSERT_TRUE(in(s, c).playback.plan);
     EXPECT_NE(std::ranges::find(in(s, c).playback.plan->dsp, audio::DspNode::Eq), in(s, c).playback.plan->dsp.end());
     // The receiver left gets no more of the group's stream; C does.
-    const size_t aPackets = rtsp_[0].packetCount(), cPackets = rtsp_[2].packetCount();
+    const size_t cPackets = rtsp_[2].packetCount();
     EXPECT_TRUE(waitFor([&] { return rtsp_[2].packetCount() > cPackets + 50; }));
-    EXPECT_LT(rtsp_[0].packetCount(), aPackets + 10);
+    const size_t aPackets = rtsp_[0].packetCount();
+    EXPECT_TRUE(waitFor([&] { return rtsp_[2].packetCount() > cPackets + 100; }));
+    EXPECT_EQ(rtsp_[0].packetCount(), aPackets);
     server->shutdown();
 }
 
@@ -388,8 +390,9 @@ TEST_F(AirPlayZonesTest, ZonesGroupedPlayTheQueueOfTheFirstWhichKeepsItWhenUngro
         EXPECT_EQ(in(s, other).playback.state, PlaybackState::Stopped);
         EXPECT_TRUE(in(s, other).queue.entries.empty());
     }
-    const size_t aPackets = rtsp_[0].packetCount(), bPackets = rtsp_[1].packetCount();
+    const size_t aPackets = rtsp_[0].packetCount();
     EXPECT_TRUE(waitFor([&] { return rtsp_[0].packetCount() > aPackets + 50; }));
+    const size_t bPackets = rtsp_[1].packetCount();
     // The position is what the receiver has played, which stays 0 for the 2 s of its latency after the stream starts
     // (kSyncLatency and kDefaultAudioLatency): zone A plays on past where it was, rather than at once above 0.
     EXPECT_TRUE(waitFor([&] {
@@ -397,7 +400,7 @@ TEST_F(AirPlayZonesTest, ZonesGroupedPlayTheQueueOfTheFirstWhichKeepsItWhenUngro
         return after.state == PlaybackState::Playing && after.position > groupedAt;
     })) << int(in(server->snapshot(), zoneA).playback.state)
         << " at " << in(server->snapshot(), zoneA).playback.position << " after " << groupedAt;
-    EXPECT_LT(rtsp_[1].packetCount(), bPackets + 10);
+    EXPECT_EQ(rtsp_[1].packetCount(), bPackets);
     server->shutdown();
 }
 
@@ -485,9 +488,10 @@ TEST_F(AirPlayZonesTest, AQueueMovesOntoAGroupAndFromIt) {
         return playing(in(now, zoneB)) && in(now, zoneA).queue.entries.empty() &&
                in(now, zoneA).playback.state == PlaybackState::Stopped;
     }));
+    std::this_thread::sleep_for(500ms);
     const size_t cPackets = rtsp_[2].packetCount();
     std::this_thread::sleep_for(500ms);
-    EXPECT_LT(rtsp_[2].packetCount(), cPackets + 10);
+    EXPECT_EQ(rtsp_[2].packetCount(), cPackets);
     server->shutdown();
 }
 

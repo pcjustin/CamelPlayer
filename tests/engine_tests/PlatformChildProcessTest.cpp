@@ -129,6 +129,20 @@ TEST(PlatformChildProcess, EndingAHelperEndsItsChildrenAndItsOutput) {
 }
 
 #if !defined(_WIN32)
+TEST(PlatformChildProcess, EndingAHelperEndsAChildItIsJustStarting) {
+    for (int run = 0; run < 400; ++run) {
+        const auto started = platform::HelperProcess::start(shellCommand("\"echo ready;sleep 5;true\""));
+        ASSERT_TRUE(started.process);
+        char buffer[256];
+        ASSERT_GT(started.process->waitForOutput(buffer, sizeof(buffer)), 0u);
+        std::this_thread::sleep_for(std::chrono::microseconds(run * 37 % 1500));
+        const auto before = Clock::now();
+        started.process->end();
+        allOutput(*started.process);
+        ASSERT_LT(Clock::now() - before, std::chrono::seconds(4)) << "run " << run;
+    }
+}
+
 TEST(PlatformChildProcess, AHelperEndsWithAProgramThatIsKilled) {
     int ends[2];
     ASSERT_EQ(pipe(ends), 0);
