@@ -157,7 +157,7 @@
   <data name="Library_SortedDescending" xml:space="preserve"><value>{0}, sorted descending</value></data>
   <data name="Columns_Divider" xml:space="preserve"><value>Width of the {0} and {1} columns</value></data>
   <data name="Columns_DividerHelp" xml:space="preserve"><value>Left and Right change it; Home returns every column to its first width</value></data>
-  <data name="Error_Other" xml:space="preserve"><value>Playback error</value></data>
+  <data name="Error_Other" xml:space="preserve"><value>Something went wrong</value></data>
   <data name="Error_PlayerInUse" xml:space="preserve"><value>The player is in use by another source; press play to play here again</value></data>
   <data name="Error_PlayerLost" xml:space="preserve"><value>The player is not connected; press play when it is back</value></data>
   <data name="Error_ReceiverRefuses" xml:space="preserve"><value>The receiver refuses this computer: in the Home app, set Home Settings › Speakers &amp; TV › Allow Speaker &amp; TV Access to Anyone On the Same Network, then press play</value></data>
