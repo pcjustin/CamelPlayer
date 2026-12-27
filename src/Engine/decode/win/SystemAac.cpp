@@ -29,6 +29,8 @@ namespace {
 
 constexpr uint32_t kPacketFrames = 1024;
 constexpr uint32_t kWarmUpPackets = 2;
+constexpr uint32_t kHeWarmUpPackets = 64;
+constexpr uint32_t kHeDelay = 962;
 constexpr uint32_t kOpeningPackets = 64;
 constexpr size_t kLargestPacket = 8192;
 
@@ -225,6 +227,11 @@ public:
         openTransform();
         info_.sampleRate = transform_ ? transform_->sampleRate() : stream_.sample_rate;
         info_.channels = transform_ ? transform_->channels() : stream_.channels;
+        if (rateFactor() > 1) {
+            delay_ = kHeDelay;
+            late_ = delay_;
+            warmUpPackets_ = kHeWarmUpPackets;
+        }
         info_.bitsPerSample = lossyBits;
         info_.totalFrames = stream_.total_frames == UINT64_MAX ? 0 : stream_.total_frames * rateFactor();
         if (transform_ && info_.channels > 2) info_.channelMask = transform_->channelMask();
@@ -261,9 +268,11 @@ public:
         if (info_.totalFrames && frame >= info_.totalFrames) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
         const uint64_t packetFrames = uint64_t(kPacketFrames) * rateFactor();
         const uint64_t packet = frame / packetFrames;
-        const uint64_t first = packet - std::min<uint64_t>(packet, kWarmUpPackets);
+        const uint64_t first = packet - std::min<uint64_t>(packet, warmUpPackets_);
         if (packet > UINT32_MAX) throw Error(ErrorCode::SeekFailed, "seek target is past the end");
         if (transform_) transform_->flush();
+        fresh_ = true;
+        late_ = delay_;
         decoded_.clear();
         given_ = 0;
         ended_ = false;
@@ -361,6 +370,9 @@ private:
         }
         if (packet && decodes(*packet) && transform_) {
             transform_->decode(*packet, decoded_);
+            fresh_ = false;
+            given_ = std::min(late_, ready());
+            late_ -= given_;
         } else {
             endStretch();
             decoded_.resize(decoded_.size() + size_t(kPacketFrames) * rateFactor() * info_.channels);
@@ -371,15 +383,24 @@ private:
     }
 
     void endStretch() {
-        if (!transform_) return;
+        if (!transform_ || fresh_) return;
+        if (delay_) transform_->decode(opening_, decoded_);
         transform_->drain(decoded_);
+        if (delay_) {
+            given_ = std::min(late_, ready());
+            decoded_.resize(decoded_.size() - size_t(kPacketFrames * rateFactor() - delay_) * info_.channels);
+        }
         transform_->flush();
+        fresh_ = true;
+        late_ = delay_;
     }
 
     platform::FileHandle file_;
     std::array<uint8_t, kLargestPacket> packet_{};
     std::unique_ptr<CodecPackets, ClosePackets> packets_;
     CodecPacketsInfo stream_;
+    uint32_t delay_ = 0;
+    uint32_t warmUpPackets_ = kWarmUpPackets;
     std::vector<uint8_t> opening_;
     std::optional<AacTransform> transform_;
     std::optional<AacTransform> checker_;
@@ -390,8 +411,10 @@ private:
     std::vector<float> decoded_;
     std::vector<float> floats_;
     size_t given_ = 0;
+    size_t late_ = 0;
     uint64_t position_ = 0;
     uint32_t next_ = 0;
+    bool fresh_ = true;
     bool ended_ = false;
 };
 
