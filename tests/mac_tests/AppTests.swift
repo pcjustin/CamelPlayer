@@ -227,6 +227,24 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(wall.selectionIndexPaths.map(\.item), [1])
     }
 
+    func testOutputsAreDrawnAgainWhenOneIsRenamed() async throws {
+        let model = AppModel()
+        await model.open()
+        model.guideShown = false
+        model.settingsAsked = .outputs
+        let window = shownWindow(SettingsView(model: model), height: 700)
+        try await Task.sleep(for: .milliseconds(500))
+        for turn in 0..<20 {
+            let rows = Zones(model.outputsShown, model.words).outputs
+            let row = try XCTUnwrap(rows.isEmpty ? nil : rows[turn % rows.count])
+            model.change { $0 = Bridge.withOutputName($0, row, std.string("An output with a long name, \(turn)"), model.devices) }
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        window.close()
+        await model.close()
+    }
+
     func testTabGoesThroughTheSidebarThenThePageThenTheBar() async {
         turnFullKeyboardAccessOn()
         let model = AppModel()
