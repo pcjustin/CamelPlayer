@@ -14,6 +14,7 @@ Added in 0.7.0:
 
 Changed in 0.7.0:
 
+- **Settings by subject:** Settings is now seven pages, listed at the left, with a search that finds a setting on any of them. Every output has a page of its own, whether it is in use or not, with its volume control, crossfade and what follows when the queue ends. DSP shows the chain in the order the sound goes through it, set by dragging, with a page each for ReplayGain, the equalizer, crossfeed and convolution, for whichever output you choose. Settings that rarely need a change are folded under Advanced, and each page is reset by itself. Your settings are kept as they were.
 - **Decoders of its own:** CamelPlayer now decodes FLAC, WAV, AIFF, ADPCM, DTS-CD, ALAC, MP3, DSF and DSDIFF with its own decoders written in Rust, and AAC with the system's. Settings › Decoders is gone, as each format has one.
 - **Messages in your language:** why a device, a player, a file or an update failed is said in the interface's language in more places, and a skipped track is told once, with the format the device refused.
 - **Updates:** the notes shown after an update are laid out, with a link to the release on GitHub. The notice that an update was cancelled or undone stays until you close it. Updating a Server from a Control point says how it ended and which version runs there.
@@ -24,6 +25,7 @@ Fixed in 0.7.0:
 - **The ends of tracks:** the last moment of a track before the output closed or changed format could be cut off. A file cut short now plays all it holds, and no longer ends the sound track before it early or marks that one as failed.
 - **Zone groups of this computer's outputs:** an output unplugged and plugged in again, or added while the group plays, no longer stays silent, an unplugged clock no longer makes the group skip to the next track, and the sleep timer fades every output.
 - **Queues:** choosing another output no longer saves the last one's shuffle and repeat as its own; reordering the queue after removing the playing track no longer starts that track again; pressing Pause while a slow file buffers stops the wait; choosing two tracks one right after the other during a crossfade no longer leaves the position at 0:00.
+- **The default output's device:** a setting changed on the page of the device the default output plays on is no longer undone by the next change.
 - **HQPlayer:** it no longer stays muted or faded when CamelPlayer closes or changes output meanwhile.
 - **Volume and DSP changes:** the first change of volume, or the first DSP switched on, during bit-perfect playback fades in rather than clicking. An Equalizer APO file with `Channel: L R` puts its filters on both channels.
 - **Library:** the disc numbers of an album merged by hand no longer grow with each scan; **Keep only this** on two copies in turn no longer hides both; a share that drops during a file check or an analysis no longer leaves wrong results behind; an exported playlist keeps files whose names begin with #.

@@ -18,13 +18,13 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 | ![Home](assets/screenshots/home.png) | ![Album wall](assets/screenshots/albums.png) |
 |:---:|:---:|
-| Home: recently played and recently added albums, the playing track's waveform in the player bar | The album wall with its jump bar |
+| Home: recently played and recently added albums, the playing track's waveform in the playback bar | The album wall with its jump bar |
 | ![Album details](assets/screenshots/album.png) | ![Queue and signal path](assets/screenshots/playback.png) |
 | Album details with format badges and favorites | The queue and the signal path of bit-perfect ASIO playback |
 | ![Now Playing with lyrics](assets/screenshots/now-playing.png) | ![Now Playing on the artist's picture](assets/screenshots/now-playing-artist.png) |
 | Now Playing: the cover beside the lyrics, a translation lit with its line | Now Playing without lyrics, over the artist's picture |
 | ![Sleep timer](assets/screenshots/sleep-timer.png) | ![File details](assets/screenshots/file-details.png) |
-| The sleep timer, its time left beside the player bar | File details: every tag and the technical data |
+| The sleep timer, its time left beside the playback bar | File details: every tag and the technical data |
 | ![Library health](assets/screenshots/health.png) | ![Duplicate tracks](assets/screenshots/duplicates.png) |
 | Library health: albums without a cover, tracks lacking tags | Duplicate tracks, with the one to keep |
 | ![Finding damaged files](assets/screenshots/file-check.png) | |
@@ -47,9 +47,9 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 - **Bit-perfect playback** of 16- and 24-bit lossless files through WASAPI exclusive, ASIO or Kernel Streaming on Windows and CoreAudio exclusive on the Mac, and a shared mode on both when other programs must play too.
 - **DSD** from DSF and DSDIFF files as native DSD on ASIO or as DoP on every backend, up to DSD512 where the device takes it.
 - **Every conversion is shown.** When a device does not take a file as it is, CamelPlayer resamples, downmixes to stereo, dithers to a lower bit depth or decodes a DTS-CD file and marks the path as processed, or, if you choose, skips the file and tells you. DSD becomes PCM only when you allow it.
-- **The signal path on screen:** badges show bit-perfect, processed, lossy source or raw DSD playback, and the lamp opens the signal path in a panel above the player bar: the source, processing and output stages, one row per step with its format and a dot for its state.
+- **The signal path on screen:** badges show bit-perfect, processed, lossy source or raw DSD playback, and the lamp opens the signal path in a panel above the playback bar: the source, processing and output stages, one row per step with its format and a dot for its state.
 - **DSP** in Settings › DSP: a parametric EQ (five bands to start, up to ten in the editor, eight filter types and per-channel bands on a draggable curve, presets, and Equalizer APO and AutoEq import and export), bs2b headphone crossfeed, convolution with an impulse response from a mono, stereo or true-stereo .wav or a .zip with one per sample rate, and a Mono switch for listeners who hear on one side only, which also works in exclusive mode, ASIO and on network players, where Windows' own does not. Their order can be changed, one automatic preamp keeps the whole chain from clipping, and changes are heard within a quarter of a second without a gap. Each output keeps its own DSP, as Roon keeps it per zone, with the EQ presets shared: an output's settings copy another output's DSP or turn it all off, and an output new to CamelPlayer starts with all of it off. While nothing changes the signal, playback stays bit-perfect.
-- **Volume and ReplayGain:** volume stays fixed for your DAC or amplifier unless you choose software volume, whose vertical slider and mute open from the player bar's volume button. ReplayGain plays tracks or albums (or either, by what the queue plays) at an even loudness from their tags; tracks without tags are analyzed in the background with EBU R128 while ReplayGain is on, and the results stay in the library.
+- **Volume and ReplayGain:** volume stays fixed for your DAC or amplifier unless you choose software volume, whose vertical slider and mute open from the playback bar's volume button. ReplayGain plays tracks or albums (or either, by what the queue plays) at an even loudness from their tags; tracks without tags are analyzed in the background with EBU R128 while ReplayGain is on, and the results stay in the library.
 - **Damaged files play on:** where part of a file is damaged, silence of the same length stands in for it, and a bar says from where.
 - **Gapless playback** between tracks of the same format, and **crossfade** (1–10 s, off by default) at every other change of track, natural or chosen; an album played in order stays gapless.
 - **Slow network sources play without breaks:** a file read slower than it plays, such as DSD256 from a NAS over Wi-Fi, is read ahead before it starts, with a notice of how long the wait is, and buffers again rather than play in pieces.
@@ -63,14 +63,14 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 ### Zones
 
 - **Every output a zone, as in Roon:** each output you turn on in Settings › Audio outputs, with a name of its own, is a zone with its own queue, volume, shuffle, repeat, crossfade, autoplay and DSP, and several zones play different music at once from one library, two DACs on this computer included. Each zone's queue comes back paused at the next start.
-- **The zone picker** in the player bar lists the zones with what each plays, and the window follows the one you choose while the others play on. **Transfer to** moves a queue to another zone from where you hear it, and **Pause all** pauses every zone, also from the tray menu and a hotkey. A device plays for one zone at a time, and the others say which zone has it.
+- **The zone picker** in the playback bar lists the zones with what each plays, and the window follows the one you choose while the others play on. **Transfer to** moves a queue to another zone from where you hear it, and **Pause all** pauses every zone, also from the tray menu and a hotkey. A device plays for one zone at a time, and the others say which zone has it.
 - **Zone groups:** AirPlay receivers group into one zone that plays in step, and so do this computer's outputs, one DAC the clock and the others kept to it by drift correction, each with a delay to line it up by ear.
 - **The computer stays awake** while any zone plays, whatever the output; the display may still sleep.
 
 ### Several computers
 
 - **One computer plays, others control it:** the first-run guide sets a computer to play music or to control another CamelPlayer on the network, Windows or Mac, as a remote that shows the other computer's library, zones, queues and settings. Several Control points connect at once, each following a zone of its own, and what one does to the music another follows shows there with its name.
-- **Pairing:** the first computer claims a CamelPlayer that allows control; later ones enter a six-digit code a paired device shows, and Settings › This computer and others lists the paired devices, each revocable. Other computers on the network find it by themselves; one on another subnet or over a VPN types its address.
+- **Pairing:** the first computer claims a CamelPlayer that allows control; later ones enter a six-digit code a paired device shows, and Settings › Connections lists the paired devices, each revocable. Other computers on the network find it by themselves; one on another subnet or over a VPN types its address.
 - **Switching back and swapping:** a Control point plays music on its own computer again with its own library, queues and outputs as they were, and two computers that paired swap roles without a code. A Control point can also update CamelPlayer on the computer it controls.
 
 ### Library
@@ -84,7 +84,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 - **A folder tree** in foobar2000's style, if you turn it on in Settings: folders open in place with their track counts, tracks show their file names, and the tree opens as you left it.
 - **Artist and composer pages:** their ten most played tracks, then their own albums and the albums they appear on, each with View all, so a singer's songs on someone else's album are one click away.
 - **Artist pictures** on their page and beside their name in the Artists and Composers lists: a picture you choose, an `artist.jpg` in a folder named after them, or, if you allow it, a freely licensed one from Wikimedia Commons shown with its author and license, looked up in the background for every name. Without one, their initial stands in.
-- **Every name in a credit counts:** "Aimer with chelly" or "A feat. B" lists each artist on its own, and each name on an album page and in the player bar opens that artist.
+- **Every name in a credit counts:** "Aimer with chelly" or "A feat. B" lists each artist on its own, and each name on an album page and in the playback bar opens that artist.
 - **Search** from the title bar (Ctrl+F) with suggestions as you type, including Chinese and Japanese, whole and leading matches first.
 - **Discord**, once switched on: the playing track with its progress and the signal path's state on your profile, and its own cover if you allow a Cloudflare tunnel for it.
 
@@ -96,7 +96,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 ### Listening
 
-- **Now Playing** from a click on the player bar, over the whole window as in Roon: the cover as large as the window allows, the format with its bit depth and sample rate or bitrate, the signal path's state and the track up next, on the artist's picture where there is one, and **Full screen** (F11) for a television or a second screen. Its **lyrics**, shown or hidden as you last chose, come embedded or from a `.lrc` beside the file, synced lines following what you hear with a translation under the same stamp lit together, a click on a line playing from there.
+- **Now Playing** from a click on the playback bar, over the whole window as in Roon: the cover as large as the window allows, the format with its bit depth and sample rate or bitrate, the signal path's state and the track up next, on the artist's picture where there is one, and **Full screen** (F11) for a television or a second screen. Its **lyrics**, shown or hidden as you last chose, come embedded or from a `.lrc` beside the file, synced lines following what you hear with a translation under the same stamp lit together, a click on a line playing from there.
 - **A waveform in the playback bar** as in Roon, from an audio analysis made at once for the playing track and in the background for the library, in a nightly window by default.
 - **A sleep timer** pauses after this track, after this album or after a time, fading out where CamelPlayer sets the volume, with the time left beside the position.
 - **File details** of any track in a window of its own: every text tag under each tag format the file carries, with its own key, a mark where the library shows a field otherwise, and the technical data, all selectable, with Open folder.
@@ -104,7 +104,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 
 ### Windows
 
-- **The data folder on any drive of this computer:** Settings › Reset and data moves the settings, library, covers and logs to a folder you choose, checking the copy before the old folder goes.
+- **The data folder on any drive of this computer:** Settings › About and maintenance moves the settings, library, covers and logs to a folder you choose, checking the copy before the old folder goes.
 - **Media keys**, the volume flyout and the lock screen show and control the zone selected, and system-wide hotkeys can be changed.
 - **The notification area** keeps CamelPlayer running after its window closes, and only one copy runs at a time. Closing the window pauses the zone it follows, unless other computers may control this one. **Start with Windows** in Settings › Interface starts it at sign-in in the notification area, paused; turn it off before deleting CamelPlayer's folder, as Windows otherwise keeps an entry for a program that is gone.
 - **Light, dark and black themes** or the Windows setting, with Windows' accent colour, a preset or a colour of your own, Windows' contrast themes followed, and an English and Traditional Chinese interface.
@@ -122,7 +122,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 - **An installation check** on the first start of each version repairs damaged or missing program files.
 - **A file check** reads every file of the library to its end and each FLAC against its MD5, to find files a failing disk or a NAS damaged or cut short, giving way to playback, and if you like again each month while nothing plays.
 - **Damaged data recovery:** settings come back from the previous start's copy and the library from its daily backup.
-- **A diagnostic bundle** in Settings › About collects what a problem report needs.
+- **A diagnostic bundle** in Settings › About and maintenance collects what a problem report needs.
 
 ## Getting started
 
@@ -138,7 +138,7 @@ On a Mac, CamelPlayer needs Apple silicon and macOS 14 or later:
 2. Open it. CamelPlayer is not registered with Apple, so macOS says it cannot check it: open System Settings › Privacy & Security and choose **Open Anyway**, once, with an administrator's password.
 3. Allow Local Network when macOS asks, for network players, AirPlay and other computers. A NAS share is added once it is mounted in Finder (Go › Connect to Server).
 
-The [user guide](guide/UserGuide.md#on-a-mac) has the rest of what differs on the Mac. To report a problem, open a GitHub issue and attach the diagnostic bundle from Settings › About.
+The [user guide](guide/UserGuide.md#on-a-mac) has the rest of what differs on the Mac. To report a problem, open a GitHub issue and attach the diagnostic bundle from Settings › About and maintenance.
 
 ## Formats and outputs
 
@@ -192,7 +192,7 @@ DoP needs a PCM rate of the DSD rate / 16, so DSD512 over DoP plays only where t
 | Alt+↑ / Alt+↓ | Move the selected queue or playlist entries up or down |
 | Ctrl-click, Shift-click | Select several rows for their right-click menu |
 
-The system-wide hotkeys work in every program: Alt+Home plays or pauses and Alt+Page Up / Alt+Page Down go to the previous or next track, changeable in Settings › Hotkeys. On a Mac, ⌘ takes Ctrl's place, and the [user guide](guide/UserGuide.md#on-a-mac) lists what else differs.
+The system-wide hotkeys work in every program: Alt+Home plays or pauses and Alt+Page Up / Alt+Page Down go to the previous or next track, changeable in Settings › Interface › Hotkeys. On a Mac, ⌘ takes Ctrl's place, and the [user guide](guide/UserGuide.md#on-a-mac) lists what else differs.
 
 ## Building from source
 
@@ -234,7 +234,7 @@ The app is written to `build/macos-release/CamelPlayer/CamelPlayer.app` and the 
 
 The Rust Engine is written to `build/cargo/release/camel_audio_engine.lib`. Its C ABI and the decoders' (`rust/camel_codecs`) are exported by that library. Every CMake program depends on it, so building any of them picks up a change to the Rust code.
 
-The version comes from the `VERSION` file; the build puts it in the executable's file properties, Settings › About and `camelcli --version`. Change it before tagging a release on GitHub (tag `v` followed by the version).
+The version comes from the `VERSION` file; the build puts it in the executable's file properties, Settings › About and maintenance and `camelcli --version`. Change it before tagging a release on GitHub (tag `v` followed by the version).
 
 Each build also writes `build/compile_commands.json`, so clangd (for example in VS Code) applies the repository's `.clang-tidy` checks and `.clang-format` style to the C++ in `src/`. Diagnostics are fixed in the code or the check configuration, never suppressed with `NOLINT`. Rust code is kept clean with `cargo fmt` and `cargo clippy -- -D warnings`.
 
@@ -281,7 +281,7 @@ CamelPlayer runs as one process with these parts:
 
 **Moved files** keep their identity, statistics, favorites, playlist entries and queue entries. Local NTFS and ReFS moves are matched by volume GUID, 128-bit file ID and creation time; moves on a NAS or across volumes need a unique fingerprint recorded before the file disappeared, a SHA-256 over the file size and its first and last 64 KiB, so fingerprinting reads at most 128 KiB per file. Each new or changed file is fingerprinted right after its tags are read, while its start is still cached, and fingerprinting waits while music plays from the same storage. Copies stay separate, and missing or ambiguous fingerprints keep separate identities. Move decisions wait for a complete scan.
 
-**Covers** come from the first track's own folder (including CD subfolders), then its embedded front cover, then the parent of a disc folder; the player bar prefers the playing track's embedded cover. WIC makes thumbnails up to 256 pixels in the background after a scan, with libwebp where Windows cannot decode WebP, so browsing never reads covers from the music storage. They stay within a 512 MiB disk cache and a 32 MiB in-memory cache, and source images are limited to 32 MiB, 16,384 pixels a side and 40 million pixels.
+**Covers** come from the first track's own folder (including CD subfolders), then its embedded front cover, then the parent of a disc folder; the playback bar prefers the playing track's embedded cover. WIC makes thumbnails up to 256 pixels in the background after a scan, with libwebp where Windows cannot decode WebP, so browsing never reads covers from the music storage. They stay within a 512 MiB disk cache and a 32 MiB in-memory cache, and source images are limited to 32 MiB, 16,384 pixels a side and 40 million pixels.
 
 **Search and sorting** normalize Chinese and Japanese text, with OpenCC dictionaries beside each executable, and sort with the collation of a pinned ICU release, the same on every platform. A sort tag garbled into question marks is ignored in favor of the name.
 
