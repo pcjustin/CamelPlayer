@@ -1710,8 +1710,10 @@ TEST_F(StreamingTest, ThePlayersOwnPauseAndPlayAreFollowed) {
     ASSERT_TRUE(waitFor([&] { return server->snapshot().playback.state == PlaybackState::Playing; }));
     renderer_.emitLastChange(R"(<TransportState val="PLAYING"/>)");
     std::this_thread::sleep_for(200ms);
+    renderer_.set("state", "PAUSED_PLAYBACK");
     renderer_.emitLastChange(R"(<TransportState val="PAUSED_PLAYBACK"/>)");
     EXPECT_TRUE(waitFor([&] { return server->snapshot().playback.state == PlaybackState::Paused; }));
+    renderer_.set("state", "PLAYING");
     renderer_.emitLastChange(R"(<TransportState val="PLAYING"/>)");
     EXPECT_TRUE(waitFor([&] { return server->snapshot().playback.state == PlaybackState::Playing; }));
     server->shutdown();

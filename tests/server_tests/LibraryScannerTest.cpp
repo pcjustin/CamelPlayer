@@ -1080,7 +1080,15 @@ TEST_F(LibraryScannerTest, ReadsEverySupportedContainer) {
 
 TEST_F(LibraryScannerTest, CancellationAfterAPublishedBatchRetainsUnseenFiles) {
     const auto file = audio();
+    const auto opener = camel::audio::decoderOpener();
+    auto restore = wil::scope_exit([&] { camel::audio::setDecoderOpenerForTest(opener); });
+    CancellationToken token;
+    camel::audio::setDecoderOpenerForTest([&, opener](const fs::path& path, camel::audio::AudioFormat format) {
+        if (path.filename() == "slow.wav") waitFor([&] { return token.cancelled(); });
+        return opener(path, format);
+    });
     LibraryStore store(dir / "db");
+    store.setScanSpeed(camel::ScanSpeed::High);
     LibraryScanner scanner(store);
     const auto root = scanner.addRoot(dir / "music");
     ASSERT_TRUE(scanner.scan(root).complete);
@@ -1090,7 +1098,8 @@ TEST_F(LibraryScannerTest, CancellationAfterAPublishedBatchRetainsUnseenFiles) {
         fs::create_directories(path);
         for (int i = 0; i < 25; i++) std::ofstream(path / (std::to_string(i) + ".lrc")) << "words";
     }
-    CancellationToken token;
+    using namespace camel::audio::testaudio;
+    writeWav(dir / "music" / "slow.wav", makeSignal({"short", 44100, 16, 2, 0.1}), 44100, 16, 2);
     auto job = std::async(std::launch::async, [&] { return scanner.scan(root, token); });
     ASSERT_TRUE(waitFor([&] { return count(store) >= 501; }));
     token.cancel();
@@ -1099,7 +1108,7 @@ TEST_F(LibraryScannerTest, CancellationAfterAPublishedBatchRetainsUnseenFiles) {
     EXPECT_GE(report.seen, 500);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM files WHERE kind='audio' AND available=1"), 1);
     EXPECT_TRUE(scanner.scan(root).complete);
-    EXPECT_EQ(count(store), 1500);
+    EXPECT_EQ(count(store), 1501);
 }
 
 TEST_F(LibraryScannerTest, SlowDirectoryDoesNotBlockCompletedWorkers) {
