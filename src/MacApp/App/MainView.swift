@@ -9,6 +9,7 @@ struct MainView: View {
     let model: AppModel
     @State private var chosen: Int?
     @State private var narrow = false
+    @State private var barHeight: CGFloat = 0
     @AppStorage("queueOpen") private var queueOpen = false
     static let titleBar: CGFloat = 48
 
@@ -56,7 +57,21 @@ struct MainView: View {
             }
             .onGeometryChange(for: Bool.self) { $0.size.width < 1200 } action: { narrow = $0 }
             .onChange(of: queueOpen && narrow, initial: true) { was, compact in if was != compact || compact { model.paneOpen = !compact } }
-            PlaybackBar(model: model, queueOpen: $queueOpen).focusSection()
+            .environment(\.barRoom, Glass.offered ? barHeight + 2 * Glass.gap : 0)
+            .contentMargins(.bottom, Glass.offered ? barHeight + 2 * Glass.gap : 0)
+            .overlay(alignment: .bottom) {
+                if Glass.offered {
+                    bar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }.padding(Glass.gap)
+                        .background(alignment: .bottom) {
+                            if model.nowPlaying == .Closed {
+                                let base = model.look.color(.solidBackgroundFillColorBase)
+                                LinearGradient(colors: [base.opacity(0), base], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 3 * Glass.gap).allowsHitTesting(false)
+                            }
+                        }
+                }
+            }
+            if !Glass.offered { bar }
         }
         .onContinuousHover { if case .active = $0, model.nowPlaying == .FullScreen { model.stirs += 1 } }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) {
@@ -131,6 +146,16 @@ struct MainView: View {
         }
         if let cleared = notice.cleared { actions.append((model.words("Playlist_Undo"), { model.undoClear(cleared) })) }
         return actions
+    }
+
+    private var bar: some View {
+        let over = Glass.offered && model.nowPlaying != .Closed
+        let look = over ? Look(theme: .dark, accent: model.look.accent, contrast: model.look.contrast) : model.look
+        return PlaybackBar(model: model, queueOpen: $queueOpen).focusSection()
+            .foregroundStyle(look.color(.textFillColorPrimary))
+            .tint(look.color(.accentFillColorDefault))
+            .environment(\.look, look)
+            .environment(\.colorScheme, look.theme == .light ? .light : .dark)
     }
 
     private var page: some View {
@@ -219,6 +244,7 @@ private struct NavigationPane: View {
     let model: AppModel
     @Environment(\.look) private var look
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.barRoom) private var barRoom
 
     var body: some View {
         VStack(spacing: 4) {
@@ -236,10 +262,13 @@ private struct NavigationPane: View {
                 .padding(.vertical, 4)
             }
             .scrollIndicators(model.paneOpen ? .automatic : .never)
+            .contentMargins(.bottom, 0)
             row(.settings, "Settings_Title.Text") { openSettings() }
                 .padding(.bottom, 4)
         }
         .frame(width: model.paneOpen ? MainWindowSize.Nav.openPaneLength : 48)
+        .modifier(Glass(radius: 12))
+        .padding(Glass.offered ? EdgeInsets(top: 0, leading: Glass.gap, bottom: barRoom, trailing: Glass.gap) : EdgeInsets())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.words("Mac_Sidebar"))
     }

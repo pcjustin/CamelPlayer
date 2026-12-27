@@ -14,11 +14,15 @@ struct PlaybackBar: View {
     private var hasTrack: Bool { model.answers && !model.track.path.isEmpty }
 
     var body: some View {
+        let radius: CGFloat = Glass.offered ? 24 : 0
         VStack(spacing: 0) {
-            line(model.alerts.error) { model.alerts.error = nil }
-            line(model.alerts.receiver) { model.alerts.receiver = nil }
-            line(model.alerts.skipped) { model.alerts.skipped = nil }
-            line(model.alerts.damaged) { model.alerts.damaged = nil }
+            VStack(spacing: 0) {
+                line(model.alerts.error) { model.alerts.error = nil }
+                line(model.alerts.receiver) { model.alerts.receiver = nil }
+                line(model.alerts.skipped) { model.alerts.skipped = nil }
+                line(model.alerts.damaged) { model.alerts.damaged = nil }
+            }
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius))
             VStack(spacing: 4) {
                 Timeline(model: model)
                 HStack(spacing: 8) {
@@ -51,10 +55,11 @@ struct PlaybackBar: View {
             }
             .padding(EdgeInsets(top: 8, leading: 24, bottom: 12, trailing: 24))
         }
-        .background(look.color(.layerFillColorDefault))
-        .contentShape(Rectangle())
+        .background { if !Glass.offered { look.color(.layerFillColorDefault) } }
+        .contentShape(RoundedRectangle(cornerRadius: radius))
         .onTapGesture { model.toggleNowPlaying() }
-        .overlay(alignment: .top) { Rectangle().fill(look.color(.cardStrokeColorDefault)).frame(height: 1) }
+        .overlay(alignment: .top) { if !Glass.offered { Rectangle().fill(look.color(.cardStrokeColorDefault)).frame(height: 1) } }
+        .modifier(Glass(radius: radius))
         .disabled(model.opening != .open)
     }
 

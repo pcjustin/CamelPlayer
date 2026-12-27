@@ -15,6 +15,28 @@ struct Backdrop: NSViewRepresentable {
     func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
+struct Glass: ViewModifier {
+    static let gap: CGFloat = 12
+    static var offered: Bool { if #available(macOS 26, *) { true } else { false } }
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) { content.glassEffect(.regular, in: .rect(cornerRadius: radius)) } else { content }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var barRoom: CGFloat = 0
+}
+
+extension NSScrollView {
+    func leave(_ room: CGFloat) {
+        guard contentInsets.bottom != room else { return }
+        automaticallyAdjustsContentInsets = false
+        contentInsets.bottom = room
+    }
+}
+
 struct TitleBarHeight: NSViewRepresentable {
     let height: CGFloat
 
