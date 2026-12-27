@@ -92,7 +92,7 @@ final class LookTests: XCTestCase {
     }
 
     func testTheSizesAreThoseOfTheXaml() {
-        XCTAssertEqual(MainWindowSize.SettingsCardStyle.padding, EdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 20))
+        XCTAssertEqual(MainWindowSize.QueuePanel.padding, EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 8))
         XCTAssertEqual(Corner.control, 4)
         XCTAssertEqual(TextStyle.title.size, 28)
     }
