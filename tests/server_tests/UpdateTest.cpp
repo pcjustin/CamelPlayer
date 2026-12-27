@@ -995,7 +995,7 @@ TEST(MacUpdate, TheCheckFindsAProgramChangedSinceItWasSigned) {
     fs::remove_all(app);
     const auto program = app / camel::updatefiles::kPlayer;
     fs::create_directories(program.parent_path());
-    fs::copy_file("/usr/bin/true", program);
+    fs::copy_file(camel::platform::programPath(), program);
     writeText(app / camel::updatefiles::kManifest, "");
     writeText(app / "Contents" / "Info.plist",
               "<plist><dict><key>CFBundleExecutable</key><string>CamelPlayer</string></dict></plist>");

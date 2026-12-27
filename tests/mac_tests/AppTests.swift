@@ -511,6 +511,18 @@ final class AppTests: XCTestCase {
         XCTAssertNil(model.computers.said)
     }
 
+    func testTheDailyCheckEndsWithItsWindow() async throws {
+        weak var updates: Updates?
+        do {
+            let model = AppModel()
+            await model.open()
+            updates = model.updates
+            await model.close()
+        }
+        for _ in 0..<50 where updates != nil { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertNil(updates)
+    }
+
     func testANoticeOpenAsTheLanguageChangesIsClosedAndAStandingErrorToldAnew() {
         let model = AppModel()
         var told = Server.Snapshot()
@@ -518,7 +530,7 @@ final class AppTests: XCTestCase {
         model.alerts.take(told, model.words)
         model.computers.said = "Paused by Phone."
         let before = model.alerts.error?.title
-        model.change { $0.language = model.words.language == "en" ? "zh-TW" : "en-US" }
+        model.change { $0.language = Bundle(for: AppModel.self).preferredLocalizations.first == "en" ? "zh-TW" : "en-US" }
         XCTAssertNil(model.computers.said)
         XCTAssertNil(model.alerts.error)
         model.alerts.take(told, model.words)
