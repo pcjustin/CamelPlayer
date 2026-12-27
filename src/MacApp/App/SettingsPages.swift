@@ -221,8 +221,10 @@ struct SettingsPages {
                 SettingsRow(words("Settings_Language.Header")).pick(Binding { String(settings.language) } set: { language in
                     model.change { $0.language = std.string(language) }
                 }, [("", words("Lang_System")), ("zh-TW", "繁體中文"), ("en-US", "English")]),
-                SettingsRow(words("Settings_Theme.Header"), words: ["System", "Light", "Dark", "Black"].map { words("Theme_\($0)") }.joined(separator: " "))
-                    .with(named: true) { ThemePicker(model: model).pickerStyle(.segmented).labelsHidden().frame(width: 340) },
+                SettingsRow(words("Settings_Theme.Header")).pick(model.setting(\.theme) { $0.theme = $1 }, [
+                    (camel.Theme.System, words("Theme_System")), (.Light, words("Theme_Light")), (.Dark, words("Theme_Dark")),
+                    (.Black, words("Theme_Black")),
+                ]),
                 SettingsRow(words("Settings_AccentHeader.Text"), note: own.map { words("Accent_Own", $0) } ?? words("Accent_FollowsWindows"))
                     .with { AccentPicker(model: model, own: own) },
             ]),

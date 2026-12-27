@@ -119,6 +119,7 @@ final class Program: NSObject, NSApplicationDelegate {
 
 private struct PlayerCommands: Commands {
     let model: AppModel
+    @FocusedValue(SettingsState.self) private var settings
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -146,8 +147,13 @@ private struct PlayerCommands: Commands {
             .disabled(!ready || !model.serves("sleepTimer"))
         }
         CommandMenu(words("Mac_Go")) {
-            Button(words("Mac_Back")) { model.goBack() }.keyboardShortcut("[").disabled(!model.canGoBack)
-            Button(words("Search_Box.PlaceholderText")) { model.askSearch() }.keyboardShortcut("f").disabled(!ready)
+            if let settings {
+                Button(words("Mac_Back")) { settings.goBack() }.keyboardShortcut("[").disabled(!settings.canGoBack)
+                Button(words("Settings_Search")) { settings.searchAsked += 1 }.keyboardShortcut("f")
+            } else {
+                Button(words("Mac_Back")) { model.goBack() }.keyboardShortcut("[").disabled(!model.canGoBack)
+                Button(words("Search_Box.PlaceholderText")) { model.askSearch() }.keyboardShortcut("f").disabled(!ready)
+            }
             Button(words("Mac_GoToPlaying")) { model.goToPlaying() }.keyboardShortcut("l").disabled(!ready || model.playing.file == 0)
             Divider()
             Button(words(model.nowPlaying == .Closed ? "NowPlaying_Show" : "NowPlaying_Hide")) { model.toggleNowPlaying() }.disabled(!ready)
