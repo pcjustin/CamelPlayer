@@ -633,6 +633,7 @@ private:
     // Switching backend keeps the same hardware; false when the new backend lists no matching device.
     void showStatusNotices(const camel::server::PlaybackSnapshot& s);
     void showError(camel::audio::ErrorCode code, const std::string& detail, camel::Backend backend);
+    std::string loggedError_;
     void showFailedWork(const ui::FailedWork& work, camel::Backend backend);
     void showErrorDot();
     void showReceiverAsking();
