@@ -1455,8 +1455,11 @@ void MainWindow::showError(ErrorCode code, const std::string& detail, Backend ba
     ErrorBar().Severity(InfoBarSeverity::Warning);
     ErrorBar().IsClosable(true);
     ErrorBar().Title(reason.empty() ? ui::errorTitle(code) : reason);
-    ErrorBar().Message(reason.empty() && !ui::errorSaysEnough(code) ? ui::utf8(detail) : hstring{});
+    ErrorBar().Message(reason.empty() && !ui::errorSaysEnough(code) ? tr(L"Reason_other") : hstring{});
     ErrorBar().IsOpen(true);
+    if (detail.empty() || detail == loggedError_) return;
+    loggedError_ = detail;
+    camel::log::warn("told in the window: %s: %s", toUtf8(ErrorBar().Title()).c_str(), detail.c_str());
 }
 
 void MainWindow::showFailedWork(const ui::FailedWork& work, Backend backend) {
