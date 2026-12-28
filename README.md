@@ -22,7 +22,7 @@ On Windows:
 |:---:|:---:|
 | Home: recently played and recently added albums, the playing track's waveform in the playback bar | The album wall with its jump bar |
 | ![Album details](assets/screenshots/album.png) | ![Queue and signal path](assets/screenshots/playback.png) |
-| Album details with format badges and favorites | The queue and the signal path over WASAPI exclusive, muted: every step that changes the samples is shown |
+| Album details with format badges and favorites | The queue and the signal path of bit-perfect playback over WASAPI exclusive |
 | ![Now Playing with lyrics](assets/screenshots/now-playing.png) | ![Now Playing on the artist's picture](assets/screenshots/now-playing-artist.png) |
 | Now Playing: the cover beside the lyrics, a translation lit with its line | Now Playing without lyrics, over the artist's picture |
 | ![Sleep timer](assets/screenshots/sleep-timer.png) | ![File details](assets/screenshots/file-details.png) |
