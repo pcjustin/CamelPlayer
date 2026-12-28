@@ -231,6 +231,12 @@ void LibraryView::InitializeComponent() {
     followRowArrows(SearchArtists(), SearchArtistsBack(), SearchArtistsForward());
     followRowArrows(ArtistOwn(), ArtistOwnBack(), ArtistOwnForward());
     followRowArrows(ArtistGuest(), ArtistGuestBack(), ArtistGuestForward());
+    textSizeChanged_ =
+        textSize_.TextScaleFactorChanged(auto_revoke, [weak = get_weak(), queue = DispatcherQueue()](auto&&, auto&&) {
+            queue.TryEnqueue([weak] {
+                if (const auto self = weak.get()) self->layoutInitials();
+            });
+        });
 }
 
 void LibraryView::attach(std::shared_ptr<IServer> server, std::function<void(Command)> submit, ui::PlaylistMenu playlistMenu,
@@ -3006,11 +3012,11 @@ void LibraryView::OnAlbumGridSizeChanged(Windows::Foundation::IInspectable const
 // Every row keeps an easy target; when they do not all fit, evenly spaced letters stay and a dot between two of
 // them stands for the letters left out, jumping to the first of those with names.
 void LibraryView::layoutInitials() {
-    constexpr double kRowHeight = 18;
+    const double rowHeight = 18 * textSize_.TextScaleFactor();
     const auto& labels = libraryInitialLabels();
     auto bar = InitialsBar();
     if (bar.Visibility() != Visibility::Visible || bar.ActualHeight() <= 0) return;
-    size_t slots = std::min(labels.size(), std::max<size_t>(3, size_t(bar.ActualHeight() / kRowHeight)));
+    size_t slots = std::min(labels.size(), std::max<size_t>(3, size_t(bar.ActualHeight() / rowHeight)));
     if (slots < labels.size() && slots % 2 == 0) --slots;
     if (slots == initialSlots_) return;
     initialSlots_ = slots;
