@@ -2013,7 +2013,7 @@ void MainWindow::fitNavigationPane() {
 void MainWindow::updateQueuePanel() {
     QueuePanel().Visibility(queueOpen_ ? Visibility::Visible : Visibility::Collapsed);
     QueueColumn().Width(GridLengthHelper::FromPixels(queueOpen_ ? 360 : 0));
-    QueueToggleButton().IsChecked(queueOpen_);
+    QueueToggleButton().IsChecked(queueOpen_ && nowPlaying_ == ui::NowPlayingState::Closed);
     fitNavigationPane();
     std::ofstream queueState(camel::dataDirectory() / L"queue-panel-open", std::ios::trunc);
     queueState << queueOpen_;
