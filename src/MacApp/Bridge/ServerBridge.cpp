@@ -621,14 +621,11 @@ std::shared_ptr<server::IServer> reachControlled(Settings& own) {
     if (auto server = reach()) return server;
     for (const auto& found : server::findServers(std::chrono::milliseconds(1500))) {
         if (found.announced.id != own.controlled.id) continue;
-        options.host = found.address;
-        options.port = found.announced.port;
-        auto server = reach();
-        if (!server) break;
-        own.controlled.host = options.host;
-        own.controlled.port = options.port;
+        own.controlled.host = options.host = found.address;
+        own.controlled.port = options.port = found.announced.port;
         saveSettings(own);
-        return server;
+        if (auto server = reach()) return server;
+        break;
     }
     throw Unreached("the CamelPlayer controlled does not answer");
 }
