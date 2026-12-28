@@ -70,7 +70,7 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 ### Several computers
 
 - **One computer plays, others control it:** the first-run guide sets a computer to play music or to control another CamelPlayer on the network, Windows or Mac, as a remote that shows the other computer's library, zones, queues and settings. Several Control points connect at once, each following a zone of its own, and what one does to the music another follows shows there with its name.
-- **Pairing:** the first computer claims a CamelPlayer that allows control; later ones enter a six-digit code a paired device shows, and Settings › Connections lists the paired devices, each revocable. Other computers on the network find it by themselves; one on another subnet or over a VPN types its address.
+- **Pairing:** any computer on the network can control a CamelPlayer that allows it, or, once a switch in Settings is on, only with a six-digit code a paired device shows, and Settings › Connections lists the paired devices, each revocable. Other computers on the network find it by themselves; one on another subnet or over a VPN types its address.
 - **Switching back and swapping:** a Control point plays music on its own computer again with its own library, queues and outputs as they were, and two computers that paired swap roles without a code. A Control point can also update CamelPlayer on the computer it controls.
 
 ### Library

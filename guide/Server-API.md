@@ -22,7 +22,7 @@ A Server listens on TCP port 9440. When another program holds that port, it uses
 
 Every request carries the token of a paired device as `Authorization: Bearer <token>`: the WebSocket's opening request and every HTTP request, covers included. A request without a token the Server knows is answered with 401 and the error `notPaired`. Only finding the Server and asking to pair go without a token.
 
-To pair, send `POST /pair` with the device's name, and with a code unless the Server has no owner yet. From 0.7.0 a CamelPlayer also tells the API version it speaks as `api`, and it sends its own Server ID as `server`, which the Server keeps with the device:
+To pair, send `POST /pair` with the device's name, and with a code where the Server needs one. From 0.7.0 a CamelPlayer also tells the API version it speaks as `api`, and it sends its own Server ID as `server`, which the Server keeps with the device:
 
 ```json
 {"name": "Laptop", "code": "123456", "api": 2, "server": "…"}
@@ -34,7 +34,7 @@ The answer is the device's token and ID:
 {"token": "…", "device": "…"}
 ```
 
-The first device to ask claims a Server that has no owner, without a code. Every later device needs a code that a paired device was shown:
+From 0.7.0 no device needs a code unless the Server is set to require one, with `requireCode` or in its Settings; a code sent all the same is not looked at. A Server before 0.7.0, and one that requires a code, needs a code that a paired device was shown, except from the first device to ask a Server that has no owner, which claims it. `POST /pair` with an `Origin` header, as a web page sends it, is refused.
 
 - **A code** has six digits. It is valid for five minutes and for one pairing.
 - **After five wrong codes** in a row, pairing stops for five minutes, the right code included. The paired devices are sent the notice `pairingStopped`.
@@ -45,7 +45,8 @@ Pairing errors:
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 403 | `codeNeeded` | The Server has an owner; ask a paired device for a code. |
+| 403 | `codeNeeded` | The Server requires a code; ask a paired device for one. |
+| 403 | `refused` | The request has an `Origin` header. |
 | 403 | `wrongCode` | The code is wrong, used or expired. |
 | 409 | `nameTaken` | A paired device has the name; `suggestion` is a free one, such as `Laptop (2)`. |
 | 426 | `versionMismatch` | The device speaks no API version the Server serves, and is not paired. `api` is the range served, as in `hello`, and `version` the Server's CamelPlayer release. A request without `api` is not refused for its version. |
@@ -59,6 +60,8 @@ A paired device may make these calls on the WebSocket:
 | `pairedDevices` | | each device's `id`, `name`, `paired`, whether it is `connected` now and the `zone` it follows |
 | `revokeDevice` | device | `true` when it was paired; its connections close at once |
 | `resetOwner` | | `null`; every device is forgotten and cut off, the caller included, and the next to ask claims the Server |
+| `codeRequired` | | whether a new device needs a code; from 0.7.0, where `hello` has `pairingCodeChoice` among its `features` |
+| `requireCode` | `true` or `false` | `null`; whether a new device needs a code from now on. `true` also gives a Server without an owner one, so that the next device needs a code |
 | `follow` | zone | `null`; the zone the caller follows, which `pairedDevices` shows |
 | `renameDevice` | name | `{"name": …}`, or `{"error": "nameTaken", "suggestion": …}` when another paired device has it |
 | `serverUpdate` | | `{"version", "release", "administrator", "playing", "connected"}`: the Server's CamelPlayer version; the newer release it finds on GitHub as `{"version", "notes"}`, or `null`; whether its program folder needs an administrator, in which case it is updated only at its own computer; the names of the zones playing and of the other devices connected, which an update stops and cuts off |
