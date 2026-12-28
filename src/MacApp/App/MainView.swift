@@ -49,10 +49,7 @@ struct MainView: View {
             .disabled(model.nowPlaying != .Closed).accessibilityHidden(model.nowPlaying != .Closed)
             .overlay {
                 if model.nowPlaying != .Closed {
-                    NowPlayingView(model: model) {
-                        model.showNowPlaying(.Closed)
-                        queueOpen = true
-                    }
+                    NowPlayingView(model: model) { queueOpen = model.queueAfterPress(queueOpen) }
                 }
             }
             .onGeometryChange(for: Bool.self) { $0.size.width < 1200 } action: { narrow = $0 }

@@ -49,6 +49,12 @@ extension AppModel {
     func toggleNowPlaying() { showNowPlaying(nowPlaying == .Closed ? .Open : .Closed) }
     func toggleFullScreen() { showNowPlaying(nowPlaying == .FullScreen ? .Open : .FullScreen) }
 
+    func queueAfterPress(_ open: Bool) -> Bool {
+        guard nowPlaying != .Closed else { return !open }
+        showNowPlaying(.Closed)
+        return true
+    }
+
     func leaveNowPlaying() -> Bool {
         guard let next = ui.afterEscape(nowPlaying).value else { return false }
         showNowPlaying(next)

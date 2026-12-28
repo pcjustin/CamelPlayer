@@ -929,6 +929,7 @@ Details: {0}</value></data>
   <data name="Output_TurnOffTitle" xml:space="preserve"><value>Turn off {0}?</value></data>
   <data name="Output_TurnOffText" xml:space="preserve"><value>It is playing. Turned off, it stops and leaves the zone picker; its queue is kept for when it is turned on again.</value></data>
   <data name="Output_TurnOff" xml:space="preserve"><value>Turn off</value></data>
+  <data name="Output_DeletePlaying" xml:space="preserve"><value>It is playing, and will stop.</value></data>
   <data name="Output_DeleteQueueText" xml:space="preserve"><value>Its settings, name and place in the zone picker are cleared, and its queue is deleted. If it is found again, it starts from the defaults.</value></data>
   <data name="Output_DeleteKeepQueue" xml:space="preserve"><value>Save its queue as a playlist first</value></data>
   <data name="Output_DeletedQueueName" xml:space="preserve"><value>Queue of {0}</value></data>
