@@ -1285,7 +1285,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
         if (s.backend == Backend::Network && !settings_.network.gapless)
             add(tr(L"SignalPath_GaplessOff"), {}, PathState::AtTrackChanges);
         if (s.playerVolume)
-            add(tr(L"SignalPath_PlayerVolume"),
+            add(tr(s.backend == Backend::CoreAudio ? L"Volume_ModeDevice" : L"SignalPath_PlayerVolume"),
                 s.playerMuted      ? tr(L"SignalPath_Muted")
                 : s.playerVolumeDb ? decibels(*s.playerVolumeDb)
                                    : to_hstring(*s.playerVolume),

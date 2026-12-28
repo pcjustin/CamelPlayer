@@ -67,6 +67,8 @@
             <!-- Another computer's CamelPlayer this one controls, while it does not answer (docs/Plan.md §17.8). -->
             <InfoBar x:Name="ConnectionBar" Severity="Warning" IsOpen="False" IsClosable="False">
                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+                    <Button x:Name="ConnectionUpdateButton" Style="{StaticResource AccentButtonStyle}"
+                            Click="OnConnectionUpdateClick" Visibility="Collapsed" />
                     <Button x:Uid="Settings_PlayHere" Click="OnPlayHereClick" />
                     <Button x:Uid="Settings_ControlAnother" Click="OnControlAnotherClick" />
                 </StackPanel>
