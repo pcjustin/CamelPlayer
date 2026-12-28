@@ -14,6 +14,7 @@
 
 #include "Common/platform/Folders.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Process.h"
 #include "Common/platform/Secrets.h"
 #include "FakeHttp.h"
 #include "MacApp/Bridge/ServerBridge.h"
@@ -24,6 +25,7 @@
 #include "Server/Network/AirPlay.h"
 #include "Server/Playback/LocalServer.h"
 #include "Server/Remote/ApiServer.h"
+#include "Server/Remote/Discovery.h"
 #include "Server/Remote/RemoteAccess.h"
 #include "TestUtil.h"
 #include "UpdatePackage.h"
@@ -361,6 +363,32 @@ TEST_F(ServerBridgeTest, AServerOfAnOlderReleaseIsPairedToBeUpdated) {
     const auto updating = openToUpdate();
     ASSERT_TRUE(updating.value) << updating.fault.detail;
     EXPECT_EQ(updating.value->linkState(), LinkState::Connected);
+    EXPECT_EQ(updating.value->serverVersion(), "0.5.0");
+    updating.value->shutdown();
+    unsetenv("CAMELPLAYER_DATA");
+    unsetenv("CAMELPLAYER_KEY");
+}
+
+TEST_F(ServerBridgeTest, AServerFoundAtAnotherAddressInAnOlderReleaseIsUpdatedThere) {
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacRoles", 1), 0);
+    ASSERT_EQ(setenv("CAMELPLAYER_DATA", (dir_ / "control").c_str(), 1), 0);
+    std::filesystem::create_directories(dir_ / "control");
+    ApiServer::Options served;
+    served.port = 0;
+    served.serverId = "moved-server-" + std::to_string(platform::processId());
+    served.appVersion = "0.5.0";
+    ApiServer api(*server_, served);
+    const ServerAnnouncer announcer({served.serverId, "Moved", api.port()});
+    auto paired = pairWith({.host = "127.0.0.1", .port = api.port()}, "Study", "");
+    ASSERT_TRUE(paired.value) << paired.fault.detail;
+    paired.value->server.port = 1;
+    ASSERT_TRUE(saveRole(Role::Control, paired.value->server).value);
+    auto kind = FaultKind::Unreached;
+    for (int i = 0; i < 3 && kind == FaultKind::Unreached; ++i) kind = openServer().fault.kind;
+    EXPECT_EQ(kind, FaultKind::ServerTooOld);
+    EXPECT_EQ(ownSettings().controlled.port, api.port());
+    const auto updating = openToUpdate();
+    ASSERT_TRUE(updating.value) << updating.fault.detail;
     EXPECT_EQ(updating.value->serverVersion(), "0.5.0");
     updating.value->shutdown();
     unsetenv("CAMELPLAYER_DATA");
