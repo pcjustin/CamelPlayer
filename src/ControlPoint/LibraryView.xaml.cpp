@@ -151,6 +151,41 @@ ui::BrowseRow trackRow(const LibraryTrackRow& t, const Texts& texts) {
     return row;
 }
 
+ui::TreeLines readFolders(const IServer& server, std::optional<int64_t> folder, int depth, const std::set<int64_t>& open,
+                          const CancellationToken& token) {
+    ui::TreeLines tree;
+    ui::readTree(tree, folder, depth, open, [&](std::optional<int64_t> id) {
+        if (token.cancelled()) return LibraryFolderListing{};
+        try {
+            return server.browseFolder(id, token);
+        } catch (const std::exception& e) {
+            if (!token.cancelled()) camel::log::warn("library view: %s", e.what());
+            return LibraryFolderListing{};
+        }
+    });
+    return tree;
+}
+
+std::vector<ui::BrowseRow> treeRows(const ui::TreeLines& tree, const Texts& texts) {
+    std::vector<ui::BrowseRow> rows;
+    rows.reserve(tree.lines.size());
+    for (const auto& line : tree.lines) {
+        ui::BrowseRow row;
+        if (const auto* folder = std::get_if<LibraryFolderEntry>(&line.entry)) {
+            row = {folder->id, folder->path, ui::utf8(folder->name), {}, L"(" + to_hstring(folder->tracks) + L")"};
+            row.folder = true;
+        } else if (const auto* track = std::get_if<LibraryTrackRow>(&line.entry)) {
+            row = trackRow(*track, texts);
+            if (!track->name.empty()) row.title = ui::utf8(track->name);
+            row.subtitle = row.detail = row.trailing = {};
+        }
+        row.depth = line.depth;
+        row.expanded = line.open;
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
 // The artist shows only on an album with more than one, where it tells the tracks apart.
 ui::BrowseRow albumTrackRow(const LibraryTrackRow& t, bool discs, bool oneArtist, const Texts& texts) {
     ui::BrowseRow row{t.id, t.path, titleOf(t, texts), oneArtist ? hstring{} : ui::utf8(t.artist), {}, duration(t.durationMs)};
@@ -543,6 +578,7 @@ void LibraryView::setActive(bool active) {
 
 void LibraryView::hide() {
     cancelArtwork();
+    stopTreeRead();
     loading_.stop();
     if (refreshTimer_) refreshTimer_.Stop();
     ++generation_;
@@ -558,6 +594,7 @@ void LibraryView::hide() {
 
 void LibraryView::open(View view, bool push) {
     cancelArtwork();
+    stopTreeRead();
     credits_.clear();
     DetailCover().Source(nullptr);
     DetailCoverFrame().Visibility(view.mode == Mode::AlbumDetail ? Visibility::Visible : Visibility::Collapsed);
@@ -799,21 +836,10 @@ void LibraryView::openPlayingFolder(std::vector<int64_t> folders) {
     if (folderTree_) {
         openFolders_.insert(folders.begin(), folders.end());
         saveOpenFolders();
+        if (treeRead_) return;
         if (!treeItems_) return loadFolder();
-        // Opening the first closed folder on the way opens the rest, as they are now remembered open.
-        for (const auto id : folders) {
-            CamelPlayer::BrowseItem node{nullptr};
-            for (const auto& value : treeItems_) {
-                const auto& row = ui::LibraryCollection::rowOf(value);
-                if (row.folder && row.id == id) {
-                    node = value.as<CamelPlayer::BrowseItem>();
-                    break;
-                }
-            }
-            if (!node) return treeOpening_ > 0 ? void() : loadFolder();
-            if (!get_self<BrowseItem>(node)->row().expanded) return expandTree(node);
-        }
-        if (treeOpening_ == 0) selectPendingTrack(FolderTree());
+        selectPendingTrack(FolderTree());
+        if (pendingTrack_) readTree();
         return;
     }
     View view;
@@ -1406,58 +1432,48 @@ void LibraryView::setFolderTree(bool on) {
     open(std::move(view), false);
 }
 
-void LibraryView::expandTree(CamelPlayer::BrowseItem const& parent) {
-    std::optional<int64_t> folder;
-    int depth = 0;
-    if (parent) {
-        auto* node = get_self<BrowseItem>(parent);
-        folder = node->row().id;
-        depth = node->row().depth + 1;
-        node->setExpanded(true);
-    }
-    ++treeOpening_;
-    const uint64_t read = folder ? treeReads_.start(*folder) : 0;
-    background([this, server = server_, items = treeItems_, folder, depth, parent, read, texts = Texts{}] {
-        auto listing = std::make_shared<LibraryFolderListing>();
-        try {
-            *listing = server->browseFolder(folder);
-        } catch (const std::exception& e) {
-            camel::log::warn("library view: %s", e.what());
-        }
-        return std::function<void()>([this, items, listing, folder, depth, parent, read, texts] {
-            if (!items || items != treeItems_) return; // a reload counts its own
+void LibraryView::readTree() {
+    stopTreeRead();
+    treeRead_.emplace();
+    background([this, server = server_, open = openFolders_, token = *treeRead_, texts = Texts{}] {
+        auto tree = std::make_shared<ui::TreeLines>(readFolders(*server, {}, 0, open, token));
+        auto rows = std::make_shared<std::vector<ui::BrowseRow>>(treeRows(*tree, texts));
+        return std::function<void()>([this, tree, rows, open, token] {
+            if (token.cancelled()) return;
+            treeRead_.reset();
+            if (open != openFolders_) return readTree();
+            std::vector<Windows::Foundation::IInspectable> items;
+            items.reserve(rows->size());
+            for (const auto& row : *rows) items.push_back(item(row));
+            treeItems_ = single_threaded_observable_vector(std::move(items));
+            treeTracks_ = std::move(tree->tracks);
+            FolderTree().ItemsSource(treeItems_);
+            restoreOffset();
+            selectPendingTrack(FolderTree());
+        });
+    });
+}
+
+void LibraryView::stopTreeRead() {
+    if (treeRead_) treeRead_->cancel();
+    treeRead_.reset();
+}
+
+void LibraryView::expandTree(CamelPlayer::BrowseItem const& node) {
+    auto* self = get_self<BrowseItem>(node);
+    self->setExpanded(true);
+    const int64_t folder = self->row().id;
+    background([this, server = server_, items = treeItems_, open = openFolders_, node, folder, depth = self->row().depth + 1,
+                read = treeReads_.start(folder), texts = Texts{}] {
+        auto tree = std::make_shared<ui::TreeLines>(readFolders(*server, folder, depth, open, {}));
+        auto rows = std::make_shared<std::vector<ui::BrowseRow>>(treeRows(*tree, texts));
+        return std::function<void()>([this, items, node, folder, read, tree, rows] {
             uint32_t at = 0;
-            // Closed again while it was read, or opened again, which reads it again.
-            const bool shown = !parent || (treeItems_.IndexOf(parent, at) && get_self<BrowseItem>(parent)->row().expanded &&
-                                           treeReads_.current(*folder, read));
-            if (shown) {
-                if (parent) ++at;
-                std::vector<CamelPlayer::BrowseItem> open;
-                for (const auto& child : listing->folders) {
-                    ui::BrowseRow row{child.id, child.path, ui::utf8(child.name), {}, L"(" + to_hstring(child.tracks) + L")"};
-                    row.folder = true;
-                    row.depth = depth;
-                    const auto node = item(row);
-                    treeItems_.InsertAt(at++, node);
-                    if (openFolders_.contains(child.id)) open.push_back(node.as<CamelPlayer::BrowseItem>());
-                }
-                if (folder) {
-                    for (const auto& t : listing->tracks) {
-                        auto row = trackRow(t, texts);
-                        if (!t.name.empty()) row.title = ui::utf8(t.name);
-                        row.subtitle = row.detail = row.trailing = {};
-                        row.depth = depth;
-                        treeItems_.InsertAt(at++, item(row));
-                    }
-                    treeTracks_[*folder] = listing->tracks;
-                }
-                for (const auto& node : open) expandTree(node);
-            }
-            // Folders above the playing track still opening would push it out of view.
-            if (--treeOpening_ == 0) {
-                restoreOffset();
-                selectPendingTrack(FolderTree());
-            }
+            if (items != treeItems_ || !treeItems_.IndexOf(node, at) || !get_self<BrowseItem>(node)->row().expanded ||
+                !treeReads_.current(folder, read))
+                return;
+            for (const auto& row : *rows) treeItems_.InsertAt(++at, item(row));
+            for (auto& [id, tracks] : tree->tracks) treeTracks_.insert_or_assign(id, std::move(tracks));
         });
     });
 }
@@ -1636,10 +1652,8 @@ void LibraryView::loadFolder() {
             for (int64_t id = 0; file >> id;) openFolders_.insert(id);
             openFoldersRead_ = true;
         }
-        treeItems_ = single_threaded_observable_vector<Windows::Foundation::IInspectable>();
-        treeOpening_ = 0;
-        FolderTree().ItemsSource(treeItems_);
-        expandTree(nullptr);
+        treeItems_ = nullptr;
+        readTree();
         return;
     }
     FolderList().ItemsSource(nullptr);

@@ -919,6 +919,12 @@ std::shared_ptr<const std::vector<std::pair<int64_t, int64_t>>> folderTrackCount
     });
 }
 
+std::optional<std::string> pathWithoutSeparator(sqlite::Database& db, int64_t folder) {
+    auto row = db.prepare("SELECT rtrim(path,'" CAMEL_LIBRARY_SEPARATOR "') FROM folders WHERE id=?");
+    if (!row.bind(1, folder).step()) return std::nullopt;
+    return row.text(0);
+}
+
 } // namespace
 
 LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64_t> folder, const CancellationToken& token) {
@@ -938,14 +944,20 @@ LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64
     // A path range over the unique files.path index finds the first track below a folder without a LIKE pattern.
     auto folders = folder ? q.db.prepare("SELECT d.id,d.path,coalesce(d.name,''),coalesce(r.display,''),"
                                          "coalesce(r.location,'') FROM folders d JOIN roots r ON r.id=d.root_id "
-                                         "WHERE d.parent_id=? AND r.removed IS NULL AND r.online=1 AND EXISTS("
+                                         "WHERE d.parent_id=?1 AND d.path>?2||'" CAMEL_LIBRARY_SEPARATOR
+                                         "' AND d.path<?2||'" CAMEL_LIBRARY_PAST_SEPARATOR
+                                         "' AND r.removed IS NULL AND r.online=1 AND EXISTS("
                                          "SELECT 1 FROM files f JOIN tracks t ON t.file_id=f.id WHERE f.available=1 "
                                          "AND f.path>d.path||'" CAMEL_LIBRARY_SEPARATOR
                                          "' AND f.path<d.path||'" CAMEL_LIBRARY_PAST_SEPARATOR "') ORDER BY d.path")
                           : q.db.prepare("SELECT d.id,d.path,coalesce(d.name,''),coalesce(r.display,''),"
                                          "coalesce(r.location,'') FROM folders d JOIN roots r ON r.id=d.root_id "
                                          "WHERE d.parent_id IS NULL AND r.removed IS NULL AND r.online=1 ORDER BY d.path");
-    if (folder) folders.bind(1, *folder);
+    if (folder) {
+        const auto path = pathWithoutSeparator(q.db, *folder);
+        if (!path) throw std::invalid_argument("unknown library folder");
+        folders.bind(1, *folder).bind(2, *path);
+    }
     const auto counts = folderTrackCounts(store, q);
     while (folders.step()) {
         if (token.cancelled()) throw std::runtime_error("library query cancelled");
@@ -957,7 +969,7 @@ LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64
     if (folder) {
         auto up = q.db.prepare("SELECT d.id,d.path,coalesce(d.name,''),coalesce(r.display,''),coalesce(r.location,''),"
                                "d.parent_id FROM folders d JOIN roots r ON r.id=d.root_id WHERE d.id=?");
-        for (std::optional<int64_t> id = *folder; id;) {
+        for (std::optional<int64_t> id = folder; id;) {
             up.reset();
             if (!up.bind(1, *id).step()) throw std::invalid_argument("unknown library folder");
             const std::optional<int64_t> parent = up.isNull(5) ? std::nullopt : std::optional(up.integer(5));
@@ -975,22 +987,21 @@ LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64
 
 std::vector<LibraryTrackRow> folderTracks(const LibraryStore& store, int64_t folder, const CancellationToken& token) {
     Query q(store, std::nullopt, token);
-    auto top = q.db.prepare("SELECT path FROM folders WHERE id=?");
-    if (!top.bind(1, folder).step()) return {};
-    const auto path = top.text(0);
+    const auto path = pathWithoutSeparator(q.db, folder);
+    if (!path) return {};
     // The folders and tracks below `folder` are each read in one pass over a path range of their index: a library
     // folder holds thousands of folders, and a query for each took most of a minute.
     std::unordered_map<int64_t, std::vector<int64_t>> children; // by parent, in path order
     auto below = q.db.prepare("SELECT id,parent_id FROM folders WHERE path>?1||'" CAMEL_LIBRARY_SEPARATOR
                               "' AND path<?1||'" CAMEL_LIBRARY_PAST_SEPARATOR "' ORDER BY path");
-    below.bind(1, path);
+    below.bind(1, *path);
     while (below.step()) children[below.integer(1)].push_back(below.integer(0));
     std::unordered_map<int64_t, std::vector<LibraryTrackRow>> tracks; // by folder
     auto rows =
         q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration + ",f.folder_id FROM tracks t" + kJoins + kStats +
                      "WHERE f.path>?1||'" CAMEL_LIBRARY_SEPARATOR "' AND f.path<?1||'" CAMEL_LIBRARY_PAST_SEPARATOR "' AND" +
                      kVisible + " ORDER BY (coalesce(t.disc_set,nullif(t.disc_number,0),1)+t.disc_shift),t.track_number,f.path");
-    rows.bind(1, path);
+    rows.bind(1, *path);
     while (rows.step()) {
         if (token.cancelled()) throw std::runtime_error("library query cancelled");
         tracks[rows.integer(13)].push_back(trackRow(rows));
