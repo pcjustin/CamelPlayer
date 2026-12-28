@@ -7,8 +7,10 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <random>
 #include <thread>
+#include <tuple>
 
 #include "Common/platform/Threads.h"
 #include "ControlPoint/FolderTrail.h"
@@ -531,6 +533,29 @@ INSERT INTO tracks(id,file_id,title) VALUES(7,8,'Nested');
     }
 }
 
+TEST_F(LibraryViewsTest, AWholeDriveListsAndPlaysWhatIsBelowIt) {
+    store
+        ->write([](sqlite::Database& db) {
+            db.exec(R"sql(
+INSERT INTO roots(id,path,added,online) VALUES(3,'e:\',0,1);
+INSERT INTO folders(id,root_id,parent_id,path) VALUES(8,3,NULL,'e:\'),(9,3,8,'e:\x');
+INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES
+ (8,9,3,'e:\x\1.flac','audio',1,1,1),(9,8,3,'e:\top.flac','audio',1,1,1);
+INSERT INTO tracks(id,file_id,title) VALUES(8,8,'Nested'),(9,9,'Top');
+)sql");
+            spelledHere(db);
+        })
+        .get();
+    const auto drive = browseFolder(*store, 8);
+    ASSERT_EQ(drive.folders.size(), 1u);
+    EXPECT_EQ(drive.folders[0].id, 9);
+    ASSERT_EQ(drive.tracks.size(), 1u);
+    EXPECT_EQ(drive.tracks[0].id, 9);
+    std::vector<int64_t> order;
+    for (const auto& t : folderTracks(*store, 8)) order.push_back(t.id);
+    EXPECT_EQ(order, (std::vector<int64_t>{8, 9}));
+}
+
 TEST_F(LibraryViewsTest, FoldersCountTheTracksBelowThemAndPlayInTreeOrder) {
     store
         ->write([](sqlite::Database& db) {
@@ -665,4 +690,53 @@ TEST(TreeReads, OnlyAFoldersLastReadListsItsRows) {
     EXPECT_FALSE(reads.current(7, first));
     EXPECT_TRUE(reads.current(7, second));
     EXPECT_TRUE(reads.current(8, other));
+}
+
+TEST(FolderTree, OpenFoldersAreReadBelowTheirOwnRows) {
+    std::map<int64_t, LibraryFolderListing> listings;
+    const auto folder = [](int64_t id) {
+        LibraryFolderEntry entry;
+        entry.id = id;
+        return entry;
+    };
+    const auto track = [](int64_t id) {
+        LibraryTrackRow row;
+        row.id = id;
+        return row;
+    };
+    listings[0].folders = {folder(1), folder(2)};
+    listings[1].folders = {folder(3), folder(4)};
+    listings[1].tracks = {track(11)};
+    listings[2].tracks = {track(21)};
+    listings[4].tracks = {track(41), track(42)};
+    std::vector<int64_t> asked;
+    ui::TreeLines tree;
+    ui::readTree(tree, std::nullopt, 0, {1, 4, 9}, [&](std::optional<int64_t> id) {
+        asked.push_back(id.value_or(0));
+        return listings[id.value_or(0)];
+    });
+    using Line = std::tuple<int64_t, int, bool>;
+    std::vector<Line> lines;
+    lines.reserve(tree.lines.size());
+    for (const auto& line : tree.lines)
+        lines.emplace_back(std::visit([](const auto& entry) { return entry.id; }, line.entry), line.depth, line.open);
+    EXPECT_EQ(lines,
+              (std::vector<Line>{
+                  {1, 0, true}, {3, 1, false}, {4, 1, true}, {41, 2, false}, {42, 2, false}, {11, 1, false}, {2, 0, false}}));
+    EXPECT_EQ(asked, (std::vector<int64_t>{0, 1, 4}));
+    ASSERT_EQ(tree.tracks.size(), 2u);
+    EXPECT_EQ(tree.tracks[4].size(), 2u);
+    EXPECT_EQ(tree.tracks[1].size(), 1u);
+}
+
+TEST(FolderTree, AFolderOpenedIsReadFromItsOwnDepth) {
+    ui::TreeLines tree;
+    ui::readTree(tree, 7, 3, {7, 8}, [](std::optional<int64_t> id) {
+        LibraryFolderListing listing;
+        if (id == 7) listing.folders.emplace_back().id = 8;
+        return listing;
+    });
+    ASSERT_EQ(tree.lines.size(), 1u);
+    EXPECT_EQ(tree.lines[0].depth, 3);
+    EXPECT_TRUE(tree.lines[0].open);
 }
