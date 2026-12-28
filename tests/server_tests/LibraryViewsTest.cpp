@@ -531,6 +531,29 @@ INSERT INTO tracks(id,file_id,title) VALUES(7,8,'Nested');
     }
 }
 
+TEST_F(LibraryViewsTest, AWholeDriveListsAndPlaysWhatIsBelowIt) {
+    store
+        ->write([](sqlite::Database& db) {
+            db.exec(R"sql(
+INSERT INTO roots(id,path,added,online) VALUES(3,'e:\',0,1);
+INSERT INTO folders(id,root_id,parent_id,path) VALUES(8,3,NULL,'e:\'),(9,3,8,'e:\x');
+INSERT INTO files(id,folder_id,root_id,path,kind,size,mtime,available) VALUES
+ (8,9,3,'e:\x\1.flac','audio',1,1,1),(9,8,3,'e:\top.flac','audio',1,1,1);
+INSERT INTO tracks(id,file_id,title) VALUES(8,8,'Nested'),(9,9,'Top');
+)sql");
+            spelledHere(db);
+        })
+        .get();
+    const auto drive = browseFolder(*store, 8);
+    ASSERT_EQ(drive.folders.size(), 1u);
+    EXPECT_EQ(drive.folders[0].id, 9);
+    ASSERT_EQ(drive.tracks.size(), 1u);
+    EXPECT_EQ(drive.tracks[0].id, 9);
+    std::vector<int64_t> order;
+    for (const auto& t : folderTracks(*store, 8)) order.push_back(t.id);
+    EXPECT_EQ(order, (std::vector<int64_t>{8, 9}));
+}
+
 TEST_F(LibraryViewsTest, FoldersCountTheTracksBelowThemAndPlayInTreeOrder) {
     store
         ->write([](sqlite::Database& db) {
