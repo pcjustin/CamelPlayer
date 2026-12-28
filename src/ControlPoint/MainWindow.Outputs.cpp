@@ -792,7 +792,9 @@ winrt::fire_and_forget MainWindow::askDeleteOutput(Backend backend, std::string 
     StackPanel content;
     content.Spacing(12);
     TextBlock explanation;
-    explanation.Text(tr(queued ? L"Output_DeleteQueueText" : L"Output_DeleteText"));
+    const bool playing = found != snapshot.zones.end() && found->playback.state == PlaybackState::Playing;
+    const hstring effect = tr(queued ? L"Output_DeleteQueueText" : L"Output_DeleteText");
+    explanation.Text(playing ? tr(L"Output_DeletePlaying") + L"\n" + effect : effect);
     explanation.TextWrapping(TextWrapping::Wrap);
     content.Children().Append(explanation);
     CheckBox keep;

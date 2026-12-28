@@ -33,6 +33,10 @@ namespace winrt::CamelPlayer::implementation {
 using namespace mainwindow;
 
 void MainWindow::OnQueueToggleClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    if (nowPlaying_ != ui::NowPlayingState::Closed) {
+        OnUpNextClick({}, {});
+        return;
+    }
     queueOpen_ = !queueOpen_;
     updateQueuePanel();
 }

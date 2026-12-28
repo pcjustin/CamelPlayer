@@ -392,10 +392,10 @@ struct RemoteServer::Impl {
         const auto api = said.value("api", json::object());
         if (options.apiVersion > api.value("max", 0U)) return true;
         if (options.apiVersion < api.value("min", 0U)) return false;
-        const auto theirs = update::parseVersion(said.value("server", json::object()).value("version", std::string()));
+        const auto remoteVersion = update::parseVersion(said.value("server", json::object()).value("version", std::string()));
         const auto mine = update::parseVersion(options.appVersion);
-        if (!theirs || !mine || *theirs == *mine) return std::nullopt;
-        return *theirs < *mine;
+        if (!remoteVersion || !mine || *remoteVersion == *mine) return std::nullopt;
+        return *remoteVersion < *mine;
     }
 
     void handle(const std::string& text) {
