@@ -969,7 +969,7 @@ LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64
     if (folder) {
         auto up = q.db.prepare("SELECT d.id,d.path,coalesce(d.name,''),coalesce(r.display,''),coalesce(r.location,''),"
                                "d.parent_id FROM folders d JOIN roots r ON r.id=d.root_id WHERE d.id=?");
-        for (std::optional<int64_t> id = *folder; id;) {
+        for (std::optional<int64_t> id = folder; id;) {
             up.reset();
             if (!up.bind(1, *id).step()) throw std::invalid_argument("unknown library folder");
             const std::optional<int64_t> parent = up.isNull(5) ? std::nullopt : std::optional(up.integer(5));
