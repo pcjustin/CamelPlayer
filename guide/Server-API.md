@@ -49,7 +49,7 @@ Pairing errors:
 | 403 | `refused` | The request has an `Origin` header. |
 | 403 | `wrongCode` | The code is wrong, used or expired. |
 | 409 | `nameTaken` | A paired device has the name; `suggestion` is a free one, such as `Laptop (2)`. |
-| 426 | `versionMismatch` | The device speaks no API version the Server serves, and is not paired. `api` is the range served, as in `hello`, and `version` the Server's CamelPlayer release. A request without `api` is not refused for its version. |
+| 426 | `versionMismatch` | The device speaks no API version the Server serves, and is not paired. `api` is the range served, as in `hello`, and `version` the Server's CamelPlayer release. A request without the header `x-camelplayer-backends` is refused so too (see The WebSocket). |
 | 429 | `stopped` | Pairing has stopped after wrong codes, until `until` (milliseconds since 1970). |
 
 A paired device may make these calls on the WebSocket:
@@ -79,7 +79,9 @@ Once the connection is open, the Server sends a `hello` message and then its fir
 
 `api` is the range of API versions the Server serves: after a new version it keeps serving the one before for a while, so updating either computer first keeps the link. A Control point whose version is outside the range closes the connection and says which side needs an update: the Server when its own version is above `max`, itself when below `min`. `version` is the Server's CamelPlayer release.
 
-A Server on a Mac has zones whose backend is `coreaudio`, which CamelPlayer before 0.7.0 does not know. A client that does says so in the header `x-camelplayer-backends: coreaudio` of its `GET /api` and its `POST /pair`. To one that does not, a Mac's Server answers with an `api` range above its own, so that it is neither paired nor connected; the pairing dialog of CamelPlayer 0.6.4 and before says only that the Server does not answer. A Windows Server does not look at the header.
+A Server on a Mac has zones whose backend is `coreaudio`, which CamelPlayer before 0.7.0 does not know. A client that does says so in the header `x-camelplayer-backends: coreaudio` of its `GET /api` and its `POST /pair`. To one that does not, a Server on a Mac answers with an `api` range above its own, so that it is neither paired nor connected; the pairing dialog of CamelPlayer 0.6.4 and before says only that the Server does not answer. A Windows Server does the same from 0.7.0.
+
+CamelPlayer itself goes further from 0.7.0: its Control point works only with a Server of the same `version`, and otherwise connects just to ask for `serverUpdate` and `updateServer`. A Server does not check this, so another program need not have a version.
 
 `device` is the ID the Server gave the connecting device when it paired, as `pairedDevices` lists it.
 
