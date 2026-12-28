@@ -530,6 +530,7 @@ void MainWindow::populateComputers() {
     if (!settings_.allowControl) {
         AllowControlText().Text({});
         ui::show(PairedDeviceRows(), false);
+        pages_->codeRequired->reveal(false);
         pages_->paired->reveal(false);
         showNotice(ControlFirewallNotice(), false);
         showNotice(PublicNetworkNotice(), false);
@@ -557,9 +558,10 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
         onPublic = withCom([] { return platform::publicNetworkConnected(); });
     }
     nlohmann::json devices = nlohmann::json::array();
-    bool read = true;
+    bool read = true, codeRequired = true;
     try {
         devices = pairing->pairedDevices();
+        codeRequired = pairing->codeRequired();
     } catch (const std::exception& e) {
         log::warn("paired devices: %s", e.what());
         read = false;
@@ -593,7 +595,9 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
     };
     const bool sameDevices = !devices.empty() && std::ranges::equal(rows, devices, sameDevice);
     if (!sameDevices) rows.Clear();
-    pages_->paired->setNote(tr(devices.empty() ? L"Paired_None" : L"Settings_PairedNote"));
+    showCodeRequired(codeRequired);
+    pages_->codeRequired->reveal(server_->serves("pairingCodeChoice"));
+    pages_->paired->setNote(devices.empty() ? tr(L"Paired_None") : codeRequired ? tr(L"Settings_PairedNote") : hstring{});
     const auto snapshot = server_->snapshot();
     for (uint32_t i = 0; i < devices.size(); ++i) {
         const auto& device = devices[i];
@@ -632,6 +636,34 @@ winrt::fire_and_forget MainWindow::refreshComputers() {
     }
     ui::show(PairedDeviceRows(), !devices.empty());
     pages_->paired->reveal(true);
+}
+
+void MainWindow::showCodeRequired(bool required) {
+    const bool wasPopulating = std::exchange(populating_, true);
+    CodeRequiredSwitch().IsOn(required);
+    populating_ = wasPopulating;
+    ui::show(ShowPairingCodeButton(), required);
+}
+
+winrt::fire_and_forget MainWindow::OnCodeRequiredToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    if (populating_) co_return;
+    auto strong = get_strong();
+    winrt::apartment_context foreground;
+    const auto pairing = devicePairing();
+    if (!pairing) co_return;
+    const bool required = CodeRequiredSwitch().IsOn();
+    ++computersRefresh_;
+    co_await winrt::resume_background();
+    bool kept = true;
+    try {
+        pairing->requireCode(required);
+    } catch (const std::exception& e) {
+        log::warn("pairing code required: %s", e.what());
+        kept = false;
+    }
+    co_await foreground;
+    if (!kept) showCodeRequired(!required);
+    refreshComputers();
 }
 
 void MainWindow::OnAllowControlToggled(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
@@ -810,8 +842,10 @@ winrt::fire_and_forget MainWindow::revokeDevice(std::string id, std::wstring nam
     winrt::apartment_context foreground;
     const auto pairing = devicePairing();
     if (!pairing) co_return;
-    auto dialog = question(ContentLayout().XamlRoot(), ui::format(L"Paired_RevokeTitle", {name}),
-                           mine ? tr(L"Paired_RevokeSelfText") : ui::format(L"Paired_RevokeText", {name}), tr(L"Paired_Revoke"));
+    const bool codeRequired = CodeRequiredSwitch().IsOn();
+    const auto text = mine ? tr(codeRequired ? L"Paired_RevokeSelfText" : L"Paired_RevokeSelfNoCodeText")
+                           : ui::format(codeRequired ? L"Paired_RevokeText" : L"Paired_RevokeNoCodeText", {name});
+    auto dialog = question(ContentLayout().XamlRoot(), ui::format(L"Paired_RevokeTitle", {name}), text, tr(L"Paired_Revoke"));
     dialog.DefaultButton(ContentDialogButton::Close);
     if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) co_return;
     co_await winrt::resume_background();
@@ -1035,7 +1069,8 @@ winrt::fire_and_forget MainWindow::chooseServerToControl(std::string preferred) 
     });
     const auto chosen = form.chosen;
     co_await ui::showDialog(dialog);
-    if (*chosen && chosen->value().id != controlledId) switchToControl(chosen->value());
+    const bool pairedAgain = server_->link() == IServer::Link::Refused;
+    if (*chosen && (chosen->value().id != controlledId || pairedAgain)) switchToControl(chosen->value());
 }
 
 winrt::fire_and_forget MainWindow::chooseServerFolder() {

@@ -161,6 +161,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     // This computer and others (docs/Plan.md §17.8).
     void useRemoteAccess(std::shared_ptr<camel::server::RemoteAccess> access);
     void OnAllowControlToggled(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    winrt::fire_and_forget OnCodeRequiredToggled(Windows::Foundation::IInspectable const&,
+                                                 Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnAddControlFirewallRuleClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnNetworkSettingsClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     winrt::fire_and_forget OnShowPairingCodeClick(Windows::Foundation::IInspectable const&,
@@ -375,6 +377,7 @@ private:
     std::shared_ptr<camel::server::DevicePairing> devicePairing() const;
     void populateComputers();
     winrt::fire_and_forget refreshComputers();
+    void showCodeRequired(bool required);
     winrt::fire_and_forget allowControl();
     winrt::fire_and_forget stopControl();
     Windows::Foundation::IAsyncAction addControlFirewallRule();

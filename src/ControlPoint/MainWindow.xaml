@@ -452,6 +452,7 @@
                         <Button x:Name="RenameDeviceButton" x:Uid="Settings_RenameDevice" Click="OnRenameDeviceClick" />
                         <TextBlock x:Name="RenameText" Style="{StaticResource SettingNoteStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" />
                         <ToggleSwitch x:Name="AllowControlSwitch" Toggled="OnAllowControlToggled" />
+                        <ToggleSwitch x:Name="CodeRequiredSwitch" Toggled="OnCodeRequiredToggled" />
                         <TextBlock x:Name="AllowControlText" Style="{StaticResource SettingNoteStyle}" IsTextSelectionEnabled="True" Visibility="Collapsed" />
                         <InfoBar x:Name="ControlFirewallNotice" x:Uid="Control_FirewallNotice" Severity="Warning" Margin="0,8,0,0" Visibility="Collapsed" IsClosable="False">
                             <InfoBar.ActionButton><Button x:Uid="Firewall_AddButton" Click="OnAddControlFirewallRuleClick" /></InfoBar.ActionButton>
