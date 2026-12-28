@@ -259,6 +259,11 @@ void SettingRow::focus() const {
         opener.Focus(FocusState::Programmatic);
         return;
     }
+    for (const auto& element : controls) {
+        if (const auto control = element.try_as<Control>(); control && control.Focus(FocusState::Programmatic)) return;
+        const auto within = Input::FocusManager::FindFirstFocusableElement(element).try_as<Control>();
+        if (within && within.Focus(FocusState::Programmatic)) return;
+    }
     if (const auto first = Input::FocusManager::FindFirstFocusableElement(frame).try_as<Control>())
         first.Focus(FocusState::Programmatic);
 }
