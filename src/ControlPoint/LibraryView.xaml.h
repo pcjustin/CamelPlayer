@@ -14,6 +14,7 @@
 #include "TreeReads.h"
 #include <set>
 #include <unordered_map>
+#include <winrt/Windows.UI.ViewManagement.h>
 #include "Server/Api/ServerApi.h"
 #include "AlbumBadges.h"
 #include "FolderTrail.h"
@@ -303,6 +304,8 @@ private:
     winrt::com_ptr<ui::LibraryCollection> collection_;
     std::vector<camel::server::LibraryInitial> initials_;
     size_t initialSlots_ = 0; // rows the jump bar shows now
+    Windows::UI::ViewManagement::UISettings textSize_;
+    Windows::UI::ViewManagement::UISettings::TextScaleFactorChanged_revoker textSizeChanged_;
     std::vector<camel::server::LibraryTrackRow> detailTracks_, folderTracks_, artistTracks_;
     bool folderTree_ = false;
     bool folderGrid_ = false, artistGrid_ = false, composerGrid_ = false;

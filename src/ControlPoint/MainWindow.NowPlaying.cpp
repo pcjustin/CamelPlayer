@@ -99,6 +99,7 @@ void MainWindow::openNowPlaying(NowPlayingState state) {
     Grid::SetRow(NowPlayingView(), fullScreen ? 0 : 2);
     Grid::SetRowSpan(NowPlayingView(), fullScreen ? 3 : 1);
     Nav().IsEnabled(!open);
+    QueueToggleButton().IsChecked(queueOpen_ && !open);
     AppTitleBar().Visibility(fullScreen ? Visibility::Collapsed : Visibility::Visible);
     const hstring tip = tr(open ? L"NowPlaying_Hide" : L"NowPlaying_Show");
     ToolTipService::SetToolTip(CoverButton(), box_value(tip));
