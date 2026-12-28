@@ -1951,6 +1951,7 @@ Media::Brush MainWindow::themeBrush(const wchar_t* key) const {
 
 // Colors set from code take the theme's brushes again once the window shows another theme.
 void MainWindow::repaintTheme() {
+    if (pages_) populateAccent();
     if (waveformBar_) waveformBar_->repaint();
     const auto lamp = ui::shapeBrush(Content().as<FrameworkElement>(), lampColor_);
     Lamp().Fill(lamp);

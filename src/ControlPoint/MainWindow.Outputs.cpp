@@ -374,10 +374,9 @@ void MainWindow::addOutputRow(ui::SettingGroup& group, const OutputRow& row, hst
     parts.note = state;
     parts.key = ui::utf8(zoneId(row.backend, row.id));
     parts.controls = {more, enabled};
-    if (row.backend != Backend::AirPlay || !row.pair)
-        parts.open = [this, output = ui::OutputKey{row.backend, row.id}] {
-            showSettingsPlace(ui::SettingsPlace::Output, output, hstring{});
-        };
+    parts.open = [this, output = ui::OutputKey{row.backend, row.id}] {
+        showSettingsPlace(ui::SettingsPlace::Output, output, hstring{});
+    };
     auto& line = group.row(std::move(parts));
     if (row.selected) line.title.FontWeight(Microsoft::UI::Text::FontWeights::SemiBold());
 }
@@ -492,6 +491,7 @@ void MainWindow::fillOutputPage() {
     CrossfadeSecondsBox().Value(p.crossfade.seconds);
     CrossfadeSecondsBox().IsEnabled(p.crossfade.enabled);
     AsioPanelButton().IsEnabled(row->selected);
+    pages.airplayChannels->reveal(!row->pair);
     pages.dspSetUp->setNote(dspSummary(p));
     pages.copyDspMenu.Items().Clear();
     for (const auto& other : rows) {
@@ -1242,7 +1242,6 @@ void MainWindow::fillZoneActions(MenuFlyout const& menu, const std::string& id) 
             menu.Items().Append(clock);
         }
     }
-    if (output.backend == Backend::AirPlay && output.pair) return; // a stereo pair has nothing to set
     MenuFlyoutItem settings;
     settings.Text(tr(L"Zone_OutputSettings"));
     settings.Icon(glyph(L"\xE713"));

@@ -385,7 +385,7 @@ void MainWindow::addOutputPage() {
     dsp->row(line(tr(L"Output_DspAllOff"), {textButton(tr(L"Output_DspAllOff"), [this] { setOutputPageDsp({}); })}));
 
     const auto airplay = grouped(tr(L"Output_ChannelsAndConversion"), [](Backend b) { return b == Backend::AirPlay; });
-    airplay->row(
+    pages.airplayChannels = &airplay->row(
         folded(tr(L"Settings_AirPlayChannels/Header"), {AirPlayChannelsCombo()}, tr(L"Settings_AirPlayChannelsNote/Text")));
     airplay->row(line(tr(L"Output_AirPlayQuality"), {ResampleQualityCombo()}, tr(L"Output_AirPlayQualityNote")));
 
@@ -748,6 +748,9 @@ void MainWindow::addConnectionsPage() {
 
     const auto others = addGroup(pages, page, tr(L"Settings_ControlByOthers"), SettingsOwner::Controlled);
     pages.allowControl = &others->row(detailed(line(tr(L"Control_Allow"), {AllowControlSwitch()}), {AllowControlText()}));
+    pages.codeRequired =
+        &others->row(line(tr(L"Settings_CodeRequired"), {CodeRequiredSwitch()}, tr(L"Settings_CodeRequiredNote")));
+    pages.codeRequired->reveal(false);
     others->body(PairedDeviceRows());
     pages.paired = &others->row(
         line(tr(L"Settings_PairedDevices/Text"), {ShowPairingCodeButton(), ResetOwnerButton()}, tr(L"Settings_PairedNote")));
@@ -1014,12 +1017,12 @@ void MainWindow::findSettings() {
     std::ranges::stable_partition(rows, &OutputRow::selected);
     std::set<std::wstring> found;
     for (const auto& output : rows) {
-        if (output.backend == Backend::AirPlay && output.pair) continue;
         const auto shown = settingsDto(camel::server::withOutputParameters(real, output.backend, output.id, devices));
         const ui::OutputKey key{output.backend, output.id};
         const hstring trail = pages.pages[SettingsPlace::Outputs].title + L" › " + outputRowLabel(output);
         const auto lookIn = [&](const ui::SettingGroup& group) {
             for (const auto& row : group.rows()) {
+                if (output.pair && row.get() == pages.airplayChannels) continue;
                 if (row->shownWith && !row->shownWith(shown)) continue;
                 const std::wstring title(row->title.Text());
                 if (!found.contains(title) && look(SettingsPlace::Output, key, trail, group, *row)) found.insert(title);

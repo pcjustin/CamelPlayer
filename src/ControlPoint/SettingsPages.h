@@ -92,7 +92,7 @@ struct SettingsPages {
     SettingRow *analysisHours = nullptr, *statusIdle = nullptr, *volume = nullptr, *dspSetUp = nullptr, *perOutput = nullptr,
                *chainGain = nullptr, *chainMono = nullptr, *dspNow = nullptr, *loudness = nullptr, *accent = nullptr,
                *startWithWindows = nullptr, *role = nullptr, *ownName = nullptr, *deviceName = nullptr, *allowControl = nullptr,
-               *paired = nullptr, *data = nullptr;
+               *codeRequired = nullptr, *paired = nullptr, *data = nullptr, *airplayChannels = nullptr;
 
     winrt::Microsoft::UI::Xaml::Controls::ComboBox dspOutputs{nullptr}, chainGainMode{nullptr};
     std::vector<OutputKey> dspChoices;
