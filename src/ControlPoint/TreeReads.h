@@ -4,7 +4,15 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <optional>
+#include <set>
 #include <unordered_map>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "Server/Library/LibraryViews.h"
 
 namespace ui {
 
@@ -22,5 +30,34 @@ public:
 private:
     std::unordered_map<int64_t, uint64_t> reads_;
 };
+
+struct TreeLine {
+    std::variant<camel::server::LibraryFolderEntry, camel::server::LibraryTrackRow> entry;
+    int depth = 0;
+    bool open = false;
+};
+
+using FolderTracks = std::unordered_map<int64_t, std::vector<camel::server::LibraryTrackRow>>;
+
+struct TreeLines {
+    std::vector<TreeLine> lines;
+    FolderTracks tracks;
+};
+
+using BrowseFolder = std::function<camel::server::LibraryFolderListing(std::optional<int64_t>)>;
+
+inline void readTree(TreeLines& tree, std::optional<int64_t> folder, int depth, const std::set<int64_t>& open,
+                     const BrowseFolder& browse) {
+    auto listing = browse(folder);
+    for (auto& child : listing.folders) {
+        const int64_t id = child.id;
+        const bool opened = open.contains(id);
+        tree.lines.push_back({std::move(child), depth, opened});
+        if (opened) readTree(tree, id, depth + 1, open, browse);
+    }
+    if (!folder) return;
+    for (const auto& track : listing.tracks) tree.lines.push_back({track, depth});
+    tree.tracks[*folder] = std::move(listing.tracks);
+}
 
 } // namespace ui

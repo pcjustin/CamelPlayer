@@ -7,8 +7,10 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <random>
 #include <thread>
+#include <tuple>
 
 #include "Common/platform/Threads.h"
 #include "ControlPoint/FolderTrail.h"
@@ -688,4 +690,53 @@ TEST(TreeReads, OnlyAFoldersLastReadListsItsRows) {
     EXPECT_FALSE(reads.current(7, first));
     EXPECT_TRUE(reads.current(7, second));
     EXPECT_TRUE(reads.current(8, other));
+}
+
+TEST(FolderTree, OpenFoldersAreReadBelowTheirOwnRows) {
+    std::map<int64_t, LibraryFolderListing> listings;
+    const auto folder = [](int64_t id) {
+        LibraryFolderEntry entry;
+        entry.id = id;
+        return entry;
+    };
+    const auto track = [](int64_t id) {
+        LibraryTrackRow row;
+        row.id = id;
+        return row;
+    };
+    listings[0].folders = {folder(1), folder(2)};
+    listings[1].folders = {folder(3), folder(4)};
+    listings[1].tracks = {track(11)};
+    listings[2].tracks = {track(21)};
+    listings[4].tracks = {track(41), track(42)};
+    std::vector<int64_t> asked;
+    ui::TreeLines tree;
+    ui::readTree(tree, std::nullopt, 0, {1, 4, 9}, [&](std::optional<int64_t> id) {
+        asked.push_back(id.value_or(0));
+        return listings[id.value_or(0)];
+    });
+    using Line = std::tuple<int64_t, int, bool>;
+    std::vector<Line> lines;
+    lines.reserve(tree.lines.size());
+    for (const auto& line : tree.lines)
+        lines.emplace_back(std::visit([](const auto& entry) { return entry.id; }, line.entry), line.depth, line.open);
+    EXPECT_EQ(lines,
+              (std::vector<Line>{
+                  {1, 0, true}, {3, 1, false}, {4, 1, true}, {41, 2, false}, {42, 2, false}, {11, 1, false}, {2, 0, false}}));
+    EXPECT_EQ(asked, (std::vector<int64_t>{0, 1, 4}));
+    ASSERT_EQ(tree.tracks.size(), 2u);
+    EXPECT_EQ(tree.tracks[4].size(), 2u);
+    EXPECT_EQ(tree.tracks[1].size(), 1u);
+}
+
+TEST(FolderTree, AFolderOpenedIsReadFromItsOwnDepth) {
+    ui::TreeLines tree;
+    ui::readTree(tree, 7, 3, {7, 8}, [](std::optional<int64_t> id) {
+        LibraryFolderListing listing;
+        if (id == 7) listing.folders.emplace_back().id = 8;
+        return listing;
+    });
+    ASSERT_EQ(tree.lines.size(), 1u);
+    EXPECT_EQ(tree.lines[0].depth, 3);
+    EXPECT_TRUE(tree.lines[0].open);
 }

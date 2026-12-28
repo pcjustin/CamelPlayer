@@ -223,9 +223,9 @@ private:
     void openGroup(camel::server::LibraryGroupField field, std::string value, hstring const& title, hstring const& detail,
                    bool push);
     void loadFolder();
-    // The folder tree lists `parent`'s subfolders and tracks below it, or the music folders when it is null, and opens
-    // those of them left open before.
-    void expandTree(CamelPlayer::BrowseItem const& parent);
+    void readTree();
+    void stopTreeRead();
+    void expandTree(CamelPlayer::BrowseItem const& node);
     void toggleTree(CamelPlayer::BrowseItem const& node);
     // Plays a folder of the tree, or its folder's tracks from a track on.
     void playTree(CamelPlayer::BrowseItem const& node);
@@ -324,11 +324,11 @@ private:
     uint64_t plays_ = 0;
     uint64_t folderRestPlay_ = 0; // the latest appendFolderRest; only it appends
     Windows::Foundation::Collections::IObservableVector<Windows::Foundation::IInspectable> treeItems_{nullptr};
-    std::unordered_map<int64_t, std::vector<camel::server::LibraryTrackRow>> treeTracks_; // by folder, as listed
+    ui::FolderTracks treeTracks_;
     std::set<int64_t> openFolders_; // kept in the data folder, so the tree opens as it was left
     bool openFoldersRead_ = false;
     ui::TreeReads treeReads_;
-    int treeOpening_ = 0; // folders of treeItems_ being read; the pending track is selected once none is
+    std::optional<camel::server::CancellationToken> treeRead_;
     // The track artists of the album or artist page split into names, by credit; empty on other pages.
     std::unordered_map<std::string, std::vector<camel::server::LibraryNamePart>> credits_;
     std::vector<ui::FolderStep> folderTrail_;
