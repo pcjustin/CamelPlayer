@@ -30,6 +30,8 @@ Fixed in 0.7.0:
 - **Queues:** choosing another output no longer saves the last one's shuffle and repeat as its own; reordering the queue after removing the playing track no longer starts that track again; pressing Pause while a slow file buffers stops the wait; choosing two tracks one right after the other during a crossfade no longer leaves the position at 0:00.
 - **Deleting the output in use:** an unplugged one left a device without a name that could not be deleted; it is now removed, and the system's default output is used in its place, without playing. A connected one keeps its volume, which went back to full level. The question before deleting now says when the output is playing and will stop.
 - **The Queue button on Now Playing:** it opened the queue hidden under the page; it now closes Now Playing and shows the queue.
+- **The folder tree:** on Windows, **Go to playing** no longer leaves rows blank, and a tree with very many folders open no longer freezes the window. A large library's folders open faster.
+- **A whole drive as a library folder:** playing a library folder such as `D:\` played nothing.
 - **Larger text in Windows:** the letters beside the Albums, Artists and other lists were cut off with Windows' text size above 100%; they now have the room they need, with dots for the letters left out.
 - **The default output's device:** a setting changed on the page of the device the default output plays on is no longer undone by the next change.
 - **HQPlayer:** it no longer stays muted or faded when CamelPlayer closes or changes output meanwhile.
