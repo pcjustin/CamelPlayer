@@ -264,6 +264,7 @@ private:
 
 using BridgeOutcome = Outcome<ServerBridge>;
 BridgeOutcome openServer() noexcept;
+BridgeOutcome openToUpdate() noexcept;
 
 struct Pairing {
     ControlledServer server;

@@ -650,11 +650,22 @@ BridgeOutcome openServer() noexcept {
     });
 }
 
+BridgeOutcome openToUpdate() noexcept {
+    return guarded({}, [] {
+        const auto target = readSettingsForTool(settingsPath()).controlled;
+        auto options = optionsFor(target);
+        options.token = server::ServerTokens(tokensPath()).token(target.id).value_or("");
+        options.anyVersion = true;
+        return ServerBridge(std::make_shared<server::RemoteServer>(options));
+    });
+}
+
 PairingOutcome pairWith(const ControlledServer& target, const std::string& name, const std::string& code) noexcept {
     return guarded({}, [&] {
         Pairing pairing{target};
         server::ServerTokens tokens(tokensPath());
         auto options = optionsFor(target);
+        options.anyVersion = true;
         if (const auto kept = target.id.empty() ? std::nullopt : tokens.token(target.id)) {
             options.token = *kept;
             try {

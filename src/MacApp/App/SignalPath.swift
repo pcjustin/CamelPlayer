@@ -157,7 +157,7 @@ struct SignalPath: Equatable {
         }
         if playback.backend == .Network, !snapshot.settings.network.gapless { add(words("SignalPath_GaplessOff"), "", .atTrackChanges) }
         if let level = playback.playerVolume.value {
-            add(words("SignalPath_PlayerVolume"),
+            add(words(playback.backend == .CoreAudio ? "Volume_ModeDevice" : "SignalPath_PlayerVolume"),
                 playback.playerMuted ? words("SignalPath_Muted") : playback.playerVolumeDb.value.map(decibels) ?? "\(level)", reached)
         }
 

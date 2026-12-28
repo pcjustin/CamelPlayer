@@ -1338,9 +1338,10 @@
   <data name="Settings_DeviceName.Header" xml:space="preserve"><value>這台電腦的名稱（已配對的裝置會這樣列出它）</value></data>
   <data name="Settings_RenameDevice.Content" xml:space="preserve"><value>重新命名</value></data>
   <data name="Control_ServerTooOldTitle" xml:space="preserve"><value>{0} 上的 CamelPlayer 需要更新</value></data>
-  <data name="Control_ServerTooOldText" xml:space="preserve"><value>它的版本是 CamelPlayer {0}，這台電腦的 CamelPlayer {1} 已無法控制它。請在那台電腦更新後再試一次。</value></data>
+  <data name="Control_ServerTooOldText" xml:space="preserve"><value>它的版本是 CamelPlayer {0}，這台電腦是 {1}。兩台的版本相同才能一起使用，請先更新那台電腦。</value></data>
   <data name="Control_ThisTooOldTitle" xml:space="preserve"><value>這台電腦的 CamelPlayer 需要更新，才能控制 {0} 上的 CamelPlayer</value></data>
-  <data name="Control_ThisTooOldText" xml:space="preserve"><value>那台電腦的版本是 CamelPlayer {0}，這台是 {1}。請先在這台電腦播放音樂，再到「設定 › 關於與維護」更新。</value></data>
+  <data name="Control_ThisTooOldText" xml:space="preserve"><value>那台電腦的版本是 CamelPlayer {0}，這台是 {1}。兩台的版本相同才能一起使用，請先更新這台電腦。</value></data>
+  <data name="Control_UpdateThis" xml:space="preserve"><value>更新這台電腦</value></data>
   <data name="Settings_UpdateServer.Content" xml:space="preserve"><value>更新那台電腦上的 CamelPlayer…</value></data>
   <data name="UpdateServer_UpToDateTitle" xml:space="preserve"><value>{0} 上的 CamelPlayer 已是最新版</value></data>
   <data name="UpdateServer_UpToDateText" xml:space="preserve"><value>它的版本是 CamelPlayer {0}，就是最新的版本。</value></data>
