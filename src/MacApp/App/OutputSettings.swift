@@ -183,11 +183,16 @@ extension AppModel {
         await askSameNames()
     }
 
+    func deleteText(_ zone: Server.ZoneSnapshot?) -> String {
+        let text = words(zone?.queue.entries.empty() == false ? "Output_DeleteQueueText" : "Output_DeleteText")
+        return zone?.playback.state == .Playing ? words("Output_DeletePlaying") + "\n" + text : text
+    }
+
     func askDelete(_ row: Server.OutputRow, _ label: String) async {
         let id = row.key, queued = zone(id).map { !$0.queue.entries.empty() } ?? false
         let keep = NSButton(checkboxWithTitle: words("Output_DeleteKeepQueue"), target: nil, action: nil)
         keep.sizeToFit()
-        guard await Dialog.ask(words("Output_DeleteTitle", label), words(queued ? "Output_DeleteQueueText" : "Output_DeleteText"),
+        guard await Dialog.ask(words("Output_DeleteTitle", label), deleteText(zone(id)),
                                primary: words("Output_Delete"), cancel: words("Reset_Cancel"), safe: true, accessory: queued ? keep : nil)
         else { return }
         if queued, keep.state == .on, await !saveQueue(named: words("Output_DeletedQueueName", label), zone: id) { return }

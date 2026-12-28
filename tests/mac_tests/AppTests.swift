@@ -510,6 +510,21 @@ final class AppTests: XCTestCase {
         await model.close()
     }
 
+    func testDeletingAnOutputSaysThatItPlays() {
+        let model = AppModel(), words = model.words
+        var zone = Server.ZoneSnapshot()
+        XCTAssertEqual(model.deleteText(nil), words("Output_DeleteText"))
+        zone.playback.state = .Paused
+        XCTAssertEqual(model.deleteText(zone), words("Output_DeleteText"))
+        zone.playback.state = .Playing
+        XCTAssertEqual(model.deleteText(zone), words("Output_DeletePlaying") + "\n" + words("Output_DeleteText"))
+        var entries = zone.queue.entries.__getUnsafe().pointee
+        entries.push_back(Server.QueueEntry(id: 7, source: .init("/music/one.flac", .init()), title: "One", artist: "", album: "",
+                                            albumId: 0, automatic: false, file: 0, favorite: false))
+        zone.queue.entries = .init(entries)
+        XCTAssertEqual(model.deleteText(zone), words("Output_DeletePlaying") + "\n" + words("Output_DeleteQueueText"))
+    }
+
     func testAnotherDevicesPauseIsToldUntilTheMusicPlaysAgain() {
         let model = AppModel()
         var zone = Server.ZoneSnapshot(), told = Server.Snapshot()
