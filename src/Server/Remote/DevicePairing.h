@@ -20,6 +20,8 @@ public:
     virtual nlohmann::json pairedDevices() = 0; // each {"id", "name", "paired", "connected"}
     virtual bool revokeDevice(const std::string& device) = 0;
     virtual void resetOwner() = 0;
+    virtual bool codeRequired() = 0;
+    virtual void requireCode(bool required) = 0;
 };
 
 // The names of the paired devices connected now, but `except`: those an exit or a change of role cuts off.

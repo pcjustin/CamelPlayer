@@ -158,6 +158,8 @@ public:
     PathOutcome pairingCode() const noexcept;
     DoneOutcome revokeDevice(const std::string& device) const noexcept;
     DoneOutcome resetOwner() const noexcept;
+    DoneOutcome codeRequired() const noexcept;
+    DoneOutcome requireCode(bool required) const noexcept;
     PathOutcome renameDevice(const std::string& name) const noexcept;
     ServerUpdateOutcome serverUpdate() const noexcept;
     DoneOutcome updateServer() const noexcept;

@@ -529,6 +529,14 @@ DoneOutcome ServerBridge::resetOwner() const noexcept {
     return done([&] { pairing().resetOwner(); });
 }
 
+DoneOutcome ServerBridge::codeRequired() const noexcept {
+    return guarded({}, [&] { return pairing().codeRequired(); });
+}
+
+DoneOutcome ServerBridge::requireCode(bool required) const noexcept {
+    return done([&] { pairing().requireCode(required); });
+}
+
 PathOutcome ServerBridge::renameDevice(const std::string& name) const noexcept {
     return guarded({}, [&] {
         if (!remote_) throw std::logic_error("this computer controls no other");

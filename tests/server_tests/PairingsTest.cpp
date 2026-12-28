@@ -35,6 +35,7 @@ TEST(Pairings, TheFirstClaimsTheServerAndLaterOnesNeedACode) {
     const auto first = pairings.pair("Study PC", "", kNow);
     ASSERT_FALSE(first.token.empty()) << first.error;
     EXPECT_TRUE(pairings.owned());
+    pairings.requireCode(true);
     EXPECT_EQ(pairings.deviceOf(first.token)->name, "Study PC");
 
     EXPECT_EQ(pairings.pair("Laptop", "", kNow).error, "codeNeeded");
@@ -57,6 +58,7 @@ TEST(Pairings, TheFirstClaimsTheServerAndLaterOnesNeedACode) {
 TEST(Pairings, FiveWrongCodesStopPairingForFiveMinutes) {
     Pairings pairings({});
     ASSERT_FALSE(pairings.pair("Study PC", "", kNow).token.empty());
+    pairings.requireCode(true);
     const auto code = pairings.newCode(kNow);
     for (int i = 1; i < Pairings::kWrongCodes; ++i) EXPECT_FALSE(pairings.pair("Laptop", "000000", kNow).stoppedNow);
     const auto fifth = pairings.pair("Laptop", "000000", kNow);
@@ -73,6 +75,7 @@ TEST(Pairings, FiveWrongCodesStopPairingForFiveMinutes) {
 TEST(Pairings, ResetOwnerEndsTheStopAfterWrongCodes) {
     Pairings pairings({});
     ASSERT_FALSE(pairings.pair("Study PC", "", kNow).token.empty());
+    pairings.requireCode(true);
     for (int i = 0; i < Pairings::kWrongCodes; ++i) pairings.pair("Laptop", "000000", kNow);
     ASSERT_EQ(pairings.pair("Laptop", "", kNow).error, "stopped");
     pairings.resetOwner();
@@ -82,6 +85,7 @@ TEST(Pairings, ResetOwnerEndsTheStopAfterWrongCodes) {
 TEST(Pairings, ANameAPairedDeviceHasIsAskedToChange) {
     Pairings pairings({});
     ASSERT_FALSE(pairings.pair("Study PC", "", kNow).token.empty());
+    pairings.requireCode(true);
     EXPECT_EQ(pairings.pair("study pc", "", kNow).error, "codeNeeded") << "the names are told only with a code";
     const auto taken = pairings.pair("study pc", pairings.newCode(kNow), kNow);
     EXPECT_EQ(taken.error, "nameTaken");
@@ -124,6 +128,7 @@ TEST(Pairings, RevokedTokensStopAndResetOwnerOpensTheServerToAClaim) {
     std::ofstream(file, std::ios::trunc) << "{ damaged";
     Pairings damaged(file);
     EXPECT_TRUE(damaged.owned());
+    EXPECT_TRUE(damaged.codeRequired());
     EXPECT_EQ(damaged.pair("Laptop", "", kNow).error, "codeNeeded");
     EXPECT_FALSE(damaged.pair("Laptop", damaged.newCode(kNow), kNow).token.empty());
     std::filesystem::remove(file);
@@ -241,6 +246,7 @@ TEST(Pairings, RevokingTheLastDeviceLeavesTheServerOwned) {
         Pairings pairings(file);
         const auto first = pairings.pair("Study PC", "", kNow);
         ASSERT_FALSE(first.token.empty()) << first.error;
+        pairings.requireCode(true);
         ASSERT_TRUE(pairings.revoke(first.device));
         EXPECT_TRUE(pairings.owned());
         EXPECT_EQ(pairings.pair("Study PC", "", kNow).error, "codeNeeded");
@@ -256,4 +262,57 @@ TEST(Pairings, RevokingTheLastDeviceLeavesTheServerOwned) {
     Pairings pairings(file);
     EXPECT_FALSE(pairings.owned());
     EXPECT_FALSE(pairings.pair("Laptop", "", kNow).token.empty());
+}
+
+TEST(Pairings, NoComputerNeedsACodeUntilOneIsRequired) {
+    const auto file = testutil::tempDir() / "pairing-without-code" / "pairings.json";
+    std::filesystem::remove_all(file.parent_path());
+    std::filesystem::create_directories(file.parent_path());
+    {
+        Pairings pairings(file);
+        EXPECT_FALSE(pairings.codeRequired());
+        EXPECT_FALSE(pairings.pair("Study PC", "", kNow).token.empty());
+        EXPECT_FALSE(pairings.pair("Laptop", "", kNow).token.empty());
+        EXPECT_FALSE(pairings.pair("Tablet", "000000", kNow).token.empty());
+        EXPECT_EQ(pairings.pair("laptop", "", kNow).suggestion, "laptop (2)");
+        pairings.requireCode(true);
+        EXPECT_EQ(pairings.pair("Phone", "", kNow).error, "codeNeeded");
+    }
+    {
+        Pairings pairings(file);
+        EXPECT_TRUE(pairings.codeRequired());
+        EXPECT_EQ(pairings.devices().size(), 3u);
+        for (int i = 0; i < Pairings::kWrongCodes; ++i) pairings.pair("Phone", "000000", kNow);
+        ASSERT_EQ(pairings.pair("Phone", "", kNow).error, "stopped");
+        pairings.requireCode(false);
+        EXPECT_FALSE(pairings.pair("Phone", "", kNow).token.empty());
+    }
+    EXPECT_FALSE(Pairings(file).codeRequired());
+}
+
+TEST(Pairings, ARequiredCodeIsAskedOfTheFirstComputerTooUntilTheOwnerIsReset) {
+    Pairings pairings({});
+    pairings.requireCode(true);
+    EXPECT_EQ(pairings.pair("Study PC", "", kNow).error, "codeNeeded");
+    EXPECT_FALSE(pairings.pair("Study PC", pairings.newCode(kNow), kNow).token.empty());
+    pairings.resetOwner();
+    EXPECT_TRUE(pairings.codeRequired());
+    EXPECT_FALSE(pairings.pair("Laptop", "", kNow).token.empty());
+    EXPECT_EQ(pairings.pair("Phone", "", kNow).error, "codeNeeded");
+}
+
+TEST(Pairings, PairingsKeptBeforeTheChoiceNeedNoCodeAndDamagedOnesDoUntilItIsTurnedOff) {
+    const auto file = testutil::tempDir() / "pairings-before-choice" / "pairings.json";
+    std::filesystem::remove_all(file.parent_path());
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file) << R"({"devices":[],"owned":true})";
+    EXPECT_FALSE(Pairings(file).pair("Laptop", "", kNow).token.empty());
+
+    std::ofstream(file, std::ios::trunc) << "{ damaged";
+    Pairings damaged(file);
+    EXPECT_EQ(damaged.pair("Laptop", "", kNow).error, "codeNeeded");
+    damaged.requireCode(false);
+    EXPECT_FALSE(damaged.codeRequired());
+    EXPECT_FALSE(damaged.pair("Laptop", "", kNow).token.empty());
+    EXPECT_FALSE(Pairings(file).codeRequired());
 }

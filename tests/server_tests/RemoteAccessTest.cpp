@@ -119,6 +119,7 @@ TEST_F(RemoteAccessTest, PairedDevicesAreKeptWhileControlIsOff) {
     start(true);
     ASSERT_TRUE(within([&] { return access->port().has_value(); }));
     controlPoint().reset();
+    access->requireCode(true);
     allow(*local, false);
     ASSERT_TRUE(within([&] { return !access->port().has_value(); }));
     allow(*local, true);
@@ -126,6 +127,7 @@ TEST_F(RemoteAccessTest, PairedDevicesAreKeptWhileControlIsOff) {
     const auto devices = access->pairedDevices();
     ASSERT_EQ(devices.size(), 1U);
     EXPECT_EQ(devices[0]["name"], "Study PC");
+    EXPECT_TRUE(access->codeRequired());
     EXPECT_THROW(RemoteServer::pair("127.0.0.1", *access->port(), "Kitchen PC", ""), PairingRefused);
 }
 

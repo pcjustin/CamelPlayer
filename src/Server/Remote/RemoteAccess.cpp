@@ -263,6 +263,17 @@ void RemoteAccess::resetOwner() {
     });
 }
 
+bool RemoteAccess::codeRequired() {
+    return impl_->withApi([](ApiServer& api) { return api.codeRequired(); });
+}
+
+void RemoteAccess::requireCode(bool required) {
+    impl_->withApi([&](ApiServer& api) {
+        api.requireCode(required);
+        return true;
+    });
+}
+
 std::string serverIdIn(const std::filesystem::path& data) {
     const auto file = data / L"server-id";
     if (!data.empty()) {

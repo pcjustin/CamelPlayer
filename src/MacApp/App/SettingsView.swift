@@ -513,6 +513,7 @@ final class SettingsState {
     var refresh: (id: UInt64, run: UInt64)?
     var reach: String?
     var devices: [Bridge.PairedDevice]?
+    var codeRequired = true
     var nameSaid = ""
     var updating = false
     var summary = ""

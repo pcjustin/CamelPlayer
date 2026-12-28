@@ -49,6 +49,8 @@ public:
     nlohmann::json pairedDevices() override;
     bool revokeDevice(const std::string& device) override;
     void resetOwner() override;
+    bool codeRequired() override;
+    void requireCode(bool required) override;
 
 private:
     struct Impl;
