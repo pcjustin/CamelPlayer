@@ -178,6 +178,7 @@ protected:
         options.port = port;
         options.cache = dir / "cache";
         options.token = paired.token;
+        options.appVersion = "0.6.0";
         points.push_back(std::make_unique<RemoteServer>(options));
         return *points.back();
     }
@@ -219,6 +220,7 @@ TEST(ApiVersionTest, AControlPointOutsideTheServersVersionsIsToldWhichSideToUpda
         options.cache = dir / "cache";
         options.token = paired.token;
         options.apiVersion = version;
+        options.appVersion = "0.7.0";
         return std::make_unique<RemoteServer>(options);
     };
     for (const uint32_t inside : {2U, 3U}) {
@@ -279,6 +281,30 @@ TEST_F(ServerUpdateTest, AControlPointHasTheServerFindAndInstallTheRelease) {
     ASSERT_TRUE(installed);
     EXPECT_EQ(installed->first.version, "0.6.1");
     EXPECT_EQ(readText(installed->second.files / camel::updatefiles::kPlayer), "new") << "downloaded and checked on the Server";
+}
+
+TEST_F(ServerUpdateTest, AServerOfAnotherReleaseIsNotControlledButCanBeUpdated) {
+    start(dir / "program");
+    RemoteServer::Options options;
+    options.host = "127.0.0.1";
+    options.port = *access->port();
+    options.cache = dir / "cache";
+    options.token = RemoteServer::pair("127.0.0.1", options.port, "Control", "").token;
+    for (const auto& [own, serverOlder] : {std::pair{"0.6.1", true}, std::pair{"0.5.9", false}}) {
+        options.appVersion = own;
+        try {
+            RemoteServer controls(options);
+            ADD_FAILURE() << own << " controls 0.6.0";
+        } catch (const VersionMismatch& e) {
+            EXPECT_EQ(e.serverOlder, serverOlder) << own;
+            EXPECT_EQ(e.serverVersion, "0.6.0");
+        }
+    }
+    options.anyVersion = true;
+    RemoteServer updates(options);
+    EXPECT_EQ(updates.link(), IServer::Link::Connected);
+    publish("0.6.1");
+    EXPECT_EQ(updates.updateServer(), "0.6.1");
 }
 
 TEST_F(ServerUpdateTest, AServerUpToDateHasNothingToInstall) {

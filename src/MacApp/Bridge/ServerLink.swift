@@ -99,6 +99,10 @@ final class ServerLink {
         ServerLink(try await answer { _ in Bridge.openServer() })
     }
 
+    static func openToUpdate() async throws -> ServerLink {
+        ServerLink(try await answer { _ in Bridge.openToUpdate() })
+    }
+
     var now: Server.Snapshot { bridge.value.snapshot() }
     var dataRecovery: Server.DataRecovery { bridge.value.dataRecovery() }
     var discord: Server.DiscordStatus { bridge.value.discordStatus() }

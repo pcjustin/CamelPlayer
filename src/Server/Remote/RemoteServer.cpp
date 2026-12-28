@@ -31,6 +31,7 @@
 #include "Server/Remote/Discovery.h"
 #include "Server/Remote/Pairings.h"
 #include "Server/Remote/RemoteAccess.h"
+#include "Server/Support/Updates.h"
 
 namespace camel::server {
 
@@ -387,6 +388,16 @@ struct RemoteServer::Impl {
         changed.notify_all();
     }
 
+    std::optional<bool> olderSide(const json& said) const {
+        const auto api = said.value("api", json::object());
+        if (options.apiVersion > api.value("max", 0U)) return true;
+        if (options.apiVersion < api.value("min", 0U)) return false;
+        const auto theirs = update::parseVersion(said.value("server", json::object()).value("version", std::string()));
+        const auto mine = update::parseVersion(options.appVersion);
+        if (!theirs || !mine || *theirs == *mine) return std::nullopt;
+        return *theirs < *mine;
+    }
+
     void handle(const std::string& text) {
         json j = json::parse(text);
         if (j.contains("hello")) {
@@ -397,11 +408,7 @@ struct RemoteServer::Impl {
                 std::lock_guard lock(mutex);
                 hello = j["hello"];
                 greeted = true;
-                const auto api = hello.value("api", json::object());
-                if (options.apiVersion > api.value("max", 0U))
-                    serverOlder = true;
-                else if (options.apiVersion < api.value("min", 0U))
-                    serverOlder = false;
+                if (!options.anyVersion) serverOlder = olderSide(hello);
                 if (serverOlder) refused = true;
             }
             changed.notify_all();
@@ -418,6 +425,7 @@ struct RemoteServer::Impl {
             return;
         }
         if (j.contains("event")) {
+            if (options.anyVersion) return;
             auto snapshot = decoder.decodeSnapshot(std::move(j.at("snapshot")));
             const auto kind = j["event"] == "commandCompleted" ? EventKind::CommandCompleted : EventKind::StateChanged;
             {
@@ -564,15 +572,16 @@ RemoteServer::RemoteServer(Options options) : impl_(std::make_shared<Impl>(std::
     impl_->reader = std::thread([impl = impl_.get()] { impl->run(); });
     impl_->dispatcher = std::thread([impl = impl_.get()] { impl->dispatch(); });
     std::unique_lock lock(impl_->mutex);
-    const bool answered = impl_->changed.wait_for(lock, impl_->options.timeout,
-                                                  [this] { return impl_->current || !impl_->connected || impl_->serverOlder; });
+    const auto ready = [this] { return impl_->options.anyVersion ? impl_->greeted : impl_->current.has_value(); };
+    const bool answered =
+        impl_->changed.wait_for(lock, impl_->options.timeout, [&] { return ready() || !impl_->connected || impl_->serverOlder; });
     if (const auto older = impl_->serverOlder) {
         const auto version = impl_->hello.contains("server") ? impl_->hello["server"].value("version", std::string()) : "";
         lock.unlock();
         shutdown();
         throw VersionMismatch(*older, version);
     }
-    if (!answered || !impl_->current) {
+    if (!answered || !ready()) {
         lock.unlock();
         shutdown();
         throw std::runtime_error("Server API: the Server sent no state");

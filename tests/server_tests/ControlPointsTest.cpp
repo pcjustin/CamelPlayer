@@ -82,14 +82,14 @@ protected:
         local->waitIdle();
     }
 
-    void serve(uint16_t at) {
+    void serve(uint16_t at, const std::string& version = CAMEL_VERSION_STRING) {
         ApiServer::Options options;
         options.port = at;
         options.portsToTry = 1;
         options.loopbackOnly = true;
         options.serverId = "test-server";
         options.serverName = "Test PC";
-        options.appVersion = "0.7.0";
+        options.appVersion = version;
         options.pairings = dir / "pairings.json";
         api = std::make_unique<ApiServer>(*local, options);
         port = api->port();
@@ -306,6 +306,16 @@ TEST_F(ControlPointsTest, AWindowFollowsAServerStartedAgain) {
         cursor.accept(point.snapshot());
         return cursor.current() && of(*cursor.current(), 2).playback.state == PlaybackState::Playing;
     })) << "the window shows what the Server started again plays";
+}
+
+TEST_F(ControlPointsTest, AServerBackInANewerReleaseIsNoLongerControlled) {
+    auto& point = connect();
+    const auto at = port;
+    api.reset();
+    EXPECT_TRUE(within([&] { return point.link() == IServer::Link::Lost; }));
+    serve(at, "99.0.0");
+    EXPECT_TRUE(within([&] { return point.link() == IServer::Link::ThisTooOld; }, 15s));
+    EXPECT_EQ(point.serverVersion(), "99.0.0");
 }
 
 // A revoked Control point is told so rather than trying again.

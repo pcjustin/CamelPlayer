@@ -340,6 +340,33 @@ TEST_F(ServerBridgeTest, PairingTellsWhichSideNeedsAnUpdate) {
     unsetenv("CAMELPLAYER_KEY");
 }
 
+TEST_F(ServerBridgeTest, AServerOfAnOlderReleaseIsPairedToBeUpdated) {
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacRoles", 1), 0);
+    ASSERT_EQ(setenv("CAMELPLAYER_DATA", (dir_ / "control").c_str(), 1), 0);
+    std::filesystem::create_directories(dir_ / "control");
+    ApiServer::Options served;
+    served.port = 0;
+    served.loopbackOnly = true;
+    served.serverId = "older-server";
+    served.appVersion = "0.5.0";
+    ApiServer api(*server_, served);
+    for (int i = 0; i < 2; ++i) {
+        const auto paired = pairWith({.id = "older-server", .host = "127.0.0.1", .port = api.port()}, "Study", "");
+        ASSERT_TRUE(paired.value) << paired.fault.detail;
+        ASSERT_TRUE(saveRole(Role::Control, paired.value->server).value);
+    }
+    const auto opened = openServer();
+    EXPECT_EQ(opened.fault.kind, FaultKind::ServerTooOld);
+    EXPECT_EQ(opened.fault.detail, "0.5.0");
+    const auto updating = openToUpdate();
+    ASSERT_TRUE(updating.value) << updating.fault.detail;
+    EXPECT_EQ(updating.value->linkState(), LinkState::Connected);
+    EXPECT_EQ(updating.value->serverVersion(), "0.5.0");
+    updating.value->shutdown();
+    unsetenv("CAMELPLAYER_DATA");
+    unsetenv("CAMELPLAYER_KEY");
+}
+
 TEST(SettingsBridge, SettingsReadBeforeTheServerOpensThrowNothingAtSwift) {
     const auto dir = testutil::tempDir() / "own-settings";
     std::filesystem::create_directories(dir);

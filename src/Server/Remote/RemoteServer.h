@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "Common/Version.h"
 #include "Server/Api/ServerApi.h"
 #include "Server/Integration/DiscordRpc.h"
 #include "Server/Remote/DevicePairing.h"
@@ -62,6 +63,8 @@ public:
         // saved to it, never to the Server, whose settings show for the rest. Empty shows the Server's alone.
         std::filesystem::path ownSettings;
         uint32_t apiVersion = kApiVersion; // the version spoken, another only in tests
+        std::string appVersion = CAMEL_VERSION_STRING;
+        bool anyVersion = false;
         // With ownSettings, the Control point's own Discord Rich Presence (docs/Plan.md §17.8); tests name a stand-in.
         DiscordClientOptions discord;
     };

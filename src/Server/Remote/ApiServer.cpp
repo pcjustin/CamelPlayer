@@ -237,10 +237,8 @@ struct ApiServer::Impl {
         platform::closeSocket(s);
     }
 
-    json versionsServedTo([[maybe_unused]] const websocket::HttpHead& request) const {
-#if !defined(_WIN32)
+    json versionsServedTo(const websocket::HttpHead& request) const {
         if (request.header(kKnowsBackends).empty()) return {{"min", options.apiMax + 1}, {"max", options.apiMax + 1}};
-#endif
         return {{"min", options.apiMin}, {"max", options.apiMax}};
     }
 
