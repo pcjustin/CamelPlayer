@@ -702,6 +702,14 @@ void RemoteServer::resetOwner() {
     impl_->call("resetOwner", json::array(), {});
 }
 
+bool RemoteServer::codeRequired() {
+    return !serves("pairingCodeChoice") || as<bool>(impl_->call("codeRequired", json::array(), {}));
+}
+
+void RemoteServer::requireCode(bool required) {
+    impl_->call("requireCode", args(required), {});
+}
+
 void RemoteServer::setNoticeListener(std::function<void(const json&)> listener) {
     std::lock_guard lock(impl_->mutex);
     impl_->noticeListener = std::move(listener);

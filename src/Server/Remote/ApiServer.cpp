@@ -245,6 +245,10 @@ struct ApiServer::Impl {
     }
 
     void servePair(uint64_t id, platform::Socket s, const websocket::HttpHead& request, std::string& rest) {
+        if (!request.header("origin").empty()) {
+            respond(s, 403, "Forbidden", "application/json", errorBody("refused", "pairing refused: asked by a web page").dump());
+            return;
+        }
         const auto lengthText = request.header("content-length");
         const size_t length = lengthText.empty() ? 0 : size_t(std::stoull(lengthText));
         if (length > kMaxHead) throw std::invalid_argument("API: a pairing request too long");
@@ -334,6 +338,11 @@ struct ApiServer::Impl {
         if (call == "resetOwner") {
             pairings.resetOwner();
             return ApiSession::Answer{nullptr, [this] { close({}); }};
+        }
+        if (call == "codeRequired") return ApiSession::Answer{pairings.codeRequired(), {}};
+        if (call == "requireCode") {
+            pairings.requireCode(args.at(0).get<bool>());
+            return ApiSession::Answer{nullptr, {}};
         }
         // The zone the calling Control point follows, which the paired devices list shows (docs/Plan.md §17.8).
         if (call == "follow") {
@@ -591,6 +600,14 @@ bool ApiServer::revoke(const std::string& device) {
 void ApiServer::resetOwner() {
     impl_->pairings.resetOwner();
     impl_->close({});
+}
+
+bool ApiServer::codeRequired() const {
+    return impl_->pairings.codeRequired();
+}
+
+void ApiServer::requireCode(bool required) {
+    impl_->pairings.requireCode(required);
 }
 
 } // namespace camel::server

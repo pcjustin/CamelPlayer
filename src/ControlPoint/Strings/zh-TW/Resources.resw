@@ -1254,7 +1254,7 @@
   <data name="Paired_Connected" xml:space="preserve"><value>{0} · 目前已連線</value></data>
   <data name="Paired_Since" xml:space="preserve"><value>{0} · 配對於 {1}</value></data>
   <data name="Paired_This" xml:space="preserve"><value>{0}（這台電腦）</value></data>
-  <data name="Paired_None" xml:space="preserve"><value>目前沒有已配對的電腦。最早配對的那一台不需要配對碼，就會成為擁有者；之後的每一台都需要配對碼，除非重設擁有者。</value></data>
+  <data name="Paired_None" xml:space="preserve"><value>目前沒有已配對的電腦。</value></data>
   <data name="Paired_Revoke" xml:space="preserve"><value>撤銷</value></data>
   <data name="Paired_RevokeTitle" xml:space="preserve"><value>撤銷 {0}？</value></data>
   <data name="Paired_RevokeText" xml:space="preserve"><value>{0} 會立即中斷，之後要再用配對碼配對。</value></data>
@@ -1430,6 +1430,10 @@
   <data name="Settings_Role" xml:space="preserve"><value>播放或控制</value></data>
   <data name="Settings_ControlByOthers" xml:space="preserve"><value>讓其他電腦控制</value></data>
   <data name="Settings_PairedNote" xml:space="preserve"><value>新的電腦要輸入配對碼。</value></data>
+  <data name="Settings_CodeRequired" xml:space="preserve"><value>新的電腦需要配對碼</value></data>
+  <data name="Settings_CodeRequiredNote" xml:space="preserve"><value>關閉時，同一個網路上的任何電腦都能控制播放、更改設定，並瀏覽播放音樂那台電腦的資料夾。開啟時，新的電腦要輸入配對碼，在那台電腦或已配對的電腦上可以看到。</value></data>
+  <data name="Paired_RevokeNoCodeText" xml:space="preserve"><value>{0} 會立即中斷。新的電腦不需要配對碼，所以它可以再次配對。</value></data>
+  <data name="Paired_RevokeSelfNoCodeText" xml:space="preserve"><value>這台電腦會立即中斷。新的電腦不需要配對碼，所以它可以再次配對。</value></data>
   <data name="Settings_OnlineServices" xml:space="preserve"><value>網路服務</value></data>
   <data name="Settings_CheckInstallNote" xml:space="preserve"><value>確認程式檔案完整、沒有被更動。</value></data>
   <data name="Reset_Page" xml:space="preserve"><value>重設「{0}」</value></data>

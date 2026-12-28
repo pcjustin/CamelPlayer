@@ -2,9 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Which Control points may use the Server API (docs/Plan.md §17.8, pairing): an ownerless Server is claimed by the first
-// one that asks, without a code; each later one gives a code a paired device was shown, unless it is a computer this one
-// paired with (trusted below). Each paired device has a token of its own, kept by the Server only as its SHA-256.
 #pragma once
 
 #include <cstdint>
@@ -52,6 +49,8 @@ public:
     Answer rename(const std::string& device, const std::string& name);
     void resetOwner(); // every device forgotten: the next to ask claims the Server
     bool owned() const;
+    bool codeRequired() const;
+    void requireCode(bool required);
     // What proves to the computer whose Server ID is `server`, and which paired here, that this one gave it its token:
     // the token's SHA-256, which that computer can work out from the token it keeps.
     std::optional<std::string> proofFor(const std::string& server) const;
@@ -71,6 +70,7 @@ private:
     mutable std::mutex mutex_;
     std::vector<Stored> stored_;
     bool owned_ = false;
+    bool codeRequired_ = false;
     bool damaged_ = false;                                // a file it could not read: owned, so pairing needs a code
     std::optional<std::pair<std::string, int64_t>> code_; // the code and when it expires
     int wrong_ = 0;

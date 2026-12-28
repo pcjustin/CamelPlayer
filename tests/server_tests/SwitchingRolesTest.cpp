@@ -219,6 +219,7 @@ TEST_F(SwitchingRolesTest, AComputerBackFromControllingAnotherFindsItsQueuesPaus
 // the other pairs with it without a code, which a computer without that proof is still asked for.
 TEST_F(SwitchingRolesTest, TwoComputersThatPairedSwapWithoutACode) {
     RemoteServer::pair("127.0.0.1", a.port, "Laptop", "");
+    a.access->requireCode(true);
     pairWith(a, b);
 
     EXPECT_EQ(codeOf([&] { RemoteServer::pair("127.0.0.1", a.port, b.name, ""); }), "codeNeeded");
@@ -238,6 +239,7 @@ TEST_F(SwitchingRolesTest, TwoComputersThatPairedSwapWithoutACode) {
 // The trust ends with the pairing: a computer the other revoked, or whose token it no longer keeps, needs a code.
 TEST_F(SwitchingRolesTest, ARevokedOrForgottenPairingNoLongerSwapsWithoutACode) {
     RemoteServer::pair("127.0.0.1", a.port, "Laptop", "");
+    a.access->requireCode(true);
     const auto token = pairWith(a, b);
     a.tokens().forget(b.id());
     EXPECT_EQ(codeOf([&] { pairWith(b, a); }), "codeNeeded");
@@ -252,6 +254,7 @@ TEST_F(SwitchingRolesTest, ARevokedOrForgottenPairingNoLongerSwapsWithoutACode) 
 // does, with a code a paired device shows.
 TEST_F(SwitchingRolesTest, AnotherControlPointPairsWithTheNewServerByACode) {
     RemoteServer::pair("127.0.0.1", a.port, "Laptop", "");
+    a.access->requireCode(true);
     pairWith(a, b);
     const auto onB = controlPoint(b, RemoteServer::pair("127.0.0.1", b.port, "Phone", b.access->pairingCode()).token);
 
@@ -337,6 +340,7 @@ std::string pairedBy(uint16_t port, const std::string& body, std::string* reply 
 // given one for a Server ID this one keeps no token of (CR3-R06-11).
 TEST_F(SwitchingRolesTest, AFloodOfPairingRequestsLeavesAnIntroducedComputersChallenge) {
     RemoteServer::pair("127.0.0.1", a.port, "Laptop", "");
+    a.access->requireCode(true);
     pairWith(a, b);
     const auto seen = RemoteServer::introduction(b.data, a.id());
     ASSERT_FALSE(seen.proof.empty());
@@ -364,6 +368,7 @@ TEST_F(SwitchingRolesTest, AFloodOfPairingRequestsLeavesAnIntroducedComputersCha
 // the proof read from its files, is no good again (CR3-R02-03).
 TEST_F(SwitchingRolesTest, APairingRequestSeenOnceDoesNotPairAnotherDevice) {
     RemoteServer::pair("127.0.0.1", a.port, "Laptop", "");
+    a.access->requireCode(true);
     pairWith(a, b);
     const auto seen = RemoteServer::introduction(b.data, a.id());
     ASSERT_FALSE(seen.proof.empty());

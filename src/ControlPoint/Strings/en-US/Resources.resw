@@ -1254,7 +1254,7 @@ Details: {0}</value></data>
   <data name="Paired_Connected" xml:space="preserve"><value>{0} · connected now</value></data>
   <data name="Paired_Since" xml:space="preserve"><value>{0} · paired {1}</value></data>
   <data name="Paired_This" xml:space="preserve"><value>{0} (this computer)</value></data>
-  <data name="Paired_None" xml:space="preserve"><value>No other computer is paired. The first one ever to pair needs no code and becomes the owner; after that each one needs a pairing code, unless the owner is reset.</value></data>
+  <data name="Paired_None" xml:space="preserve"><value>No other computer is paired.</value></data>
   <data name="Paired_Revoke" xml:space="preserve"><value>Revoke</value></data>
   <data name="Paired_RevokeTitle" xml:space="preserve"><value>Revoke {0}?</value></data>
   <data name="Paired_RevokeText" xml:space="preserve"><value>{0} is cut off now, and has to pair again with a code.</value></data>
@@ -1430,6 +1430,10 @@ The next computer to connect needs no code and becomes the owner.</value></data>
   <data name="Settings_Role" xml:space="preserve"><value>Play or control</value></data>
   <data name="Settings_ControlByOthers" xml:space="preserve"><value>Control by other computers</value></data>
   <data name="Settings_PairedNote" xml:space="preserve"><value>A new computer needs a pairing code.</value></data>
+  <data name="Settings_CodeRequired" xml:space="preserve"><value>New computers need a pairing code</value></data>
+  <data name="Settings_CodeRequiredNote" xml:space="preserve"><value>Off, any computer on the network can control playback, change the settings and browse the folders of the computer that plays. On, a new computer enters a code shown there or on a paired computer.</value></data>
+  <data name="Paired_RevokeNoCodeText" xml:space="preserve"><value>{0} is cut off now. It can pair again, as new computers need no pairing code.</value></data>
+  <data name="Paired_RevokeSelfNoCodeText" xml:space="preserve"><value>This computer is cut off now. It can pair again, as new computers need no pairing code.</value></data>
   <data name="Settings_OnlineServices" xml:space="preserve"><value>Online services</value></data>
   <data name="Settings_CheckInstallNote" xml:space="preserve"><value>Checks that the app’s files are complete and unchanged.</value></data>
   <data name="Reset_Page" xml:space="preserve"><value>Reset {0}</value></data>

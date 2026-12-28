@@ -266,6 +266,9 @@ TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
     EXPECT_EQ(first.value->refused, "");
     EXPECT_EQ(first.value->server.name, "Music Mac");
     EXPECT_EQ(first.value->server.id, serverIdIn(dir_));
+    EXPECT_FALSE(*plays.codeRequired().value);
+    ASSERT_TRUE(plays.requireCode(true).value);
+    EXPECT_TRUE(*plays.codeRequired().value);
     EXPECT_EQ(pairWith(target, "Kitchen", "").value->refused, "codeNeeded");
     EXPECT_EQ(pairWith(target, "Kitchen", "000000").value->refused, "wrongCode");
     const auto code = plays.pairingCode();
@@ -288,6 +291,7 @@ TEST_F(ServerBridgeTest, AnotherComputersCamelPlayerIsPairedWithAndControlled) {
         EXPECT_EQ(std::ranges::count(*folders.value, "music", &ServerFolder::name), 1);
         EXPECT_FALSE(controls.serverFolders((dir_ / "none").string()).value);
 
+        EXPECT_TRUE(*controls.codeRequired().value);
         const auto devices = controls.pairedDevices();
         ASSERT_EQ(devices.value->size(), 2u);
         const auto own = std::ranges::find(*devices.value, true, &PairedDevice::own);

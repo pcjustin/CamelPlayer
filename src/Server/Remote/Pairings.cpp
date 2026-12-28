@@ -62,6 +62,7 @@ Pairings::Pairings(std::filesystem::path file) : file_(std::move(file)) {
                                 d.at("paired").get<int64_t>()},
                                d.at("token").get<std::string>()});
         owned_ = saved.value("owned", !stored_.empty());
+        codeRequired_ = saved.value("codeRequired", false);
     } catch (const std::exception& e) {
         // A file it cannot read leaves the Server owned, pairing by a code its own window shows, never open to a claim.
         log::warn("pairing: %s cannot be read: %s", file_.filename().string().c_str(), e.what());
@@ -81,7 +82,7 @@ void Pairings::save() const {
     const auto partial = std::filesystem::path(file_).concat(L".tmp");
     {
         std::ofstream out(partial, std::ios::binary | std::ios::trunc);
-        out << json{{"devices", devices}, {"owned", owned_}}.dump(2);
+        out << json{{"devices", devices}, {"owned", owned_}, {"codeRequired", codeRequired_}}.dump(2);
         if (!out) throw std::runtime_error("pairing: cannot write the paired devices");
     }
     if (!replacedOnceNotHeld(partial, file_)) throw std::runtime_error("pairing: cannot replace the paired devices");
@@ -90,6 +91,24 @@ void Pairings::save() const {
 bool Pairings::owned() const {
     std::lock_guard lock(mutex_);
     return damaged_ || owned_;
+}
+
+bool Pairings::codeRequired() const {
+    std::lock_guard lock(mutex_);
+    return damaged_ || codeRequired_;
+}
+
+void Pairings::requireCode(bool required) {
+    std::lock_guard lock(mutex_);
+    codeRequired_ = required;
+    owned_ = owned_ || required;
+    damaged_ = false;
+    if (!required) {
+        code_.reset();
+        wrong_ = 0;
+        stoppedUntil_ = 0;
+    }
+    save();
 }
 
 Pairings::Answer Pairings::rename(const std::string& device, const std::string& name) {
@@ -127,7 +146,7 @@ Pairings::Answer Pairings::pair(const std::string& name, const std::string& code
         return answer;
     }
     // The code first: a device that may not pair is not told which names the paired ones have.
-    const bool needsCode = (damaged_ || owned_) && !trusted;
+    const bool needsCode = (damaged_ || (owned_ && codeRequired_)) && !trusted;
     if (needsCode) {
         if (code.empty()) {
             answer.error = "codeNeeded";

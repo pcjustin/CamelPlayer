@@ -36,7 +36,7 @@ public:
         std::string appVersion;                             // this CamelPlayer's, told to Control points
         // What this Server does beyond its API version, told to Control points (IServer::serves).
         std::vector<std::string> features{"albumDescending", "oneAtATime",    "albumMerge", "trackCorrections",
-                                          "fileCheck",       "libraryHealth", "sleepTimer"};
+                                          "fileCheck",       "libraryHealth", "sleepTimer", "pairingCodeChoice"};
         // Calls of the Server's computer rather than of its IServer, such as updating it; nothing for one it does not
         // know. They run as the caller (Caller.h).
         std::function<std::optional<ApiSession::Answer>(const std::string& call, const nlohmann::json& args)> calls;
@@ -63,6 +63,8 @@ public:
     nlohmann::json pairedDevices() const;   // each with its ID, name, when it paired and whether it is connected now
     bool revoke(const std::string& device); // its connections close at once
     void resetOwner();                      // every device forgotten and cut off
+    bool codeRequired() const;
+    void requireCode(bool required);
 
 private:
     struct Impl;
