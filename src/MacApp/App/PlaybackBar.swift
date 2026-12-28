@@ -46,7 +46,9 @@ struct PlaybackBar: View {
                             ZoneButton(model: model)
                             VolumeButton(model: model).disabled(!model.answers)
                             favorite
-                            toggle(.textBulletListLtr, "Tip_Queue", on: queueOpen) { queueOpen.toggle() }
+                            toggle(.textBulletListLtr, "Tip_Queue", on: queueOpen && model.nowPlaying == .Closed) {
+                                queueOpen = model.queueAfterPress(queueOpen)
+                            }
                         }
                         .layoutPriority(1)
                     }

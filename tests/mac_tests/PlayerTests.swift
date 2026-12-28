@@ -287,6 +287,17 @@ final class PlayerTests: XCTestCase {
         XCTAssertNil(Verses(plain).lit(at: 5))
     }
 
+    func testTheQueueButtonLeavesNowPlayingForTheQueue() {
+        let model = AppModel()
+        XCTAssertTrue(model.queueAfterPress(false))
+        XCTAssertFalse(model.queueAfterPress(true))
+        for open in [false, true] {
+            model.showNowPlaying(.Open)
+            XCTAssertTrue(model.queueAfterPress(open))
+            XCTAssertEqual(model.nowPlaying, .Closed)
+        }
+    }
+
     func testOpeningAPageLeavesNowPlaying() {
         let model = AppModel()
         model.toggleNowPlaying()

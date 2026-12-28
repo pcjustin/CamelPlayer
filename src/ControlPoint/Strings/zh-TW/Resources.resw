@@ -929,6 +929,7 @@
   <data name="Output_TurnOffTitle" xml:space="preserve"><value>要關閉 {0} 嗎？</value></data>
   <data name="Output_TurnOffText" xml:space="preserve"><value>它正在播放。關閉後會停止並離開區域選單；它的佇列會保留，等再開啟時使用。</value></data>
   <data name="Output_TurnOff" xml:space="preserve"><value>關閉</value></data>
+  <data name="Output_DeletePlaying" xml:space="preserve"><value>它正在播放，刪除後會停止。</value></data>
   <data name="Output_DeleteQueueText" xml:space="preserve"><value>它的設定、名稱和區域選單中的位置都會清除，它的佇列也會刪除。之後再找到時，會從預設值開始。</value></data>
   <data name="Output_DeleteKeepQueue" xml:space="preserve"><value>先把它的佇列存成播放清單</value></data>
   <data name="Output_DeletedQueueName" xml:space="preserve"><value>{0} 的佇列</value></data>
