@@ -340,14 +340,18 @@ extension SettingsPages {
                                 enabled: model.answers)
             .toggle(Binding { allowed } set: { on in Task { on ? await model.allowControl() : await model.stopControl() } })
         guard allowed, let devices = state.devices else { return [allow] }
-        return [allow] + devices.map { device in
+        let code = SettingsRow(words("Settings_CodeRequired"), note: words("Settings_CodeRequiredNote"), enabled: model.answers)
+            .toggle(Binding { state.codeRequired } set: { required in Task { await requireCode(required) } })
+        return [allow] + (model.serves("pairingCodeChoice") ? [code] : []) + devices.map { device in
             SettingsRow(line(device), id: "device \(device.id)").with {
                 Button(words("Paired_Revoke")) { Task { await revoke(device) } }.buttonStyle(FilledButtonStyle())
                     .accessibilityLabel(words("Paired_RevokeTitle", words.device(device)))
             }
         } + [
-            SettingsRow(words("Settings_PairedDevices.Text"), note: words(devices.isEmpty ? "Paired_None" : "Settings_PairedNote")).with {
-                Button(words("Settings_ShowPairingCode.Content")) { Task { await showCode() } }.buttonStyle(FilledButtonStyle())
+            SettingsRow(words("Settings_PairedDevices.Text"), note: devices.isEmpty ? words("Paired_None") : state.codeRequired ? words("Settings_PairedNote") : "").with {
+                if state.codeRequired {
+                    Button(words("Settings_ShowPairingCode.Content")) { Task { await showCode() } }.buttonStyle(FilledButtonStyle())
+                }
                 Button(words("Settings_ResetOwner.Content")) { Task { await resetOwner() } }.buttonStyle(FilledButtonStyle())
             },
         ]
@@ -390,9 +394,21 @@ extension SettingsPages {
         await state.readDevices(model)
     }
 
+    private func requireCode(_ required: Bool) async {
+        state.codeRequired = required
+        _ = try? await model.link?.read { bridge, _ in bridge.requireCode(required) }
+        await state.readDevices(model)
+    }
+
     private func revoke(_ device: Bridge.PairedDevice) async {
         let name = words.device(device), id = device.id
-        guard await Dialog.ask(words("Paired_RevokeTitle", name), device.own ? words("Paired_RevokeSelfText") : words("Paired_RevokeText", name),
+        let text = switch (device.own, state.codeRequired) {
+        case (true, true): words("Paired_RevokeSelfText")
+        case (true, false): words("Paired_RevokeSelfNoCodeText")
+        case (false, true): words("Paired_RevokeText", name)
+        case (false, false): words("Paired_RevokeNoCodeText", name)
+        }
+        guard await Dialog.ask(words("Paired_RevokeTitle", name), text,
                                primary: words("Paired_Revoke"), cancel: words("Reset_Cancel"), safe: true) else { return }
         _ = try? await model.link?.read { bridge, _ in bridge.revokeDevice(id) }
         await state.readDevices(model)
@@ -435,6 +451,7 @@ extension SettingsState {
 
     func readDevices(_ model: AppModel) async {
         if let found = try? await model.link?.read({ bridge, _ in bridge.pairedDevices() }) { devices = found }
+        if let required = try? await model.link?.read({ bridge, _ in bridge.codeRequired() }) { codeRequired = required }
     }
 }
 

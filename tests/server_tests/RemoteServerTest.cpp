@@ -563,6 +563,7 @@ TEST_F(RemoteServerTest, NothingIsServedBeforePairing) {
     ASSERT_TRUE(head);
     EXPECT_TRUE(head->starts_with("HTTP/1.1 401")) << *head;
     // A later device needs a code, which the paired one is shown.
+    remote->requireCode(true);
     try {
         RemoteServer::pair("127.0.0.1", api->port(), "Laptop", "");
         FAIL() << "paired without a code";
@@ -622,6 +623,7 @@ TEST_F(RemoteServerTest, FiveWrongCodesStopPairingAndThePairedDevicesAreTold) {
         notice = n;
         told.notify_all();
     });
+    remote->requireCode(true);
     const auto code = remote->pairingCode();
     for (int i = 0; i < 5; ++i) EXPECT_THROW(RemoteServer::pair("127.0.0.1", api->port(), "Laptop", "000000"), PairingRefused);
     try {
@@ -876,6 +878,7 @@ TEST_F(RemoteServerTest, AComputerOfAnotherVersionIsRefusedBeforeItIsPaired) {
         EXPECT_TRUE(head->starts_with("HTTP/1.1 426")) << request << "\n" << *head;
     }
     EXPECT_FALSE(RemoteServer::pair("127.0.0.1", unowned.port(), "First", "").token.empty()) << "it still has no owner";
+    unowned.requireCode(true);
     const auto told = answerTo(unowned.port(), pairRequest(R"({"name":"Told no version"})"));
     ASSERT_TRUE(told);
     EXPECT_TRUE(told->starts_with("HTTP/1.1 403")) << *told;
@@ -884,6 +887,7 @@ TEST_F(RemoteServerTest, AComputerOfAnotherVersionIsRefusedBeforeItIsPaired) {
 // A computer without a code learns nothing of the paired devices: a name already paired is told only to one that may
 // pair (CR3-R02-05).
 TEST_F(RemoteServerTest, APairingWithoutACodeIsNotToldWhichNamesArePaired) {
+    remote->requireCode(true);
     try {
         RemoteServer::pair("127.0.0.1", api->port(), "Test Control", "");
         FAIL() << "paired without a code";
@@ -905,6 +909,42 @@ TEST_F(RemoteServerTest, APairingWithoutACodeIsNotToldWhichNamesArePaired) {
         EXPECT_EQ(e.code, "nameTaken");
     }
     EXPECT_FALSE(RemoteServer::pair("127.0.0.1", api->port(), "Laptop", code).token.empty()) << "the code is still good";
+}
+
+TEST_F(RemoteServerTest, ACodeIsNeededOnlyWhileAPairedDeviceOrTheServerRequiresIt) {
+    EXPECT_FALSE(remote->codeRequired());
+    const auto laptop = connect(RemoteServer::pair("127.0.0.1", api->port(), "Laptop", "").token);
+    laptop->requireCode(true);
+    EXPECT_TRUE(api->codeRequired());
+    EXPECT_TRUE(remote->codeRequired());
+    EXPECT_THROW(RemoteServer::pair("127.0.0.1", api->port(), "Tablet", ""), PairingRefused);
+    api->requireCode(false);
+    EXPECT_FALSE(laptop->codeRequired());
+    EXPECT_FALSE(RemoteServer::pair("127.0.0.1", api->port(), "Tablet", "").token.empty());
+}
+
+TEST_F(RemoteServerTest, AServerWithoutTheChoiceAlwaysNeedsACode) {
+    ApiServer::Options options;
+    options.port = 0;
+    options.loopbackOnly = true;
+    options.features = {};
+    ApiServer older(*local, options);
+    RemoteServer::Options with;
+    with.host = "127.0.0.1";
+    with.port = older.port();
+    with.cache = dir / "cache";
+    with.token = RemoteServer::pair("127.0.0.1", older.port(), "Study PC", "").token;
+    RemoteServer control(with);
+    EXPECT_FALSE(control.serves("pairingCodeChoice"));
+    EXPECT_TRUE(control.codeRequired());
+}
+
+TEST_F(RemoteServerTest, AWebPageCannotPair) {
+    const auto head =
+        answerTo(api->port(), pairRequest(R"({"name":"Page"})", {}, std::string(kKnowsTheMac) + "Origin: http://x\r\n"));
+    ASSERT_TRUE(head);
+    EXPECT_TRUE(head->starts_with("HTTP/1.1 403")) << *head;
+    EXPECT_EQ(remote->pairedDevices().size(), 1u);
 }
 
 // A playlist a Control point sends is imported and its upload removed, as an export and a diagnostic bundle are
