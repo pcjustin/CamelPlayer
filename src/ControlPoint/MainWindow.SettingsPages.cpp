@@ -748,6 +748,9 @@ void MainWindow::addConnectionsPage() {
 
     const auto others = addGroup(pages, page, tr(L"Settings_ControlByOthers"), SettingsOwner::Controlled);
     pages.allowControl = &others->row(detailed(line(tr(L"Control_Allow"), {AllowControlSwitch()}), {AllowControlText()}));
+    pages.codeRequired =
+        &others->row(line(tr(L"Settings_CodeRequired"), {CodeRequiredSwitch()}, tr(L"Settings_CodeRequiredNote")));
+    pages.codeRequired->reveal(false);
     others->body(PairedDeviceRows());
     pages.paired = &others->row(
         line(tr(L"Settings_PairedDevices/Text"), {ShowPairingCodeButton(), ResetOwnerButton()}, tr(L"Settings_PairedNote")));
