@@ -112,7 +112,7 @@ enum Dialog {
     @discardableResult static func show(_ alert: NSAlert) async -> NSApplication.ModalResponse {
         guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) })
         else { return alert.runModal() }
-        return await alert.beginSheetModal(for: window)
+        return await alert.beginSheetModal(for: window.attachedSheet ?? window)
     }
 
     static func ask(_ title: String, _ text: String = "", primary: String, cancel: String, safe: Bool = false,

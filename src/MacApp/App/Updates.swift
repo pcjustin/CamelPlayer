@@ -95,10 +95,12 @@ final class Updates {
                 }
             }))
         }
-        actions.append((words("Update_Skip.Content"), { [self] in
-            model.change { $0.skippedVersion = release.version }
-            line = nil
-        }))
+        if !model.mustUpdate {
+            actions.append((words("Update_Skip.Content"), { [self] in
+                model.change { $0.skippedVersion = release.version }
+                line = nil
+            }))
+        }
         line = Line(title: words(prepared == nil ? "Update_AvailableTitle" : "Update_ReadyTitle", String(release.version)),
                     message: words("Update_AvailableText", appVersion), actions: actions)
     }

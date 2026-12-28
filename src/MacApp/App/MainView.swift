@@ -26,7 +26,7 @@ struct MainView: View {
                         closeName: model.words("Error_LibraryClose"), close: model.closeRecovery)
             }
             if let lost = model.computers.lost {
-                InfoBar(title: lost.title, message: lost.text, closeName: "", closable: false) {}
+                InfoBar(title: lost.title, message: lost.text, closeName: "", actions: model.computers.remedy, closable: false) {}
             }
             if let said = model.computers.said {
                 InfoBar(title: "", message: said, closeName: model.words("Error_LibraryClose"), kind: .told) { model.computers.said = nil }
@@ -114,8 +114,24 @@ struct MainView: View {
     private var stopped: some View {
         Sheet(title: failure.title) {
             Text(failure.text).fixedSize(horizontal: false, vertical: true)
+            if failure.update == .own { ownUpdate }
         } buttons: {
             VStack(spacing: 8) {
+                switch failure.update {
+                case .none: EmptyView()
+                case .server:
+                    answer("Settings_UpdateServer.Content", accent: true) { await model.updateServer() }.disabled(model.computers.updating)
+                    if model.computers.updating { ProgressView().controlSize(.small).accessibilityLabel(model.words("Settings_UpdateServer.Content")) }
+                case .own:
+                    if let line = model.updates.line {
+                        ForEach(Array(line.actions.enumerated()), id: \.offset) { index, action in
+                            Button(action: action.act) { Text(action.title).frame(maxWidth: .infinity) }
+                                .buttonStyle(FilledButtonStyle(accent: index == 0)).keyboardShortcut(index == 0 ? .defaultAction : nil)
+                        }
+                    } else {
+                        answer("Control_UpdateThis", accent: true) { await model.updates.check(asked: true) }.disabled(model.updates.checking)
+                    }
+                }
                 if failure.retry { answer("Error_LibraryRetry", accent: true) { await model.open() } }
                 if failure.control {
                     answer("Control_PlayHere") { await model.startOver() }
@@ -127,6 +143,20 @@ struct MainView: View {
             }
         }
     }
+
+    @ViewBuilder private var ownUpdate: some View {
+        if let line = model.updates.line {
+            Text(line.title).font(TextStyle.bodyStrong.font).fixedSize(horizontal: false, vertical: true)
+            if !line.message.isEmpty { Text(line.message).fixedSize(horizontal: false, vertical: true) }
+            if let percent = line.percent {
+                ProgressView(value: percent < 0 ? nil : Double(percent), total: 100).progressViewStyle(.linear).accessibilityLabel(line.title)
+            }
+        } else if !model.updates.checkSaid.isEmpty {
+            Text(model.updates.checkSaid).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private enum Remedy { case none, server, own }
 
     private func answer(_ key: String, _ name: String = "", accent: Bool = false, _ act: @escaping @MainActor () async -> Void) -> some View {
         Button { Task { await act() } } label: { Text(model.words(key, name)).frame(maxWidth: .infinity) }
@@ -167,25 +197,25 @@ struct MainView: View {
             .clipShape(corner)
     }
 
-    private var failure: (shown: Bool, title: String, text: String, retry: Bool, control: Bool) {
-        guard case .failed(let fault) = model.opening else { return (false, "", "", false, false) }
+    private var failure: (shown: Bool, title: String, text: String, retry: Bool, control: Bool, update: Remedy) {
+        guard case .failed(let fault) = model.opening else { return (false, "", "", false, false, .none) }
         let words = model.words, sought = model.computers.sought
         return switch fault {
         case .libraryBusy(let detail):
-            (true, words("Error_LibraryUnavailableTitle"), words("Error_LibraryUnavailable", detail), true, false)
+            (true, words("Error_LibraryUnavailableTitle"), words("Error_LibraryUnavailable", detail), true, false, .none)
         case .settingsBusy(let detail):
-            (true, words("Error_SettingsUnavailableTitle"), words("Error_SettingsUnavailable", detail), true, false)
-        case .newer: (true, "CamelPlayer", words("Error_NewerData"), false, false)
+            (true, words("Error_SettingsUnavailableTitle"), words("Error_SettingsUnavailable", detail), true, false, .none)
+        case .newer: (true, "CamelPlayer", words("Error_NewerData"), false, false, .none)
         case .other(let detail, _):
-            (true, "CamelPlayer", words("Error_DataFailed", detail, String(Bridge.dataFolder()) + "/logs"), false, false)
-        case .unreached: (true, words("Control_UnreachedTitle", sought), words("Control_UnreachedText"), true, true)
-        case .notPaired: (true, words("Control_NotPairedTitle", sought), words("Control_NotPairedText"), false, true)
-        case .needsCode: (true, words("Control_NeedsCodeTitle", sought), words("Control_NeedsCodeText"), false, true)
+            (true, "CamelPlayer", words("Error_DataFailed", detail, String(Bridge.dataFolder()) + "/logs"), false, false, .none)
+        case .unreached: (true, words("Control_UnreachedTitle", sought), words("Control_UnreachedText"), true, true, .none)
+        case .notPaired: (true, words("Control_NotPairedTitle", sought), words("Control_NotPairedText"), false, true, .none)
+        case .needsCode: (true, words("Control_NeedsCodeTitle", sought), words("Control_NeedsCodeText"), false, true, .none)
         case .serverTooOld(let theirs):
-            (true, words("Control_ServerTooOldTitle", sought), words("Control_ServerTooOldText", theirs, appVersion), false, true)
+            (true, words("Control_ServerTooOldTitle", sought), words("Control_ServerTooOldText", theirs, appVersion), false, true, .server)
         case .thisTooOld(let theirs):
-            (true, words("Control_ThisTooOldTitle", sought), words("Control_ThisTooOldText", theirs, appVersion), false, true)
-        case .cancelled, .changed: (false, "", "", false, false)
+            (true, words("Control_ThisTooOldTitle", sought), words("Control_ThisTooOldText", theirs, appVersion), false, true, .own)
+        case .cancelled, .changed: (false, "", "", false, false, .none)
         }
     }
 }

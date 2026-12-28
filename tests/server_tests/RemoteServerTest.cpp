@@ -868,11 +868,8 @@ TEST_F(RemoteServerTest, AComputerOfAnotherVersionIsRefusedBeforeItIsPaired) {
     options.appVersion = "9.9.9";
     ApiServer unowned(*local, options);
     const auto speaking = [](uint32_t version) { return R"({"name":"Old","api":)" + std::to_string(version) + "}"; };
-    std::vector refused{pairRequest(speaking(kApiOldest - 1)), pairRequest(speaking(kApiVersion + 1))};
-#if !defined(_WIN32)
-    refused.push_back(pairRequest(R"({"name":"Old"})", {}, {}));
-#endif
-    for (const auto& request : refused) {
+    for (const auto& request : {pairRequest(speaking(kApiOldest - 1)), pairRequest(speaking(kApiVersion + 1)),
+                                pairRequest(R"({"name":"Old"})", {}, {})}) {
         const auto head = answerTo(unowned.port(), request);
         ASSERT_TRUE(head) << request;
         EXPECT_TRUE(head->starts_with("HTTP/1.1 426")) << request << "\n" << *head;

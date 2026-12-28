@@ -29,7 +29,7 @@ final class SettingsTests: XCTestCase {
         let chosen = camel.ControlledServer(id: "a", name: "Study", host: "192.168.1.20", port: 9440)
         let typed = camel.ControlledServer(id: "", name: "", host: "192.168.1.20", port: 9440)
         XCTAssertTrue(notPaired(with: chosen, ServerFault.serverTooOld("0.6.4"), words).hasPrefix("CamelPlayer on Study needs an update\nIt runs CamelPlayer 0.6.4,"))
-        XCTAssertTrue(notPaired(with: typed, ServerFault.thisTooOld("0.9.0"), words).hasPrefix("This computer’s CamelPlayer needs an update to control CamelPlayer on 192.168.1.20\nThat computer runs CamelPlayer 0.9.0;"))
+        XCTAssertTrue(notPaired(with: typed, ServerFault.thisTooOld("0.9.0"), words).hasPrefix("This computer’s CamelPlayer needs an update to control CamelPlayer on 192.168.1.20\nThat computer runs CamelPlayer 0.9.0, this one"))
         XCTAssertTrue(notPaired(with: chosen, ServerFault.other("closed"), words).hasPrefix("192.168.1.20:9440 does not answer."))
     }
 

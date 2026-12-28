@@ -137,6 +137,7 @@ final class AppModel {
             default: break
             }
             fail(fault)
+            if case .thisTooOld = fault { await updates.check(asked: true) }
         }
     }
 

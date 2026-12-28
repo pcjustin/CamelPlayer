@@ -41,6 +41,7 @@ final class Computers {
     var said: String?
     private(set) var others: [Server.FoundServer] = []
     var sought = ""
+    var updating = false
 
     @ObservationIgnored private unowned let model: AppModel
     @ObservationIgnored private var changes = Changes()
@@ -61,12 +62,22 @@ final class Computers {
     func watch() {
         guard let now = model.link, !now.filesHere else { return }
         if now.state != link { link = now.state }
+        if link == .ThisTooOld, !offered {
+            offered = true
+            Task { await model.updates.check(asked: true) }
+        }
         guard link == .Connected else { return }
         let name = now.serverName
         if !name.isEmpty, name != String(model.settings.controlled.name) { model.change { $0.controlled.name = std.string(name) } }
-        if !offered, now.serverVersion.compare(appVersion, options: .numeric) == .orderedDescending {
-            offered = true
-            Task { await model.updates.check(asked: true) }
+    }
+
+    var remedy: [(title: String, act: () -> Void)] {
+        switch link {
+        case .ServerTooOld where !updating:
+            [(model.words("Settings_UpdateServer.Content"), { [model] in Task { await model.updateServer() } })]
+        case .ThisTooOld where model.updates.line == nil:
+            [(model.words("Control_UpdateThis"), { [model] in Task { await model.updates.check(asked: true) } })]
+        default: []
         }
     }
 
@@ -76,7 +87,9 @@ final class Computers {
         case .Connected: nil
         case .Refused: (words("Link_RefusedTitle", name), words("Link_RefusedText"))
         case .ServerTooOld: (words("Control_ServerTooOldTitle", name), words("Control_ServerTooOldText", theirs, appVersion))
-        case .ThisTooOld: (words("Control_ThisTooOldTitle", name), words("Control_ThisTooOldText", theirs, appVersion))
+        case .ThisTooOld:
+            (words("Control_ThisTooOldTitle", name), words("Control_ThisTooOldText", theirs, appVersion)
+                + (model.updates.line == nil && !model.updates.checkSaid.isEmpty ? "\n" + model.updates.checkSaid : ""))
         default: (words("Link_LostTitle", name), words("Link_LostText"))
         }
     }
@@ -138,6 +151,10 @@ struct PairAsk: Identifiable {
 extension AppModel {
     var elsewhere: Bool { opening == .open && link?.filesHere == false }
     var answers: Bool { computers.link == .Connected }
+    var mustUpdate: Bool {
+        if case .failed(.thisTooOld) = opening { return true }
+        return computers.link == .ThisTooOld
+    }
     var title: String { elsewhere ? words("Title_On", String(settings.controlled.name)) : "CamelPlayer" }
 
     func serves(_ feature: String) -> Bool { link?.serves(feature) ?? true }
@@ -204,9 +221,12 @@ extension AppModel {
     }
 
     func updateServer() async {
-        let words = words, name = String(settings.controlled.name), close = words("Update_Close")
+        let words = words, name = String(settings.controlled.name), close = words("Update_Close"), known = link
+        computers.updating = true
+        defer { computers.updating = false }
         do {
-            guard let update = try await link?.read({ bridge, _ in bridge.serverUpdate() }) else { return }
+            let asked = if let known, answers { known } else { try await ServerLink.openToUpdate() }
+            let update = try await asked.read { bridge, _ in bridge.serverUpdate() }
             let version = String(update.release)
             if version.isEmpty {
                 return await Dialog.tell(words("UpdateServer_UpToDateTitle", name), words("UpdateServer_UpToDateText", String(update.version)), close: close)
@@ -220,14 +240,20 @@ extension AppModel {
             }
             guard await Dialog.ask(words("UpdateServer_Title", name, version), text, primary: words("UpdateServer_Button"),
                                    cancel: words("Reset_Cancel")) else { return }
-            _ = try await link?.read { bridge, _ in bridge.updateServer() }
+            _ = try await asked.read { bridge, _ in bridge.updateServer() }
             let told = NSAlert(), title = words("UpdateServer_FailedTitle", name)
             (told.messageText, told.informativeText) = (title, words("UpdateServer_Started", name, version))
             told.addButton(withTitle: close)
             Task {
-                guard let runs = await versionOnceBack() else { return }
+                guard let runs = await versionOnceBack(asked, while: known) else { return }
                 let undone = runs.compare(version, options: .numeric) == .orderedAscending
                 let text = undone ? words("UpdateServer_Undone", name, runs, version) : words("UpdateServer_Done", name, runs)
+                if asked !== known {
+                    if told.window.isVisible { told.window.sheetParent?.endSheet(told.window) }
+                    if undone { await Dialog.tell(title, text, close: close) }
+                    await asked.close()
+                    return known == nil ? await open() : restart()
+                }
                 if told.window.isVisible {
                     told.informativeText = text
                     told.layout()
@@ -241,12 +267,12 @@ extension AppModel {
         }
     }
 
-    private func versionOnceBack() async -> String? {
-        guard let asked = link else { return nil }
+    private func versionOnceBack(_ asked: ServerLink, while known: ServerLink?) async -> String? {
+        let before = opening
         var lost = false
-        while link === asked {
+        while link === known, opening == before {
             let version = asked.serverVersion
-            if asked.state != .Connected { lost = true } else if lost, !version.isEmpty { return version }
+            if asked.state == .Lost { lost = true } else if lost, !version.isEmpty { return version }
             try? await Task.sleep(for: .milliseconds(200))
         }
         return nil

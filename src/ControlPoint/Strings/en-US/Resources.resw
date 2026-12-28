@@ -1338,9 +1338,10 @@ The next computer to connect needs no code and becomes the owner.</value></data>
   <data name="Settings_DeviceName.Header" xml:space="preserve"><value>This computer’s name, as the paired devices list it</value></data>
   <data name="Settings_RenameDevice.Content" xml:space="preserve"><value>Rename</value></data>
   <data name="Control_ServerTooOldTitle" xml:space="preserve"><value>CamelPlayer on {0} needs an update</value></data>
-  <data name="Control_ServerTooOldText" xml:space="preserve"><value>It runs CamelPlayer {0}, which this computer’s CamelPlayer {1} can no longer control. Update it at that computer, then try again.</value></data>
+  <data name="Control_ServerTooOldText" xml:space="preserve"><value>It runs CamelPlayer {0}, this computer {1}. The two only work together with the same version: update that computer first.</value></data>
   <data name="Control_ThisTooOldTitle" xml:space="preserve"><value>This computer’s CamelPlayer needs an update to control CamelPlayer on {0}</value></data>
-  <data name="Control_ThisTooOldText" xml:space="preserve"><value>That computer runs CamelPlayer {0}; this one runs {1}. Play music here, then update it from Settings › About and maintenance.</value></data>
+  <data name="Control_ThisTooOldText" xml:space="preserve"><value>That computer runs CamelPlayer {0}, this one {1}. The two only work together with the same version: update this computer first.</value></data>
+  <data name="Control_UpdateThis" xml:space="preserve"><value>Update this computer</value></data>
   <data name="Settings_UpdateServer.Content" xml:space="preserve"><value>Update CamelPlayer on that computer…</value></data>
   <data name="UpdateServer_UpToDateTitle" xml:space="preserve"><value>CamelPlayer on {0} is up to date</value></data>
   <data name="UpdateServer_UpToDateText" xml:space="preserve"><value>It runs CamelPlayer {0}, the latest release.</value></data>
