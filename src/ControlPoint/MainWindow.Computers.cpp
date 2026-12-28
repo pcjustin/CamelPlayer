@@ -109,37 +109,6 @@ std::wstring dateOf(int64_t ms) {
     return text;
 }
 
-winrt::fire_and_forget tellServerIsBack(std::weak_ptr<RemoteServer> server, ContentDialog told, std::wstring name,
-                                        std::string asked) {
-    constexpr auto kLookAgain = std::chrono::milliseconds(500);
-    winrt::apartment_context foreground;
-    const auto shown = ui::showDialog(told);
-    for (bool lost = false;;) {
-        co_await winrt::resume_after(kLookAgain);
-        co_await foreground;
-        const auto remote = server.lock();
-        if (!remote) co_return;
-        if (remote->link() != IServer::Link::Connected) {
-            lost = true;
-            continue;
-        }
-        const auto running = remote->serverVersion();
-        const bool notGreetedYet = running.empty();
-        if (notGreetedYet) continue;
-        const bool installed = update::parseVersion(running) >= update::parseVersion(asked);
-        if (!lost && !installed) continue;
-        const auto text = installed ? ui::format(L"UpdateServer_Done", {name, toWide(running)})
-                                    : ui::format(L"UpdateServer_Undone", {name, toWide(running), toWide(asked)});
-        if (shown.Status() == Windows::Foundation::AsyncStatus::Started) {
-            const auto body = told.Content().as<ScrollViewer>().Content().as<TextBlock>();
-            Automation::AutomationProperties::SetLiveSetting(body, Automation::Peers::AutomationLiveSetting::Polite);
-            setAnnounced(body, text);
-        } else if (!installed)
-            co_await ui::showDialog(textDialog(told.XamlRoot(), ui::format(L"UpdateServer_FailedTitle", {name}), text));
-        co_return;
-    }
-}
-
 void openSettingsPage(const wchar_t* uri) {
     ShellExecuteW(nullptr, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL);
 }
@@ -213,6 +182,7 @@ bool stillPaired(RemoteServer::Options options, ServerTokens& tokens, const std:
     const auto kept = tokens.token(server);
     if (!kept) return false;
     options.token = *kept;
+    options.anyVersion = true;
     try {
         RemoteServer(options).shutdown();
         return true;
@@ -262,6 +232,7 @@ winrt::fire_and_forget tryPairing(PairForm form, ContentDialog shown) {
             const auto paired = RemoteServer::pair(server.host, server.port, deviceName, codeText,
                                                    RemoteServer::introduction(dataDirectory(), server.id));
             options.token = paired.token;
+            options.anyVersion = true;
             RemoteServer probe(options);
             const auto hello = probe.hello();
             server.id = hello["server"].value("id", std::string());
@@ -407,7 +378,35 @@ void MainWindow::showLink() {
         break;
     }
     ConnectionBar().IsOpen(link != IServer::Link::Connected);
+    showConnectionUpdate();
     enablePlayerBar();
+    if (link == IServer::Link::ThisTooOld && !std::exchange(offeredOwnUpdate_, true)) checkForUpdates(true);
+}
+
+void MainWindow::showConnectionUpdate() {
+    const bool server = shownLink_ == IServer::Link::ServerTooOld;
+    const bool here = shownLink_ == IServer::Link::ThisTooOld && !UpdateBar().IsOpen();
+    if (server || here)
+        ConnectionUpdateButton().Content(box_value(tr(server ? L"Settings_UpdateServer/Content" : L"Control_UpdateThis")));
+    ui::show(ConnectionUpdateButton(), server || here);
+    ConnectionUpdateButton().IsEnabled(!askingServer_);
+    UpdateServerButton().IsEnabled(!askingServer_ && (server || shownLink_ == IServer::Link::Connected));
+}
+
+void MainWindow::sayOwnUpdate(hstring const& said) {
+    if (shownLink_ != IServer::Link::ThisTooOld) return;
+    const auto remote = std::dynamic_pointer_cast<RemoteServer>(server_);
+    const auto version = toWide(remote ? remote->serverVersion() : std::string());
+    std::wstring text(ui::format(L"Control_ThisTooOldText", {version, L"" CAMEL_VERSION_STRING}));
+    if (!said.empty()) text += L"\n" + std::wstring(said);
+    ConnectionBar().Message(text);
+}
+
+void MainWindow::OnConnectionUpdateClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    if (shownLink_ == IServer::Link::ServerTooOld)
+        updateServer();
+    else
+        checkForUpdates(true);
 }
 
 // The player bar's buttons act on the Server, so they wait while it does not answer; the zone picker stays, as it offers
@@ -518,12 +517,6 @@ void MainWindow::populateComputers() {
     }
     PlayHereButton().Visibility(remote ? Visibility::Visible : Visibility::Collapsed);
     UpdateServerButton().Visibility(remote ? Visibility::Visible : Visibility::Collapsed);
-    // A Control point older than its Server offers to update itself (docs/Plan.md §17.8).
-    if (const auto theirs = remote ? update::parseVersion(remote->serverVersion()) : std::nullopt;
-        theirs && !offeredOwnUpdate_ && *theirs > update::parseVersion(CAMEL_VERSION_STRING).value_or(update::Version{})) {
-        offeredOwnUpdate_ = true;
-        checkForUpdates(true);
-    }
     AllowControlSwitch().IsOn(settings_.allowControl);
     AllowControlSwitch().IsEnabled(remote || access_);
     populating_ = wasPopulating;
@@ -895,26 +888,83 @@ winrt::fire_and_forget MainWindow::OnRenameDeviceClick(Windows::Foundation::IIns
     refreshComputers();
 }
 
-// Update Server (docs/Plan.md §17.8): the Server finds the release itself; what stops is said here first, and a Server
-// only an administrator may update is left to be updated at its own computer.
-winrt::fire_and_forget MainWindow::OnUpdateServerClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
-    auto strong = get_strong();
-    const auto remote = std::dynamic_pointer_cast<RemoteServer>(server_);
-    if (!remote) co_return;
-    const auto name = toWide(settings_.controlled.name);
+void MainWindow::OnUpdateServerClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
+    updateServer();
+}
+
+std::shared_ptr<RemoteServer> MainWindow::serverToUpdate() {
+    auto remote = std::dynamic_pointer_cast<RemoteServer>(server_);
+    if (!remote || remote->link() != IServer::Link::ServerTooOld) return remote;
+    const auto target = readSettingsForTool(settingsPath()).controlled;
+    RemoteServer::Options options;
+    options.host = target.host;
+    options.port = target.port;
+    options.token = ServerTokens(dataDirectory() / L"server-tokens").token(target.id).value_or("");
+    options.anyVersion = true;
+    return std::make_shared<RemoteServer>(options);
+}
+
+winrt::fire_and_forget MainWindow::tellServerIsBack(std::weak_ptr<RemoteServer> server, ContentDialog told, std::wstring name,
+                                                    std::string asked) {
+    constexpr auto kLookAgain = std::chrono::milliseconds(500);
+    const auto window = get_weak();
     winrt::apartment_context foreground;
-    UpdateServerButton().IsEnabled(false);
+    const auto shown = ui::showDialog(told);
+    for (bool lost = false;;) {
+        co_await winrt::resume_after(kLookAgain);
+        co_await foreground;
+        const auto remote = server.lock();
+        if (!remote) co_return;
+        if (remote->link() == IServer::Link::Lost) {
+            lost = true;
+            continue;
+        }
+        const auto running = remote->serverVersion();
+        const bool notGreetedYet = running.empty();
+        if (notGreetedYet) continue;
+        const bool installed = update::parseVersion(running) >= update::parseVersion(asked);
+        if (!lost && !installed) continue;
+        const auto text = installed ? ui::format(L"UpdateServer_Done", {name, toWide(running)})
+                                    : ui::format(L"UpdateServer_Undone", {name, toWide(running), toWide(asked)});
+        const bool open = shown.Status() == Windows::Foundation::AsyncStatus::Started;
+        if (const auto self = window.get(); self && installed && remote != self->server_) {
+            if (open) told.Hide();
+            self->restartInRole();
+            co_return;
+        }
+        if (open) {
+            const auto body = told.Content().as<ScrollViewer>().Content().as<TextBlock>();
+            Automation::AutomationProperties::SetLiveSetting(body, Automation::Peers::AutomationLiveSetting::Polite);
+            setAnnounced(body, text);
+        } else if (!installed)
+            co_await ui::showDialog(textDialog(told.XamlRoot(), ui::format(L"UpdateServer_FailedTitle", {name}), text));
+        co_return;
+    }
+}
+
+winrt::fire_and_forget MainWindow::updateServer() {
+    auto strong = get_strong();
+    if (!std::dynamic_pointer_cast<RemoteServer>(server_)) co_return;
+    const auto name = toWide(settings_.controlled.name);
+    const auto enable = [this](bool enabled) {
+        askingServer_ = !enabled;
+        showConnectionUpdate();
+    };
+    winrt::apartment_context foreground;
+    enable(false);
     co_await winrt::resume_background();
+    std::shared_ptr<RemoteServer> remote;
     nlohmann::json state;
     hstring failure;
     try {
+        remote = serverToUpdate();
         state = remote->serverUpdate();
     } catch (const std::exception& e) {
         failure = ui::failureText(e);
         log::warn("update of the Server: %s", e.what());
     }
     co_await foreground;
-    UpdateServerButton().IsEnabled(true);
+    enable(true);
     const auto root = ContentLayout().XamlRoot();
     if (!failure.empty()) {
         co_await ui::showDialog(textDialog(root, ui::format(L"UpdateServer_FailedTitle", {name}),
@@ -945,7 +995,7 @@ winrt::fire_and_forget MainWindow::OnUpdateServerClick(Windows::Foundation::IIns
         text += L"\n\n" + std::wstring(ui::format(L"UpdateServer_Connected", {connected}));
     auto dialog = question(root, ui::format(L"UpdateServer_Title", {name, version}), hstring(text), tr(L"UpdateServer_Button"));
     if (co_await ui::showDialog(dialog) != ContentDialogResult::Primary) co_return;
-    UpdateServerButton().IsEnabled(false);
+    enable(false);
     co_await winrt::resume_background();
     try {
         remote->updateServer();
@@ -954,8 +1004,9 @@ winrt::fire_and_forget MainWindow::OnUpdateServerClick(Windows::Foundation::IIns
         log::warn("update of the Server: %s", e.what());
     }
     co_await foreground;
-    UpdateServerButton().IsEnabled(true);
+    enable(true);
     if (failure.empty()) {
+        asked_ = remote;
         tellServerIsBack(remote,
                          textDialog(root, ui::format(L"UpdateServer_FailedTitle", {name}),
                                     ui::format(L"UpdateServer_Started", {name, version})),

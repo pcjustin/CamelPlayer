@@ -112,6 +112,7 @@
     <ClInclude Include="ArtworkLoader.h" />
     <ClInclude Include="AppIcon.h" />
     <ClInclude Include="TrayIcon.h" />
+    <ClInclude Include="StartUpdate.h" />
     <ClInclude Include="GlobalHotkeys.h" />
     <ClInclude Include="MediaControls.h" />
     <ClInclude Include="LibraryView.xaml.h">
@@ -172,6 +173,7 @@
     <ClCompile Include="FileDetailsWindow.cpp" />
     <ClCompile Include="WaveformBar.cpp" />
     <ClCompile Include="TrayIcon.cpp" />
+    <ClCompile Include="StartUpdate.cpp" />
     <ClCompile Include="GlobalHotkeys.cpp" />
     <ClCompile Include="MediaControls.cpp" />
     <ClCompile Include="BrowseItem.cpp">

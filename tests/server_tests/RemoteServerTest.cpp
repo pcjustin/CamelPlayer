@@ -1111,11 +1111,7 @@ TEST_F(RemoteServerTest, AMessageNestedWithoutEndClosesItsConnectionOnly) {
 
 TEST_F(RemoteServerTest, AControlPointThatDoesNotKnowCoreAudioIsToldItNeedsAnUpdate) {
     const auto hello = json::parse(rawConnection(api->port(), token)->read(1 << 26).value()).at("hello");
-#if defined(_WIN32)
-    EXPECT_EQ(hello["api"]["min"], kApiOldest);
-#else
     EXPECT_GT(hello["api"]["min"], kApiVersion);
-#endif
     EXPECT_EQ(remote->hello()["api"]["min"], kApiOldest);
 }
 

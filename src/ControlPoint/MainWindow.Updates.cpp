@@ -113,11 +113,13 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
             self->UpdateStatusText().Text(!failure.empty() ? ui::format(L"Update_CheckFailed", {std::wstring(failure)})
                                           : release        ? ui::format(L"Update_Found", {toWide(release->version)})
                                                            : tr(L"Update_UpToDate"));
+            self->sayOwnUpdate(release ? hstring{} : self->UpdateStatusText().Text());
         }
         if (!release || (!manual && release->version == self->settings_.skippedVersion)) return;
         if (manual && std::exchange(self->updateResultOpen_, false)) self->release_.reset();
         if (self->release_ && self->release_->version == release->version) { // keeps a running or finished download
             self->UpdateBar().IsOpen(true);
+            self->showConnectionUpdate();
             return;
         }
         camel::log::info("update: CamelPlayer %s is available", release->version.c_str());
@@ -138,15 +140,18 @@ void MainWindow::showUpdateOffer() {
     UpdateInstallButton().Content(box_value(tr(updateFiles_.files.empty() ? L"Update_Install" : L"Update_Restart")));
     UpdateInstallButton().Visibility(Visibility::Visible);
     UpdateNotesButton().Visibility(release.notes.empty() ? Visibility::Collapsed : Visibility::Visible);
-    UpdateSkipButton().Visibility(Visibility::Visible);
+    const bool mustUpdate = shownLink_ == IServer::Link::ThisTooOld;
+    UpdateSkipButton().Visibility(mustUpdate ? Visibility::Collapsed : Visibility::Visible);
     UpdateProgress().Visibility(Visibility::Collapsed);
     UpdateCancelButton().Visibility(Visibility::Collapsed);
     bar.IsClosable(true);
     bar.IsOpen(true);
+    showConnectionUpdate();
 }
 
 void MainWindow::OnUpdateBarClosed(InfoBar const&, InfoBarClosedEventArgs const&) {
     if (std::exchange(updateResultOpen_, false)) showUpdateOffer();
+    showConnectionUpdate();
 }
 
 winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
