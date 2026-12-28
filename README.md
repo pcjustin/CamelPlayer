@@ -16,6 +16,8 @@ If you enjoy CamelPlayer, [buy me a bubble tea](https://juscla.bobaboba.me) to s
 
 The screenshots show a demo library with made-up albums, covers and lyrics, and outputs given made-up names.
 
+On Windows:
+
 | ![Home](assets/screenshots/home.png) | ![Album wall](assets/screenshots/albums.png) |
 |:---:|:---:|
 | Home: recently played and recently added albums, the playing track's waveform in the playback bar | The album wall with its jump bar |
@@ -39,6 +41,14 @@ The screenshots show a demo library with made-up albums, covers and lyrics, and 
 | The folder tree with the playing track marked | Listening: time and plays for a period, with its chart |
 | ![Output status](assets/screenshots/settings.png) | ![Black theme](assets/screenshots/black.png) |
 | Settings: the output status during playback | The black theme, for OLED screens |
+
+On the Mac:
+
+| ![Home on the Mac](assets/screenshots/mac-home.png) | ![Now Playing on the Mac](assets/screenshots/mac-now-playing.png) |
+|:---:|:---:|
+| Home: recently played and recently added albums | Now Playing: the cover beside the lyrics |
+| ![Queue and signal path on the Mac](assets/screenshots/mac-queue.png) | ![Audio outputs on the Mac](assets/screenshots/mac-outputs.png) |
+| The queue and the signal path in CoreAudio's shared mode, muted: every step that changes the samples is shown | Settings: the Mac's own outputs, network players and AirPlay, with names of your choice |
 
 ## Features
 
