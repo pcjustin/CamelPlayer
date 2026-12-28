@@ -22,7 +22,7 @@ On Windows:
 |:---:|:---:|
 | Home: recently played and recently added albums, the playing track's waveform in the playback bar | The album wall with its jump bar |
 | ![Album details](assets/screenshots/album.png) | ![Queue and signal path](assets/screenshots/playback.png) |
-| Album details with format badges and favorites | The queue and the signal path of bit-perfect ASIO playback |
+| Album details with format badges and favorites | The queue and the signal path over WASAPI exclusive, muted: every step that changes the samples is shown |
 | ![Now Playing with lyrics](assets/screenshots/now-playing.png) | ![Now Playing on the artist's picture](assets/screenshots/now-playing-artist.png) |
 | Now Playing: the cover beside the lyrics, a translation lit with its line | Now Playing without lyrics, over the artist's picture |
 | ![Sleep timer](assets/screenshots/sleep-timer.png) | ![File details](assets/screenshots/file-details.png) |
@@ -32,9 +32,9 @@ On Windows:
 | ![Finding damaged files](assets/screenshots/file-check.png) | |
 | Settings: a check that reads every file to find damaged ones | |
 | ![Output menu](assets/screenshots/output-menu.png) | ![Audio outputs](assets/screenshots/outputs.png) |
-| The output menu: a DAC, the computer's speakers, network players, AirPlay and HQPlayer | Settings: audio outputs with names of your choice |
+| The output menu: the computer's speakers playing, a DAC and network players to switch to | Settings: audio outputs with names of your choice |
 | ![Output settings](assets/screenshots/output-settings.png) | ![Upsampling in the signal path](assets/screenshots/upsampling.png) |
-| An output's own page in Settings: upsampling to the highest whole multiple of the file's rate | The signal path while upsampling 44.1 kHz to 705.6 kHz |
+| An output's own page in Settings: upsampling to the highest whole multiple of the file's rate | The signal path while upsampling 44.1 kHz to 176.4 kHz |
 | ![Parametric EQ](assets/screenshots/dsp.png) | ![DSP menu](assets/screenshots/dsp-menu.png) |
 | The parametric EQ of the output in use, shown as processed | The DSP menu of the output in use |
 | ![Folder tree](assets/screenshots/folders.png) | ![Listening](assets/screenshots/listening.png) |
