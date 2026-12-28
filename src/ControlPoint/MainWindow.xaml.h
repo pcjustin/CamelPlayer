@@ -15,6 +15,7 @@
 #include "Server/Playback/Outputs.h"
 #include "Server/Remote/Discovery.h"
 #include "Server/Remote/RemoteAccess.h"
+#include "Server/Remote/RemoteServer.h"
 #include "Server/Support/Updates.h"
 #include "TrayIcon.h"
 #include "GlobalHotkeys.h"
@@ -174,8 +175,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     winrt::fire_and_forget OnRenameDeviceClick(Windows::Foundation::IInspectable const&,
                                                Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnOwnNameClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
-    winrt::fire_and_forget OnUpdateServerClick(Windows::Foundation::IInspectable const&,
-                                               Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnConnectionUpdateClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnUpdateServerClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnVolumeChanged(Windows::Foundation::IInspectable const&,
                          Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const&);
     void OnVolumeWheel(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&);
@@ -392,6 +393,15 @@ private:
     // Several Control points at once (docs/Plan.md §17.8): the link to another computer's Server, and what another
     // device did to the zone this window follows or to them all.
     void showLink();
+    void showConnectionUpdate();
+    void sayOwnUpdate(hstring const& said);
+    std::shared_ptr<camel::server::RemoteServer> serverToUpdate();
+    winrt::fire_and_forget updateServer();
+    winrt::fire_and_forget tellServerIsBack(std::weak_ptr<camel::server::RemoteServer> server,
+                                            Microsoft::UI::Xaml::Controls::ContentDialog told, std::wstring name,
+                                            std::string asked);
+    std::shared_ptr<camel::server::RemoteServer> asked_;
+    bool askingServer_ = false;
     void enablePlayerBar();
     // "CamelPlayer on <name>" in the title bar while this computer controls another (docs/Plan.md §17.8).
     void showComputerName();

@@ -21,6 +21,7 @@
 #include <nlohmann/json.hpp>
 
 #include "InstanceName.h"
+#include "StartUpdate.h"
 #include "TrayIcon.h"
 #include "UiText.h"
 #include "Server/Api/ServerApi.h"
@@ -180,7 +181,7 @@ std::string applyPendingMove(const std::filesystem::path& data) {
     return moved;
 }
 
-enum class Unreached : uint8_t { Retry, PlayHere, Control, Close };
+enum class Unreached : uint8_t { Retry, PlayHere, Control, Update, Close };
 
 // Why a Control point's Server could not be used at the start.
 enum class Failed : uint8_t { Unreached, NotPaired, ServerTooOld, ThisTooOld, NeedsCode };
@@ -196,7 +197,7 @@ struct Answer {
 // Control point; only one that cannot be reached is worth trying again. The other CamelPlayers found may be controlled
 // instead (docs/Plan.md §17.8).
 Answer askUnreached(Failed why, const std::string& server, const std::string& version,
-                    const std::vector<camel::server::FoundServer>& others) {
+                    const std::vector<camel::server::FoundServer>& others, bool knowsThis) {
     const wchar_t* titles[] = {L"Control_UnreachedTitle", L"Control_NotPairedTitle", L"Control_ServerTooOldTitle",
                                L"Control_ThisTooOldTitle", L"Control_NeedsCodeTitle"};
     const wchar_t* texts[] = {L"Control_UnreachedText", L"Control_NotPairedText", L"Control_ServerTooOldText",
@@ -211,7 +212,11 @@ Answer askUnreached(Failed why, const std::string& server, const std::string& ve
     control.reserve(others.size());
     for (const auto& other : others)
         control.emplace_back(ui::format(L"Control_ControlFound", {camel::toWide(other.announced.name)}));
+    const bool updatesServer = why == Failed::ServerTooOld && knowsThis;
+    const bool updates = updatesServer || why == Failed::ThisTooOld;
+    const auto updateText = ui::tr(updatesServer ? L"Settings_UpdateServer/Content" : L"Control_UpdateThis");
     std::vector<TASKDIALOG_BUTTON> buttons;
+    if (updates) buttons.push_back({IDOK, updateText.c_str()});
     if (!notPaired) buttons.push_back({IDRETRY, retry.c_str()});
     buttons.push_back({IDYES, play.c_str()});
     for (size_t i = 0; i < control.size(); ++i) buttons.push_back({kFirstFound + int(i), control[i].c_str()});
@@ -224,12 +229,21 @@ Answer askUnreached(Failed why, const std::string& server, const std::string& ve
     config.pszContent = text.c_str();
     config.cButtons = UINT(buttons.size());
     config.pButtons = buttons.data();
-    config.nDefaultButton = notPaired ? IDYES : IDRETRY;
+    config.nDefaultButton = updates ? IDOK : notPaired ? IDYES : IDRETRY;
     int chosen = IDCLOSE;
     if (FAILED(TaskDialogIndirect(&config, &chosen, nullptr, nullptr))) return {};
     if (chosen >= kFirstFound && size_t(chosen - kFirstFound) < others.size())
         return {Unreached::Control, size_t(chosen - kFirstFound)};
-    return {chosen == IDRETRY ? Unreached::Retry : chosen == IDYES ? Unreached::PlayHere : Unreached::Close};
+    switch (chosen) {
+    case IDOK:
+        return {Unreached::Update};
+    case IDRETRY:
+        return {Unreached::Retry};
+    case IDYES:
+        return {Unreached::PlayHere};
+    default:
+        return {Unreached::Close};
+    }
 }
 
 // The CamelPlayers on the LAN other than the one this Control point controls, by name.
@@ -265,11 +279,10 @@ std::shared_ptr<camel::server::IServer> reachControlled(camel::Settings& own, co
             if (found.announced.id != own.controlled.id) continue;
             options.host = found.address;
             options.port = found.announced.port;
-            auto server = std::make_shared<camel::server::RemoteServer>(options);
             own.controlled.host = options.host;
             own.controlled.port = options.port;
             camel::saveSettings(own);
-            return server;
+            return std::make_shared<camel::server::RemoteServer>(options);
         }
         throw;
     }
@@ -281,9 +294,10 @@ std::shared_ptr<camel::server::IServer> openControlled(camel::Settings& own, boo
     camel::server::ServerTokens tokens(camel::dataDirectory() / L"server-tokens");
     Failed why = Failed::Unreached;
     std::string name, version;
-    bool reach = true;
+    bool reach = true, knowsThis = true;
     for (;;) {
         if (reach) {
+            knowsThis = true;
             why = Failed::Unreached;
             name = own.controlled.name;
             version.clear();
@@ -302,9 +316,18 @@ std::shared_ptr<camel::server::IServer> openControlled(camel::Settings& own, boo
         }
         reach = true;
         const auto others = otherServers(own.controlled.id);
-        const auto answer = askUnreached(why, name, version, others);
+        const auto answer = askUnreached(why, name, version, others, knowsThis);
         switch (answer.what) {
         case Unreached::Retry:
+            continue;
+        case Unreached::Update:
+            if (why == Failed::ServerTooOld)
+                ui::updateServerAtStart(own.controlled, tokens.token(own.controlled.id).value_or(""));
+            else if (ui::updateThisAtStart(camel::dataDirectory())) {
+                closing = true;
+                return nullptr;
+            }
+            reach = knowsThis;
             continue;
         case Unreached::PlayHere:
             own.role = camel::Role::Play;
@@ -324,6 +347,14 @@ std::shared_ptr<camel::server::IServer> openControlled(camel::Settings& own, boo
                     why = Failed::NeedsCode;
                     name = target.name;
                     reach = false;
+                    continue;
+                } catch (const camel::server::VersionMismatch& e) {
+                    camel::log::warn("control: pairing with %s: %s (it runs %s)", target.name.c_str(), e.what(),
+                                     e.serverVersion.c_str());
+                    why = e.serverOlder ? Failed::ServerTooOld : Failed::ThisTooOld;
+                    name = target.name;
+                    version = e.serverVersion;
+                    reach = knowsThis = false;
                     continue;
                 } catch (const std::exception& e) {
                     camel::log::warn("control: pairing with %s: %s", target.name.c_str(), e.what());
@@ -417,7 +448,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 applySavedLanguage();
                 bool closing = false;
                 server = openControlled(own, closing);
-                if (closing) return 0;
+                if (closing) {
+                    ui::confirmInstalledUpdate(camel::dataDirectory());
+                    return 0;
+                }
                 if (server) break;
             }
             server = camel::server::createLocalServer();
