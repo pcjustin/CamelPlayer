@@ -223,6 +223,12 @@ void setOutputDsp(Settings& s, const OutputDsp& dsp) {
     s.replayGain = dsp.replayGain;
 }
 
+OutputDsp switchedOff(OutputDsp dsp) {
+    dsp.eq.enabled = dsp.crossfeed.enabled = dsp.convolution.enabled = false;
+    dsp.replayGain.mode = ReplayGainMode::Off;
+    return dsp;
+}
+
 ZoneChoices zoneChoices(const Settings& s) {
     return {s.shuffle, s.repeat, s.crossfade, s.autoplay};
 }

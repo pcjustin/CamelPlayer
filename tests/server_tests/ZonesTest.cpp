@@ -1827,6 +1827,106 @@ TEST_F(ZonesTest, AGroupsClockIsChosen) {
     EXPECT_EQ(localGroupClock(nativeSettings(server->snapshot().settings), zone(1)), zone(2));
 }
 
+TEST_F(ZonesTest, ADeletedMemberOfAGroupFallsSilentAndLeavesIt) {
+    start(2, [](Settings& s) {
+        s.volume = {VolumeMode::Software, -40.0, false};
+        for (auto& output : s.outputs) std::tie(output.volumeMode, output.volumeDb) = std::tuple(VolumeMode::Software, -40.0);
+    });
+    send(groupOf(1, {2}));
+    send(play(1, {track(1, 10.0)}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 1.0); }));
+    send(command(CommandKind::DeleteOutput, 2));
+    EXPECT_TRUE(waitFor([&](const Snapshot&) { return closed(2) == opened(2); }, 2s));
+    EXPECT_TRUE(of(server->snapshot(), 1).playback.members.empty());
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 3.0); }));
+    server.reset();
+    const auto samples = captured(2);
+    ASSERT_GT(samples.size(), 88200u);
+    const auto half = samples.begin() + std::ptrdiff_t(samples.size() / 2);
+    const auto loudest = [](auto from, auto to) {
+        return std::abs(double(*std::ranges::max_element(from, to, {}, [](int32_t v) { return std::abs(int64_t(v)); })));
+    };
+    EXPECT_LT(loudest(half, samples.end()), 2 * loudest(samples.begin(), samples.begin() + 88200) + 1);
+}
+
+TEST_F(ZonesTest, AnOutputResetWhileItPlaysStaysAsQuietAsItWas) {
+    start(1, [](Settings& s) {
+        s.volume = {VolumeMode::Software, -40.0, false};
+        for (auto& output : s.outputs) std::tie(output.volumeMode, output.volumeDb) = std::tuple(VolumeMode::Software, -40.0);
+    });
+    send(play(1, {track(1, 10.0)}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 1.0); }));
+    const auto before = server->snapshot();
+    auto settings = nativeSettings(before.settings);
+    resetOutput(settings, Backend::Wasapi, device(1), before.devices);
+    Command apply;
+    apply.kind = CommandKind::ApplySettings;
+    apply.settings = settingsDto(settings);
+    send(apply);
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 3.0); }));
+    EXPECT_EQ(nativeSettings(server->snapshot().settings).volume, nativeSettings(before.settings).volume);
+    server.reset();
+    const auto samples = captured(1);
+    ASSERT_GT(samples.size(), 2 * 88200u);
+    const auto loudest = [](auto from, auto to) {
+        return std::abs(double(*std::ranges::max_element(from, to, {}, [](int32_t v) { return std::abs(int64_t(v)); })));
+    };
+    EXPECT_LT(loudest(samples.begin() + 88200, samples.end()), 2 * loudest(samples.begin(), samples.begin() + 88200) + 1);
+}
+
+TEST_F(ZonesTest, AMemberOfAGroupTurnedOffLeavesIt) {
+    start(2);
+    send(groupOf(1, {2}));
+    send(play(1, {track(1, 10.0)}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 0.5); }));
+    const auto before = server->snapshot();
+    auto settings = nativeSettings(before.settings);
+    setOutputEnabled(settings, Backend::Wasapi, device(2), false, before.devices);
+    Command apply;
+    apply.kind = CommandKind::ApplySettings;
+    apply.settings = settingsDto(settings);
+    send(apply);
+    EXPECT_TRUE(waitFor([&](const Snapshot&) { return closed(2) == opened(2); }, 2s));
+    EXPECT_TRUE(of(server->snapshot(), 1).playback.members.empty());
+    EXPECT_EQ(of(server->snapshot(), 1).playback.state, PlaybackState::Playing);
+}
+
+TEST_F(ZonesTest, ASleepTimerCancelledWhilePausedLeavesNoFadeBehind) {
+    start(1, [](Settings& s) {
+        s.volume = {VolumeMode::Software, -6.0, false};
+        std::tie(s.outputs[0].volumeMode, s.outputs[0].volumeDb) = std::tuple(VolumeMode::Software, -6.0);
+    });
+    send(play(1, {track(1, 11.0)}));
+    Command sleep;
+    sleep.kind = CommandKind::SetSleepTimer;
+    sleep.zone = zone(1);
+    sleep.sleep = SleepRequest{SleepKind::AfterTrack};
+    send(sleep);
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 8.0); }));
+    send(command(CommandKind::Pause, 1));
+    auto settings = nativeSettings(server->snapshot().settings);
+    settings.waveform.anyTime = !settings.waveform.anyTime;
+    Command apply;
+    apply.kind = CommandKind::ApplySettings;
+    apply.settings = settingsDto(settings);
+    send(apply);
+    sleep.sleep.reset();
+    send(sleep);
+    const auto file = track(1, 3.0);
+    send(play(1, {file}));
+    ASSERT_TRUE(waitFor([&](const Snapshot& now) { return playing(of(now, 1), 2.0); }));
+    server.reset();
+    const auto samples = captured(1);
+    const auto whole = reference({file});
+    const auto level = [](const std::vector<int32_t>& of, size_t at) {
+        double sum = 0;
+        for (size_t i = at; i < at + 44100 && i < of.size(); ++i) sum += std::abs(double(of[i]));
+        return sum / 44100;
+    };
+    ASSERT_GT(samples.size(), 88200u + 44100u);
+    EXPECT_NEAR(level(samples, 88200) / level(whole, 88200), 0.5, 0.05);
+}
+
 // DSD plays on the clock as it would alone, DoP on this device, and reaches the other member as PCM, which its drift
 // correction can resample.
 TEST_F(ZonesTest, AGroupPlaysDsdOnTheClockAndPcmOnTheOthers) {
