@@ -243,7 +243,11 @@ winrt::fire_and_forget HomeView::refreshIfChanged() {
         auto self = weak.get();
         if (!self) return;
         self->probing_ = false;
-        if (!revision || *revision == self->revision_) return;
+        if (!revision) return;
+        if (*revision == self->revision_) {
+            if (self->listening_ && self->periodPending_) self->loadPeriod();
+            return;
+        }
         self->revision_ = *revision;
         self->refresh();
     });
@@ -370,6 +374,7 @@ PlayMetric HomeView::metric() {
 winrt::fire_and_forget HomeView::loadPeriod() {
     if (!server_) co_return;
     const uint64_t generation = ++periodGeneration_;
+    periodPending_ = true;
     const auto range = rangeOf(period_);
     const auto byTime = metric() == PlayMetric::ListeningTime;
     auto weak = get_weak();
@@ -397,6 +402,7 @@ winrt::fire_and_forget HomeView::loadPeriod() {
     queue.TryEnqueue([weak, generation, data, range, byTime] {
         auto self = weak.get();
         if (!self || generation != self->periodGeneration_) return;
+        self->periodPending_ = false;
         const auto& stats = data->ranked;
         const auto value = [&](int64_t count, int64_t ms) { return measured(byTime, count, ms); };
         const auto heard = [&](int64_t count, int64_t ms) { return counted(byTime, count, ms); };

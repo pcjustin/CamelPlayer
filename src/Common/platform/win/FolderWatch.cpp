@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <string_view>
 
+#include "Common/platform/win/WideText.h"
+
 namespace camel::platform {
 
 struct FolderWatch::State {
@@ -46,8 +48,9 @@ std::vector<FolderChange> changesIn(const std::byte* buffer, size_t bytes) {
 } // namespace
 
 FolderWatch::FolderWatch(const std::filesystem::path& folder) : state_(std::make_unique<State>()) {
-    state_->folder.reset(CreateFileW(folder.c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                     nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr));
+    state_->folder.reset(CreateFileW(withDriveSeparator(folder).c_str(), FILE_LIST_DIRECTORY,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                     FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr));
     state_->event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
 }
 

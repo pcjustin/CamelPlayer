@@ -40,6 +40,7 @@ SavedOutput withDefaultParameters(const SavedOutput& saved) {
     reset.mac = saved.mac;
     reset.alias = saved.alias;
     reset.enabled = saved.enabled;
+    reset.volumeMode = saved.volumeMode;
     reset.volumeDb = saved.volumeDb;
     reset.volumeMuted = saved.volumeMuted;
     reset.zone.shuffle = saved.zone.shuffle;
@@ -548,13 +549,14 @@ void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, 
 
 void resetOutput(Settings& s, Backend backend, const std::string& id, const DeviceCatalog& devices) {
     const std::string device = parameterDevice(devices, backend, id);
-    for (auto& output : s.outputs)
+    for (auto& output : s.outputs) {
         if (output.backend == backend && output.id == device) output = withDefaultParameters(output);
+        if (output.backend == backend && output.id == id) output.groupDelayMs = 0;
+    }
     if (!isInUse(s, backend, id, device)) return;
     const Settings before = s;
     loadParameters(s, backend, device, selectedId(before));
-    s.volume.db = before.volume.db;
-    s.volume.muted = before.volume.muted;
+    s.volume = before.volume;
     s.shuffle = before.shuffle;
     s.repeat = before.repeat;
 }
@@ -636,6 +638,23 @@ std::vector<std::string> localGroupOf(const Settings& s, const std::string& owne
     return saved && saved->localGroup.size() > 1 ? saved->localGroup : std::vector{owner};
 }
 
+void leaveLocalGroup(SavedOutput& owner, const std::string& zone) {
+    std::erase(owner.localGroup, zone);
+    if (owner.groupClock == zone || owner.localGroup.size() < 2) owner.groupClock.clear();
+    if (owner.localGroup.size() < 2) owner.localGroup.clear();
+}
+
+void leaveOtherGroups(Settings& s, Backend backend, const std::string& id) {
+    const std::string zone = zoneId(backend, id);
+    for (auto& output : s.outputs) {
+        if (output.backend == backend && output.id == id) continue;
+        if (holds(output.localGroup, zone)) leaveLocalGroup(output, zone);
+        if (backend != Backend::AirPlay || !holds(output.airplayGroup, id)) continue;
+        std::erase(output.airplayGroup, id);
+        if (output.airplayGroup.size() < 2) output.airplayGroup.clear();
+    }
+}
+
 std::string localGroupClock(const Settings& s, const std::string& owner) {
     const auto group = localGroupOf(s, owner);
     Backend backend{};
@@ -679,10 +698,7 @@ groupLocal(Settings& s, const std::string& owner, const std::vector<std::string>
                     moves.emplace_back(zone, rest.front());
                 }
             } else {
-                SavedOutput& from = entry(key);
-                std::erase(from.localGroup, zone);
-                if (from.groupClock == zone || from.localGroup.size() < 2) from.groupClock.clear();
-                if (from.localGroup.size() < 2) from.localGroup.clear();
+                leaveLocalGroup(entry(key), zone);
             }
         }
         SavedOutput& joined = entry(zone);
@@ -765,7 +781,10 @@ void setOutputEnabled(Settings& s, Backend backend, const std::string& id, bool 
     if (s.backend == backend && selectedId(s) == id) return;
     savedOutput(s, backend, id).enabled = enabled;
     // The output menu lists only enabled receivers, so one turned off there could never be taken out of the group.
-    if (!enabled && backend == Backend::AirPlay) std::erase(s.airplayGroup, id);
+    if (!enabled) {
+        if (backend == Backend::AirPlay) std::erase(s.airplayGroup, id);
+        leaveOtherGroups(s, backend, id);
+    }
     syncOutputs(s, devices);
 }
 
@@ -795,6 +814,7 @@ void deleteOutput(Settings& s, Backend backend, const std::string& id, const Dev
         savedOutput(s, backend, id).name = name;
     }
     if (backend == Backend::AirPlay && (s.backend != backend || selectedId(s) != id)) std::erase(s.airplayGroup, id);
+    leaveOtherGroups(s, backend, id);
     syncOutputs(s, devices);
 }
 

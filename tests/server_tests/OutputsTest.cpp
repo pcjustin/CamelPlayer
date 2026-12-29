@@ -1123,6 +1123,18 @@ TEST(AirPlayGroupTest, AReceiverTurnedOffLeavesTheGroup) {
     EXPECT_FALSE(saved(s, Backend::AirPlay, "HP-B")->enabled);
 }
 
+TEST(AirPlayGroupTest, AReceiverTurnedOffOrDeletedLeavesAGroupThatIsNotInUse) {
+    Settings grouped = fresh();
+    groupAirPlay(grouped, "HP-A", {"HP-B", "PAIR"}, withReceivers());
+    ASSERT_EQ(saved(grouped, Backend::AirPlay, "HP-A")->airplayGroup.size(), 3U);
+    Settings off = grouped;
+    setOutputEnabled(off, Backend::AirPlay, "HP-B", false, withReceivers());
+    EXPECT_EQ(saved(off, Backend::AirPlay, "HP-A")->airplayGroup, (std::vector<std::string>{"HP-A", "PAIR"}));
+    Settings deleted = grouped;
+    deleteOutput(deleted, Backend::AirPlay, "HP-B", withReceivers());
+    EXPECT_EQ(saved(deleted, Backend::AirPlay, "HP-A")->airplayGroup, (std::vector<std::string>{"HP-A", "PAIR"}));
+}
+
 TEST(AirPlayGroupTest, AReceiverThatBecameUnsupportedLeavesTheGroup) {
     Settings s = fresh();
     selectOutput(s, Backend::AirPlay, "HP-A", withReceivers());
@@ -1391,7 +1403,7 @@ TEST(OutputDspTest, AnOutputResetKeepsItsNameItsLevelAndEveryOtherOutput) {
         resetOutput(s, Backend::Wasapi, id, catalog());
         const Settings reset = withOutputParameters(s, Backend::Wasapi, id, catalog());
         EXPECT_EQ(outputDsp(reset), OutputDsp{}) << id;
-        EXPECT_EQ(reset.volume, (VolumeSettings{VolumeMode::Fixed, -40.0, true})) << id;
+        EXPECT_EQ(reset.volume, (VolumeSettings{VolumeMode::Software, -40.0, true})) << id;
         EXPECT_FALSE(reset.crossfade.enabled) << id;
         EXPECT_NE(reset.wasapi.customPeriodMs, 33.0) << id;
         EXPECT_TRUE(reset.shuffle) << id;
@@ -1401,6 +1413,47 @@ TEST(OutputDspTest, AnOutputResetKeepsItsNameItsLevelAndEveryOtherOutput) {
     EXPECT_EQ(saved(s, Backend::Wasapi, "w-dave")->alias, "Desk");
     EXPECT_TRUE(saved(s, Backend::Wasapi, "w-dave")->enabled);
     EXPECT_EQ(saved(s, Backend::Wasapi, "w-dave")->groupDelayMs, 0);
+}
+
+TEST(OutputDspTest, SwitchedOffItKeepsItsBandsItsFileAndItsOrder) {
+    const auto off = switchedOff(someDsp());
+    EXPECT_FALSE(off.eq.enabled || off.crossfeed.enabled || off.convolution.enabled);
+    EXPECT_EQ(off.replayGain.mode, ReplayGainMode::Off);
+    auto again = off;
+    again.eq.enabled = someDsp().eq.enabled;
+    again.crossfeed.enabled = someDsp().crossfeed.enabled;
+    again.convolution.enabled = someDsp().convolution.enabled;
+    again.replayGain.mode = someDsp().replayGain.mode;
+    EXPECT_EQ(again, someDsp());
+}
+
+TEST(OutputDspTest, TheDefaultDevicesResetPutsItsDelayInAGroupBack) {
+    Settings s = fresh();
+    setGroupDelay(s, Backend::Wasapi, "", 25);
+    resetOutput(s, Backend::Wasapi, "", catalog());
+    EXPECT_EQ(saved(s, Backend::Wasapi, "")->groupDelayMs, 0);
+}
+
+TEST(OutputDspTest, AnOutputDeletedOrTurnedOffLeavesTheGroupOfAnother) {
+    const auto dave = zoneId(Backend::Wasapi, "w-dave"), speakers = zoneId(Backend::Wasapi, "w-speakers"),
+               ks = zoneId(Backend::Ks, "k-dave");
+    Settings grouped = fresh();
+    groupLocal(grouped, speakers, {dave, ks}, catalog());
+    setLocalGroupClock(grouped, speakers, dave);
+    ASSERT_EQ(localGroupClock(grouped, speakers), dave);
+
+    Settings deleted = grouped;
+    deleteOutput(deleted, Backend::Wasapi, "w-dave", catalog());
+    EXPECT_EQ(localGroupOf(deleted, speakers), (std::vector{speakers, ks}));
+    EXPECT_EQ(saved(deleted, Backend::Wasapi, "w-speakers")->groupClock, "");
+    deleteOutput(deleted, Backend::Ks, "k-dave", catalog());
+    EXPECT_TRUE(saved(deleted, Backend::Wasapi, "w-speakers")->localGroup.empty());
+
+    Settings off = grouped;
+    setOutputEnabled(off, Backend::Wasapi, "w-dave", false, catalog());
+    EXPECT_EQ(localGroupOf(off, speakers), (std::vector{speakers, ks}));
+    setOutputEnabled(off, Backend::Wasapi, "w-speakers", false, catalog());
+    EXPECT_EQ(localGroupOf(off, speakers), (std::vector{speakers, ks}));
 }
 
 TEST(OutputDspTest, EveryOutputResetFollowsTheDefaultAndKeepsTheRest) {
@@ -1420,11 +1473,24 @@ TEST(OutputDspTest, EveryOutputResetFollowsTheDefaultAndKeepsTheRest) {
     EXPECT_EQ(outputDsp(s), OutputDsp{});
     EXPECT_EQ(s.volume.mode, VolumeMode::Fixed);
     EXPECT_EQ(saved(s, Backend::Asio, "a-dave")->dsp, OutputDsp{});
-    EXPECT_EQ(saved(s, Backend::Asio, "a-dave")->volumeMode, VolumeMode::Fixed);
+    EXPECT_EQ(saved(s, Backend::Asio, "a-dave")->volumeMode, VolumeMode::Software);
     EXPECT_EQ(saved(s, Backend::Asio, "a-dave")->alias, "Desk");
     EXPECT_EQ(s.eq.presets.size(), 1U);
     EXPECT_EQ(s.scanSpeed, ScanSpeed::High);
     EXPECT_FALSE(s.convertWhenUnsupported);
+}
+
+TEST(OutputDspTest, TheDefaultInUseKeepsItsVolumeControlThroughAReset) {
+    Settings s = fresh();
+    selectOutput(s, Backend::Wasapi, "", catalog());
+    s.volume = {VolumeMode::Software, -40.0, true};
+    syncOutputs(s, catalog());
+    const auto volume = s.volume;
+    Settings one = s;
+    resetOutput(one, Backend::Wasapi, "", catalog());
+    EXPECT_EQ(one.volume, volume);
+    resetOutputs(s, catalog());
+    EXPECT_EQ(s.volume, volume);
 }
 
 TEST(OutputDspTest, AnOutputsVolumeControlIsSetWithoutUsingIt) {

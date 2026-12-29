@@ -432,6 +432,7 @@ public:
         resumeOnDefault_ = false;
         waitingForSource_ = false;
         teardown();
+        releasedAtEnd_ = false;
         file_ = file;
         measuredFile_.clear();
         gainDb_ = gainDb;
@@ -482,6 +483,7 @@ public:
             }
             return;
         }
+        if (std::exchange(releasedAtEnd_, false)) return onEnded();
         if (!file_.empty()) startSession(position_, true);
     }
 
@@ -514,6 +516,7 @@ public:
         resumeOnDefault_ = false;
         waitingForSource_ = false;
         teardown();
+        releasedAtEnd_ = false;
         position_ = 0;
         setState(PlayState::Stopped);
     }
@@ -525,6 +528,7 @@ public:
         if (active_)
             startSession(frame, playsOn(), false, true);
         else {
+            releasedAtEnd_ = false;
             position_ = frame;
             publish();
         }
@@ -1131,7 +1135,9 @@ private:
         const uint32_t seconds = timing(settings_).releaseAfterPauseSeconds;
         if (!seconds || std::chrono::steady_clock::now() - pausedAt_ < std::chrono::seconds(seconds)) return;
         log::info("engine: releasing the output device after %u s paused", seconds);
+        const bool ended = ended_ && !transitionPending_;
         teardown();
+        releasedAtEnd_ = ended;
         output_.reset();
         {
             std::lock_guard lock(snapMutex_);
@@ -1350,6 +1356,7 @@ private:
         const PlayState onDeviceFailure = deviceChange ? PlayState::Paused : PlayState::Stopped;
         if (!std::exchange(choosingAgain_, false)) refusedAtStart_ = 0;
         teardown(keepOutput && playNow && !deviceChange);
+        releasedAtEnd_ = false;
         // A session that fails before it plays leaves no device open behind its silence.
         struct ReleaseKept {
             Impl* engine;
@@ -1991,6 +1998,7 @@ private:
     _Guarded_by_(streamMutex_) uint64_t streamSequence_ = 0;
     std::atomic<int64_t> fullAt_{0}; // steady_clock ticks when the decoder last found its ring full
     std::atomic<int64_t> endedAt_{0};
+    bool releasedAtEnd_ = false;
     std::atomic<bool> decodeDone_{false}, ended_{false}, stopDecode_{false}, playing_{false}, transitionPending_{false};
     std::atomic<bool> rawDsd_{false};                   // the open stream is DoP or native DSD
     std::atomic<uint64_t> leadSilence_{0};              // frames of format-change silence still to play

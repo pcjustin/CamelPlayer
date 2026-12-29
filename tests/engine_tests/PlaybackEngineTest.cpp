@@ -806,6 +806,27 @@ TEST_F(EngineStateTest, TheEndOfATrackWaitsForTheDevicesBuffer) {
     EXPECT_EQ(engine->snapshot().trackEnds, ends + 1);
 }
 
+TEST_F(EngineStateTest, ATrackPausedInItsLastBufferEndsWhenPlayedAfterTheDeviceWasReleased) {
+    probe.bufferFrames = 96000;
+    open();
+    ASSERT_EQ(pull(192000), 192000u);
+    const auto ends = engine->snapshot().trackEnds;
+    {
+        std::lock_guard lock(probe.renderMutex);
+        std::vector<uint8_t> buffer(size_t(256) * probe.format.bytesPerFrame());
+        EXPECT_EQ(probe.source->render(buffer.data(), 256), 0u);
+    }
+    engine->pause();
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (engine->snapshot().output && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(20ms);
+    ASSERT_FALSE(engine->snapshot().output);
+    EXPECT_EQ(engine->snapshot().state, PlayState::Paused);
+    EXPECT_EQ(engine->snapshot().trackEnds, ends);
+    engine->play();
+    EXPECT_TRUE(engine->waitForState(PlayState::Stopped, 3s));
+    EXPECT_EQ(engine->snapshot().trackEnds, ends + 1);
+}
+
 TEST_F(EngineStateTest, QueuedOldSessionErrorDoesNotAffectNewSession) {
     open();
     engine->stop();

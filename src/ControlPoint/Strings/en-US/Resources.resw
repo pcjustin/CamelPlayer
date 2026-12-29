@@ -202,6 +202,7 @@
   <data name="Library_SetDiscNumber" xml:space="preserve"><value>Disc of the selected tracks</value></data>
   <data name="Library_SetDiscPrimary" xml:space="preserve"><value>Set</value></data>
   <data name="Library_MergeSearchLabel" xml:space="preserve"><value>Add another album</value></data>
+  <data name="Library_ChangeFailed" xml:space="preserve"><value>The library could not be changed</value></data>
   <data name="Library_MergedDone" xml:space="preserve"><value>Albums merged</value></data>
   <data name="Library_UnmergedDone" xml:space="preserve"><value>Albums taken apart</value></data>
   <data name="Library_SplitDone" xml:space="preserve"><value>Tracks split into {0}</value></data>
@@ -1441,13 +1442,13 @@ The next computer to connect needs no code and becomes the owner.</value></data>
   <data name="Reset_Page" xml:space="preserve"><value>Reset {0}</value></data>
   <data name="Reset_PageQuestion" xml:space="preserve"><value>Reset {0}?</value></data>
   <data name="Reset_LibraryPageText" xml:space="preserve"><value>Scan speed, waveform, the hours of the analysis and the monthly check return to their defaults. Folders, tracks and plays stay.</value></data>
-  <data name="Reset_OutputsPageText" xml:space="preserve"><value>Every output’s settings, volume control and DSP return to their defaults, and the system’s default device is used. Names stay.</value></data>
+  <data name="Reset_OutputsPageText" xml:space="preserve"><value>Every output’s settings and DSP return to their defaults, and the system’s default device is used. Names and volume control stay.</value></data>
   <data name="Reset_PlaybackPageText" xml:space="preserve"><value>Conversion and playing from a folder return to their defaults.</value></data>
   <data name="Reset_InterfacePageText" xml:space="preserve"><value>Language, theme, accent, closing the window, start at sign-in, how folders show, hotkeys, the queue panel and column widths return to their defaults.</value></data>
   <data name="Reset_ConnectionsPageText" xml:space="preserve"><value>Discord and artist pictures return to their defaults. Paired computers and names stay.</value></data>
   <data name="Reset_Output" xml:space="preserve"><value>Reset this output</value></data>
   <data name="Reset_OutputNote" xml:space="preserve"><value>Only this one; other outputs do not change.</value></data>
-  <data name="Reset_OutputText" xml:space="preserve"><value>This output’s settings, volume control and DSP return to their defaults; its name stays. Other outputs do not change.</value></data>
+  <data name="Reset_OutputText" xml:space="preserve"><value>This output’s settings and DSP return to their defaults; its name and volume control stay. Other outputs do not change.</value></data>
   <data name="Reset_Dsp" xml:space="preserve"><value>Reset this output’s DSP</value></data>
   <data name="Reset_DspNote" xml:space="preserve"><value>Other outputs do not change, and saved EQ presets stay.</value></data>
   <data name="Reset_DspQuestion" xml:space="preserve"><value>Reset the DSP of {0}?</value></data>

@@ -215,8 +215,7 @@ struct ApiServer::Impl {
                 if (path == "/pair" && request.first == "POST") {
                     servePair(id, s, request, rest);
                 } else if (const auto device = pairings.deviceOf(bearer(request)); !device) {
-                    respond(s, 401, "Unauthorized", "application/json",
-                            errorBody("notPaired", "this device is not paired with the Server").dump());
+                    respondNotPaired(s);
                 } else if (heard(id); path == "/api" && request.first == "GET") {
                     serveApi(id, s, request, std::move(rest), device->id);
                     return;
@@ -446,6 +445,11 @@ struct ApiServer::Impl {
         connection.reset();
     }
 
+    static void respondNotPaired(platform::Socket s) {
+        respond(s, 401, "Unauthorized", "application/json",
+                errorBody("notPaired", "this device is not paired with the Server").dump());
+    }
+
     void serveHttp(platform::Socket s, const websocket::HttpHead& request, const std::string& path, std::string& rest) {
         try {
             const auto query = websocket::queryOf(request.second);
@@ -457,6 +461,7 @@ struct ApiServer::Impl {
             }
             const auto body = readBody(s, rest, length, kBodyTimeout);
             if (!body) return;
+            if (!pairings.deviceOf(bearer(request))) return respondNotPaired(s);
             const auto bytes = [&] { return std::vector<uint8_t>(body->begin(), body->end()); };
             if (request.first == "GET" && path == "/artwork") {
                 ArtworkRequest r;
@@ -523,14 +528,18 @@ struct ApiServer::Impl {
         return options.uploads.empty() ? std::filesystem::temp_directory_path() / L"camelplayer-api" : options.uploads;
     }
 
-    // Only what a Control point sent, and the impulse response the settings name, is read back.
     bool kept(const std::string& pathUtf8) const {
         std::error_code error;
         const auto file = std::filesystem::weakly_canonical(pathFromUtf8(pathUtf8), error);
         const auto folder = std::filesystem::weakly_canonical(uploadsFolder(), error);
         if (error || !std::filesystem::is_regular_file(file, error)) return false;
         const auto inside = std::mismatch(folder.begin(), folder.end(), file.begin(), file.end()).first == folder.end();
-        return inside || (!pathUtf8.empty() && pathUtf8 == server.snapshot().settings.convolution.file);
+        if (inside) return true;
+        const auto settings = server.snapshot().settings;
+        return !pathUtf8.empty() &&
+               (pathUtf8 == settings.convolution.file || std::ranges::any_of(settings.outputs, [&](const SavedOutput& output) {
+                    return output.dsp.convolution.file == pathUtf8;
+                }));
     }
 
     // A file of its own in the uploads folder for `name`.

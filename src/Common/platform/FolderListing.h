@@ -32,4 +32,6 @@ struct ListingResult {
 };
 ListingResult listFolder(const std::filesystem::path& folder, const std::function<bool(FolderEntry&)>& takeAndGoOn);
 
+bool isInRecycleBin(const std::filesystem::path& folder);
+
 } // namespace camel::platform

@@ -396,7 +396,8 @@ void MainWindow::InitializeComponent() {
             settings_.artistPictures = allow ? camel::OnlineLookup::Allowed : camel::OnlineLookup::Refused;
             applySettingsNow();
         },
-        [this] { showSelectionChanged(); });
+        [this] { showSelectionChanged(); },
+        [this](hstring const& why) { showPlaylistNotice(tr(L"Library_ChangeFailed"), why, true); });
     get_self<PlaylistView>(Playlists())
         ->attach(server_,
                  {[this](Command command) { submitCommand(std::move(command)); }, [this] { refreshPlaylists(); },
@@ -589,6 +590,7 @@ void MainWindow::InitializeComponent() {
         seekTimer_.Stop();
         eqTimer_.Stop();
         noticeTimer_.Stop();
+        pages_->lightTimer.Stop();
         setRefreshing(false); // the pages' timers and the UI timer
         if (replaced_) return;
         server_->setListener({});
@@ -902,6 +904,18 @@ void MainWindow::showErrorDot() {
     ErrorDot().Visibility(shown_.playback.error && !told ? Visibility::Visible : Visibility::Collapsed);
 }
 
+void MainWindow::forgetTheRunShown() {
+    shownDevicesRevision_ = 0;
+    shownQueueZone_.clear();
+    settingsStamp_ = 0;
+    shownReceiverLeft_ = 0;
+    shownCommandId_ = 0;
+    shownFinishedId_ = 0;
+    ownWork_ = {};
+    skipsTold_ = {};
+    changesKnown_ = false;
+}
+
 void MainWindow::applySnapshot(const Snapshot& snapshot) {
     if (snapshot.playback.playerVolume != playerVolume_ || snapshot.playback.playerMuted != playerMuted_ ||
         snapshot.playback.playerVolumeDb != playerVolumeDb_) {
@@ -919,6 +933,7 @@ void MainWindow::applySnapshot(const Snapshot& snapshot) {
             ErrorBar().IsOpen(false);
     }
     if (!server_ || !cursor_.accept(snapshot)) return;
+    if (snapshot.run != shown_.run) forgetTheRunShown();
     // While a track plays, most snapshots differ from the one shown in its position alone: only what shows the
     // position is redrawn for them, not the whole bar and the signal path.
     auto moved = shown_;

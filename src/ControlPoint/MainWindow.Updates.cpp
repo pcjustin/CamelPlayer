@@ -117,7 +117,8 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
         }
         if (!release || (!manual && release->version == self->settings_.skippedVersion)) return;
         if (manual && std::exchange(self->updateResultOpen_, false)) self->release_.reset();
-        if (self->release_ && self->release_->version == release->version) { // keeps a running or finished download
+        const bool downloaded = self->fetching_ || !self->updateFiles_.files.empty();
+        if (self->release_ && (downloaded || self->release_->version == release->version)) {
             self->UpdateBar().IsOpen(true);
             self->showConnectionUpdate();
             return;
@@ -130,7 +131,9 @@ winrt::fire_and_forget MainWindow::checkForUpdates(bool manual) {
 }
 
 void MainWindow::showUpdateOffer() {
-    if (!release_ || updateResultOpen_ || (RepairBar().IsOpen() && RepairBar().Severity() != InfoBarSeverity::Success)) return;
+    if (fetching_ || !release_ || updateResultOpen_ ||
+        (RepairBar().IsOpen() && RepairBar().Severity() != InfoBarSeverity::Success))
+        return;
     const auto& release = *release_;
     const std::wstring version = toWide(release.version);
     auto bar = UpdateBar();
@@ -156,7 +159,7 @@ void MainWindow::OnUpdateBarClosed(InfoBar const&, InfoBarClosedEventArgs const&
 
 winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     auto strong = get_strong();
-    if (!release_) co_return;
+    if (!release_ || fetching_) co_return;
     if (!updateFiles_.files.empty()) {
         restartToUpdate(*release_, updateFiles_);
         co_return;
@@ -164,6 +167,7 @@ winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IIn
     const auto release = *release_;
     const std::wstring version = toWide(release.version);
     updateToken_ = {};
+    fetching_ = true;
     const auto token = updateToken_;
     UpdateBar().Severity(InfoBarSeverity::Informational);
     UpdateBar().Title(ui::format(L"Update_Downloading", {version, L""}));
@@ -202,13 +206,13 @@ winrt::fire_and_forget MainWindow::OnUpdateInstallClick(Windows::Foundation::IIn
         failure = ui::failureText(e);
         camel::log::warn("update download: %s", e.what());
     }
-    const bool cancelled = token.cancelled();
-    queue.TryEnqueue([weak, release, files, failure, cancelled] {
+    queue.TryEnqueue([weak, release, files, failure, token] {
         auto self = weak.get();
         if (!self) return;
-        if (!failure.empty()) {
+        self->fetching_ = false;
+        if (!failure.empty() || token.cancelled()) {
             self->showUpdateOffer();
-            if (cancelled) return;
+            if (token.cancelled()) return;
             self->UpdateBar().Severity(InfoBarSeverity::Error);
             self->UpdateBar().Title(tr(L"Update_DownloadFailedTitle"));
             self->UpdateBar().Message(failure);
@@ -349,7 +353,7 @@ winrt::fire_and_forget MainWindow::checkInstallation(bool manual) {
 }
 
 void MainWindow::showRepairOffer() {
-    if (!installCheck_) return;
+    if (!installCheck_ || fetching_) return;
     const auto& check = installCheck_.value();
     auto bar = RepairBar();
     bar.Severity(InfoBarSeverity::Warning);
@@ -389,6 +393,8 @@ void MainWindow::showRepairResult(wchar_t const* title, wchar_t const* text, Inf
 // is offered instead, which replaces the files as well.
 winrt::fire_and_forget MainWindow::OnRepairClick(Windows::Foundation::IInspectable const&, RoutedEventArgs const&) {
     auto strong = get_strong();
+    if (fetching_) co_return;
+    fetching_ = true;
     repairToken_ = {};
     const auto token = repairToken_;
     RepairBar().Severity(InfoBarSeverity::Warning);
@@ -433,15 +439,16 @@ winrt::fire_and_forget MainWindow::OnRepairClick(Windows::Foundation::IInspectab
         failure = ui::failureText(e);
         camel::log::warn("repair: %s", e.what());
     }
-    const bool cancelled = token.cancelled();
-    queue.TryEnqueue([weak, release, newer, files, failure, cancelled] {
+    queue.TryEnqueue([weak, release, newer, files, failure, token] {
         auto self = weak.get();
         if (!self) return;
-        if (failure.empty() && release) {
+        self->fetching_ = false;
+        const bool cancelled = token.cancelled();
+        if (!cancelled && failure.empty() && release) {
             self->restartToUpdate(*release, files);
             return;
         }
-        if (failure.empty() && newer) {
+        if (!cancelled && failure.empty() && newer) {
             camel::log::info("repair: %s is no longer on GitHub; offering %s", CAMEL_VERSION_STRING, newer->version.c_str());
             self->RepairBar().IsOpen(false);
             self->release_ = newer;

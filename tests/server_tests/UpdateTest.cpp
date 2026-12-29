@@ -251,6 +251,36 @@ TEST(Update, ChecksDownloadsAndVerifiesAgainstAFakeGitHub) {
     EXPECT_EQ(reason([] { update::httpGet("http://127.0.0.1:1/"); }), "network");
 }
 
+TEST(Update, ACancelWhileThePackageIsUnpackedIsHeeded) {
+    FakeGitHub github;
+    const auto dir = testutil::tempDir() / L"update-cancel";
+    fs::remove_all(dir);
+    Redirected redirected(github, dir / L"temp");
+    github.route("/repos/pcjustin/CamelPlayer/releases/latest", releaseJson(github.base(), "v0.1.1"));
+    const auto release = update::check("0.1.0");
+    ASSERT_TRUE(release);
+    const auto player = testutil::packageEntry(camel::updatefiles::kPlayer);
+    const std::string zip =
+        testutil::makePackage(dir / L"source.zip", {{player, "new"},
+                                                    {testutil::packageEntry(camel::updatefiles::kManifest), "the list"},
+                                                    {testutil::packageEntry(L"large.bin"), std::string(size_t{64} << 20, 'x')}});
+    fs::create_directories(dir / L"hash");
+    writeText(dir / L"hash" / L"z", zip);
+    github.route("/zip", zip);
+    github.route("/sums", update::sha256File(dir / L"hash" / L"z") + "  " + release->zipName + "\n");
+    const auto unpacked = dir / L"temp" / L"CamelPlayer-update" / L"0.1.1" / L"files" / player;
+    CancellationToken token;
+    std::atomic<bool> prepared{false};
+    std::thread user([&] {
+        std::error_code ignored;
+        while (!prepared && !fs::exists(unpacked, ignored)) std::this_thread::yield();
+        token.cancel();
+    });
+    EXPECT_THROW(update::prepare(*release, {}, token), std::runtime_error);
+    prepared = true;
+    user.join();
+}
+
 TEST(Update, CleansTheTempFolderOnlyWhenNoUpdateIsRunning) {
     FakeGitHub github;
     const auto dir = testutil::tempDir() / L"update-clean";
@@ -699,8 +729,34 @@ TEST(Update, DataNotPutBackByTheNextUpdateKeepsItsCopy) {
     EXPECT_EQ(f.started, (std::vector<std::string>{"new", "old"})) << "the next update is not begun";
     EXPECT_EQ(readText(f.options.dataBackup / L"library.db"), "db-old");
     fs::remove_all(f.data / L"library.db");
+    writeText(f.data / L"library.db", "db-saved-since");
     EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
-    f.expectOldVersionRestored();
+    EXPECT_EQ(readText(f.data / L"library.db"), "db-saved-since");
+    EXPECT_EQ(readText(f.app / L"CamelPlayer.exe"), "old");
+}
+
+TEST(Update, DataSavedSinceIsKeptWhenAProgramFileIsPutBackLater) {
+    struct Ended {};
+    InstallFixture f(L"update-ended-program-file-held");
+    f.seal();
+    f.goodPlayer = "none";
+    const auto start = f.host.startPlayer;
+    f.host.startPlayer = [&](const fs::path& exe) {
+        start(exe);
+        throw Ended{};
+    };
+    EXPECT_THROW(camel::updater::install(f.options, f.host), Ended);
+    f.host.startPlayer = start;
+    const HANDLE held = CreateFileW((f.app / camel::updatefiles::kBackup / L"old-only.dll").c_str(), GENERIC_READ, 0, nullptr,
+                                    OPEN_EXISTING, 0, nullptr);
+    ASSERT_NE(held, INVALID_HANDLE_VALUE);
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    CloseHandle(held);
+    EXPECT_EQ(readText(f.data / L"library.db"), "db-old");
+    writeText(f.data / L"library.db", "db-saved-since");
+    EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
+    EXPECT_EQ(readText(f.data / L"library.db"), "db-saved-since");
+    EXPECT_EQ(readText(f.app / L"old-only.dll"), "old");
 }
 
 TEST(Update, RollsBackWhenCopyingFails) {

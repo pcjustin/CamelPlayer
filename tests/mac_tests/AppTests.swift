@@ -595,6 +595,9 @@ final class AppTests: XCTestCase {
         model.open(.album(1, title: "One"))
         await model.merge([1], into: 2, title: "Two")
         XCTAssertEqual(model.trail.page, .album(1, title: "One"))
+        XCTAssertEqual(model.notice?.title, model.words("Library_ChangeFailed"))
+        XCTAssertNotEqual(model.notice?.title, "Library_ChangeFailed")
+        XCTAssertEqual(model.notice?.message.isEmpty, false)
         await model.close()
     }
 

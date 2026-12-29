@@ -873,9 +873,12 @@ protected:
     }
     bool stopped() { return api().snapshot().playback.state == PlaybackState::Stopped; }
     // Plays are persisted through the Server's own writer, so tests wait for them rather than for a barrier.
-    PlayStatistics plays(int64_t expected) {
+    PlayStatistics plays(int64_t expected, int64_t newestHeardMs = 0) {
         PlayStatistics result;
-        EXPECT_TRUE(waitFor([&] { return (result = api().playStatistics({})).historyTotal >= expected; }));
+        EXPECT_TRUE(waitFor([&] {
+            result = api().playStatistics({});
+            return result.historyTotal >= expected && !result.history.empty() && result.history[0].heardMs >= newestHeardMs;
+        }));
         return result;
     }
     int64_t file(const std::filesystem::path& path) {
@@ -1432,7 +1435,7 @@ TEST_P(LibraryPlaybackTest, GaplessTransitionsRecordEachTrackOnceWithItsFullLeng
     setUp({a, b});
     send(queueReplace({track(a), track(b)}));
     ASSERT_TRUE(waitFor([&] { return stopped() && api().snapshot().queueEntryId == api().snapshot().queue.entries.back().id; }));
-    const auto statistics = plays(2);
+    const auto statistics = plays(2, 340);
     ASSERT_EQ(statistics.history.size(), 2u);
     EXPECT_EQ(statistics.history[0].track.file, file(b)); // newest first
     EXPECT_EQ(statistics.history[1].track.file, file(a));
@@ -1480,10 +1483,8 @@ TEST_P(LibraryPlaybackTest, AFileCutShortIsCreditedWithWhatItHadToPlay) {
     send(queueReplace({track(truncated)}));
     ASSERT_TRUE(waitFor([&] { return stopped(); }));
     EXPECT_EQ(api().snapshot().playback.error, ErrorCode::DecodeFailed);
-    ASSERT_TRUE(waitFor([&] { return api().playStatistics({}).historyTotal > 0; }, 2s));
-    const auto history = api().playStatistics({}).history;
+    const auto history = plays(1, 4001).history;
     ASSERT_EQ(history.size(), 1u);
-    EXPECT_GT(history[0].heardMs, 4000);
     EXPECT_LT(history[0].heardMs, 5200); // the rest of the six seconds is not credited
 }
 

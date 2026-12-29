@@ -316,7 +316,7 @@ void MainWindow::showLibraryFolders() {
                                          tr(L"Output_More"));
         more.Flyout(menu);
         auto parts = line(hstring(title), {more}, ui::utf8(root.location));
-        parts.key = ui::utf8(root.name);
+        parts.key = to_hstring(root.id);
         parts.words = tr(L"Settings_OneAtATime/Header") + L" " + tr(L"Settings_RemoveFolder/Content");
         folders.row(std::move(parts));
     }
@@ -382,7 +382,9 @@ void MainWindow::addOutputPage() {
     pages.copyDspMenu = MenuFlyout();
     pages.copyDsp.Flyout(pages.copyDspMenu);
     dsp->row(line(tr(L"Output_CopyDspFrom"), {pages.copyDsp}));
-    dsp->row(line(tr(L"Output_DspAllOff"), {textButton(tr(L"Output_DspAllOff"), [this] { setOutputPageDsp({}); })}));
+    dsp->row(line(tr(L"Output_DspAllOff"), {textButton(tr(L"Output_DspAllOff"), [this] {
+                      setOutputPageDsp(camel::switchedOff(camel::outputDsp(nativeSettings(parametersOf(*pages_->output)))));
+                  })}));
 
     const auto airplay = grouped(tr(L"Output_ChannelsAndConversion"), [](Backend b) { return b == Backend::AirPlay; });
     pages.airplayChannels = &airplay->row(
@@ -609,8 +611,9 @@ void MainWindow::addDspPage() {
     pages.dspNow = &addGroup(pages, page, {})->row(line(tr(L"Dsp_Now"), {}, L" "));
 
     const auto button = textButton(tr(L"Reset_Button/Content"), [this] {
-        askReset(ui::format(L"Reset_DspQuestion", {std::wstring(labelOf(dspOutput()))}), tr(L"Reset_DspText"), [this] {
-            changeDsp([](SettingsDto& s) {
+        const auto output = dspOutput();
+        askReset(ui::format(L"Reset_DspQuestion", {std::wstring(labelOf(output))}), tr(L"Reset_DspText"), [this, output] {
+            changeDspOf(output, [](SettingsDto& s) {
                 auto native = nativeSettings(s);
                 setOutputDsp(native, {});
                 s = settingsDto(native);
@@ -798,6 +801,7 @@ void MainWindow::addAboutPage() {
 }
 
 void MainWindow::openSettings(SettingsPlace place, const std::optional<ui::OutputKey>& output) {
+    openNowPlaying(ui::NowPlayingState::Closed);
     if (SettingsPanel().Visibility() != Visibility::Visible) returnToPage(L"settings");
     showSettingsPlace(place, output, hstring{});
 }
@@ -857,11 +861,11 @@ void MainWindow::showSettingsHeader() {
         note = pages.hits.empty() ? tr(L"Settings_SearchNone") : hstring{};
     }
     SettingsPageTitle().Text(title);
+    ui::show(SettingsPageNote(), !note.empty());
     if (searching)
         setAnnounced(SettingsPageNote(), note);
     else
         SettingsPageNote().Text(note);
-    ui::show(SettingsPageNote(), !note.empty());
     const auto up = page.up ? pages.pages[*page.up].title : tr(L"Settings_Title/Text");
     SettingsCrumb().Content(box_value(L"‹ " + up));
     ui::show(SettingsCrumb(), !searching && (page.up || pages.narrow));
@@ -1024,6 +1028,7 @@ void MainWindow::findSettings() {
             for (const auto& row : group.rows()) {
                 if (output.pair && row.get() == pages.airplayChannels) continue;
                 if (row->shownWith && !row->shownWith(shown)) continue;
+                if (&group == pages.status.get() && !row->shown()) continue;
                 const std::wstring title(row->title.Text());
                 if (!found.contains(title) && look(SettingsPlace::Output, key, trail, group, *row)) found.insert(title);
             }

@@ -84,8 +84,12 @@ void MainWindow::setDspOutput(const ui::OutputKey& output) {
 }
 
 void MainWindow::changeDsp(const std::function<void(SettingsDto&)>& change, bool final) {
+    changeDspOf(dspOutput(), change, final);
+}
+
+void MainWindow::changeDspOf(const ui::OutputKey& output, const std::function<void(SettingsDto&)>& change, bool final) {
     if (!server_) return;
-    changeOutput(dspOutput(), change);
+    changeOutput(output, change);
     showChain();
     showDspSummary();
     if (final) {

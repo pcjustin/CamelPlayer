@@ -31,4 +31,10 @@ std::wstring longPath(const std::filesystem::path& p) {
     return L"\\\\?\\" + s;
 }
 
+std::wstring withDriveSeparator(const std::filesystem::path& path) {
+    const std::wstring& text = path.native();
+    const bool isDriveAlone = text.starts_with(LR"(\\?\)") && text.size() == 6 && text.back() == L':';
+    return isDriveAlone ? text + L'\\' : text;
+}
+
 } // namespace camel

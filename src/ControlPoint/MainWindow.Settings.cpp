@@ -386,7 +386,7 @@ void MainWindow::populateSettings() {
     get_self<LibraryView>(Library())->setFolderPlaysOn(settings_.folderPlaysOn);
     ui::trackColumns().columns(settings_.trackColumns);
     showVolume();
-    applyHotkeys();
+    if (!capturing_) applyHotkeys();
 
     const int lang = settings_.language == "zh-TW" ? 1 : settings_.language == "en-US" ? 2 : 0;
     fill(LanguageCombo(), {tr(L"Lang_System"), L"繁體中文", L"English"}, lang);

@@ -67,7 +67,7 @@ struct HealthPage: View {
 
     private func change(_ change: @escaping @Sendable (Bridge.ServerBridge) -> Bridge.DoneOutcome) {
         Task {
-            do { _ = try await model.link?.read { bridge, _ in change(bridge) } } catch { NSLog("CamelPlayer: duplicates: \(error)") }
+            do { _ = try await model.link?.read { bridge, _ in change(bridge) } } catch { model.notChanged(error) }
             await read()
         }
     }

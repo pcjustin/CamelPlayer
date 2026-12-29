@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
+#include <utility>
 
 #include "Common/platform/Hashes.h"
 #include "Common/platform/RandomBytes.h"
@@ -83,7 +84,12 @@ void Pairings::save() const {
     {
         std::ofstream out(partial, std::ios::binary | std::ios::trunc);
         out << json{{"devices", devices}, {"owned", owned_}, {"codeRequired", codeRequired_}}.dump(2);
-        if (!out) throw std::runtime_error("pairing: cannot write the paired devices");
+        out.close();
+        if (!out) {
+            std::error_code ignored;
+            std::filesystem::remove(partial, ignored);
+            throw std::runtime_error("pairing: cannot write the paired devices");
+        }
     }
     if (!replacedOnceNotHeld(partial, file_)) throw std::runtime_error("pairing: cannot replace the paired devices");
 }
@@ -181,9 +187,15 @@ Pairings::Answer Pairings::pair(const std::string& name, const std::string& code
     answer.device = hex(id.data(), id.size());
     answer.token = hex(token.data(), token.size());
     stored_.push_back({{answer.device, name, server, now}, sha256(answer.token)});
-    damaged_ = false;
-    owned_ = true;
-    save();
+    const bool wasDamaged = std::exchange(damaged_, false), wasOwned = std::exchange(owned_, true);
+    try {
+        save();
+    } catch (...) {
+        stored_.pop_back();
+        damaged_ = wasDamaged;
+        owned_ = wasOwned;
+        throw;
+    }
     return answer;
 }
 
@@ -224,9 +236,10 @@ bool Pairings::revoke(const std::string& device) {
 std::optional<std::string> Pairings::proofFor(const std::string& server) const {
     if (server.empty()) return std::nullopt;
     std::lock_guard lock(mutex_);
-    const auto found = std::ranges::find(stored_, server, [](const Stored& s) { return s.device.server; });
-    if (found == stored_.end()) return std::nullopt;
-    return found->tokenHash;
+    const auto newest =
+        std::ranges::find(stored_.rbegin(), stored_.rend(), server, [](const Stored& s) { return s.device.server; });
+    if (newest == stored_.rend()) return std::nullopt;
+    return newest->tokenHash;
 }
 
 std::string Pairings::proofOf(const std::string& token) {

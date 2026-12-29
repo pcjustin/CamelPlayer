@@ -297,5 +297,6 @@ void markFavoritesChanged(sqlite::Database& db);
 // Where a library folder is, as Roon shows it: a share as \\server\share\folder, a local folder as
 // "COMPUTER › [D:] volume label › folder".
 std::string libraryLocation(const std::string& key);
+std::string libraryFolderName(const std::string& display);
 
 } // namespace camel::server

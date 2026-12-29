@@ -3304,7 +3304,6 @@ private:
     void restorePlayerLevel(Zone& z) {
         if (z.sleepLevel && z.volume) z.volume->setLevel(*z.sleepLevel);
         z.sleepLevel.reset();
-        z.sleepGain = 1.0;
     }
 
     void followPlayerVolume() {

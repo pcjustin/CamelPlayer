@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <memory>
@@ -84,6 +85,10 @@ ListingResult listFolder(const std::filesystem::path& folder, const std::functio
     if (!listing) return {ListingEnd::Refused, SystemError(errno)};
     if (listEntries(listing.get(), false, takeAndGoOn)) return {ListingEnd::Stopped, 0};
     return {errno ? ListingEnd::Interrupted : ListingEnd::Whole, SystemError(errno)};
+}
+
+bool isInRecycleBin(const std::filesystem::path& folder) {
+    return std::ranges::any_of(folder, [](const auto& part) { return part == ".Trash" || part == ".Trashes"; });
 }
 
 } // namespace camel::platform
