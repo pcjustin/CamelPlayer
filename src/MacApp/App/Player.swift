@@ -120,7 +120,8 @@ final class Alerts {
         func failed(_ failure: Server.Failure) { tell(words, failure.code, String(failure.detail), backend) }
 
         let selected = String(snapshot.selectedZone), another = selected != zone || snapshot.run != run
-        if another { (run, zone, skips) = (snapshot.run, selected, nil) }
+        if snapshot.run != run { (run, own, command, finished, left) = (snapshot.run, .init(), 0, 0, 0) }
+        if another { (zone, skips) = (selected, nil) }
         let skip = playback.skipped.value
         let standing = skip.map { playback.error.value == $0.code && playback.errorDetail == $0.detail } ?? false
         if another || playback.revision != revision {

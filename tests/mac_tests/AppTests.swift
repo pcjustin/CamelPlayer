@@ -557,6 +557,22 @@ final class AppTests: XCTestCase {
         XCTAssertNotNil(model.alerts.error)
     }
 
+    func testAReceiverThatLeavesAServerStartedAgainIsTold() {
+        let model = AppModel()
+        var told = Server.Snapshot(), gone = Server.ReceiverLeft()
+        (gone.serial, gone.name) = (1, "Kitchen")
+        (told.run, told.playback.receiverLeft) = (1, .init(gone))
+        model.alerts.take(told, model.words)
+        XCTAssertNotNil(model.alerts.receiver)
+        model.alerts.close()
+        (told.run, told.playback.receiverLeft) = (2, .init())
+        model.alerts.take(told, model.words)
+        XCTAssertNil(model.alerts.receiver)
+        told.playback.receiverLeft = .init(gone)
+        model.alerts.take(told, model.words)
+        XCTAssertNotNil(model.alerts.receiver)
+    }
+
     func testAFolderThatCouldNotBeReadIsReadAgain() async throws {
         let model = AppModel(), tree = FolderTree(data: folder.path)
         await model.open()
