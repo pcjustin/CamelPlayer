@@ -35,7 +35,7 @@ DWORD CALLBACK tellProgress(LARGE_INTEGER, LARGE_INTEGER copied, LARGE_INTEGER, 
 } // namespace
 
 PathState stateOf(const std::filesystem::path& path) {
-    const DWORD attributes = GetFileAttributesW(path.c_str());
+    const DWORD attributes = GetFileAttributesW(withDriveSeparator(path).c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES) return {false, false, GetLastError()};
     return {true, (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0, ERROR_SUCCESS};
 }

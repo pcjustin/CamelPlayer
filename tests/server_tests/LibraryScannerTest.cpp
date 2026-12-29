@@ -33,7 +33,10 @@
 #include "Engine/decode/FormatProbe.h"
 #include "DsdFixture.h"
 #include "LameFixture.h"
+#include "Common/platform/Files.h"
+#include "Common/platform/FolderWatch.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Storage.h"
 #include "TestUtil.h"
 #if defined(__APPLE__)
 #include "Server/Library/LibraryIdentity.h"
@@ -123,6 +126,44 @@ TEST_F(LibraryScannerTest, NormalizesAliasesAndOverlappingRootsInBothOrders) {
 
 // The work that waits for the library's files to change, such as fingerprinting, is not woken by a scan that found
 // nothing new.
+#if defined(_WIN32)
+TEST_F(LibraryScannerTest, AWholeDriveIsALibraryFolder) {
+    audio();
+    const auto drive = fs::absolute(dir).root_path();
+    LibraryStore store(dir / "library.db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(drive);
+    EXPECT_EQ(scanner.addRoot(dir / "music"), root);
+    const auto shown = libraryRoots(store);
+    ASSERT_EQ(shown.size(), 1u);
+    EXPECT_EQ(shown.front().name, camel::utf8Of(drive.root_name()));
+    const auto report = scanner.scan(root, {}, {spelledLibraryPath(fs::absolute(dir) / "music")});
+    EXPECT_TRUE(report.online);
+    EXPECT_TRUE(report.complete) << (report.diagnostics.empty() ? "" : report.diagnostics.front());
+    ASSERT_EQ(count(store), 1);
+    const auto key = camel::pathFromUtf8(shown.front().path);
+    EXPECT_FALSE(camel::platform::storageIdentity(key).empty());
+    EXPECT_EQ(camel::platform::storageIdentity(key), camel::platform::storageIdentity(drive));
+    EXPECT_TRUE(camel::platform::stateOf(key).folder);
+    camel::platform::FolderWatch watch(key);
+    EXPECT_TRUE(watch.start());
+}
+
+TEST_F(LibraryScannerTest, MusicInTheRecycleBinIsNotInTheLibrary) {
+    const auto deleted = dir / "music" / "$RECYCLE.BIN" / "S-1-5-21";
+    fs::create_directories(deleted);
+    fs::copy_file(testutil::testFile("16-44.1k"), deleted / "$R1.flac");
+    audio();
+    LibraryStore store(dir / "library.db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    EXPECT_TRUE(scanner.scan(root).complete);
+    EXPECT_EQ(count(store), 1);
+    EXPECT_TRUE(scanner.scan(root, {}, {spelledLibraryPath(fs::absolute(deleted))}).complete);
+    EXPECT_EQ(count(store), 1);
+}
+#endif
+
 TEST_F(LibraryScannerTest, AScanThatChangedNothingLeavesTheFilesUnchanged) {
     audio();
     LibraryStore store(dir / "db");

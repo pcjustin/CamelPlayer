@@ -1225,7 +1225,7 @@ Listing list(const Path& path, const CancellationToken& token, bool network, std
             return;
         }
         if (item.folder) {
-            out.children.push_back(child);
+            if (!platform::isInRecycleBin(child.filename())) out.children.push_back(child);
             return;
         }
         const auto type = kind(child);
@@ -1681,7 +1681,7 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     // How the root reads on disk, for the folder pages and Settings; the scan is reading this storage anyway. Only once it
     // is reached: unreached, it would read as its lowercase key, and the name kept for while it is away would be lost.
     const auto display = partial ? std::string{} : libraryDisplayPath(key(path));
-    const auto rootName = utf8Of(pathFromUtf8(display).filename());
+    const auto rootName = libraryFolderName(display);
     if (!partial)
         store_
             .write([&](sqlite::Database& db) {
@@ -1775,7 +1775,8 @@ ScanReport LibraryScanner::scan(int64_t root, const CancellationToken& request, 
     for (const auto& folder : subtrees) {
         const auto state = platform::stateOf(folder);
         if (state.folder) {
-            if (!renamedInSpelling(path, folder)) pending.push_back(Listing{folder});
+            if (!platform::isInRecycleBin(folder.lexically_relative(path)) && !renamedInSpelling(path, folder))
+                pending.push_back(Listing{folder});
             continue;
         }
         // Only a folder that is not there loses its files. One that cannot be checked, as when a share blinks or the

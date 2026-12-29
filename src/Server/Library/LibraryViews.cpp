@@ -261,6 +261,11 @@ std::optional<std::string> libraryStoredPath(sqlite::Database& db, int64_t file)
     return path;
 }
 
+std::string libraryFolderName(const std::string& display) {
+    const auto name = pathFromUtf8(display).filename();
+    return name.empty() ? display : utf8Of(name);
+}
+
 std::string libraryLocation(const std::string& key) {
     auto display = libraryDisplayPath(key);
     if (display.size() < 2 || display[1] != ':') return display;
@@ -277,9 +282,6 @@ namespace {
 // A stored key as text, for rows a scan has not named yet: no access to the music storage.
 std::string keyText(const std::string& key) {
     return utf8Of(platform::usualSpelling(pathFromUtf8(key)));
-}
-std::string lastPart(const std::string& text) {
-    return utf8Of(pathFromUtf8(text).filename());
 }
 // A root's display path and location as its scan recorded them; before that, a local root asks its own disk and a
 // share shows its key, so listing roots never waits for the network.
@@ -937,9 +939,9 @@ LibraryFolderListing browseFolder(const LibraryStore& store, std::optional<int64
         const auto path = row.text(1);
         if (isRoot) {
             const auto [shown, location] = rootText(path, row.text(3), row.text(4));
-            return LibraryFolderEntry{row.integer(0), lastPart(shown), path, location};
+            return LibraryFolderEntry{row.integer(0), libraryFolderName(shown), path, location};
         }
-        return LibraryFolderEntry{row.integer(0), row.text(2).empty() ? lastPart(path) : row.text(2), path};
+        return LibraryFolderEntry{row.integer(0), row.text(2).empty() ? libraryFolderName(path) : row.text(2), path};
     };
     // A path range over the unique files.path index finds the first track below a folder without a LIKE pattern.
     auto folders = folder ? q.db.prepare("SELECT d.id,d.path,coalesce(d.name,''),coalesce(r.display,''),"
@@ -1056,7 +1058,7 @@ std::vector<LibraryRootInfo> libraryRoots(const LibraryStore& store) {
     std::vector<LibraryRootInfo> out;
     while (rows.step()) {
         const auto [shown, location] = rootText(rows.text(1), rows.text(4), rows.text(5));
-        out.push_back({rows.integer(0), rows.text(1), lastPart(shown), location, rows.integer(2) != 0, rows.integer(3),
+        out.push_back({rows.integer(0), rows.text(1), libraryFolderName(shown), location, rows.integer(2) != 0, rows.integer(3),
                        library::diskTurns().seeks(pathFromUtf8(rows.text(1)))});
     }
     return out;
