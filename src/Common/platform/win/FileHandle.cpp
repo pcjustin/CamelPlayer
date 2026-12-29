@@ -8,6 +8,8 @@
 
 #include <string>
 
+#include "Common/platform/win/WideText.h"
+
 namespace camel::platform {
 
 namespace {
@@ -35,7 +37,7 @@ Opening openingFor(OpenFor purpose) {
 
 intptr_t open(const std::filesystem::path& path, const Opening& opening, Links links) {
     const DWORD linkFlag = links == Links::OpenedThemselves ? FILE_FLAG_OPEN_REPARSE_POINT : 0;
-    return reinterpret_cast<intptr_t>(CreateFileW(path.c_str(), opening.access,
+    return reinterpret_cast<intptr_t>(CreateFileW(withDriveSeparator(path).c_str(), opening.access,
                                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                                                   opening.flags | linkFlag, nullptr));
 }
@@ -65,6 +67,7 @@ std::optional<std::filesystem::path> FileHandle::finalPath() const {
         GetFinalPathNameByHandleW(handleOf(*this), text.data(), DWORD(text.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
     if (!size || size >= text.size()) return std::nullopt;
     text.resize(size);
+    if (text.ends_with(L'\\')) text.pop_back();
     return text;
 }
 

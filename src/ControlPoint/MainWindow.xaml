@@ -232,7 +232,7 @@
                                     <TextBlock x:Name="SettingsPageOwner" Style="{StaticResource CaptionTextBlockStyle}" />
                                 </Border>
                             </Grid>
-                            <TextBlock x:Name="SettingsPageNote" Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="SettingsPageNote" AutomationProperties.LiveSetting="Polite" Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <StackPanel x:Name="SettingsBody" />
                             <Border x:Name="SettingsFound" Style="{StaticResource SettingsCardStyle}" Margin="0,14,0,0" Visibility="Collapsed">
                                 <ListView x:Name="SettingsResults" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnSettingsResultClick" />

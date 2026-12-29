@@ -574,6 +574,7 @@ Settings newSettings();
 // The DSP of the output in use, and putting another in its place, the EQ presets staying.
 OutputDsp outputDsp(const Settings& s);
 void setOutputDsp(Settings& s, const OutputDsp& dsp);
+OutputDsp switchedOff(OutputDsp dsp);
 // The same for its zone's choices.
 ZoneChoices zoneChoices(const Settings& s);
 void setZoneChoices(Settings& s, const ZoneChoices& choices);

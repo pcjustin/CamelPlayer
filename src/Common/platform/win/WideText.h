@@ -12,5 +12,6 @@ namespace camel {
 std::string toUtf8(std::wstring_view w);
 std::wstring toWide(std::string_view s);
 std::wstring longPath(const std::filesystem::path& p);
+std::wstring withDriveSeparator(const std::filesystem::path& path);
 
 } // namespace camel

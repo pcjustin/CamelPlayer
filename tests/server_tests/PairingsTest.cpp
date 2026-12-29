@@ -20,6 +20,7 @@
 #include "Server/Remote/Pairings.h"
 #include "Server/Remote/ServerTokens.h"
 #include "TestUtil.h"
+#include "UnwritableFile.h"
 
 using namespace camel::server;
 
@@ -236,6 +237,46 @@ INSTANTIATE_TEST_SUITE_P(Kept, FileHeldByAnother,
                          testing::Values(KeptFile{"PairedDevices", addPairedDevice}, KeptFile{"ServerTokens", addServerToken},
                                          KeptFile{"AirPlayPairings", addAirPlayPassword}),
                          [](const testing::TestParamInfo<KeptFile>& kept) { return std::string(kept.param.name); });
+#endif
+
+TEST(Pairings, TheNewestPairingOfAServerGivesItsProof) {
+    Pairings pairings({});
+    pairings.pair("Study PC", "", kNow, "id-b");
+    const auto second = pairings.pair("Study PC (2)", "", kNow + 1, "id-b");
+    ASSERT_FALSE(second.token.empty()) << second.error;
+    EXPECT_EQ(pairings.proofFor("id-b"), Pairings::proofOf(second.token));
+}
+
+#if defined(_WIN32)
+TEST(Pairings, DevicesThatCannotBeWrittenLeaveTheSavedOnes) {
+    const auto dir = testutil::tempDir() / "pairings-unwritable";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const auto file = Pairings::fileIn(dir);
+    Pairings pairings(file);
+    const auto first = pairings.pair("Study PC", "", kNow);
+    ASSERT_FALSE(first.token.empty()) << first.error;
+    {
+        const testutil::UnwritableFile full(std::filesystem::path(file).concat(L".tmp"));
+        EXPECT_THROW(pairings.pair("Laptop", "", kNow + 1), std::runtime_error);
+    }
+    EXPECT_EQ(pairings.devices().size(), 1u);
+    EXPECT_TRUE(Pairings(file).deviceOf(first.token));
+}
+
+TEST(ServerTokens, TokensThatCannotBeWrittenLeaveTheSavedOnes) {
+    const auto dir = testutil::tempDir() / "tokens-unwritable";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const auto file = dir / "servers.dat";
+    ServerTokens tokens(file);
+    tokens.set("first", "token-1");
+    {
+        const testutil::UnwritableFile full(std::filesystem::path(file).concat(L".tmp"));
+        EXPECT_THROW(tokens.set("second", "token-2"), std::runtime_error);
+    }
+    EXPECT_EQ(ServerTokens(file).token("first"), "token-1");
+}
 #endif
 
 TEST(Pairings, RevokingTheLastDeviceLeavesTheServerOwned) {

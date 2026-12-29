@@ -277,6 +277,8 @@ private:
     void showChain();
     void setDspOutput(const ui::OutputKey& output);
     void changeDsp(const std::function<void(camel::server::SettingsDto&)>& change, bool final = true);
+    void changeDspOf(const ui::OutputKey& output, const std::function<void(camel::server::SettingsDto&)>& change,
+                     bool final = true);
     void moveDspNode(camel::audio::DspNode node, int by);
     void placeDspNode(camel::audio::DspNode node, size_t to);
     void pressStep(camel::audio::DspNode node, Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& e);
@@ -405,11 +407,13 @@ private:
     void enablePlayerBar();
     // "CamelPlayer on <name>" in the title bar while this computer controls another (docs/Plan.md §17.8).
     void showComputerName();
+    void forgetTheRunShown();
     void showChanges(const camel::server::Snapshot& snapshot);
     std::string ownDevice() const;
     std::optional<camel::server::IServer::Link> shownLink_;
     std::string changesZone_; // the zone whose changes are shown, the one followed
     bool pauseTold_ = false;
+    bool fetching_ = false;
     uint64_t shownChange_ = 0;                   // its last change shown or passed over
     uint64_t shownNotice_ = 0;                   // the last change of no one zone shown or passed over
     uint64_t shownTransfer_ = 0;                 // the last Transfer to… seen

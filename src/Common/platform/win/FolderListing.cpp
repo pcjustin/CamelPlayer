@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <wil/resource.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -102,6 +103,10 @@ ListingResult listFolder(const std::filesystem::path& folder, const std::functio
     } while (FindNextFileW(find.get(), &data));
     const DWORD error = GetLastError();
     return {error == ERROR_NO_MORE_FILES ? ListingEnd::Whole : ListingEnd::Interrupted, error};
+}
+
+bool isInRecycleBin(const std::filesystem::path& folder) {
+    return std::ranges::any_of(folder, [](const auto& part) { return _wcsicmp(part.c_str(), L"$Recycle.Bin") == 0; });
 }
 
 } // namespace camel::platform

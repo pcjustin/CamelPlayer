@@ -435,6 +435,7 @@ void MainWindow::showChanges(const Snapshot& snapshot) {
         return toWide(change.name.empty() ? settings_.controlled.name : change.name);
     };
     std::optional<hstring> said;
+    bool pause = false;
     if (!changesKnown_) {
         changesKnown_ = true;
         shownNotice_ = snapshot.notice.serial;
@@ -446,10 +447,13 @@ void MainWindow::showChanges(const Snapshot& snapshot) {
             said = ui::format(L"Change_moved", {nameOf(from->change), followed ? toWide(followed->name) : std::wstring()});
     } else if (snapshot.selectedZone == changesZone_ && latest > shownChange_ && followed->change.device != ownDevice()) {
         said = ui::format((L"Change_" + toWide(followed->change.kind)).c_str(), {nameOf(followed->change)});
+        pause = followed->change.kind == "paused" || followed->change.kind == "stopped";
     }
-    if (snapshot.notice.serial > shownNotice_ && snapshot.notice.device != ownDevice())
+    if (snapshot.notice.serial > shownNotice_ && snapshot.notice.device != ownDevice()) {
+        pause = false;
         said = ui::format((L"Change_" + toWide(snapshot.notice.kind)).c_str(),
                           {nameOf(snapshot.notice), toWide(snapshot.notice.zone)});
+    }
     changesZone_ = snapshot.selectedZone;
     shownChange_ = latest;
     shownTransfer_ = snapshot.transfer.serial;
@@ -459,7 +463,7 @@ void MainWindow::showChanges(const Snapshot& snapshot) {
         pauseTold_ = false;
     }
     if (!said) return;
-    pauseTold_ = followed && (followed->change.kind == "paused" || followed->change.kind == "stopped");
+    pauseTold_ = pause;
     ChangeBar().Message(*said);
     ChangeBar().IsOpen(true);
 }
@@ -1121,7 +1125,10 @@ winrt::fire_and_forget MainWindow::chooseServerToControl(std::string preferred) 
     const auto chosen = form.chosen;
     co_await ui::showDialog(dialog);
     const bool pairedAgain = server_->link() == IServer::Link::Refused;
-    if (*chosen && (chosen->value().id != controlledId || pairedAgain)) switchToControl(chosen->value());
+    const auto elsewhere = [&](const ControlledServer& server) {
+        return server.id != controlledId || server.host != settings_.controlled.host || server.port != settings_.controlled.port;
+    };
+    if (*chosen && (pairedAgain || elsewhere(**chosen))) switchToControl(**chosen);
 }
 
 winrt::fire_and_forget MainWindow::chooseServerFolder() {

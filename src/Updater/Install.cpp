@@ -310,12 +310,31 @@ private:
                 restored = false;
             }
         }
-        if (starting && !dataBackup.empty() && !restoreData(dataBackup)) restored = false;
-        if (!restored) return false;
+        const bool dataRestored = !starting || dataBackup.empty() || restoreData(dataBackup);
+        if (dataRestored && !dataBackup.empty()) fs::remove_all(dataBackup, error);
+        if (!restored) {
+            leaveTheDataFromNowOn(journal, moved, added);
+            return false;
+        }
         fs::remove(journal, error);
         fs::remove_all(backup_, error);
-        if (!dataBackup.empty()) fs::remove_all(dataBackup, error);
-        return true;
+        return dataRestored;
+    }
+
+    void leaveTheDataFromNowOn(const fs::path& journal, const std::vector<fs::path>& moved,
+                               const std::vector<fs::path>& added) const {
+        std::string text;
+        for (const auto& name : moved) text += "moved\t" + toUtf8(name.wstring()) + "\n";
+        for (const auto& name : added) text += "new\t" + toUtf8(name.wstring()) + "\n";
+        text += "complete\n";
+        auto beside = journal;
+        beside += L".next";
+        try {
+            writeThrough(beside, text);
+            fs::rename(beside, journal);
+        } catch (const std::exception& e) {
+            log(L"the update's journal stays as it was: " + describe(e));
+        }
     }
 
     // A file without a copy was made by the new version and goes; without the folder of copies nothing is known, and
