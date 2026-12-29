@@ -111,3 +111,26 @@ TEST_F(PlatformFolderWatch, AWatchEndedWhileItWaitsLetsTheFolderGo) {
     EXPECT_TRUE(fs::remove(watched, error));
     EXPECT_FALSE(fs::exists(watched));
 }
+
+#if defined(__APPLE__)
+TEST_F(PlatformFolderWatch, TheStartupDiskNamesTheFilesAskedForAlone) {
+    platform::FolderWatch watch("/");
+    watch.wanted = [](const fs::path& path) { return path.extension() == ".camel-song"; };
+    ASSERT_TRUE(watch.start());
+    const auto inDisk = [&](const char* name) { return fs::canonical(folder()).relative_path() / name; };
+    write(folder() / "cache", "x");
+    fs::remove(folder() / "cache");
+    write(folder() / "one.camel-song", "x");
+    bool song = false, other = false;
+    while (!song) {
+        const auto changes = waitFor(watch);
+        ASSERT_TRUE(changes);
+        for (const auto& change : changes->named) {
+            song |= change.pathInFolder == inDisk("one.camel-song") && change.kind == Kind::Appeared;
+            other |= change.pathInFolder == inDisk("cache");
+        }
+        ASSERT_TRUE(watch.start());
+    }
+    EXPECT_FALSE(other);
+}
+#endif

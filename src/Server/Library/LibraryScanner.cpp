@@ -2392,7 +2392,9 @@ public:
 
 private:
     struct Watch {
-        explicit Watch(const Path& folder) : notifications(folder), root(folder) {}
+        explicit Watch(const Path& folder) : notifications(folder), root(folder) {
+            notifications.wanted = [](const Path& file) { return !kind(file).empty(); };
+        }
 
         platform::FolderWatch notifications;
         Clock::time_point due, lastPoll;
