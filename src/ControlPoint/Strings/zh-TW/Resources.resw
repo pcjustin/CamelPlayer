@@ -202,6 +202,7 @@
   <data name="Library_SetDiscNumber" xml:space="preserve"><value>選取曲目的光碟編號</value></data>
   <data name="Library_SetDiscPrimary" xml:space="preserve"><value>設定</value></data>
   <data name="Library_MergeSearchLabel" xml:space="preserve"><value>加入其他專輯</value></data>
+  <data name="Library_ChangeFailed" xml:space="preserve"><value>無法變更媒體庫</value></data>
   <data name="Library_MergedDone" xml:space="preserve"><value>已合併專輯</value></data>
   <data name="Library_UnmergedDone" xml:space="preserve"><value>已取消合併</value></data>
   <data name="Library_SplitDone" xml:space="preserve"><value>已拆成 {0}</value></data>
@@ -1441,13 +1442,13 @@
   <data name="Reset_Page" xml:space="preserve"><value>重設「{0}」</value></data>
   <data name="Reset_PageQuestion" xml:space="preserve"><value>重設「{0}」？</value></data>
   <data name="Reset_LibraryPageText" xml:space="preserve"><value>掃描速度、波形、分析時段和每月檢查回到預設值。資料夾、曲目和播放紀錄不變。</value></data>
-  <data name="Reset_OutputsPageText" xml:space="preserve"><value>每個輸出的設定、音量方式和 DSP 回到預設值，並改用系統的預設裝置。輸出的名稱會保留。</value></data>
+  <data name="Reset_OutputsPageText" xml:space="preserve"><value>每個輸出的設定和 DSP 回到預設值，並改用系統的預設裝置。輸出的名稱和音量方式會保留。</value></data>
   <data name="Reset_PlaybackPageText" xml:space="preserve"><value>格式轉換和資料夾播放方式回到預設值。</value></data>
   <data name="Reset_InterfacePageText" xml:space="preserve"><value>語言、主題、強調色、關閉視窗、登入時啟動、資料夾顯示、快捷鍵、佇列面板和曲目清單欄寬回到預設值。</value></data>
   <data name="Reset_ConnectionsPageText" xml:space="preserve"><value>Discord 和演出者照片回到預設值。配對的電腦和名稱不變。</value></data>
   <data name="Reset_Output" xml:space="preserve"><value>重設這個輸出</value></data>
   <data name="Reset_OutputNote" xml:space="preserve"><value>只重設這一個，其他輸出不變。</value></data>
-  <data name="Reset_OutputText" xml:space="preserve"><value>這個輸出的設定、音量方式和 DSP 回到預設值，名稱保留。其他輸出不變。</value></data>
+  <data name="Reset_OutputText" xml:space="preserve"><value>這個輸出的設定和 DSP 回到預設值，名稱和音量方式保留。其他輸出不變。</value></data>
   <data name="Reset_Dsp" xml:space="preserve"><value>重設這個輸出的 DSP</value></data>
   <data name="Reset_DspNote" xml:space="preserve"><value>其他輸出不變，儲存的等化器預設組會保留。</value></data>
   <data name="Reset_DspQuestion" xml:space="preserve"><value>重設「{0}」的 DSP？</value></data>

@@ -32,7 +32,7 @@ struct LibraryView : LibraryViewT<LibraryView> {
     void attach(std::shared_ptr<camel::server::IServer> server, std::function<void(camel::server::Command)> submit,
                 ui::PlaylistMenu playlistMenu, std::function<void(ui::SourceFetch, std::string name)> savePlaylist,
                 std::function<HWND()> window, std::function<void(bool allow)> answerArtistPictures,
-                std::function<void()> listChanged);
+                std::function<void()> listChanged, std::function<void(hstring const& why)> changeFailed);
     // albums, artists, composers, genres, years, tracks, folders or a smart list (smart:added, smart:mostPlayed,
     // smart:recentlyPlayed, smart:favorites, smart:favoriteAlbums, smart:favoriteArtists, smart:neverPlayed); starts a
     // fresh navigation history.
@@ -225,6 +225,7 @@ private:
     void loadFolder();
     void readTree();
     void stopTreeRead();
+    void selectTreeRow(const ui::BrowseRow& row);
     void expandTree(CamelPlayer::BrowseItem const& node);
     void toggleTree(CamelPlayer::BrowseItem const& node);
     // Plays a folder of the tree, or its folder's tracks from a track on.
@@ -293,6 +294,7 @@ private:
     std::function<HWND()> window_;
     std::function<void(bool)> answerArtistPictures_;
     std::function<void()> listChanged_;
+    std::function<void(hstring const&)> changeFailed_;
     uint64_t generation_ = 0; // changes whenever another view opens
     ui::LoadingRing loading_;
     camel::server::AlbumSort albumSort_ = camel::server::AlbumSort::Title;

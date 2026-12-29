@@ -151,19 +151,25 @@ ui::BrowseRow trackRow(const LibraryTrackRow& t, const Texts& texts) {
     return row;
 }
 
-ui::TreeLines readFolders(const IServer& server, std::optional<int64_t> folder, int depth, const std::set<int64_t>& open,
-                          const CancellationToken& token) {
+struct FoldersRead {
     ui::TreeLines tree;
-    ui::readTree(tree, folder, depth, open, [&](std::optional<int64_t> id) {
+    bool failed = false;
+};
+
+FoldersRead readFolders(const IServer& server, std::optional<int64_t> folder, int depth, const std::set<int64_t>& open,
+                        const CancellationToken& token) {
+    FoldersRead read;
+    ui::readTree(read.tree, folder, depth, open, [&](std::optional<int64_t> id) {
         if (token.cancelled()) return LibraryFolderListing{};
         try {
             return server.browseFolder(id, token);
         } catch (const std::exception& e) {
             if (!token.cancelled()) camel::log::warn("library view: %s", e.what());
+            read.failed = true;
             return LibraryFolderListing{};
         }
     });
-    return tree;
+    return read;
 }
 
 std::vector<ui::BrowseRow> treeRows(const ui::TreeLines& tree, const Texts& texts) {
@@ -276,8 +282,10 @@ void LibraryView::InitializeComponent() {
 
 void LibraryView::attach(std::shared_ptr<IServer> server, std::function<void(Command)> submit, ui::PlaylistMenu playlistMenu,
                          std::function<void(ui::SourceFetch, std::string)> savePlaylist, std::function<HWND()> window,
-                         std::function<void(bool)> answerArtistPictures, std::function<void()> listChanged) {
+                         std::function<void(bool)> answerArtistPictures, std::function<void()> listChanged,
+                         std::function<void(hstring const&)> changeFailed) {
     server_ = std::move(server);
+    changeFailed_ = std::move(changeFailed);
     listChanged_ = std::move(listChanged);
     loading_.attach(LoadingIndicator());
     submit_ = std::move(submit);
@@ -839,7 +847,9 @@ void LibraryView::openPlayingFolder(std::vector<int64_t> folders) {
         if (treeRead_) return;
         if (!treeItems_) return loadFolder();
         selectPendingTrack(FolderTree());
-        if (pendingTrack_) readTree();
+        if (!pendingTrack_) return;
+        if (const auto viewer = scrollViewerOf(FolderTree())) restoreOffset_ = viewer.VerticalOffset();
+        readTree();
         return;
     }
     View view;
@@ -1385,12 +1395,15 @@ void LibraryView::showDuplicates(const std::vector<LibraryDuplicateGroup>& group
                 act.Content(box_value(tr(L"Health_KeepOnly")));
                 act.Click([this, keep = copy.track.id, ids](auto&&, auto&&) {
                     background([this, server = server_, keep, ids] {
+                        std::optional<hstring> failure;
                         try {
                             server->hideDuplicates(keep, ids);
                         } catch (const std::exception& e) {
+                            failure = ui::failureText(e);
                             camel::log::warn("duplicates: %s", e.what());
                         }
-                        return std::function<void()>([this] {
+                        return std::function<void()>([this, failure] {
+                            if (failure) return changeFailed_(*failure);
                             if (current_.mode == Mode::Health) loadHealth();
                         });
                     });
@@ -1400,12 +1413,15 @@ void LibraryView::showDuplicates(const std::vector<LibraryDuplicateGroup>& group
                 act.Content(box_value(tr(L"Health_ShowAgain")));
                 act.Click([this, id = copy.track.id](auto&&, auto&&) {
                     background([this, server = server_, id] {
+                        std::optional<hstring> failure;
                         try {
                             server->showDuplicates({id});
                         } catch (const std::exception& e) {
+                            failure = ui::failureText(e);
                             camel::log::warn("duplicates: %s", e.what());
                         }
-                        return std::function<void()>([this] {
+                        return std::function<void()>([this, failure] {
+                            if (failure) return changeFailed_(*failure);
                             if (current_.mode == Mode::Health) loadHealth();
                         });
                     });
@@ -1436,22 +1452,33 @@ void LibraryView::readTree() {
     stopTreeRead();
     treeRead_.emplace();
     background([this, server = server_, open = openFolders_, token = *treeRead_, texts = Texts{}] {
-        auto tree = std::make_shared<ui::TreeLines>(readFolders(*server, {}, 0, open, token));
-        auto rows = std::make_shared<std::vector<ui::BrowseRow>>(treeRows(*tree, texts));
-        return std::function<void()>([this, tree, rows, open, token] {
+        auto read = std::make_shared<FoldersRead>(readFolders(*server, {}, 0, open, token));
+        auto rows = std::make_shared<std::vector<ui::BrowseRow>>(treeRows(read->tree, texts));
+        return std::function<void()>([this, read, rows, open, token] {
             if (token.cancelled()) return;
             treeRead_.reset();
+            if (read->failed && treeItems_) return;
             if (open != openFolders_) return readTree();
             std::vector<Windows::Foundation::IInspectable> items;
             items.reserve(rows->size());
             for (const auto& row : *rows) items.push_back(item(row));
             treeItems_ = single_threaded_observable_vector(std::move(items));
-            treeTracks_ = std::move(tree->tracks);
+            treeTracks_ = std::move(read->tree.tracks);
+            const auto selected = FolderTree().SelectedItem();
             FolderTree().ItemsSource(treeItems_);
+            if (selected) selectTreeRow(ui::LibraryCollection::rowOf(selected));
             restoreOffset();
             selectPendingTrack(FolderTree());
+            pendingTrack_ = 0;
         });
     });
+}
+
+void LibraryView::selectTreeRow(const ui::BrowseRow& row) {
+    for (const auto& value : treeItems_) {
+        const auto& shown = ui::LibraryCollection::rowOf(value);
+        if (shown.id == row.id && shown.folder == row.folder && shown.value == row.value) return FolderTree().SelectedItem(value);
+    }
 }
 
 void LibraryView::stopTreeRead() {
@@ -1465,7 +1492,7 @@ void LibraryView::expandTree(CamelPlayer::BrowseItem const& node) {
     const int64_t folder = self->row().id;
     background([this, server = server_, items = treeItems_, open = openFolders_, node, folder, depth = self->row().depth + 1,
                 read = treeReads_.start(folder), texts = Texts{}] {
-        auto tree = std::make_shared<ui::TreeLines>(readFolders(*server, folder, depth, open, {}));
+        auto tree = std::make_shared<ui::TreeLines>(readFolders(*server, folder, depth, open, {}).tree);
         auto rows = std::make_shared<std::vector<ui::BrowseRow>>(treeRows(*tree, texts));
         return std::function<void()>([this, items, node, folder, read, tree, rows] {
             uint32_t at = 0;
@@ -2427,13 +2454,18 @@ winrt::fire_and_forget LibraryView::splitSelection() {
     std::vector<int64_t> tracks;
     for (const auto& row : rows())
         if (row.id && !row.folder) tracks.push_back(row.id);
+    std::optional<hstring> failure;
     try {
         if (!tracks.empty()) server->splitTracks(tracks, title);
     } catch (const std::exception& e) {
+        failure = ui::failureText(e);
         camel::log::warn("split tracks: %s", e.what());
-        co_return;
     }
     co_await foreground;
+    if (failure) {
+        changeFailed_(*failure);
+        co_return;
+    }
     announce(ui::format(L"Library_SplitDone", {camel::toWide(title)}));
     open(current_, false);
 }
@@ -2467,13 +2499,18 @@ winrt::fire_and_forget LibraryView::setSelectionDisc(bool restore) {
     std::vector<int64_t> tracks;
     for (const auto& row : rows())
         if (row.id && !row.folder) tracks.push_back(row.id);
+    std::optional<hstring> failure;
     try {
         if (!tracks.empty()) server->setTrackDisc(tracks, disc);
     } catch (const std::exception& e) {
+        failure = ui::failureText(e);
         camel::log::warn("set disc: %s", e.what());
-        co_return;
     }
     co_await foreground;
+    if (failure) {
+        changeFailed_(*failure);
+        co_return;
+    }
     announce(tr(disc ? L"Library_DiscSetDone" : L"Library_DiscRestoredDone"));
     open(current_, false);
 }
@@ -2490,10 +2527,16 @@ winrt::fire_and_forget LibraryView::undoSplit(int64_t album) {
     auto server = server_;
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
+    std::optional<hstring> failure;
     try {
         server->undoSplit(album);
     } catch (const std::exception& e) {
+        failure = ui::failureText(e);
         camel::log::warn("undo split: %s", e.what());
+    }
+    if (failure) {
+        co_await foreground;
+        changeFailed_(*failure);
         co_return;
     }
     bool gone = false;
@@ -2737,13 +2780,18 @@ winrt::fire_and_forget LibraryView::mergeAlbum(int64_t album, hstring title) {
     for (const auto id : *kept)
         if (id != main) others.push_back(id);
     co_await winrt::resume_background();
+    std::optional<hstring> failure;
     try {
         server->mergeAlbums(main, others);
     } catch (const std::exception& e) {
+        failure = ui::failureText(e);
         camel::log::warn("merge albums: %s", e.what());
-        co_return;
     }
     co_await foreground;
+    if (failure) {
+        changeFailed_(*failure);
+        co_return;
+    }
     announce(tr(L"Library_MergedDone"));
     forgetAlbums(others);
     if (current_.mode == Mode::AlbumDetail && std::ranges::find(others, current_.album) != others.end()) current_.album = main;
@@ -2756,13 +2804,18 @@ winrt::fire_and_forget LibraryView::unmergeAlbum(int64_t album) {
     auto server = server_;
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
+    std::optional<hstring> failure;
     try {
         server->unmergeAlbum(album);
     } catch (const std::exception& e) {
+        failure = ui::failureText(e);
         camel::log::warn("unmerge album: %s", e.what());
-        co_return;
     }
     co_await foreground;
+    if (failure) {
+        changeFailed_(*failure);
+        co_return;
+    }
     announce(tr(L"Library_UnmergedDone"));
     open(current_, false);
 }
