@@ -194,11 +194,11 @@ struct SettingsView: View {
         .onChange(of: model.settings.startWithWindowsAsked) { state.readLogin() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in state.readLogin() }
         .task(id: model.opening) { await state.follow(model) }
-        .task(id: Controlled(allowed: model.settings.allowControl, name: String(model.settings.ownName))) { await state.followDevices(model) }
+        .task(id: Controlled(opening: model.opening, allowed: model.settings.allowControl, name: String(model.settings.ownName))) { await state.followDevices(model) }
         .task(id: state.place) { if state.place == .outputs { await model.askSameNames() } }
     }
 
-    private struct Controlled: Equatable { let allowed: Bool, name: String }
+    private struct Controlled: Equatable { let opening: AppModel.Opening, allowed: Bool, name: String }
 }
 
 private struct SettingsSidebar: View {

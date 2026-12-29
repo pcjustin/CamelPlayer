@@ -266,7 +266,7 @@ TEST(Update, CleansTheTempFolderOnlyWhenNoUpdateIsRunning) {
     EXPECT_FALSE(update::signalStarted(data)) << "a second start finds the first signal: the updater has gone";
     EXPECT_FALSE(update::readResult(data));
     EXPECT_FALSE(fs::exists(data / camel::updatefiles::kStarted));
-    const auto copy = update::tempDirectory() / camel::updatefiles::kDataBackup;
+    const auto copy = update::tempDirectory() / L"0.1.1" / camel::updatefiles::kDataBackup;
     writeText(copy / "library.db", "the data a roll-back could not put back");
     update::cleanTemp(data);
     EXPECT_TRUE(fs::exists(copy / "library.db"));
@@ -980,6 +980,7 @@ TEST(MacUpdate, ACopyThatCannotBePutBackIsKept) {
     EXPECT_EQ(camel::updater::install(f.options, f.host), camel::updater::Outcome::RolledBack);
     EXPECT_EQ(readText(f.data / "settings.json"), "settings-old");
     EXPECT_EQ(readText(f.options.dataBackup / "library.db"), "db-old");
+    EXPECT_EQ(readText(f.data / "library.db-wal"), "wal-new") << "it belongs to the library that stayed";
 }
 
 TEST(MacUpdate, AnAppThatCannotBeCopiedLeavesTheOldOne) {

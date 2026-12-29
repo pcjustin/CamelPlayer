@@ -379,7 +379,9 @@ void startUpdater(const std::filesystem::path& programDirectory, const Prepared&
 void cleanTemp(const std::filesystem::path& dataDirectory) {
     std::error_code error;
     if (std::filesystem::exists(dataDirectory / files::kResult, error)) return;
-    if (std::filesystem::exists(tempDirectory() / files::kDataBackup, error)) return;
+    for (std::filesystem::directory_iterator version(tempDirectory(), error), end; !error && version != end;
+         version.increment(error))
+        if (std::filesystem::exists(version->path() / files::kDataBackup, error)) return;
     std::filesystem::remove_all(tempDirectory(), error);
 }
 

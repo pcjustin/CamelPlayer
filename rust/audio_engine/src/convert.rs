@@ -95,7 +95,9 @@ const MAX_DSD_CHANNELS: usize = 8;
 /// each channel names instead.
 fn downmix_matrix(channels: usize, mask: u32) -> Option<[Vec<f64>; 2]> {
     if mask != 0 && channels > 1 {
-        return downmix_by_speaker(channels, mask);
+        if let Some(named) = downmix_by_speaker(channels, mask) {
+            return Some(named);
+        }
     }
     let a = std::f64::consts::FRAC_1_SQRT_2;
     Some(match channels {
@@ -136,8 +138,8 @@ fn downmix_by_speaker(channels: usize, mask: u32) -> Option<[Vec<f64>; 2]> {
             0x4 if mask & FRONT == 0 => (1.0, 1.0),
             0x4 => (a, a),
             0x8 => (0.0, 0.0),
-            0x10 | 0x200 => (a, 0.0),
-            0x20 | 0x400 => (0.0, a),
+            0x10 | 0x40 | 0x200 => (a, 0.0),
+            0x20 | 0x80 | 0x400 => (0.0, a),
             0x100 => (0.5, 0.5),
             _ => return None,
         };
@@ -1144,6 +1146,25 @@ pub(crate) mod tests {
         close(
             downmixed(FL | FR | LFE | BL | BR, &[0.5, 0.25, 0.8, 0.1, 0.05]),
             [0.5 + a * 0.1, 0.25 + a * 0.05],
+        );
+        const FLC: u32 = 0x40;
+        const FRC: u32 = 0x80;
+        const SL: u32 = 0x200;
+        const SR: u32 = 0x400;
+        const TFL: u32 = 0x1000;
+        const TFR: u32 = 0x4000;
+        let eight = [0.05, 0.1, 0.2, 0.8, 0.04, 0.08, 0.02, 0.06];
+        close(
+            downmixed(FL | FR | FC | LFE | FLC | FRC | SL | SR, &eight),
+            [0.05 + a * 0.26, 0.1 + a * 0.34],
+        );
+        close(
+            downmixed(FL | FR | FC | LFE | BL | BR | FLC | FRC, &eight),
+            [0.05 + a * 0.26, 0.1 + a * 0.34],
+        );
+        close(
+            downmixed(FL | FR | FC | LFE | BL | BR | TFL | TFR, &eight),
+            [0.05 + a * 0.26, 0.1 + a * 0.34],
         );
     }
 

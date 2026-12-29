@@ -383,11 +383,7 @@ struct MergeSheet: View {
         let title = choices?.first { $0.id == main }?.text ?? merging.title
         model.merging = nil
         Task {
-            await model.fix("Library_MergedDone", { $0.mergeAlbums(main, Bridge.Ids(Array(others))) })
-            if case .album(let shown, _) = model.trail.page, others.contains(shown) {
-                model.goBack()
-                model.open(.album(main, title: title))
-            }
+            await model.merge(others, into: main, title: title)
         }
     }
 }

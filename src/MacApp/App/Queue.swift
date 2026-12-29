@@ -13,14 +13,14 @@ final class PlayQueue {
     private(set) var ids: [UInt64] = []
     @ObservationIgnored private var entries = Server.QueueEntries()
     @ObservationIgnored private var order: [Int]?
-    @ObservationIgnored private var taken: (zone: String, revision: UInt64, marks: UInt64, current: UInt64)?
+    @ObservationIgnored private var taken: (run: UInt64, zone: String, revision: UInt64, marks: UInt64, current: UInt64)?
 
     func take(_ snapshot: Server.Snapshot) {
-        let next = (zone: String(snapshot.selectedZone), revision: snapshot.queue.revision, marks: snapshot.queue.marks,
-                    current: snapshot.queueEntryId)
+        let next = (run: snapshot.run, zone: String(snapshot.selectedZone), revision: snapshot.queue.revision,
+                    marks: snapshot.queue.marks, current: snapshot.queueEntryId)
         if let taken, taken == next { return }
         entries = snapshot.queue.entries
-        if taken?.zone != next.zone || taken?.revision != next.revision {
+        if taken?.run != next.run || taken?.zone != next.zone || taken?.revision != next.revision {
             let ids = Array(Bridge.entryIds(entries))
             let same = order == nil && ids == self.ids
             (self.ids, order) = (ids, nil)
