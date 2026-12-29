@@ -81,6 +81,7 @@ final class Alerts {
     var damaged: Bar?
 
     @ObservationIgnored private var own = ui.OwnWork()
+    @ObservationIgnored private var run: UInt64 = 0
     @ObservationIgnored private var zone = ""
     @ObservationIgnored private var revision: UInt64 = 0
     @ObservationIgnored private var command: UInt64 = 0
@@ -118,8 +119,8 @@ final class Alerts {
         let playback = snapshot.playback, backend = snapshot.settings.backend
         func failed(_ failure: Server.Failure) { tell(words, failure.code, String(failure.detail), backend) }
 
-        let selected = String(snapshot.selectedZone), another = selected != zone
-        if another { (zone, skips) = (selected, nil) }
+        let selected = String(snapshot.selectedZone), another = selected != zone || snapshot.run != run
+        if another { (run, zone, skips) = (snapshot.run, selected, nil) }
         let skip = playback.skipped.value
         let standing = skip.map { playback.error.value == $0.code && playback.errorDetail == $0.detail } ?? false
         if another || playback.revision != revision {

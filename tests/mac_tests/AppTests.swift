@@ -525,6 +525,80 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(model.deleteText(zone), words("Output_DeletePlaying") + "\n" + words("Output_DeleteQueueText"))
     }
 
+    private func told(run: UInt64, _ ids: [UInt64], current: UInt64) -> Server.Snapshot {
+        var told = Server.Snapshot(), entries = told.queue.entries.__getUnsafe().pointee
+        for id in ids {
+            entries.push_back(Server.QueueEntry(id: id, source: .init(std.string("/music/\(id).flac"), .init()), title: "", artist: "",
+                                                album: "", albumId: 0, automatic: false, file: 0, favorite: false))
+        }
+        told.queue.entries = .init(entries)
+        (told.run, told.selectedZone, told.queue.revision, told.queueEntryId) = (run, "a", 2, current)
+        return told
+    }
+
+    func testAServerStartedAgainGivesItsOwnQueue() {
+        let queue = PlayQueue()
+        queue.take(told(run: 1, Array(1...12), current: 1))
+        queue.take(told(run: 2, Array(21...30), current: 21))
+        XCTAssertEqual(queue.ids, Array(21...30))
+        XCTAssertEqual(queue.rows.total, 10)
+        queue.take(told(run: 3, Array(31...40), current: 21))
+        XCTAssertEqual(queue.ids, Array(31...40))
+    }
+
+    func testAnErrorOfAServerStartedAgainIsTold() {
+        let model = AppModel()
+        var told = Server.Snapshot()
+        (told.run, told.playback.revision) = (1, 1)
+        model.alerts.take(told, model.words)
+        XCTAssertNil(model.alerts.error)
+        (told.run, told.playback.error) = (2, .init(.FileOpen))
+        model.alerts.take(told, model.words)
+        XCTAssertNotNil(model.alerts.error)
+    }
+
+    func testAFolderThatCouldNotBeReadIsReadAgain() async throws {
+        let model = AppModel(), tree = FolderTree(data: folder.path)
+        await model.open()
+        await tree.read(model)
+        await model.close()
+        tree.rows.all = [Row(id: 1, folder: true)]
+        tree.toggle(0, model)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(tree.rows.all.map(\.expanded), [true])
+        await model.open()
+        await tree.read(model)
+        XCTAssertTrue(tree.rows.all.isEmpty)
+        await model.close()
+    }
+
+    func testAMergeThatFailsOpensNothing() async throws {
+        let model = AppModel()
+        await model.open()
+        model.choose(.tag(.albums))
+        model.open(.album(1, title: "One"))
+        await model.merge([1], into: 2, title: "Two")
+        XCTAssertEqual(model.trail.page, .album(1, title: "One"))
+        await model.close()
+    }
+
+    func testAPairingAwaitedLeavesNoOtherChoice() async throws {
+        let silent = try NWListener(using: .tcp, on: .any)
+        silent.newConnectionHandler = { $0.start(queue: .main) }
+        silent.start(queue: .main)
+        defer { silent.cancel() }
+        for _ in 0..<50 where silent.port?.rawValue ?? 0 == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        var found = Server.FoundServer()
+        (found.address, found.announced.port) = ("127.0.0.1", try XCTUnwrap(silent.port?.rawValue))
+        let model = AppModel()
+        model.fail(.unreached)
+        let pairing = Task { await model.startOver(found) }
+        for _ in 0..<50 where model.opening != .waiting { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.opening, .waiting)
+        await pairing.value
+        XCTAssertEqual(model.opening, .failed(.unreached))
+    }
+
     func testAnotherDevicesPauseIsToldUntilTheMusicPlaysAgain() {
         let model = AppModel()
         var zone = Server.ZoneSnapshot(), told = Server.Snapshot()

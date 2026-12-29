@@ -231,7 +231,8 @@ extension AppModel {
         }
     }
 
-    func fix(_ done: String, _ change: @escaping @Sendable (Bridge.ServerBridge) -> Bridge.DoneOutcome, _ name: String = "") async {
+    @discardableResult
+    func fix(_ done: String, _ change: @escaping @Sendable (Bridge.ServerBridge) -> Bridge.DoneOutcome, _ name: String = "") async -> Bool {
         do {
             _ = try await link?.read { bridge, _ in change(bridge) }
             announce(words(done, name))
@@ -239,7 +240,18 @@ extension AppModel {
             for album in trail.albums where (try? await link?.read({ $0.album(album, $1) }))?.tracks.empty() != false { gone.append(album) }
             forget(albums: gone)
             reloads += 1
-        } catch { NSLog("CamelPlayer: the album was not changed: \(error)") }
+            return true
+        } catch {
+            NSLog("CamelPlayer: the album was not changed: \(error)")
+            return false
+        }
+    }
+
+    func merge(_ others: Set<Int64>, into main: Int64, title: String) async {
+        let leaves = trail.page.album.map(others.contains) == true
+        if await fix("Library_MergedDone", { $0.mergeAlbums(main, Bridge.Ids(Array(others))) }), leaves {
+            open(.album(main, title: title))
+        }
     }
 
     private func split(_ selection: Selection, from title: String) async {

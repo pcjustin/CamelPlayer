@@ -168,7 +168,7 @@ extension AppModel {
     }
 
     func control(_ target: camel.ControlledServer) async {
-        if elsewhere, target.id == settings.controlled.id { return answers ? () : restart() }
+        if elsewhere, target.id == settings.controlled.id { return answers ? () : await control(.Control, target) }
         var text = words("Pair_SwitchText")
         let playing = zonesStopping, connected = link?.connected ?? []
         if !playing.isEmpty { text += "\n\n" + words("Pair_SwitchPlaying", playing.joined(separator: "\n")) }
@@ -189,6 +189,7 @@ extension AppModel {
         }
         let asked = Handed(value: (found.target, settings.ownName.empty() ? Bridge.computerName() : settings.ownName))
         computers.sought = String(found.announced.name)
+        wait()
         do {
             let paired = try await ServerLink.answer { _ in Bridge.pairWith(asked.value.0, asked.value.1, std.string()) }
             if !paired.refused.empty() { return fail(.needsCode) }

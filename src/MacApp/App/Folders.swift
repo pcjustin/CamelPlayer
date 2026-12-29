@@ -203,6 +203,7 @@ final class FolderTree {
             let before = opened
             let lines = await lines(root, depth: 0, model)
             guard before == opened else { continue }
+            guard let lines, !Task.isCancelled else { return }
             revision = root.revision
             rows.all = lines
         }
@@ -216,14 +217,16 @@ final class FolderTree {
         await read(model)
     }
 
-    private func lines(_ listing: Server.LibraryFolderListing, depth: Int, _ model: AppModel) async -> [Row] {
+    private func lines(_ listing: Server.LibraryFolderListing, depth: Int, _ model: AppModel) async -> [Row]? {
         var lines: [Row] = []
         for folder in listing.folders {
             var row = model.words.row(folder)
             (row.subtitle, row.detail, row.depth) = ("", "(\(folder.tracks))", depth)
             row.expanded = opened.contains(row.id)
             lines.append(row)
-            if row.expanded, let below = await model.browse(row.id) { lines += await self.lines(below, depth: depth + 1, model) }
+            guard row.expanded else { continue }
+            guard let found = await model.browse(row.id), let below = await self.lines(found, depth: depth + 1, model) else { return nil }
+            lines += below
         }
         return lines + listing.tracks.map { track in
             var row = model.words.row(track)
@@ -240,8 +243,9 @@ final class FolderTree {
         if row.expanded {
             opened.insert(row.id)
             Task {
-                guard let found = await model.browse(row.id) else { return }
-                let below = await lines(found, depth: row.depth + 1, model)
+                guard let found = await model.browse(row.id), let below = await lines(found, depth: row.depth + 1, model) else {
+                    return revision = nil
+                }
                 guard let at = rows.all.firstIndex(where: { $0.folder && $0.id == row.id }), rows.all[at].expanded,
                       Self.below(at, in: rows.all).isEmpty
                 else { return }

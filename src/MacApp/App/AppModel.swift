@@ -143,6 +143,8 @@ final class AppModel {
 
     func fail(_ fault: ServerFault) { opening = .failed(fault) }
 
+    func wait() { opening = .waiting }
+
     func settleData() async {
         let data = String(Bridge.dataFolder()), to = String(Bridge.moveLeft(std.string(data)))
         var lines: [std.string] = []
@@ -216,9 +218,10 @@ final class AppModel {
     private func take() {
         guard let snapshot = link?.snapshot else { return }
         if sending == nil { settings = snapshot.settings }
+        let startedAgain = shown.run != snapshot.run
         shown = snapshot
         if let grouping, zone(grouping.id) == nil { self.grouping = nil }
-        if devices.revision != snapshot.devices.revision { devices = snapshot.devices }
+        if startedAgain || devices.revision != snapshot.devices.revision { devices = snapshot.devices }
         let track = Bridge.playingTrack(snapshot)
         let next = Playing(file: track.file, album: track.album, paused: track.paused, albumTitle: String(track.albumTitle),
                            folders: track.file == playing.file ? playing.folders : [])
