@@ -34,7 +34,12 @@ void ServerTokens::save() const {
     {
         std::ofstream out(partial, std::ios::binary | std::ios::trunc);
         out.write(sealed.data(), std::streamsize(sealed.size()));
-        if (!out) throw std::runtime_error("Server tokens cannot be written");
+        out.close();
+        if (!out) {
+            std::error_code ignored;
+            std::filesystem::remove(partial, ignored);
+            throw std::runtime_error("Server tokens cannot be written");
+        }
     }
     if (!replacedOnceNotHeld(partial, file_)) throw std::runtime_error("Server tokens cannot be replaced");
 }

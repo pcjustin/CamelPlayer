@@ -18,6 +18,7 @@
 #include "Common/platform/Files.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Sockets.h"
+#include "Common/util/HeldFiles.h"
 #include "Common/util/Log.h"
 #include "Common/util/ReasonedError.h"
 #include "Common/util/ScopeExit.h"
@@ -60,6 +61,19 @@ template <class R> R as(const json& j) {
     } catch (const json::exception& e) {
         throw std::runtime_error(std::string("Server API: an answer that does not fit: ") + e.what());
     }
+}
+
+void writeWhole(const std::filesystem::path& file, const std::string& bytes) {
+    const auto partial = std::filesystem::path(file).concat(L".part");
+    std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), std::streamsize(bytes.size()));
+    out.close();
+    if (!out) {
+        std::error_code ignored;
+        std::filesystem::remove(partial, ignored);
+        throw std::runtime_error("cannot write " + utf8Of(file));
+    }
+    if (!replacedOnceNotHeld(partial, file)) throw std::runtime_error("cannot replace " + utf8Of(file));
 }
 
 } // namespace
@@ -1120,9 +1134,7 @@ std::filesystem::path RemoteServer::readableFile(const std::string& pathUtf8) co
     if (std::filesystem::exists(file, error)) return file;
     const auto reply = impl_->http("GET", "/upload?path=" + websocket::percentEncode(pathUtf8));
     if (reply.status != 200) throw std::runtime_error("Server API: the Server does not send " + pathUtf8);
-    const auto partial = std::filesystem::path(file).concat(L".part");
-    std::ofstream(partial, std::ios::binary).write(reply.body.data(), std::streamsize(reply.body.size()));
-    std::filesystem::rename(partial, file, error);
+    writeWhole(file, reply.body);
     return file;
 }
 
@@ -1133,9 +1145,7 @@ bool RemoteServer::playerFirewallRule() const {
 void RemoteServer::exportPlaylist(int64_t playlist, const std::filesystem::path& file) const {
     const auto reply = impl_->http("GET", "/playlist?id=" + std::to_string(playlist));
     if (reply.status != 200) throw std::runtime_error("Server API: no such playlist");
-    std::ofstream out(file, std::ios::binary);
-    out.write(reply.body.data(), std::streamsize(reply.body.size()));
-    if (!out) throw std::runtime_error("cannot write " + utf8Of(file));
+    writeWhole(file, reply.body);
 }
 
 void RemoteServer::writeDiagnosticBundle(const std::filesystem::path& file, bool includePaths,
@@ -1143,9 +1153,7 @@ void RemoteServer::writeDiagnosticBundle(const std::filesystem::path& file, bool
     const auto reply = impl_->http("GET", std::string("/diagnostic?paths=") + (includePaths ? "1" : "0") +
                                               "&version=" + websocket::percentEncode(appVersion));
     if (reply.status != 200) throw std::runtime_error("Server API: the Server made no diagnostic bundle");
-    std::ofstream out(file, std::ios::binary);
-    out.write(reply.body.data(), std::streamsize(reply.body.size()));
-    if (!out) throw std::runtime_error("cannot write " + utf8Of(file));
+    writeWhole(file, reply.body);
 }
 
 DataRecovery RemoteServer::dataRecovery() const {

@@ -236,6 +236,16 @@ TEST_F(SwitchingRolesTest, TwoComputersThatPairedSwapWithoutACode) {
     EXPECT_TRUE(std::ranges::any_of(devices, [&](const auto& d) { return d.value("name", std::string()) == b.name; }));
 }
 
+TEST_F(SwitchingRolesTest, TwoComputersThatPairedTwiceStillSwapWithoutACode) {
+    RemoteServer::pair("127.0.0.1", a.port, "Laptop", "");
+    a.access->requireCode(true);
+    pairWith(a, b);
+    const auto second =
+        RemoteServer::pair("127.0.0.1", b.port, a.name + " (2)", "", RemoteServer::introduction(a.data, std::string()));
+    a.tokens().set(b.id(), second.token);
+    EXPECT_EQ(codeOf([&] { pairWith(b, a); }), "paired");
+}
+
 // The trust ends with the pairing: a computer the other revoked, or whose token it no longer keeps, needs a code.
 TEST_F(SwitchingRolesTest, ARevokedOrForgottenPairingNoLongerSwapsWithoutACode) {
     RemoteServer::pair("127.0.0.1", a.port, "Laptop", "");

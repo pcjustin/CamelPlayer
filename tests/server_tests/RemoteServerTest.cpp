@@ -43,6 +43,7 @@
 #include "Common/platform/Sockets.h"
 #include "Common/util/ReasonedError.h"
 #include "TestUtil.h"
+#include "UnwritableFile.h"
 
 using namespace camel::server;
 using nlohmann::json;
@@ -790,6 +791,20 @@ TEST_F(RemoteServerTest, FoldersAndFilesGoThroughTheServer) {
 
     const auto track = camel::utf8Of(dir / "music" / "Amy-First.flac");
     EXPECT_THROW(remote->readableFile(track), std::runtime_error);
+    const auto anotherOutputs = camel::utf8Of(dir / "music" / "Bea-Third.flac");
+    auto withAnother = nativeSettings(local->snapshot().settings);
+    camel::SavedOutput another;
+    another.backend = camel::Backend::Wasapi;
+    another.id = "another-dac";
+    another.enabled = true;
+    another.dsp.convolution.file = anotherOutputs;
+    withAnother.outputs.push_back(another);
+    Command addOutput;
+    addOutput.kind = CommandKind::ApplySettings;
+    addOutput.settings = settingsDto(camel::fromJson(camel::toJson(withAnother)));
+    local->submit(addOutput);
+    local->waitIdle();
+    EXPECT_EQ(read(remote->readableFile(anotherOutputs)), read(camel::pathFromUtf8(anotherOutputs)));
     auto settings = local->snapshot().settings;
     settings.convolution.file = track;
     Command command;
@@ -1142,6 +1157,63 @@ TEST_F(RemoteServerTest, ADeviceRevokedWhileItConnectsIsCutOffToo) {
             camel::platform::closeSocket(s);
         }
     }
+}
+
+#if defined(_WIN32)
+TEST_F(RemoteServerTest, AFileThatCannotBeWrittenHereIsToldAndLeavesTheEarlierOne) {
+    const auto read = [](const std::filesystem::path& file) {
+        std::ifstream in(file, std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    };
+    const auto list = dir / "list.m3u8";
+    std::ofstream(list, std::ios::binary) << "#EXTM3U\n" << camel::utf8Of(dir / "music" / "Amy-First.flac") << "\n";
+    const auto playlist = remote->importPlaylist(list).playlist;
+    const auto exported = dir / "exported.m3u8";
+    remote->exportPlaylist(playlist, exported);
+    const auto earlier = read(exported);
+    ASSERT_FALSE(earlier.empty());
+    const auto bundle = dir / "bundle.zip";
+    std::ofstream(bundle, std::ios::binary) << "earlier";
+    {
+        const testutil::UnwritableFile target(exported), partial(std::filesystem::path(exported).concat(L".part"));
+        EXPECT_THROW(remote->exportPlaylist(playlist, exported), std::runtime_error);
+        const testutil::UnwritableFile zip(bundle), partialZip(std::filesystem::path(bundle).concat(L".part"));
+        EXPECT_THROW(remote->writeDiagnosticBundle(bundle, false, "0.0.0"), std::runtime_error);
+    }
+    EXPECT_EQ(read(exported), earlier);
+    EXPECT_EQ(read(bundle), "earlier");
+
+    const auto chosen = dir / "control" / "room.wav";
+    std::filesystem::create_directories(chosen.parent_path());
+    std::ofstream(chosen, std::ios::binary) << "an impulse response";
+    const auto kept = remote->keepFile(chosen);
+    const auto name = camel::utf8Of(camel::pathFromUtf8(kept).filename());
+    const auto files = dir / "cache" / "files";
+    std::filesystem::create_directories(files);
+    {
+        const testutil::UnwritableFile partial(
+            files / camel::pathFromUtf8(std::to_string(std::hash<std::string>{}(kept)) + "-" + name + ".part"));
+        EXPECT_THROW(remote->readableFile(kept), std::runtime_error);
+    }
+    EXPECT_EQ(read(remote->readableFile(kept)), "an impulse response");
+}
+#endif
+
+TEST_F(RemoteServerTest, WhatADeviceSendsAfterItIsRevokedIsNotTaken) {
+    const auto laptop = RemoteServer::pair("127.0.0.1", api->port(), "Laptop", api->pairingCode());
+    const auto before = local->playlists().size();
+    const camel::platform::Socket s = connectTo(api->port());
+    remote::sendAll(s, "POST /playlist?name=a.m3u8 HTTP/1.1\r\nHost: x\r\nContent-Length: 8\r\nAuthorization: Bearer " +
+                           laptop.token + "\r\nConnection: close\r\n\r\n#EXT");
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    ASSERT_TRUE(api->revoke(laptop.device));
+    remote::sendAll(s, "M3U\n");
+    std::string rest;
+    const auto head = remote::readHead(s, rest, 16384, std::chrono::seconds(5));
+    camel::platform::closeSocket(s);
+    ASSERT_TRUE(head);
+    EXPECT_TRUE(head->starts_with("HTTP/1.1 401")) << *head;
+    EXPECT_EQ(local->playlists().size(), before);
 }
 
 #if !defined(_WIN32)
