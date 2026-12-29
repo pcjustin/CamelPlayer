@@ -473,7 +473,7 @@ private struct OutputPage {
                 }) { Text(words("Output_CopyDspChoose")) }
                     .accessibilityLabel("\(words("Output_CopyDspFrom")), \(words("Output_CopyDspChoose"))")
             },
-            SettingsRow(words("Output_DspAllOff")).button(words("Output_DspAllOff")) { scope.change { $0 = Bridge.withoutDsp($0) } },
+            SettingsRow(words("Output_DspAllOff")).button(words("Output_DspAllOff")) { scope.change { $0 = Bridge.withDspOff($0) } },
         ])
     }
 

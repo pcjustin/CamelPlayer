@@ -211,7 +211,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(model.settings.eq.enabled)
         XCTAssertEqual(model.settings.eq.presets.map { String($0.name) }, ["Warm"])
         model.change { $0 = Bridge.outputReset($0, .Asio, "a", model.devices) }
-        XCTAssertEqual(OutputScope(model, asio).settings.volume.mode, .Fixed)
+        XCTAssertEqual(OutputScope(model, asio).settings.volume.mode, .Software)
         XCTAssertFalse(OutputScope(model, asio).settings.eq.enabled)
         XCTAssertEqual(model.settings.eq.presets.count, 1)
     }

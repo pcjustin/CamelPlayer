@@ -176,6 +176,25 @@ TEST_F(LibraryScannerTest, AScanThatChangedNothingLeavesTheFilesUnchanged) {
     EXPECT_EQ(store.fileChanges(), settled);
 }
 
+#if defined(__APPLE__)
+TEST_F(LibraryScannerTest, FilesInTheMacsTrashAreNotOfTheLibrary) {
+    const auto kept = audio("kept.flac"), thrown = audio("thrown.flac");
+    const auto home = dir / "music" / ".Trash", volume = dir / "music" / ".Trashes" / "501";
+    for (const auto& trash : {home, volume}) {
+        fs::create_directories(trash);
+        fs::copy_file(kept, trash / "old.flac");
+    }
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_TRUE(scanner.scan(root).complete);
+    EXPECT_EQ(count(store), 2);
+    fs::rename(thrown, home / "thrown.flac");
+    ASSERT_TRUE(scanner.scan(root, {}, {home, volume, thrown.parent_path()}).complete);
+    EXPECT_EQ(count(store), 1);
+}
+#endif
+
 // While a cover the window asked for is read, the scan starts no new work; once the request ends it goes on.
 TEST_F(LibraryScannerTest, AScanWaitsWhileACoverIsRead) {
     audio("one.flac");
