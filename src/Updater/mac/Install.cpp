@@ -57,6 +57,8 @@ bool restoreData(const Options& o, const Host& host) {
         restored = false;
         if (host.log) host.log(L"a file of the data could not be put back; its copy is kept in " + o.dataBackup.wstring());
         fs::remove(beside, error);
+        const bool walFilesFollow = name == std::wstring_view(L"library.db");
+        if (walFilesFollow) break;
     }
     return restored;
 }

@@ -37,6 +37,7 @@ std::string folderAsOnDisk(const std::filesystem::path& folder) {
 
 struct Gathered {
     std::string root;
+    std::function<bool(const std::filesystem::path&)> wanted;
     std::mutex mutex;
     std::vector<FolderChange> named;
     std::unordered_set<std::string> known;
@@ -51,6 +52,8 @@ struct Gathered {
             if (flags[i] & kMissed) overflowed = true;
             const std::string_view path = paths[i];
             if (!path.starts_with(root) || path.size() <= root.size() + 1 || path[root.size()] != '/') continue;
+            const bool file = (flags[i] & kFSEventStreamEventFlagItemIsFile) && !(flags[i] & kFSEventStreamEventFlagItemIsDir);
+            if (file && wanted && !wanted(path)) continue;
             if (named.size() >= kKept) {
                 overflowed = true;
                 continue;
@@ -115,6 +118,8 @@ bool FolderWatch::start() {
         CFRelease(roots);
         CFRelease(root);
         if (!s.stream) return false;
+        if (g.root == "/") g.root.clear();
+        g.wanted = wanted;
         s.queue = dispatch_queue_create("camel.folderwatch", DISPATCH_QUEUE_SERIAL);
         FSEventStreamSetDispatchQueue(s.stream, s.queue);
         if (!FSEventStreamStart(s.stream)) {

@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -34,6 +35,8 @@ public:
     bool start();
     bool started() const;
     std::optional<FolderChanges> take();
+
+    std::function<bool(const std::filesystem::path&)> wanted;
 
 private:
     struct State;
