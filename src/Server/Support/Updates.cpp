@@ -351,7 +351,9 @@ Prepared prepare(const Release& release, const Progress& progress, const Cancell
     for (const auto* needed : {files::kPlayer, files::kManifest})
         if (!std::filesystem::exists(files / needed, error))
             throw std::runtime_error("the package has no " + utf8Of(std::filesystem::path(needed).filename()));
-    return {files, sha256File(files / files::kManifest)};
+    const auto manifest = sha256File(files / files::kManifest);
+    if (token.cancelled()) throw std::runtime_error("cancelled");
+    return {files, manifest};
 } catch (const ReasonedError&) {
     throw;
 } catch (const std::filesystem::filesystem_error& e) {
