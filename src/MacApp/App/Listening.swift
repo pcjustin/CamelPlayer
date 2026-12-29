@@ -176,6 +176,7 @@ struct ListeningPage: View {
     private struct Sum: Equatable { let ms: Int64, plays: Int64 }
 
     private struct Shown: Equatable {
+        let choice: ListeningChoice
         let bars: [Bar], months: Bool, empty: Bool
         let albums: [Row], artists: [Row], tracks: [Row], history: [Row], plays: Int
     }
@@ -297,8 +298,12 @@ struct ListeningPage: View {
 
     private func read() async {
         guard let link = model.link,
-              let now = try? await link.read({ $0.albums(.Added, false, .init(), 0, 1, .init(from: nil), $1) }).revision, now != revision
+              let now = try? await link.read({ $0.albums(.Added, false, .init(), 0, 1, .init(from: nil), $1) }).revision
         else { return }
+        guard now != revision else {
+            if shown?.choice != model.listening { await readPeriod() }
+            return
+        }
         for period in Period.allCases {
             var query = period.query
             (query.topLimit, query.historyLimit) = (1, 0)
@@ -328,7 +333,7 @@ struct ListeningPage: View {
             row.subtitle = [album.subtitle, album.trailing].filter { !$0.isEmpty }.joined(separator: " · ")
             return row
         }
-        shown = Shown(bars: Bar.all(buckets, span), months: span.months,
+        shown = Shown(choice: choice, bars: Bar.all(buckets, span), months: span.months,
                       empty: ranked.overview.plays == 0 && ranked.overview.listenedMs == 0, albums: albums,
                       artists: Array(rows(.topArtists).prefix(10)), tracks: Array(rows(.topTracks).prefix(10)),
                       history: rows(.history), plays: Int(ranked.historyTotal))

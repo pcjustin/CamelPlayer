@@ -431,6 +431,14 @@ TEST(SettingsBridge, AnOutputNotInUseKeepsItsOwnSettings) {
     EXPECT_FALSE(read.autoplay);
     EXPECT_TRUE(withDspOf(settings, read).crossfeed.enabled);
     EXPECT_FALSE(withoutDsp(read).crossfeed.enabled);
+    auto shaped = read;
+    shaped.eq.enabled = true;
+    shaped.eq.bands.resize(1);
+    shaped.eq.bands[0].gainDb = 3;
+    const auto off = withDspOff(shaped);
+    EXPECT_FALSE(off.eq.enabled || off.crossfeed.enabled);
+    ASSERT_EQ(off.eq.bands.size(), 1u);
+    EXPECT_EQ(off.eq.bands[0].gainDb, 3);
 
     const auto delayed = withGroupDelay(settings, Backend::CoreAudio, "amp", 9000);
     EXPECT_EQ(groupDelay(delayed, Backend::CoreAudio, "amp"), SavedOutput::kMaxGroupDelayMs);

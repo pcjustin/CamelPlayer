@@ -34,6 +34,7 @@ server::SettingsDto withGroupDelay(const server::SettingsDto& settings, Backend 
 
 server::SettingsDto withDspOf(const server::SettingsDto& settings, const server::SettingsDto& from);
 server::SettingsDto withoutDsp(const server::SettingsDto& settings);
+server::SettingsDto withDspOff(const server::SettingsDto& settings);
 server::SettingsDto withDspMoved(const server::SettingsDto& settings, audio::DspNode node, bool down);
 server::SettingsDto withDefaultDspOrder(const server::SettingsDto& settings);
 bool dspOrderIsDefault(const server::SettingsDto& settings);

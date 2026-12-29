@@ -242,9 +242,14 @@ extension AppModel {
             reloads += 1
             return true
         } catch {
-            NSLog("CamelPlayer: the album was not changed: \(error)")
+            notChanged(error)
             return false
         }
+    }
+
+    func notChanged(_ error: any Error) {
+        NSLog("CamelPlayer: the library was not changed: \(error)")
+        show(Notice(kind: .failed, title: words("Library_ChangeFailed"), message: words.why(error)))
     }
 
     func merge(_ others: Set<Int64>, into main: Int64, title: String) async {

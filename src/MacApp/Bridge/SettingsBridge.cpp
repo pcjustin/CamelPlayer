@@ -93,6 +93,10 @@ server::SettingsDto withoutDsp(const server::SettingsDto& settings) {
     return edited(settings, [](Settings& s) { setOutputDsp(s, {}); });
 }
 
+server::SettingsDto withDspOff(const server::SettingsDto& settings) {
+    return edited(settings, [](Settings& s) { setOutputDsp(s, switchedOff(outputDsp(s))); });
+}
+
 server::SettingsDto withDspMoved(const server::SettingsDto& settings, audio::DspNode node, bool down) {
     auto changed = settings;
     auto& order = changed.dspOrder;

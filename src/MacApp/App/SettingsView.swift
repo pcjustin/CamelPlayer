@@ -167,7 +167,7 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             SettingsSidebar(model: model, state: state)
             Rectangle().fill(look.color(.dividerStrokeColorDefault)).frame(width: 1)
-            Group {
+            ZStack(alignment: .topLeading) {
                 if model.opening == .open {
                     if state.query.trimmed.isEmpty { SettingsPageView(model: model, state: state) } else { SettingsFound(model: model, state: state) }
                 }
@@ -339,6 +339,7 @@ private struct SettingsFound: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onChange(of: state.entered) { focused = found.isEmpty ? nil : 0 }
+        .onChange(of: found.isEmpty, initial: true) { if found.isEmpty { announce(words("Settings_SearchNone")) } }
     }
 }
 
