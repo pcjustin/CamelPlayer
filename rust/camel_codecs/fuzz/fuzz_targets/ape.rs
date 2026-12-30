@@ -32,7 +32,9 @@ fuzz_target!(|data: &[u8]| {
     };
     let mut out = vec![0; 1000 * stream.info().channels as usize];
     for _ in 0..2 {
-        while let Ok(1..) = stream.read(&mut out) {}
+        (0..50)
+            .take_while(|_| matches!(stream.read(&mut out), Ok(1..)))
+            .count();
         let _ = stream.seek(u64::from(u16::from_le_bytes(*target)));
     }
 });
