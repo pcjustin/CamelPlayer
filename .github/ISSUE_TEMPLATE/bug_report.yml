@@ -9,16 +9,16 @@ body:
     id: version
     attributes:
       label: CamelPlayer version
-      description: Shown in Settings > About.
-      placeholder: "0.1.0"
+      description: Shown in Settings > About and maintenance.
+      placeholder: "0.7.0"
     validations:
       required: true
   - type: input
-    id: windows
+    id: system
     attributes:
-      label: Windows version
-      description: Shown in the diagnostic bundle's system.txt, or run `winver`.
-      placeholder: "Windows 11 24H2, build 26100"
+      label: Windows or macOS version
+      description: Shown in the diagnostic bundle's system.txt. On Windows you can also run `winver`; on a Mac, choose Apple menu > About This Mac.
+      placeholder: "Windows 11 24H2, build 26100, or macOS 26.2"
     validations:
       required: true
   - type: input
@@ -37,6 +37,11 @@ body:
         - WASAPI shared
         - ASIO
         - Kernel Streaming
+        - CoreAudio exclusive
+        - CoreAudio shared
+        - AirPlay
+        - UPnP
+        - HQPlayer
     validations:
       required: true
   - type: textarea
@@ -51,6 +56,6 @@ body:
     attributes:
       label: Diagnostic bundle
       description: |
-        In Settings > About, choose "Create diagnostic bundle…" and drag the zip file here. File and folder paths are left out unless you check "Include file and folder paths". It holds the logs, settings, output devices with the formats they accept, and the newest crash report.
+        In Settings > About and maintenance, choose "Create diagnostic bundle…" and drag the zip file here. File and folder paths are left out unless you check "Include file and folder paths". It holds the logs, settings, output devices with the formats they accept, and the newest crash report.
     validations:
       required: true
