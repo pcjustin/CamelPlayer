@@ -175,6 +175,11 @@ struct MainWindow : MainWindowT<MainWindow> {
     winrt::fire_and_forget OnRenameDeviceClick(Windows::Foundation::IInspectable const&,
                                                Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnOwnNameClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnConnectListenBrainzClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnDisconnectListenBrainzClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnListenBrainzTokenChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnListenBrainzTokenKeyDown(Windows::Foundation::IInspectable const&,
+                                    Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const&);
     void OnConnectionUpdateClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnUpdateServerClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnVolumeChanged(Windows::Foundation::IInspectable const&,
@@ -308,6 +313,9 @@ private:
     void repaintTheme();
     void showLoudnessProgress();
     void showDiscordStatus(const camel::server::DiscordStatus& status);
+    void showListenBrainz();
+    void allowListenBrainz();
+    winrt::fire_and_forget connectListenBrainz(std::string token);
     void showDspSummary();
     winrt::fire_and_forget loadConvolution();
     void populateOutputs();
@@ -449,6 +457,9 @@ private:
     void showFileCheck(const camel::server::FileCheckProgress& progress,
                        std::optional<std::vector<camel::server::FileProblem>> problems);
     std::optional<camel::server::FileCheckProgress> shownFileCheck_;
+    std::optional<camel::server::ListenBrainzStatus> listenBrainz_;
+    bool listenBrainzAsking_ = false;
+    uint64_t listenBrainzAsked_ = 0;
     bool fileCheckReading_ = false;
     bool showingFileCheck_ = false;
     int fileCheckTicks_ = 0;

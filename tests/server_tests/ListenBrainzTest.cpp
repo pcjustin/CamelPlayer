@@ -106,6 +106,19 @@ TEST_F(ListenBrainzTest, WhatIsPlayingAndWhatWasHeardAreSentAsListenBrainzAsks) 
     EXPECT_NE(head.find("CamelPlayer/"), std::string::npos);
 }
 
+TEST_F(ListenBrainzTest, ARedirectToAnotherHostDoesNotTakeTheTokenThere) {
+    testutil::FakeHttp other;
+    other.route(kValidate, kValid);
+    service.route(kValidate, "http://localhost" + other.base().substr(other.base().rfind(':')) + kValidate, 302);
+    ListenBrainz listenBrainz(file, options());
+    listenBrainz.configure(true);
+    listenBrainz.connect("a-token");
+
+    ASSERT_FALSE(service.requests().empty());
+    EXPECT_NE(service.requests().front().find("a-token"), std::string::npos);
+    for (const auto& request : other.requests()) EXPECT_EQ(request.find("a-token"), std::string::npos) << request;
+}
+
 TEST_F(ListenBrainzTest, NothingIsSentWhileItIsOffOrNotConnected) {
     ListenBrainz listenBrainz(file, options());
     listenBrainz.heard(listen("Off"));

@@ -108,6 +108,7 @@ private:
             }
             const std::string head = "HTTP/1.1 " + std::to_string(response.first) + (response.first == 200 ? " OK" : " Error") +
                                      "\r\nContent-Length: " + std::to_string(response.second.size()) +
+                                     (response.first / 100 == 3 ? "\r\nLocation: " + response.second : "") +
                                      "\r\nConnection: close\r\n\r\n";
             const std::string reply = head + response.second;
             for (size_t sent = 0; sent < reply.size();) {

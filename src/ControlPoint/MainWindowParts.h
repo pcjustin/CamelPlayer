@@ -5,6 +5,7 @@
 // What the main window's source files share, defined in MainWindow.xaml.cpp.
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "Common/AudioTypes.h"
@@ -19,6 +20,7 @@ void fill(Microsoft::UI::Xaml::Controls::ComboBox const& combo, std::vector<hstr
 void setAnnounced(Microsoft::UI::Xaml::Controls::TextBlock const& block, hstring const& value);
 void setBadgeTip(Microsoft::UI::Xaml::FrameworkElement const& badge, hstring const& name, hstring const& tip);
 hstring decibels(double db);
+std::wstring trimmed(hstring const& text);
 hstring outputLabel(const camel::server::OutputRow& row);
 hstring outputMenuLabel(const camel::server::OutputRow& row);
 hstring outputRowLabel(const camel::server::OutputRow& row);
