@@ -6,12 +6,14 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <cwctype>
 #include <functional>
 #include <iterator>
 #include <list>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <ranges>
 #include <stdexcept>
 #include <unordered_map>
@@ -741,6 +743,96 @@ LibraryGroupPage favoriteArtists(const LibraryStore& store, int64_t offset, int6
         return out;
     });
     return groupPage(q.revision, *favorites, offset, limit);
+}
+
+namespace {
+
+constexpr int64_t kFittingSample = 2000;
+
+std::string jsonList(const std::vector<int64_t>& ids) {
+    std::string list = "[";
+    for (const auto id : ids) list += (list.size() > 1 ? "," : "") + std::to_string(id);
+    return list + "]";
+}
+
+double yearWeight(int64_t year, const std::vector<int64_t>& played) {
+    if (year <= 0 || played.empty()) return 0.5;
+    const auto nearest = std::ranges::min(played | std::views::transform([&](int64_t other) { return std::abs(year - other); }));
+    return 1.0 / (1.0 + double(nearest) / 10.0);
+}
+
+} // namespace
+
+std::vector<FittingTrack> fittingTracks(sqlite::Database& db, const AutoplayQueue& queue) {
+    const std::string played = jsonList(queue.played);
+    std::vector<int64_t> years;
+    auto year = db.prepare("SELECT DISTINCT year FROM tracks WHERE year>0 AND file_id IN (SELECT value FROM json_each(?1))");
+    year.bind(1, played);
+    while (year.step()) years.push_back(year.integer(0));
+
+    auto rows = db.prepare(
+        std::string(
+            "WITH seed AS MATERIALIZED (SELECT id FROM tracks WHERE file_id IN (SELECT value FROM json_each(?1))),"
+            "genres AS MATERIALIZED (SELECT value_norm name,count(*)*1.0/(SELECT count(*) FROM seed) share "
+            "FROM track_values WHERE field='genre' AND value_norm<>'' AND track_id IN (SELECT id FROM seed) GROUP BY 1),"
+            "names AS MATERIALIZED (SELECT DISTINCT value_norm name FROM track_values WHERE field IN ('artist','composer') "
+            "AND value_norm<>'' AND track_id IN (SELECT id FROM seed)),"
+            "credited AS MATERIALIZED (SELECT DISTINCT v.track_id id FROM names n CROSS JOIN track_values v ON "
+            "v.field IN ('artist','composer') AND v.value_norm=n.name),"
+            "together AS MATERIALIZED (SELECT id FROM credited UNION SELECT id FROM tracks WHERE album_id IN "
+            "(SELECT t.album_id FROM credited c JOIN tracks t ON t.id=c.id)),"
+            "beside AS MATERIALIZED (SELECT DISTINCT v.value_norm name FROM together t CROSS JOIN track_values v ON "
+            "v.track_id=t.id AND v.field='artist' AND v.value_norm<>''),"
+            "fit(id,part) AS (SELECT v.track_id,g.share FROM genres g CROSS JOIN track_values v ON v.field='genre' AND "
+            "v.value_norm=g.name UNION ALL SELECT id,1.0 FROM credited UNION ALL SELECT DISTINCT v.track_id,1.0 "
+            "FROM beside b CROSS JOIN track_values v ON v.field='artist' AND v.value_norm=b.name),"
+            "sampled AS MATERIALIZED (SELECT id,sum(part) part FROM fit GROUP BY id ORDER BY random() LIMIT ?5),"
+            "heard AS MATERIALIZED (SELECT o.track_id id FROM tracks t JOIN track_values v ON v.track_id=t.id AND "
+            "v.field='artist' CROSS JOIN track_values o ON o.field='artist' AND o.value_norm=v.value_norm "
+            "WHERE t.file_id IN (SELECT value FROM json_each(?3))),"
+            "likedAlbums AS MATERIALIZED (SELECT t.album_id id FROM stats s JOIN tracks t ON t.file_id=s.file_id "
+            "WHERE s.album_favorite<>0),"
+            "likedNames AS MATERIALIZED (SELECT v.track_id id FROM favorite_names n CROSS JOIN track_values v ON "
+            "v.field=n.field AND v.value=n.name) "
+            "SELECT t.file_id,fit.part,coalesce(t.year,0),coalesce(s.play_count,0),coalesce(s.favorite,0)<>0 OR "
+            "coalesce(t.album_id IN (SELECT id FROM likedAlbums),0) OR t.id IN (SELECT id FROM likedNames) "
+            "FROM sampled fit CROSS JOIN tracks t ON t.id=fit.id") +
+        kJoins + kStats + "WHERE" + kVisible +
+        "AND t.file_id NOT IN (SELECT value FROM json_each(?2)) "
+        "AND NOT EXISTS(SELECT 1 FROM play_events e WHERE e.file_id=t.file_id AND e.started>=?4) "
+        "AND t.id NOT IN (SELECT id FROM heard)");
+    rows.bind(1, played)
+        .bind(2, jsonList(queue.queued))
+        .bind(3, jsonList(queue.recent))
+        .bind(4, queue.since)
+        .bind(5, kFittingSample);
+    std::vector<FittingTrack> tracks;
+    while (rows.step()) {
+        const double plays = double(std::min<int64_t>(rows.integer(3), 10)) / 10.0;
+        const double taste = 1.0 + plays + (rows.integer(4) ? 1.0 : 0.0);
+        tracks.push_back({rows.integer(0), rows.real(1) * yearWeight(rows.integer(2), years) * taste});
+    }
+    return tracks;
+}
+
+std::optional<std::string> autoplayTrack(sqlite::Database& db, const AutoplayQueue& queue, bool similar) {
+    if (const auto fitting = similar ? fittingTracks(db, queue) : std::vector<FittingTrack>{}; !fitting.empty()) {
+        const auto weights = fitting | std::views::transform(&FittingTrack::weight) | std::views::common;
+        std::discrete_distribution<size_t> any(weights.begin(), weights.end());
+        std::random_device random;
+        auto picked = db.prepare("SELECT path FROM files WHERE id=?");
+        if (picked.bind(1, fitting[any(random)].file).step()) return picked.text(0);
+    }
+    const std::string from = std::string("SELECT f.path FROM tracks t") + kJoins + "WHERE" + kVisible +
+                             "AND t.file_id NOT IN (SELECT value FROM json_each(?1)) ";
+    auto fresh = db.prepare(from + "AND NOT EXISTS(SELECT 1 FROM play_events e WHERE e.file_id=t.file_id AND e.started>=?2) "
+                                   "ORDER BY random() LIMIT 1");
+    fresh.bind(1, jsonList(queue.queued)).bind(2, queue.since);
+    if (fresh.step()) return fresh.text(0);
+    auto oldest = db.prepare(from + "ORDER BY (SELECT MAX(e.started) FROM play_events e WHERE e.file_id=t.file_id) LIMIT 1");
+    oldest.bind(1, jsonList(queue.queued));
+    if (oldest.step()) return oldest.text(0);
+    return std::nullopt;
 }
 
 void markFavoritesChanged(sqlite::Database& db) {

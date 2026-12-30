@@ -2481,7 +2481,7 @@ private:
         return skipped->title.empty() ? fileName(skipped->source) : skipped->title;
     }
 
-    // Autoplay (docs/Plan.md §8.1): once the last entry plays, a random library track follows it, so it preloads
+    // Autoplay (docs/Plan.md §8.1): once the last entry plays, a library track follows it, so it preloads
     // for gapless playback. Each entry gets one try; a repeat mode never ends the queue.
     bool autoplayAllowed(const Zone& z) const {
         return z.settings.autoplay && library_ && z.q.policy.repeat() == RepeatMode::Off;
@@ -2499,28 +2499,30 @@ private:
         }
     }
 
-    // A random available library track not played in the last 7 days and not in the queue; when every track was
-    // played that recently, the one played longest ago.
+    AutoplayQueue autoplayQueue(const Zone& z) const {
+        AutoplayQueue queue;
+        std::vector<int64_t> chosen;
+        for (const auto& entry : z.q.entries) {
+            const auto binding = z.q.libraryEntries.find(entry.id);
+            if (binding == z.q.libraryEntries.end() || !binding->second.file) continue;
+            queue.queued.push_back(binding->second.file);
+            if (!entry.automatic) chosen.push_back(binding->second.file);
+        }
+        const auto last = [](const std::vector<int64_t>& files, size_t count) {
+            return std::vector<int64_t>(files.end() - std::ptrdiff_t(std::min(files.size(), count)), files.end());
+        };
+        queue.played = last(chosen.empty() ? queue.queued : chosen, kAutoplayFollowed);
+        queue.recent = last(queue.queued, kAutoplayArtistsApart);
+        const auto weekAgo = std::chrono::system_clock::now() - std::chrono::days(7);
+        queue.since = std::chrono::duration_cast<std::chrono::milliseconds>(weekAgo.time_since_epoch()).count();
+        return queue;
+    }
+
     std::optional<TrackSource> pickAutoplayTrack(Zone& z) {
         if (!libraryReader_) libraryReader_.emplace(library_->openReader());
-        nlohmann::json queued = nlohmann::json::array();
-        for (const auto& [id, binding] : z.q.libraryEntries)
-            if (binding.file) queued.push_back(binding.file);
-        const auto now =
-            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch());
-        const std::string from = " FROM tracks t JOIN files f ON f.id=t.file_id JOIN roots r ON r.id=f.root_id "
-                                 "WHERE f.available=1 AND r.online=1 AND r.removed IS NULL "
-                                 "AND t.file_id NOT IN (SELECT value FROM json_each(?1))";
-        auto fresh = libraryReader_->prepare("SELECT f.path" + from +
-                                             " AND NOT EXISTS(SELECT 1 FROM play_events e WHERE "
-                                             "e.file_id=t.file_id AND e.started>=?2) ORDER BY random() LIMIT 1");
-        fresh.bind(1, queued.dump()).bind(2, int64_t(now.count()) - int64_t(7) * 24 * 3600 * 1000);
-        if (fresh.step()) return TrackSource(fresh.text(0));
-        auto oldest = libraryReader_->prepare(
-            "SELECT f.path" + from + " ORDER BY (SELECT MAX(e.started) FROM play_events e WHERE e.file_id=t.file_id) LIMIT 1");
-        oldest.bind(1, queued.dump());
-        if (oldest.step()) return TrackSource(oldest.text(0));
-        return std::nullopt;
+        auto path = autoplayTrack(*libraryReader_, autoplayQueue(z), z.settings.autoplaySimilar);
+        if (!path) return std::nullopt;
+        return TrackSource(std::move(*path));
     }
 
     bool appendAutoplay(Zone& z) {
@@ -3763,6 +3765,8 @@ private:
     uint64_t playSerial_ = 0, changeSerial_ = 0;
     _Guarded_by_(mutex_) std::optional<Caller> rebuiltBy_; // a library rebuild asked for since the last publish
     static constexpr size_t kAutoplayKept = 100;
+    static constexpr size_t kAutoplayFollowed = 10;
+    static constexpr size_t kAutoplayArtistsApart = 5;
     static constexpr int kAutoplayFailuresInARow = 3;
     std::vector<std::pair<uint64_t, uint64_t>> loudnessShared_; // each zone's queue revision and entry last shared
     // Changed on the command thread, which alone writes it; other threads read it shared.

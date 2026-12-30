@@ -514,6 +514,7 @@ void keepOutputParameters(Settings& s, const Settings& edited, Backend backend, 
         s.volume.mode = edited.volume.mode;
         s.crossfade = edited.crossfade;
         s.autoplay = edited.autoplay;
+        s.autoplaySimilar = edited.autoplaySimilar;
         if (backend == Backend::Asio)
             s.asio = edited.asio;
         else if (backend == Backend::Ks)

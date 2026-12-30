@@ -100,7 +100,7 @@ On the Mac:
 
 ### Queue, playlists and favorites
 
-- **A queue for each zone** with play next, add to the end, reordering, shuffle, repeat and history, restored at the next start. Every list marks the track it is on, and the album wall, the Folders page and the folder tree mark the album or folder that holds it; Go to playing (Ctrl+L) scrolls to it, opening the folders on the way. When it ends, autoplay keeps random library tracks playing.
+- **A queue for each zone** with play next, add to the end, reordering, shuffle, repeat and history, restored at the next start. Every list marks the track it is on, and the album wall, the Folders page and the folder tree mark the album or folder that holds it; Go to playing (Ctrl+L) scrolls to it, opening the folders on the way. When it ends, autoplay goes on with library tracks like the ones you played, or random ones.
 - **Playlists** made from any selection, with M3U8 import and export.
 - **Favorite tracks, albums, artists and composers**, and smart lists: recently added, most played, last played, favorites and never played. A favorite artist is kept by name, so it stays one through rescans and moves.
 

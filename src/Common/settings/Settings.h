@@ -443,6 +443,7 @@ struct ZoneChoices {
     RepeatMode repeat = RepeatMode::Off;
     CrossfadeSettings crossfade;
     bool autoplay = true;
+    bool autoplaySimilar = true;
     bool operator==(const ZoneChoices&) const = default;
 };
 
@@ -522,9 +523,10 @@ struct Settings {
     std::string accentColor;      // "#RRGGBB" chosen in Settings › Interface; empty follows Windows' accent
     bool trayNoticeShown = false; // the first close to the tray has explained where CamelPlayer went
     bool firstRunDone = false;    // the first-run guide was finished or skipped
-    bool autoplay = true;         // when the queue ends, random library tracks keep playing (docs/Plan.md §8.1)
-    bool folderPlaysOn = false;   // a folder, or a track in one, played goes on to the end of its library folder
-    bool checkUpdates = true;     // automatic update checks at startup and daily (docs/Plan.md §8.6)
+    bool autoplay = true;         // when the queue ends, library tracks keep playing (docs/Plan.md §8.1)
+    bool autoplaySimilar = true;
+    bool folderPlaysOn = false; // a folder, or a track in one, played goes on to the end of its library folder
+    bool checkUpdates = true;   // automatic update checks at startup and daily (docs/Plan.md §8.6)
     OnlineLookup artistPictures = OnlineLookup::Ask; // from Wikimedia Commons (docs/Plan.md §7.4)
     bool folderTree = false; // the Folders page as one tree, as in foobar2000 (made for a friend of the user)
     bool folderGrid = false; // the Folders, Artists and Composers pages as a grid rather than a list

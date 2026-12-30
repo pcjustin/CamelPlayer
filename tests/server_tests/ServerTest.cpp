@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #if defined(_WIN32)
@@ -1245,6 +1246,43 @@ TEST_P(LibraryPlaybackTest, AutoplayFollowsTheLastEntryWithAnUnplayedLibraryTrac
     send(command(CommandKind::Stop));
 }
 
+TEST_P(LibraryPlaybackTest, AutoplayFollowsWhatTheUserQueuedUnlessItPicksAtRandom) {
+    std::vector<std::filesystem::path> files;
+    files.reserve(8);
+    for (int i = 0; i < 8; ++i)
+        files.push_back(testutil::generatedFile({"follows-" + std::to_string(i), 48000, 16, 2, i ? 0.3 : 3.0}));
+    setUp(files);
+    store
+        ->write([](sqlite::Database& db) {
+            db.exec("UPDATE track_values SET value='Artist '||track_id,value_norm='artist '||track_id WHERE field='artist';"
+                    "UPDATE tracks SET album_id=NULL;"
+                    "INSERT OR REPLACE INTO track_values(track_id,field,position,value,value_norm) "
+                    "SELECT t.id,'genre',0,g.name,lower(g.name) FROM tracks t JOIN files f ON f.id=t.file_id JOIN "
+                    "(SELECT 'Jazz' name,1 jazz UNION ALL SELECT 'Rock',0) g ON "
+                    "g.jazz=(f.path LIKE '%follows-0.%' OR f.path LIKE '%follows-7.%');");
+        })
+        .get();
+    server = std::make_unique<LocalServer>(Settings{}, dir / "db" / "settings.json",
+                                           [&](const Settings&) { return createCaptureOutput(options); });
+    std::set<std::string> similar, random;
+    for (int i = 0; i < 40; ++i) {
+        const bool atRandom = i >= 10;
+        if (i == 10) {
+            Command apply = command(CommandKind::ApplySettings);
+            auto settings = api().snapshot().settings;
+            settings.autoplaySimilar = false;
+            apply.settings = settings;
+            send(std::move(apply));
+        }
+        send(queueReplace({track(files[0])}));
+        ASSERT_TRUE(waitFor([&] { return api().snapshot().queue.entries.size() == 2; }));
+        (atRandom ? random : similar).insert(utf8Of(pathFromUtf8(api().snapshot().queue.entries[1].source.pathUtf8()).stem()));
+    }
+    EXPECT_EQ(similar, (std::set<std::string>{"follows-7"}));
+    EXPECT_GT(random.size(), 2u);
+    send(command(CommandKind::Stop));
+}
+
 // Autoplay picks one library track after another; when none of them plays, as with conversion off and a device that
 // takes none of the library's formats, it gives up after three failures in a row, with the last one's error shown.
 TEST_P(LibraryPlaybackTest, AutoplayStopsAfterThreeTracksInARowFail) {
@@ -1681,7 +1719,11 @@ TEST_P(ServerTest, PlayingALibraryTrackRecordsOneCountedSessionThatResetClears) 
     }
     ASSERT_EQ(api().snapshot().playback.state, PlaybackState::Stopped);
     api().waitIdle();
-    const auto statistics = api().playStatistics({});
+    auto statistics = api().playStatistics({});
+    while ((statistics.history.empty() || statistics.history[0].heardMs < 450) && std::chrono::steady_clock::now() < end) {
+        std::this_thread::sleep_for(10ms);
+        statistics = api().playStatistics({});
+    }
     ASSERT_EQ(statistics.history.size(), 1u);
     EXPECT_EQ(statistics.history[0].track, (LibraryTrackKey{file}));
     EXPECT_TRUE(statistics.history[0].counted);

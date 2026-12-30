@@ -285,6 +285,19 @@ std::vector<LibraryTrackRow> folderTracksFrom(const LibraryStore& store, int64_t
 // The ids of the folders from `file`'s library folder down to the folder that holds it; empty for an unknown file.
 std::vector<int64_t> fileFolders(const LibraryStore& store, int64_t file);
 
+struct AutoplayQueue {
+    std::vector<int64_t> played;
+    std::vector<int64_t> queued;
+    std::vector<int64_t> recent;
+    int64_t since = 0;
+};
+struct FittingTrack {
+    int64_t file = 0;
+    double weight = 0;
+};
+std::vector<FittingTrack> fittingTracks(sqlite::Database& db, const AutoplayQueue& queue);
+std::optional<std::string> autoplayTrack(sqlite::Database& db, const AutoplayQueue& queue, bool similar);
+
 // A stored root key as people write it: the volume or share's own spelling without the extended-length prefix.
 std::string libraryDisplayPath(const std::string& key);
 // A library file's path as the scan spelled it, from its root's display path and the names stored for its folders and
