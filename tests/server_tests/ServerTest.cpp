@@ -1719,7 +1719,11 @@ TEST_P(ServerTest, PlayingALibraryTrackRecordsOneCountedSessionThatResetClears) 
     }
     ASSERT_EQ(api().snapshot().playback.state, PlaybackState::Stopped);
     api().waitIdle();
-    const auto statistics = api().playStatistics({});
+    auto statistics = api().playStatistics({});
+    while ((statistics.history.empty() || statistics.history[0].heardMs < 450) && std::chrono::steady_clock::now() < end) {
+        std::this_thread::sleep_for(10ms);
+        statistics = api().playStatistics({});
+    }
     ASSERT_EQ(statistics.history.size(), 1u);
     EXPECT_EQ(statistics.history[0].track, (LibraryTrackKey{file}));
     EXPECT_TRUE(statistics.history[0].counted);
