@@ -134,6 +134,8 @@ public:
     std::optional<std::vector<uint8_t>> waveform(const std::string& pathUtf8) const override;
     LibraryScanStart scanLibraryNow(std::optional<int64_t> folder) override;
     void setDiscordTexts(const DiscordTexts& texts) override;
+    ListenBrainzStatus listenBrainzStatus() const override;
+    ListenBrainzStatus connectListenBrainz(const std::string& token) override;
     // Where to look for network players; before the first device scan.
     void setFinderOptions(const FinderOptions& options);
     void setAirPlayFinderOptions(const AirPlayFinderOptions& options);

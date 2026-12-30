@@ -56,8 +56,18 @@ public:
         std::lock_guard lock(mutex_);
         return requests_;
     }
+    std::vector<std::string> bodies(const std::string& target) const {
+        std::lock_guard lock(mutex_);
+        const auto found = bodies_.find(target);
+        return found == bodies_.end() ? std::vector<std::string>{} : found->second;
+    }
 
 private:
+    static size_t bodyBytes(const std::string& head) {
+        const auto at = head.find("Content-Length: ");
+        return at == std::string::npos ? 0 : std::stoul(head.substr(at + 16));
+    }
+
     void serve() {
         for (;;) {
             const camel::platform::Socket client = camel::platform::acceptFrom(listener_);
@@ -69,12 +79,21 @@ private:
                 if (read <= 0) break;
                 request.append(buffer, size_t(read));
             }
+            const size_t headEnd = request.find("\r\n\r\n");
+            const size_t bodyAt = headEnd == std::string::npos ? request.size() : headEnd + 4;
+            const size_t whole = bodyAt + bodyBytes(request.substr(0, bodyAt));
+            while (request.size() < whole) {
+                const int read = camel::platform::receiveSome(client, buffer, sizeof(buffer));
+                if (read <= 0) break;
+                request.append(buffer, size_t(read));
+            }
             const auto start = request.find(' ') + 1;
             const std::string target = request.substr(start, request.find(' ', start) - start);
             std::pair<int, std::string> response{404, "{}"};
             {
                 std::unique_lock lock(mutex_);
                 requests_.push_back(request.substr(0, request.find("\r\n\r\n")));
+                if (request.size() > bodyAt) bodies_[target].push_back(request.substr(bodyAt));
                 released_.wait(lock, [&] { return held_.empty() || held_ != target; });
                 if (const auto exact = routes_.find(target); exact != routes_.end()) {
                     response = exact->second;
@@ -90,9 +109,9 @@ private:
             const std::string head = "HTTP/1.1 " + std::to_string(response.first) + (response.first == 200 ? " OK" : " Error") +
                                      "\r\nContent-Length: " + std::to_string(response.second.size()) +
                                      "\r\nConnection: close\r\n\r\n";
-            const std::string whole = head + response.second;
-            for (size_t sent = 0; sent < whole.size();) {
-                const int n = camel::platform::sendSome(client, std::string_view(whole).substr(sent, 1 << 16));
+            const std::string reply = head + response.second;
+            for (size_t sent = 0; sent < reply.size();) {
+                const int n = camel::platform::sendSome(client, std::string_view(reply).substr(sent, 1 << 16));
                 if (n <= 0) break;
                 sent += size_t(n);
             }
@@ -108,6 +127,7 @@ private:
     mutable std::mutex mutex_;
     std::map<std::string, std::pair<int, std::string>> routes_;
     std::vector<std::string> requests_;
+    std::map<std::string, std::vector<std::string>> bodies_;
     std::string held_;
     std::condition_variable released_;
 };

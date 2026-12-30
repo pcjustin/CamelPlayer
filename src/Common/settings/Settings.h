@@ -539,6 +539,7 @@ struct Settings {
     LibraryOrder libraryOrder;
     std::optional<WindowPlace> window; // none starts maximized on the main monitor
     DiscordSettings discord;
+    bool listenBrainz = false;
     std::string skippedVersion; // the release the automatic check no longer offers
     HotkeySettings hotkeys;
     EqSettings eq;

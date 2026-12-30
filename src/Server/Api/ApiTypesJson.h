@@ -122,6 +122,9 @@ CAMEL_JSON_ENUM(FileDetails::Cause, {{FileDetails::Cause::Unopened, "unopened"},
 CAMEL_JSON_ENUM(DataRecovery::Library, {{DataRecovery::Library::None, "none"},
                                         {DataRecovery::Library::RestoredBackup, "restoredBackup"},
                                         {DataRecovery::Library::Rebuilt, "rebuilt"}})
+CAMEL_JSON_ENUM(ListenBrainzProblem, {{ListenBrainzProblem::None, "none"},
+                                      {ListenBrainzProblem::TokenRefused, "tokenRefused"},
+                                      {ListenBrainzProblem::Unreachable, "unreachable"}})
 CAMEL_JSON_ENUM(DiscordConnection, {{DiscordConnection::Off, "off"},
                                     {DiscordConnection::Searching, "searching"},
                                     {DiscordConnection::Connected, "connected"}})
@@ -233,5 +236,6 @@ CAMEL_JSON_STRUCT(FileDetails, path, problem, cause, reason, folderPresent, inLi
 CAMEL_JSON_STRUCT(DataRecovery, settings, library)
 CAMEL_JSON_STRUCT(DiscordStatus, connection, cover, coverError)
 CAMEL_JSON_STRUCT(DiscordTexts, bitPerfect, lossless, processed, lossy)
+CAMEL_JSON_STRUCT(ListenBrainzStatus, user, waiting, problem)
 
 } // namespace camel::server

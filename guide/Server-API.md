@@ -205,6 +205,8 @@ Arguments are listed in order. `?` marks a value that may be `null`.
 | `fileDetails` | path | file details |
 | `waveform` | path | bytes as numbers, or `null` |
 | `setDiscordTexts` | texts | `null` |
+| `listenBrainzStatus` | | ListenBrainz status: the `user` connected, or `""`, how many listens are `waiting` to be sent, and the `problem`: `none`, `tokenRefused` or `unreachable` |
+| `connectListenBrainz` | token | ListenBrainz status; a token is checked with ListenBrainz first and kept only when it is accepted, and `""` disconnects |
 | `serverFolders` | path | the drives for `""`, a computer's disk shares for `\\computer`, else the folders in the path |
 | `playerFirewallRule` | | `true` when Windows Firewall on the Server's computer has the rule network players need |
 

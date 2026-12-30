@@ -54,6 +54,7 @@
 #include "OutputBridge/CoreAudioOutput.h"
 #include "OutputBridge/DeviceWatcher.h"
 #include "Server/Integration/DiscordPresence.h"
+#include "Server/Integration/ListenBrainz.h"
 #include "Server/Library/LibraryScanner.h"
 #include "Server/Library/LibraryText.h"
 #include "Server/Library/Loudness.h"
@@ -419,6 +420,9 @@ public:
                 return squarePicture(image->bytes, 512);
             });
         discord_->configure(settings_.discord);
+        listenBrainz_ = std::make_unique<ListenBrainz>(settingsFile_.empty() ? std::filesystem::path()
+                                                                             : settingsFile_.parent_path() / L"listenbrainz.dat");
+        listenBrainz_->configure(settings_.listenBrainz);
         deferredWorker_ = std::thread([this] { deferredMain(); });
         worker_ = std::thread([this] { run(); });
     }
@@ -429,6 +433,7 @@ public:
     // Scans, the cover warmer and the loudness analysis then stop before the worker releases the engine they read.
     void shutdown() {
         if (libraryMonitor_) libraryMonitor_->cancel();
+        if (listenBrainz_) listenBrainz_->cancel();
         {
             std::lock_guard lock(mutex_);
             closing_ = true;
@@ -448,6 +453,7 @@ public:
             worker_.join();
         }
         release(discord_); // clears the activity
+        release(listenBrainz_);
         libraryReader_.reset();
         if (library_) {
             library_->backupIfDue(); // for a day that never had an idle moment
@@ -547,6 +553,14 @@ public:
     void setDiscordTexts(const DiscordTexts& texts) {
         std::shared_lock parts(partsMutex_);
         if (discord_) discord_->setTexts(texts);
+    }
+    ListenBrainzStatus listenBrainzStatus() const {
+        std::shared_lock parts(partsMutex_);
+        return listenBrainz_ ? listenBrainz_->status() : ListenBrainzStatus{};
+    }
+    ListenBrainzStatus connectListenBrainz(const std::string& token) const {
+        std::shared_lock parts(partsMutex_);
+        return listenBrainz_ ? listenBrainz_->connect(token) : ListenBrainzStatus{};
     }
 
     DataRecovery dataRecovery() const {
@@ -1750,6 +1764,7 @@ private:
                         fades.push_back({zone->id, zone->settings.replayGain, zone->settings.crossfade});
                     syncZones();
                     discord_->configure(settings_.discord);
+                    listenBrainz_->configure(settings_.listenBrainz);
                     shareLoudnessInputs();
                     // A queued track took the old gain and crossfade; it is queued again with the new ones. The playing
                     // one keeps its.
@@ -2236,6 +2251,14 @@ private:
                                                     playback.source->totalFrames);
     }
 
+    void followListen(Zone& z) {
+        auto& q = z.q;
+        if (!q.session || !q.session->startedMs()) return;
+        q.listen.startedMs = q.session->startedMs();
+        if (!std::exchange(q.listenStarted, true)) listenBrainz_->started(q.listen);
+        if (q.session->counted() && !std::exchange(q.listenHeard, true)) listenBrainz_->heard(q.listen);
+    }
+
     // A play session lasts while one library entry stays current (docs/Plan.md §7.8).
     void updatePlaySession(Zone& z) {
         if (!library_) return;
@@ -2253,6 +2276,7 @@ private:
                 if (playback.transitions != z.q.sessionTransitions ||
                     (playback.trackEnds != z.q.sessionTrackEnds && !playback.error))
                     z.q.session->finish();
+                followListen(z);
                 z.q.session->persist(*library_);
                 z.q.session.reset();
             } else if (playback.state == audio::PlayState::Playing) {
@@ -2280,6 +2304,10 @@ private:
                 z.q.sessionRate = playback.source->sampleRate;
                 z.q.sessionPersisted = now;
                 z.q.sessionCountPersisted = false;
+                const auto& playing = entry(z, z.q.entryId);
+                z.q.listen = {playing.title, playing.artist, playing.album, 0,
+                              int64_t(audio::framesToSeconds(playback.total, z.q.sessionRate) * 1000.0)};
+                z.q.listenStarted = z.q.listenHeard = false;
                 // A track that started since the previous pass is credited from its first frame.
                 if (playback.state == audio::PlayState::Playing) {
                     z.q.session->observe(0, 0);
@@ -2289,6 +2317,7 @@ private:
         }
         z.q.sessionSeen = now;
         if (!z.q.session) return;
+        followListen(z);
         if (now - z.q.sessionPersisted >= std::chrono::seconds(30) || (z.q.session->counted() && !z.q.sessionCountPersisted)) {
             z.q.session->persist(*library_);
             z.q.sessionPersisted = now;
@@ -3643,6 +3672,8 @@ private:
         uint32_t sessionRate = 0;
         std::chrono::steady_clock::time_point sessionSeen = std::chrono::steady_clock::now(), sessionPersisted;
         bool sessionCountPersisted = false;
+        Listen listen;
+        bool listenStarted = false, listenHeard = false;
         int64_t libraryVersion = 0;
         int64_t libraryDeletions = -1; // entries whose files left the library leave the queue
         std::chrono::steady_clock::time_point availabilityChecked;
@@ -3780,6 +3811,7 @@ private:
     std::map<uint64_t, std::function<void(const Event&)>> observers_;
     uint64_t lastObserver_ = 0;
     std::unique_ptr<DiscordPresence> discord_;
+    std::unique_ptr<ListenBrainz> listenBrainz_;
     // Held shared by other threads while they use loudness_, libraryMonitor_ or discord_; shutdown takes them away.
     mutable std::shared_mutex partsMutex_;
     static constexpr std::chrono::seconds kDevicesSettle{1};
@@ -4119,6 +4151,12 @@ FileDetails LocalServer::fileDetails(const std::string& pathUtf8) const {
 }
 void LocalServer::setDiscordTexts(const DiscordTexts& texts) {
     impl_->setDiscordTexts(texts);
+}
+ListenBrainzStatus LocalServer::listenBrainzStatus() const {
+    return impl_->listenBrainzStatus();
+}
+ListenBrainzStatus LocalServer::connectListenBrainz(const std::string& token) {
+    return impl_->connectListenBrainz(token);
 }
 void LocalServer::setSettingsRecovery(SettingsRecovery recovery) {
     impl_->settingsRecovery_ = recovery;

@@ -339,6 +339,9 @@ extension Bridge.LoudnessOutcome: ServerOutcome {
 extension Bridge.FileCheckOutcome: ServerOutcome {
     var result: Result<Server.FileCheckProgress, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
 }
+extension Bridge.ListenBrainzOutcome: ServerOutcome {
+    var result: Result<Server.ListenBrainzStatus, ServerFault> { value.value.map(Result.success) ?? .failure(ServerFault(fault)) }
+}
 extension Bridge.ProblemsOutcome: ServerOutcome {
     var result: Result<[Server.FileProblem], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
 }

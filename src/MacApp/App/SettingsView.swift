@@ -530,6 +530,8 @@ final class SettingsState {
     private(set) var files = Server.FileCheckProgress()
     private(set) var problems: [Server.FileProblem] = []
     private(set) var discord = Server.DiscordStatus()
+    var listenBrainz = Server.ListenBrainzStatus()
+    var listenBrainzSaid = ""
 
     static let backLink = "back"
     var searchAsked = 0
@@ -594,6 +596,7 @@ final class SettingsState {
             }
         }
         discord = link.discord
+        if let told = try? await link.read({ bridge, _ in bridge.listenBrainz() }) { listenBrainz = told }
     }
 }
 
