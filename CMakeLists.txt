@@ -118,7 +118,9 @@ function(camel_library target)
         COMPILE_PDB_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/build/${CAMEL_TREE}/${target}")
 endfunction()
 
+add_custom_target(check_includes COMMAND "${CMAKE_COMMAND}" -P "${PROJECT_SOURCE_DIR}/cmake/check-includes.cmake" VERBATIM)
 camel_library(Common)
+add_dependencies(Common check_includes)
 target_link_libraries(Common PUBLIC nlohmann_json::nlohmann_json)
 if(WIN32)
     target_link_libraries(Common PUBLIC WIL::WIL
