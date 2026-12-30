@@ -2,7 +2,7 @@
 
 ![CamelPlayer logo](assets/camelplayer-logo.jpg)
 
-CamelPlayer is a music player for Windows and the Mac, for listening through a DAC. It plays FLAC, ALAC, WAV, AIFF, DSD, AAC and MP3 bit-perfect over WASAPI exclusive, ASIO or Kernel Streaming on Windows and CoreAudio exclusive on the Mac, shows exactly what reaches the device, and keeps a large library on local drives or a NAS quick to browse. As in Roon, every output is a zone of its own, several playing at once, and CamelPlayer on other computers can control the one that plays.
+CamelPlayer is a music player for Windows and the Mac, for listening through a DAC. It plays FLAC, ALAC, APE, WAV, AIFF, DSD, AAC and MP3 bit-perfect over WASAPI exclusive, ASIO or Kernel Streaming on Windows and CoreAudio exclusive on the Mac, shows exactly what reaches the device, and keeps a large library on local drives or a NAS quick to browse. As in Roon, every output is a zone of its own, several playing at once, and CamelPlayer on other computers can control the one that plays.
 
 It is built with C++20, WinUI 3, SwiftUI and Rust, and is a separate project from the earlier macOS CamelPlayer, a controller for streaming from MinimServer to a network player, with which it shares only its name.
 
@@ -159,6 +159,7 @@ The [user guide](guide/UserGuide.md#on-a-mac) has the rest of what differs on th
 | ADPCM WAV (IMA, Microsoft) | A lossy source decoded to exact 16-bit PCM. |
 | DTS-CD WAV | Played and downmixed only when conversion is allowed. |
 | ALAC | |
+| APE | Monkey's Audio, every compression level, 16- and 24-bit, made with version 3.93 or later. |
 | AAC-LC, HE-AAC | Decoded to 24-bit PCM with encoder delay and padding trimmed. HE-AAC plays at its full rate, v2 in stereo; an MP4 whose header names HE-AAC itself, rather than its AAC-LC core, is not supported. The sound of an MP4 video plays as a track. |
 | MP3 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end. MP3 inside an MP4 file is not supported. |
 | DSF, DSDIFF | Raw DSD; DST-compressed DSDIFF is not supported. |

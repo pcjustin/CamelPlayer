@@ -147,6 +147,12 @@ TEST(FormatProbe, ReadsTheFramesAnMp3sHeaderCounts) {
     EXPECT_EQ(xingFrames(plain), 0u);
 }
 
+TEST(FormatProbe, KnowsMonkeysAudioWithAndWithoutATagInFront) {
+    const Bytes ape = Bytes("MAC \x96\x0F", 6) + Bytes(64, '\0');
+    EXPECT_EQ(probe("plain.ape", ape), AudioFormat::Ape);
+    EXPECT_EQ(probe("tagged.ape", id3(40) + ape), AudioFormat::Ape);
+}
+
 TEST(FormatProbe, SeparatesM4aAlacFromAacLc) {
     EXPECT_EQ(probe("alac.m4a", mp4(soundEntry("alac", box("alac", Bytes(28, '\0'))))), AudioFormat::Alac);
     EXPECT_EQ(probe("aac.m4a", mp4(soundEntry("mp4a", esds(0x40, kAacLc)))), AudioFormat::Aac);

@@ -1117,6 +1117,7 @@ TEST_F(LibraryScannerTest, ReadsEverySupportedContainer) {
     writeWav(folder / "wave.wav", pcm, 44100, 16, 2);
     writeAiff(folder / "aiff.aiff", pcm, 44100, 16, 2);
     testutil::copyFixture("alac-short.m4a", folder / "alac.m4a");
+    testutil::copyFixture("ape-short.ape", folder / "monkey.ape");
     testutil::copyFixture("aac-short.m4a", folder / "aac.m4a");
     testutil::copyFixture("aac-short.aac", folder / "adts.aac");
     testutil::writeMp3(folder / "mp3.mp3", pcm, 44100, 16, 2, true);
@@ -1129,13 +1130,30 @@ TEST_F(LibraryScannerTest, ReadsEverySupportedContainer) {
     const auto report = scanner.scan(scanner.addRoot(dir / "music"));
     for (const auto& diagnostic : report.diagnostics) ADD_FAILURE() << diagnostic;
     EXPECT_TRUE(report.complete);
-    EXPECT_EQ(report.updated, 10);
-    EXPECT_EQ(count(store, "SELECT COUNT(DISTINCT format) FROM tracks"), 8);
+    EXPECT_EQ(report.updated, 11);
+    EXPECT_EQ(count(store, "SELECT COUNT(DISTINCT format) FROM tracks"), 9);
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks WHERE format='ape' AND bits_per_sample=16 AND total_frames=4410"), 1);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks WHERE format='adpcm' AND bits_per_sample=16"), 1);
     EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks WHERE format='dsd' AND sample_rate=2822400 "
                            "AND bits_per_sample=1 AND total_frames=32768"),
               2);
     EXPECT_EQ(scanner.scan(scanner.addRoot(dir / "music")).updated, 0);
+}
+
+TEST_F(LibraryScannerTest, AnApeAnEarlierVersionPassedOverIsFoundInAnUnchangedFolder) {
+    audio();
+    testutil::copyFixture("ape-short.ape", dir / "music" / "album" / "monkey.ape");
+    LibraryStore store(dir / "db");
+    LibraryScanner scanner(store);
+    const auto root = scanner.addRoot(dir / "music");
+    ASSERT_EQ(scanner.scan(root).updated, 2);
+    store
+        .write([](sqlite::Database& db) {
+            db.exec("DELETE FROM tracks WHERE format='ape';DELETE FROM files WHERE path LIKE '%monkey.ape'");
+        })
+        .get();
+    EXPECT_EQ(scanner.scan(root).updated, 1);
+    EXPECT_EQ(count(store, "SELECT COUNT(*) FROM tracks WHERE format='ape'"), 1);
 }
 
 TEST_F(LibraryScannerTest, CancellationAfterAPublishedBatchRetainsUnseenFiles) {

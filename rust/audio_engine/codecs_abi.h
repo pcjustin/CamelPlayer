@@ -29,7 +29,8 @@ enum {
     CODEC_DSD = 6,
     CODEC_DTS = 7,
     CODEC_ADPCM = 8,
-    CODEC_AAC = 9
+    CODEC_AAC = 9,
+    CODEC_APE = 10
 };
 enum { CODEC_INTEGER = 0, CODEC_FLOAT = 1, CODEC_RAW_DSD = 2 };
 

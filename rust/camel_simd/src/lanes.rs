@@ -140,6 +140,11 @@ pub mod avx2 {
     }
 
     #[target_feature(enable = "avx2")]
+    pub unsafe fn adapt(weights: &mut [i16], samples: &[i16], steps: &[i16], input: i32) -> i32 {
+        crate::by_sign(weights, samples, steps, input)
+    }
+
+    #[target_feature(enable = "avx2")]
     pub unsafe fn widen<const BIG: bool>(bytes: &[u8], out: &mut [i32]) {
         crate::in_fours::<BIG>(bytes, out, |bytes, places| {
             let load = |from: &[u8; 16]| unsafe { _mm_loadu_si128(from.as_ptr().cast()) };

@@ -68,7 +68,7 @@ impl Source for CallerSource {
     }
 }
 
-const FORMATS: [Format; 9] = [
+const FORMATS: [Format; 10] = [
     Format::Flac,
     Format::Alac,
     Format::Wav,
@@ -78,6 +78,7 @@ const FORMATS: [Format; 9] = [
     Format::Dts,
     Format::Adpcm,
     Format::Aac,
+    Format::Ape,
 ];
 
 fn format_of(number: u32) -> Option<Format> {

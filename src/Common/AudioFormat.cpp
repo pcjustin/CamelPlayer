@@ -26,6 +26,8 @@ const char* formatId(AudioFormat format) {
         return "dts";
     case AudioFormat::Adpcm:
         return "adpcm";
+    case AudioFormat::Ape:
+        return "ape";
     }
     return "?";
 }
@@ -50,6 +52,8 @@ const char* formatName(AudioFormat format) {
         return "DTS";
     case AudioFormat::Adpcm:
         return "ADPCM";
+    case AudioFormat::Ape:
+        return "APE";
     }
     return "?";
 }

@@ -17,6 +17,7 @@
 #include <taglib/xiphcomment.h>
 #include <taglib/wavfile.h>
 #include <taglib/aifffile.h>
+#include <taglib/apefile.h>
 #include <taglib/mp4file.h>
 #include <taglib/mpegfile.h>
 #include <taglib/dsffile.h>
@@ -107,6 +108,9 @@ public:
             break;
         case audio::AudioFormat::Mp3:
             file = std::make_unique<TagLib::MPEG::File>(&stream, false);
+            break;
+        case audio::AudioFormat::Ape:
+            file = std::make_unique<TagLib::APE::File>(&stream, false);
             break;
         case audio::AudioFormat::Dsd: {
             const auto header = stream.readBlock(4);
