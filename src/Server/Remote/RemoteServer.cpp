@@ -1196,4 +1196,12 @@ void RemoteServer::setDiscordTexts(const DiscordTexts& texts) {
         impl_->call("setDiscordTexts", args(texts), {});
 }
 
+ListenBrainzStatus RemoteServer::listenBrainzStatus() const {
+    return as<ListenBrainzStatus>(impl_->call("listenBrainzStatus", json::array(), {}));
+}
+
+ListenBrainzStatus RemoteServer::connectListenBrainz(const std::string& token) {
+    return as<ListenBrainzStatus>(impl_->call("connectListenBrainz", args(token), {}));
+}
+
 } // namespace camel::server

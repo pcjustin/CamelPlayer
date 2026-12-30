@@ -920,6 +920,19 @@ Details: {0}</value></data>
   <data name="Discord_CoverStarting" xml:space="preserve"><value>Starting the cover tunnel…</value></data>
   <data name="Discord_CoverReady" xml:space="preserve"><value>The cover tunnel is ready.</value></data>
   <data name="Discord_CoverFailed" xml:space="preserve"><value>The cover tunnel failed: {0}</value></data>
+  <data name="Settings_ListenBrainz.Header" xml:space="preserve"><value>ListenBrainz</value></data>
+  <data name="Settings_ListenBrainz.OnContent" xml:space="preserve"><value>Send what you play to ListenBrainz</value></data>
+  <data name="Settings_ListenBrainz.OffContent" xml:space="preserve"><value>Send what you play to ListenBrainz</value></data>
+  <data name="Settings_ListenBrainzNote.Text" xml:space="preserve"><value>ListenBrainz keeps a history of what you play, which anyone can see on your page there. Sent are the title, artists, album, length and time of each library track of 30 seconds or longer: as it starts, and once half of it or 4 minutes were heard.</value></data>
+  <data name="ListenBrainz_Token" xml:space="preserve"><value>ListenBrainz user token</value></data>
+  <data name="ListenBrainz_TokenNote" xml:space="preserve"><value>Sign in at listenbrainz.org, copy the user token from its settings and paste it here. It is kept encrypted on the computer that plays.</value></data>
+  <data name="ListenBrainz_Connect" xml:space="preserve"><value>Connect</value></data>
+  <data name="ListenBrainz_Disconnect" xml:space="preserve"><value>Disconnect</value></data>
+  <data name="ListenBrainz_Connected" xml:space="preserve"><value>Connected to ListenBrainz as {0}</value></data>
+  <data name="ListenBrainz_TokenRefused" xml:space="preserve"><value>ListenBrainz does not accept this token. Copy it again from its settings.</value></data>
+  <data name="ListenBrainz_NotChecked" xml:space="preserve"><value>The token could not be checked, as ListenBrainz did not answer. Try again later.</value></data>
+  <data name="ListenBrainz_Unreachable" xml:space="preserve"><value>ListenBrainz does not answer; trying again every 5 minutes.</value></data>
+  <data name="ListenBrainz_Waiting" xml:space="preserve"><value>Tracks waiting to be sent: {0}</value></data>
   <data name="Settings_Outputs.Text" xml:space="preserve"><value>Audio outputs</value></data>
   <data name="Settings_OutputsNote.Text" xml:space="preserve"><value>An output that is on shows in the zone picker of the playback bar. Click a row to set it up.</value></data>
   <data name="Output_Button.ToolTipService.ToolTip" xml:space="preserve"><value>Zones</value></data>
@@ -1450,7 +1463,7 @@ The next computer to connect needs no code and becomes the owner.</value></data>
   <data name="Reset_OutputsPageText" xml:space="preserve"><value>Every output’s settings and DSP return to their defaults, and the system’s default device is used. Names and volume control stay.</value></data>
   <data name="Reset_PlaybackPageText" xml:space="preserve"><value>Conversion and playing from a folder return to their defaults.</value></data>
   <data name="Reset_InterfacePageText" xml:space="preserve"><value>Language, theme, accent, closing the window, start at sign-in, how folders show, hotkeys, the queue panel and column widths return to their defaults.</value></data>
-  <data name="Reset_ConnectionsPageText" xml:space="preserve"><value>Discord and artist pictures return to their defaults. Paired computers and names stay.</value></data>
+  <data name="Reset_ConnectionsPageText" xml:space="preserve"><value>Discord, ListenBrainz and artist pictures return to their defaults. Paired computers and names stay.</value></data>
   <data name="Reset_Output" xml:space="preserve"><value>Reset this output</value></data>
   <data name="Reset_OutputNote" xml:space="preserve"><value>Only this one; other outputs do not change.</value></data>
   <data name="Reset_OutputText" xml:space="preserve"><value>This output’s settings and DSP return to their defaults; its name and volume control stay. Other outputs do not change.</value></data>

@@ -168,6 +168,29 @@ final class SettingsTests: XCTestCase {
         }
     }
 
+    func testListenBrainzAsksForItsTokenAndThenNamesTheAccount() {
+        let model = withEveryKindOfOutput()
+        for language in ["en-US", "zh-TW"] {
+            let state = SettingsState()
+            model.change { ($0.language, $0.listenBrainz) = (std.string(language), false) }
+            var rows: [SettingsRow] { SettingsPages(model: model, state: state).connections.groups.flatMap(\.rows) }
+            let words = model.words, token = words("ListenBrainz_Token"), account = words("ListenBrainz_Connected", "listener")
+            XCTAssertTrue(rows.contains { $0.title == words("Settings_ListenBrainz.OnContent") })
+            XCTAssertFalse(rows.contains { $0.title == token })
+
+            model.change { $0.listenBrainz = true }
+            XCTAssertEqual(rows.first { $0.title == token }?.note, words("ListenBrainz_TokenNote"))
+            state.listenBrainzSaid = words("ListenBrainz_TokenRefused")
+            XCTAssertEqual(rows.first { $0.title == token }?.note, words("ListenBrainz_TokenRefused"))
+
+            state.listenBrainz.user = "listener"
+            XCTAssertFalse(rows.contains { $0.title == token })
+            XCTAssertEqual(rows.first { $0.title == account }?.note, "")
+            (state.listenBrainz.waiting, state.listenBrainz.problem) = (3, .Unreachable)
+            XCTAssertEqual(rows.first { $0.title == account }?.note, words("ListenBrainz_Unreachable") + " " + words("ListenBrainz_Waiting", "3"))
+        }
+    }
+
     func testASearchFindsEachSettingOnceAndItsPage() {
         _ = NSApplication.shared
         let model = withEveryKindOfOutput(), state = SettingsState()

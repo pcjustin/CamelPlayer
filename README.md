@@ -97,6 +97,7 @@ On the Mac:
 - **Every name in a credit counts:** "Aimer with chelly" or "A feat. B" lists each artist on its own, and each name on an album page and in the playback bar opens that artist.
 - **Search** from the title bar (Ctrl+F) with suggestions as you type, including Chinese and Japanese, whole and leading matches first.
 - **Discord**, once switched on: the playing track with its progress and the signal path's state on your profile, and its own cover if you allow a Cloudflare tunnel for it.
+- **ListenBrainz**, once switched on: what you listen to goes into your history there, also from times without a network.
 
 ### Queue, playlists and favorites
 

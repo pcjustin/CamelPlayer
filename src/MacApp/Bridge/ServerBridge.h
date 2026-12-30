@@ -86,6 +86,7 @@ using ChangeOutcome = Outcome<server::PlaylistChange>;
 using NumberOutcome = Outcome<int64_t>;
 using DoneOutcome = Outcome<bool>;
 using PeaksOutcome = Outcome<std::vector<uint8_t>>;
+using ListenBrainzOutcome = Outcome<server::ListenBrainzStatus>;
 using ContentsOutcome = Outcome<server::LibraryRootContents>;
 using ScanStartOutcome = Outcome<server::LibraryScanStart>;
 using ScanOutcome = Outcome<server::LibraryScanProgress>;
@@ -255,6 +256,8 @@ public:
     DoneOutcome writeDiagnostics(const std::string& file, bool includePaths, const std::string& version) const noexcept;
     server::DiscordStatus discordStatus() const { return server_->discordStatus(); }
     void setDiscordTexts(const server::DiscordTexts& texts) const { server_->setDiscordTexts(texts); }
+    ListenBrainzOutcome listenBrainz() const noexcept;
+    ListenBrainzOutcome connectListenBrainz(const std::string& token) const noexcept;
     server::DataRecovery dataRecovery() const noexcept;
 
 private:

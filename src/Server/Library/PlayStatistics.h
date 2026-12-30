@@ -44,6 +44,7 @@ public:
     std::optional<uint64_t> position() const { return last_; } // the last observed position while playing
     uint64_t heardMs() const;
     bool counted() const { return counted_; }
+    int64_t startedMs() const { return startedMs_; }
 
 private:
     void credit(uint64_t from, uint64_t to);

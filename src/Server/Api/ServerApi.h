@@ -83,6 +83,7 @@ struct SettingsDto {
     LibraryOrder libraryOrder;
     std::optional<WindowPlace> window;
     DiscordSettings discord;
+    bool listenBrainz = false;
     std::string skippedVersion;
     HotkeySettings hotkeys;
     EqSettings eq;
@@ -514,6 +515,13 @@ struct DiscordStatus {
     std::string coverError; // why the cloudflared download or start failed
     bool operator==(const DiscordStatus&) const = default;
 };
+enum class ListenBrainzProblem : uint8_t { None, TokenRefused, Unreachable };
+struct ListenBrainzStatus {
+    std::string user;
+    int64_t waiting = 0;
+    ListenBrainzProblem problem = ListenBrainzProblem::None;
+    bool operator==(const ListenBrainzStatus&) const = default;
+};
 struct DiscordTexts {
     std::string bitPerfect = "Bit-perfect", lossless = "Lossless conversion", processed = "Processed", lossy = "Lossy source";
 };
@@ -663,6 +671,8 @@ public:
     virtual std::optional<std::vector<uint8_t>> waveform(const std::string& pathUtf8) const = 0;
     // The path states' names in the app's language, for the activity's small image; the Server has no strings of its own.
     virtual void setDiscordTexts(const DiscordTexts& texts) = 0;
+    virtual ListenBrainzStatus listenBrainzStatus() const = 0;
+    virtual ListenBrainzStatus connectListenBrainz(const std::string& token) = 0;
 
     // Another computer's Server (docs/Plan.md §17.8): its files are not this computer's, so Explorer here cannot show
     // them, and a file chosen here is sent to it.

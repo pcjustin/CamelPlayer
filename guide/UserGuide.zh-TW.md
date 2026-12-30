@@ -223,6 +223,16 @@ WASAPI 獨占、ASIO、Kernel Streaming 和網路播放器的輸出設定裡，�
 
 **在 Discord 一併顯示封面** 會用音檔自己的封面取代 CamelPlayer 圖示。Discord 只能從公開網址讀圖，所以 CamelPlayer 會把封面縮成 512 像素、去掉其中的中繼資料，經由 Cloudflare 的匿名通道提供；通道在播放時開啟，停止 10 分鐘後關閉。第一次開啟時，CamelPlayer 會從 Cloudflare 的 GitHub 發佈頁下載 cloudflared（Windows 約 55 MB，Mac 約 20 MB）到資料資料夾，核對無誤後才執行。沒有封面，或通道還沒準備好時，以 CamelPlayer 圖示代替。
 
+## ListenBrainz
+
+[ListenBrainz](https://listenbrainz.org) 會保存你的聽歌紀錄，不管用什麼程式播放，並據此提供統計和推薦。它是免費的，和 MusicBrainz 一樣由 MetaBrainz 基金會營運。**任何人都能在你的 ListenBrainz 頁面看到你聽過什麼。**
+
+設定 › 連線 › **把聽歌紀錄送到 ListenBrainz** 預設關閉。要使用時，先登入 listenbrainz.org，從那裡的設定複製 **User token**（使用者權杖），再開啟這個開關，貼上權杖並按 **連線**。CamelPlayer 會先確認權杖，再顯示連線的帳號。權杖會加密保存在播放的電腦上。
+
+媒體庫裡的曲目一開始播放，ListenBrainz 就會顯示正在播放；聽滿一半或 4 分鐘後記入紀錄，和 CamelPlayer 自己的播放紀錄相同。送出的只有曲名、演出者、專輯、長度和時間，以及 CamelPlayer 的名稱和版本。不到 30 秒、標籤裡沒有曲名或演出者，或不在媒體庫裡的曲目不會送出。連不上 ListenBrainz 時，聽過的曲目會先存在這台電腦上，關閉 CamelPlayer 也不會消失，之後再連同當時的時間送出。
+
+**中斷連線** 會刪除權杖；已送出的紀錄仍留在 ListenBrainz，可以在那裡刪除。這個開關和帳號屬於播放的電腦，所以從 Control point 播放的曲目也會送出。
+
 ## 從另一台電腦控制
 
 一台電腦上的 CamelPlayer 可以負責播放音樂，由其他電腦上的 CamelPlayer 當遙控器來控制。播放的電腦（Server）保有媒體庫、輸出和它們的區域；控制它的電腦（Control point）顯示 Server 的頁面、區域、佇列和設定，但自己不播放，也不執行媒體庫。可以同時有好幾台 Control point 連線。
