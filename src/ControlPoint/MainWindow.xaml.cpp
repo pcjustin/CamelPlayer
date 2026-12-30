@@ -847,10 +847,9 @@ winrt::fire_and_forget MainWindow::refreshProgress() {
         self->showLoudnessProgress();
     }
     if (discord) self->showDiscordStatus(*discord);
-    if (listenBrainz && server == self->server_ && asked == self->listenBrainzAsked_) {
+    if (listenBrainz && server == self->server_ && asked == self->listenBrainzAsked_)
         self->listenBrainz_ = std::move(listenBrainz);
-        self->showListenBrainz();
-    }
+    if (settingsShown) self->showListenBrainz();
     if (!std::exchange(self->refreshFailed_, !failure.empty()) && !failure.empty())
         camel::log::warn("the Server does not answer: %s", failure.c_str());
 }
