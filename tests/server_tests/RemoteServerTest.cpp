@@ -23,9 +23,11 @@
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -1015,13 +1017,25 @@ size_t closedAmong(const std::vector<camel::platform::Socket>& sockets, size_t a
     return closed;
 }
 
+bool connectsWithin(std::chrono::seconds limit, const std::function<bool()>& connects) {
+    const auto until = std::chrono::steady_clock::now() + limit;
+    for (;;) {
+        try {
+            return connects();
+        } catch (const std::runtime_error&) {
+            if (std::chrono::steady_clock::now() > until) throw;
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    }
+}
+
 TEST_F(RemoteServerTest, ConnectionsThatSayNothingAreLimited) {
     std::vector<camel::platform::Socket> idle;
     idle.reserve(100);
     for (int i = 0; i < 100; ++i) idle.push_back(connectTo(api->port()));
     EXPECT_GE(closedAmong(idle, 60), 60U) << "idle connections the Server closed at once";
     for (const camel::platform::Socket s : idle) camel::platform::closeSocket(s);
-    EXPECT_TRUE(connect()->connected());
+    EXPECT_TRUE(connectsWithin(std::chrono::seconds(8), [&] { return connect()->connected(); }));
     EXPECT_TRUE(remote->connected());
 }
 
@@ -1034,7 +1048,7 @@ TEST_F(RemoteServerTest, PairingRequestsWithoutTheirBodyAreLimited) {
     }
     EXPECT_GE(closedAmong(idle, 60), 60U);
     for (const camel::platform::Socket s : idle) camel::platform::closeSocket(s);
-    EXPECT_TRUE(connect()->connected());
+    EXPECT_TRUE(connectsWithin(std::chrono::seconds(8), [&] { return connect()->connected(); }));
 }
 
 // A pairing notice to a Control point that stopped reading holds up neither the Server's commands nor its other

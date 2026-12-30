@@ -613,7 +613,7 @@ TEST(CrashDump, AHangDumpLeavesNoCopyOfTheProcessRunning) {
     const auto before = children();
     {
         HangWatch watch([](const std::function<void()>&) { return true; }, std::chrono::seconds(1));
-        std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+        EXPECT_TRUE(waitUntil([&] { return !dumpNames(directory).empty(); }));
     }
     ASSERT_EQ(dumpNames(directory).size(), 1u);
     auto after = children();
