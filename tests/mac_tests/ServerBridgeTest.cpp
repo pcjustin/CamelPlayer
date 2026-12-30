@@ -528,7 +528,7 @@ TEST(SettingsBridge, SecretsAreReadAfterTheDataMoves) {
     const std::string home = std::getenv("HOME");
     const auto dir = testutil::tempDir() / "mac-secrets";
     std::filesystem::remove_all(dir);
-    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacMove", 1), 0);
+    ASSERT_EQ(setenv("CAMELPLAYER_KEY", "CamelPlayerTests.MacSecrets", 1), 0);
     ASSERT_EQ(setenv("HOME", dir.c_str(), 1), 0);
     const auto usual = defaultDataFolder();
     std::filesystem::create_directories(usual);

@@ -186,7 +186,7 @@ TEST(DataMove, TheChosenFolderIsKeptAndTheDefaultIsNoChoice) {
     EXPECT_TRUE(camel::chosenDataFolder().empty());
     EXPECT_TRUE(camel::chooseDataFolder({}));
 #if defined(_WIN32)
-    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\CamelPlayerTests");
+    RegDeleteTreeW(HKEY_CURRENT_USER, key);
     SetEnvironmentVariableW(L"CAMELPLAYER_KEY", nullptr);
 #else
     unsetenv("CAMELPLAYER_KEY");
@@ -212,7 +212,7 @@ TEST(DataMove, AChosenFolderGoneWhileRunningIsStillTheDataFolder) {
     EXPECT_EQ(camel::settingsPath(), chosen / L"settings.json");
     EXPECT_FALSE(fs::exists(chosen)) << "never made again";
 #if defined(_WIN32)
-    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\CamelPlayerTests");
+    RegDeleteTreeW(HKEY_CURRENT_USER, key);
     SetEnvironmentVariableW(L"CAMELPLAYER_KEY", nullptr);
 #else
     unsetenv("CAMELPLAYER_KEY");

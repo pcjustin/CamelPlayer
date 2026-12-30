@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -286,9 +287,11 @@ TEST(CrashDump, StartupKeepsTheNewestFiveDumpsAndOtherFiles) {
 
 std::vector<std::wstring> dumpNames(const std::filesystem::path& directory) {
     std::vector<std::wstring> names;
-    for (const auto& entry : std::filesystem::directory_iterator(directory))
-        if (entry.path().extension() == L".dmp" && std::filesystem::file_size(entry.path()) > 32)
-            names.push_back(entry.path().filename().wstring());
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        std::error_code gone;
+        const auto size = std::filesystem::file_size(entry.path(), gone);
+        if (entry.path().extension() == L".dmp" && !gone && size > 32) names.push_back(entry.path().filename().wstring());
+    }
     return names;
 }
 
@@ -557,6 +560,15 @@ TEST(ScanBench, EmptiesOnlyAFolderItMade) {
     fs::remove_all(root);
 }
 
+bool waitUntil(const std::function<bool()>& condition) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() > until) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return true;
+}
+
 TEST(CrashDump, UnansweredPingWritesOneHangDump) {
     const auto directory = testutil::tempDir() / "hangdump-unit-test";
     std::filesystem::remove_all(directory);
@@ -571,7 +583,8 @@ TEST(CrashDump, UnansweredPingWritesOneHangDump) {
                 return true;
             },
             std::chrono::seconds(2));
-        std::this_thread::sleep_for(std::chrono::milliseconds(4500));
+        EXPECT_TRUE(waitUntil([&] { return !dumpNames(directory).empty(); }));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
     }
     EXPECT_EQ(pings.size(), 1u);
     const auto names = dumpNames(directory);
@@ -632,7 +645,10 @@ TEST(CrashDump, AHangDumpKeepsTheLimitDuringASession) {
                 return true;
             },
             std::chrono::seconds(1));
-        std::this_thread::sleep_for(std::chrono::milliseconds(3000));
+        EXPECT_TRUE(waitUntil([&] {
+            return std::ranges::any_of(dumpNames(directory),
+                                       [](const std::wstring& name) { return !name.starts_with(L"crash-2020"); });
+        }));
     }
     auto names = dumpNames(directory);
     std::sort(names.begin(), names.end());
@@ -645,7 +661,7 @@ TEST(CrashDump, AnsweredPingsWriteNoDump) {
     const auto directory = testutil::tempDir() / "hangdump-answered";
     std::filesystem::remove_all(directory);
     installCrashDumps(directory);
-    size_t pings = 0;
+    std::atomic<size_t> pings = 0;
     {
         HangWatch watch(
             [&](const std::function<void()>& ping) {
@@ -654,9 +670,8 @@ TEST(CrashDump, AnsweredPingsWriteNoDump) {
                 return true;
             },
             std::chrono::seconds(2));
-        std::this_thread::sleep_for(std::chrono::milliseconds(3500));
+        EXPECT_TRUE(waitUntil([&] { return pings >= 4; }));
     }
-    EXPECT_GE(pings, 3u);
     EXPECT_TRUE(dumpNames(directory).empty());
     std::filesystem::remove_all(directory);
 }

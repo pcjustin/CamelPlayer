@@ -34,10 +34,30 @@ bridge_tests() {
     DYLD_INSERT_LIBRARIES=$runtime "$(xcrun -f xctest)" "build/$1/BridgeTests/BridgeTests.xctest"
 }
 
+cpp_tests() {
+    mkdir -p build/logs
+    parts= failed=
+    trap 'kill $parts 2>/dev/null; exit 130' INT TERM
+    for part in 0 1 2; do
+        GTEST_TOTAL_SHARDS=3 GTEST_SHARD_INDEX=$part "build/$1/tests/tests" --gtest_brief=1 \
+            >"build/logs/$1-tests-$part.log" 2>&1 &
+        parts="$parts $!"
+    done
+    part=0
+    for process in $parts; do
+        log=build/logs/$1-tests-$part.log
+        wait "$process" || { echo "C++ tests, part $part of 0 to 2, failed, see $log" >&2; failed=1; }
+        grep -E '^\[  (PASSED|FAILED|SKIPPED)' "$log" || true
+        part=$((part + 1))
+    done
+    trap - INT TERM
+    [ -z "$failed" ]
+}
+
 suite() {
     cmake --preset "$1"
     cmake --build "build/obj/$1"
-    "build/$1/tests/tests" --gtest_brief=1
+    cpp_tests "$1"
     bridge_tests "$1" "${1#macos-}"
 }
 
@@ -84,7 +104,7 @@ cmake --build "build/obj/$preset"
 if [ "$test" = 1 ]; then
     cargo clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
     cargo test --locked --manifest-path rust/Cargo.toml --workspace
-    "build/$preset/tests/tests" --gtest_brief=1
+    cpp_tests "$preset"
     bridge_tests "$preset" ""
 fi
 if [ "$configuration" = Release ] && [ "$package" = 1 ]; then sh src/MacApp/package.sh; fi

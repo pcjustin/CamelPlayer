@@ -312,6 +312,7 @@ TEST(HQPlayerOutputTest, OurOwnPauseAndPlayAreNotAnotherSource) {
     output->pause();
     std::this_thread::sleep_for(800ms);
     output->start();
+    ASSERT_TRUE(eventually([&] { return fake.state().state == 2; }));
     std::this_thread::sleep_for(800ms);
     EXPECT_EQ(fake.state().state, 2);
     EXPECT_EQ(output.error(), kNoError);

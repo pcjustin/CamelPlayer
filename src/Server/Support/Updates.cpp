@@ -6,11 +6,6 @@
 
 #include <nlohmann/json.hpp>
 
-#if defined(__APPLE__)
-#include <Security/Security.h>
-#include <copyfile.h>
-#endif
-
 #include <algorithm>
 #include <charconv>
 #include <fstream>
@@ -18,6 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "Common/platform/AppBundle.h"
 #include "Common/platform/ChildProcess.h"
 #include "Common/platform/Environment.h"
 #include "Common/platform/Folders.h"
@@ -286,44 +282,6 @@ std::filesystem::path tempDirectory() {
     return temp / L"CamelPlayer-update";
 }
 
-#if defined(__APPLE__)
-namespace {
-
-void unpackImage(const std::filesystem::path& image, const std::filesystem::path& app) {
-    const auto disk = app.parent_path() / "disk";
-    const auto hdiutil = [](const std::string& arguments) {
-        const auto finished = platform::runForItsOutput("/usr/bin/hdiutil " + arguments);
-        return finished && finished->exitCode == 0;
-    };
-    const std::string quotedDisk = "\"" + utf8Of(disk) + "\"";
-    std::filesystem::create_directories(disk);
-    hdiutil("detach -quiet -force " + quotedDisk);
-    if (!hdiutil("attach -quiet -nobrowse -readonly -noautoopen -mountpoint " + quotedDisk + " \"" + utf8Of(image) + "\""))
-        throw std::runtime_error("the disk image cannot be opened");
-    const bool copied =
-        copyfile((disk / "CamelPlayer.app").c_str(), app.c_str(), nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE) == 0;
-    hdiutil("detach -quiet -force " + quotedDisk);
-    if (!copied) throw ReasonedError("write", "CamelPlayer.app cannot be copied from the disk image");
-}
-
-bool signatureHolds(const std::filesystem::path& app) {
-    const std::string path = utf8Of(app);
-    const CFURLRef url =
-        CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(path.data()), CFIndex(path.size()), true);
-    SecStaticCodeRef code = nullptr;
-    bool holds = false;
-    if (SecStaticCodeCreateWithPath(url, kSecCSDefaultFlags, &code) == errSecSuccess) {
-        holds = SecStaticCodeCheckValidity(code, kSecCSDoNotValidateResources | kSecCSCheckAllArchitectures, nullptr) ==
-                errSecSuccess;
-        CFRelease(code);
-    }
-    CFRelease(url);
-    return holds;
-}
-
-} // namespace
-#endif
-
 Prepared prepare(const Release& release, const Progress& progress, const CancellationToken& token) try {
     const auto folder = tempDirectory() / pathFromUtf8(release.version);
     std::filesystem::create_directories(folder);
@@ -344,7 +302,7 @@ Prepared prepare(const Release& release, const Progress& progress, const Cancell
     const auto files = folder / L"files";
     std::filesystem::remove_all(files, error);
 #if defined(__APPLE__)
-    unpackImage(zip, files);
+    platform::copyAppFromDiskImage(zip, files);
 #else
     extractZip(zip, files);
 #endif
@@ -489,7 +447,7 @@ std::optional<InstallCheck> checkInstallation(const std::filesystem::path& progr
         ++check.files;
         if (!std::filesystem::exists(programDirectory / files::kPlayer, error))
             check.missing.emplace_back(files::kPlayer);
-        else if (full && !signatureHolds(programDirectory))
+        else if (full && !platform::appSignatureHolds(programDirectory))
             check.damaged.emplace_back(files::kPlayer);
     }
 #endif

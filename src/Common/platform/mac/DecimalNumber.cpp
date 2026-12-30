@@ -2,23 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#pragma once
+#include "Common/platform/DecimalNumber.h"
 
-#include <charconv>
-#include <string_view>
-#include <system_error>
+#include <xlocale.h>
 
-#if defined(__APPLE__)
 #include <cctype>
 #include <cstdlib>
 #include <string>
-#include <xlocale.h>
-#endif
+#include <string_view>
+#include <system_error>
 
-namespace camel {
+namespace camel::platform {
 
-inline std::from_chars_result decimalFromChars(const char* first, const char* last, double& value) {
-#if defined(__APPLE__)
+std::from_chars_result decimalFromChars(const char* first, const char* last, double& value) {
     const std::string_view text(first, size_t(last - first));
     const std::string_view unsignedText = text.substr(text.starts_with('-') ? 1 : 0);
     const bool hex = unsignedText.size() > 1 && unsignedText[0] == '0' && (unsignedText[1] | 0x20) == 'x';
@@ -31,9 +27,6 @@ inline std::from_chars_result decimalFromChars(const char* first, const char* la
     if (end == copy.c_str()) return {first, std::errc::invalid_argument};
     value = parsed;
     return {first + (end - copy.c_str()), std::errc{}};
-#else
-    return std::from_chars(first, last, value);
-#endif
 }
 
-} // namespace camel
+} // namespace camel::platform
