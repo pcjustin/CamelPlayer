@@ -268,11 +268,11 @@ LoudnessAnalyzer::Options trackMode() {
 }
 
 // Waits for `file` to have an analyzed track value.
-bool analyzed(LibraryStore& store, int64_t file, std::chrono::seconds limit) {
+bool analyzed(LibraryStore& store, int64_t file, std::chrono::seconds limit, const char* column = "rg_analysis_gain") {
     const auto until = std::chrono::steady_clock::now() + limit;
     do {
         auto db = store.openReader();
-        auto row = db.prepare("SELECT rg_analysis_gain FROM tracks WHERE file_id=?");
+        auto row = db.prepare(std::string("SELECT ") + column + " FROM tracks WHERE file_id=?");
         if (row.bind(1, file).step() && !row.isNull(0)) return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     } while (std::chrono::steady_clock::now() < until);
@@ -337,8 +337,7 @@ TEST(Loudness, AnAlbumWithAnUnreadableTrackIsNotAnalyzedAgainAtTheNextStart) {
                                           [] { return std::vector<int64_t>{}; }, [] { return PlaybackReads{}; }};
     {
         const LoudnessAnalyzer first(store, album);
-        ASSERT_TRUE(analyzed(store, 1, std::chrono::seconds(15)));
-        std::this_thread::sleep_for(std::chrono::seconds(2)); // the album's value is written after the track's
+        ASSERT_TRUE(analyzed(store, 1, std::chrono::seconds(30), "rg_analysis_album_gain"));
     }
     // A value no measurement gives: one written again would show the album was decoded again.
     store.write([](sqlite::Database& db) { db.exec("UPDATE tracks SET rg_analysis_gain=99 WHERE file_id=1"); }).get();

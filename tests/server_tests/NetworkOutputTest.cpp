@@ -713,7 +713,12 @@ TEST(NetworkOutputTest, APositionReportedLateIsNotPulledBack) {
     double shown = 0, worst = 0; // seconds
     for (int i = 0; i < 200; ++i) {
         std::this_thread::sleep_for(50ms);
-        const double played = (double(source.rendered()) - double(output->status().heldFrames)) / 44100.0;
+        uint64_t rendered = 0, held = 0;
+        do {
+            rendered = source.rendered();
+            held = output->status().heldFrames;
+        } while (source.rendered() != rendered);
+        const double played = (double(rendered) - double(held)) / 44100.0;
         if (std::chrono::steady_clock::now() - started > 2s) worst = std::max(worst, shown - played);
         shown = std::max(shown, played);
     }

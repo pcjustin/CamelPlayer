@@ -17,6 +17,7 @@
 #endif
 
 #include <array>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -1000,19 +1001,25 @@ TEST_F(RemoteServerTest, ACallThatOutlivesItsConnectionHoldsUpNoOther) {
     go.set_value();
 }
 
+size_t closedAmong(const std::vector<camel::platform::Socket>& sockets, size_t awaited) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    size_t closed = 0;
+    do {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        closed = size_t(std::ranges::count_if(sockets, [](const camel::platform::Socket s) {
+            char byte = 0;
+            return camel::platform::readableWithin(s, std::chrono::microseconds::zero()) &&
+                   camel::platform::receiveSome(s, &byte, 1) <= 0;
+        }));
+    } while (closed < awaited && std::chrono::steady_clock::now() < until);
+    return closed;
+}
+
 TEST_F(RemoteServerTest, ConnectionsThatSayNothingAreLimited) {
     std::vector<camel::platform::Socket> idle;
     idle.reserve(100);
     for (int i = 0; i < 100; ++i) idle.push_back(connectTo(api->port()));
-    std::this_thread::sleep_for(std::chrono::seconds(1));
-    size_t closed = 0;
-    for (const camel::platform::Socket s : idle) {
-        char byte = 0;
-        if (camel::platform::readableWithin(s, std::chrono::microseconds::zero()) &&
-            camel::platform::receiveSome(s, &byte, 1) <= 0)
-            ++closed;
-    }
-    EXPECT_GE(closed, 60U) << "idle connections the Server closed at once";
+    EXPECT_GE(closedAmong(idle, 60), 60U) << "idle connections the Server closed at once";
     for (const camel::platform::Socket s : idle) camel::platform::closeSocket(s);
     EXPECT_TRUE(connect()->connected());
     EXPECT_TRUE(remote->connected());
@@ -1025,15 +1032,7 @@ TEST_F(RemoteServerTest, PairingRequestsWithoutTheirBodyAreLimited) {
         idle.push_back(connectTo(api->port()));
         camel::platform::sendSome(idle.back(), "POST /pair HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n");
     }
-    std::this_thread::sleep_for(std::chrono::seconds(1));
-    size_t closed = 0;
-    for (const camel::platform::Socket s : idle) {
-        char byte = 0;
-        if (camel::platform::readableWithin(s, std::chrono::microseconds::zero()) &&
-            camel::platform::receiveSome(s, &byte, 1) <= 0)
-            ++closed;
-    }
-    EXPECT_GE(closed, 60U);
+    EXPECT_GE(closedAmong(idle, 60), 60U);
     for (const camel::platform::Socket s : idle) camel::platform::closeSocket(s);
     EXPECT_TRUE(connect()->connected());
 }

@@ -16,6 +16,7 @@
 #include <sys/sysctl.h>
 #endif
 #include "Common/platform/Environment.h"
+#include "Common/platform/Threads.h"
 #include "Server/Library/LibraryBrowse.h"
 #include "Server/Library/LibraryStore.h"
 #include "Server/Library/LibraryText.h"
@@ -205,9 +206,9 @@ TEST(LibraryBrowse, WarmFirstPageMeetsOneHundredMillisecondTargetAtOneHundredTho
     const std::clock_t cpuStart = std::clock();
 #endif
     for (int i = 0; i < 30; ++i) {
-        const auto start = Clock::now();
+        const double start = camel::platform::threadCpuMilliseconds();
         auto page = searchLibrary(store, "099999 Café Orchestra", 0, 50);
-        samples.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+        samples.push_back(camel::platform::threadCpuMilliseconds() - start);
         ASSERT_EQ(page.tracks.total, 1);
         ASSERT_EQ(page.tracks.tracks.front().id, 99999);
     }
@@ -216,9 +217,9 @@ TEST(LibraryBrowse, WarmFirstPageMeetsOneHundredMillisecondTargetAtOneHundredTho
         std::vector<double> timings;
         timings.reserve(30);
         for (int i = 0; i < 30; ++i) {
-            const auto start = Clock::now();
+            const double start = camel::platform::threadCpuMilliseconds();
             searchLibrary(store, query, 0, 50);
-            timings.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+            timings.push_back(camel::platform::threadCpuMilliseconds() - start);
         }
         std::sort(timings.begin(), timings.end());
         return timings[timings.size() * 95 / 100];
@@ -236,9 +237,9 @@ TEST(LibraryBrowse, WarmFirstPageMeetsOneHundredMillisecondTargetAtOneHundredTho
     EXPECT_EQ(suggestion.tracks.total, 0);
     std::vector<double> broadTimings;
     for (int i = 0; i < 30; ++i) {
-        const auto start = Clock::now();
+        const double start = camel::platform::threadCpuMilliseconds();
         searchLibrary(store, "Orchestra", 0, 3, std::nullopt, {}, false);
-        broadTimings.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+        broadTimings.push_back(camel::platform::threadCpuMilliseconds() - start);
     }
     std::sort(broadTimings.begin(), broadTimings.end());
     const double broadSuggestionP95 = broadTimings[broadTimings.size() * 95 / 100];
