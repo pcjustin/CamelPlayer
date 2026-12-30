@@ -596,7 +596,7 @@ final class SettingsState {
             }
         }
         discord = link.discord
-        if let told = try? await link.read({ bridge, _ in bridge.listenBrainz() }) { listenBrainz = told }
+        if link.serves("listenBrainz"), let told = try? await link.read({ bridge, _ in bridge.listenBrainz() }) { listenBrainz = told }
     }
 }
 

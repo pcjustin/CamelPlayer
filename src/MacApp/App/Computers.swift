@@ -376,7 +376,7 @@ extension SettingsPages {
             SettingsGroup(title: words("Settings_Role"), owner: .this, rows: role),
             SettingsGroup(title: words("Settings_ControlByOthers"), owner: controls, rows: control),
             online,
-            SettingsGroup(owner: controls, rows: listenBrainz + [
+            SettingsGroup(owner: controls, rows: (model.serves("listenBrainz") ? listenBrainz : []) + [
                 SettingsRow(words("Settings_ArtistPictures.OnContent"))
                     .toggle(model.setting { $0.artistPictures == .Allowed } _: { $0.artistPictures = $1 ? .Allowed : .Refused }),
             ]),

@@ -190,6 +190,7 @@ TEST_F(RemoteServerTest, EveryCallAnswersAsTheServersOwn) {
     EXPECT_EQ(json(remote->browseAlbums(AlbumSort::Title, std::nullopt, 0, 10, std::nullopt, {}, true)), json(descending));
     EXPECT_EQ(json(remote->albumInitials(AlbumSort::Title, {}, true)), json(server.albumInitials(AlbumSort::Title, {}, true)));
     EXPECT_TRUE(remote->serves("albumDescending"));
+    EXPECT_TRUE(remote->serves("listenBrainz"));
     EXPECT_EQ(json(remote->browseGroups(LibraryGroupField::Artist, false, 0, 10, std::nullopt)),
               json(server.browseGroups(LibraryGroupField::Artist, false, 0, 10, std::nullopt)));
     EXPECT_EQ(json(remote->groupInitials(LibraryGroupField::Artist)), json(server.groupInitials(LibraryGroupField::Artist)));
