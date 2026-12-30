@@ -921,8 +921,8 @@ Details: {0}</value></data>
   <data name="Discord_CoverReady" xml:space="preserve"><value>The cover tunnel is ready.</value></data>
   <data name="Discord_CoverFailed" xml:space="preserve"><value>The cover tunnel failed: {0}</value></data>
   <data name="Settings_ListenBrainz.Header" xml:space="preserve"><value>ListenBrainz</value></data>
-  <data name="Settings_ListenBrainz.OnContent" xml:space="preserve"><value>Send what you listen to to ListenBrainz</value></data>
-  <data name="Settings_ListenBrainz.OffContent" xml:space="preserve"><value>Send what you listen to to ListenBrainz</value></data>
+  <data name="Settings_ListenBrainz.OnContent" xml:space="preserve"><value>Send what you play to ListenBrainz</value></data>
+  <data name="Settings_ListenBrainz.OffContent" xml:space="preserve"><value>Send what you play to ListenBrainz</value></data>
   <data name="Settings_ListenBrainzNote.Text" xml:space="preserve"><value>ListenBrainz keeps a history of what you play, which anyone can see on your page there. Sent are the title, artists, album, length and time of each library track of 30 seconds or longer: as it starts, and once half of it or 4 minutes were heard.</value></data>
   <data name="ListenBrainz_Token" xml:space="preserve"><value>ListenBrainz user token</value></data>
   <data name="ListenBrainz_TokenNote" xml:space="preserve"><value>Sign in at listenbrainz.org, copy the user token from its settings and paste it here. It is kept encrypted on the computer that plays.</value></data>

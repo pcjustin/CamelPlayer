@@ -227,7 +227,7 @@ Settings › Connections › **Show what's playing on Discord** puts the playing
 
 [ListenBrainz](https://listenbrainz.org) keeps a history of what you play, whatever you play it with, and makes statistics and suggestions of it. It is free and run by the MetaBrainz Foundation, as MusicBrainz is. **Anyone can see what you listened to on your page there.**
 
-Settings › Connections › **Send what you listen to to ListenBrainz** is off by default. To use it, sign in at listenbrainz.org, copy the **User token** from its settings, turn the switch on, paste the token and press **Connect**. CamelPlayer checks it and then shows the account it is connected to. The token is kept encrypted on the computer that plays.
+Settings › Connections › **Send what you play to ListenBrainz** is off by default. To use it, sign in at listenbrainz.org, copy the **User token** from its settings, turn the switch on, paste the token and press **Connect**. CamelPlayer checks it and then shows the account it is connected to. The token is kept encrypted on the computer that plays.
 
 A track of your library is shown there as playing when it starts, and goes into your history once you have heard half of it or 4 minutes, as in CamelPlayer's own play history. Its title, artists, album, length and time are sent, with CamelPlayer's name and version, and nothing else. Tracks shorter than 30 seconds, without a title or artist in their tags, or outside the library are left out. While ListenBrainz cannot be reached, what you hear is kept on this computer, also after CamelPlayer closes, and sent later with the time you heard it.
 
