@@ -12,6 +12,8 @@ Changed in 0.7.1:
 
 - **Autoplay follows what you played:** when the queue ends, autoplay now picks library tracks like the last ones you queued, by genre, artist, the artists on the same albums or with the same composers, and year, and favors those you play often or marked as favorites. Where nothing fits, it picks at random as before. **Autoplay picks**, on each output's page in Settings, brings random tracks back.
 
+- **AAC decoder of its own:** CamelPlayer now decodes AAC (AAC-LC) itself, the same on Windows and the Mac, in place of the system's decoder. Playing, seeking and starting a track take less of the computer than before. HE-AAC is still decoded by the system.
+
 Fixed in 0.7.1:
 
 - **Hidden duplicates:** autoplay no longer plays a copy hidden in Library health.

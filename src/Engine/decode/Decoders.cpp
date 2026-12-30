@@ -177,6 +177,15 @@ std::optional<EncoderTrim> aacTrim(const std::filesystem::path& path, const Sour
     return trim && (!info.totalFrames || trim->priming < info.totalFrames) ? trim : std::nullopt;
 }
 
+std::unique_ptr<IDecoder> openAac(const std::filesystem::path& path, uint32_t lossyBits) {
+    try {
+        return openCamelCodec(path, AudioFormat::Aac, lossyBits);
+    } catch (const Error& e) {
+        if (e.code() != ErrorCode::UnsupportedStream) throw;
+        return openSystemAac(path, lossyBits);
+    }
+}
+
 } // namespace
 
 size_t IDecoder::readFloat(float*, size_t) {
@@ -184,7 +193,7 @@ size_t IDecoder::readFloat(float*, size_t) {
 }
 
 SourceInfo probeAacInfo(const std::filesystem::path& path) {
-    auto info = openSystemAac(path, 24)->info();
+    auto info = openAac(path, 24)->info();
     if (const auto trim = aacTrim(path, info)) info.totalFrames = trim->validFrames(info.totalFrames);
     return info;
 }
@@ -195,7 +204,7 @@ std::unique_ptr<IDecoder> openPlain(const std::filesystem::path& path, AudioForm
     // A lossy stream has no source depth; it decodes to 24-bit PCM (docs/Plan.md §3.1).
     const uint32_t lossyBits = format == AudioFormat::Dsd ? 0 : 24;
     if (format == AudioFormat::Aac) {
-        auto d = openSystemAac(path, lossyBits);
+        auto d = openAac(path, lossyBits);
         if (const auto trim = aacTrim(path, d->info())) return std::make_unique<TrimDelay>(std::move(d), *trim);
         return d;
     }

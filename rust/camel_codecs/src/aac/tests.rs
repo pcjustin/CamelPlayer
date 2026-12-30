@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::mp4::tests::{boxed, Bytes};
+use crate::Stream;
 
 const MOVIE: &[u8] = include_bytes!("../../../../tests/fixtures/aac.m4a");
 const ADTS: &[u8] = include_bytes!("../../../../tests/fixtures/aac.aac");
@@ -250,4 +251,136 @@ fn another_tracks_runs_past_the_file_are_refused() {
     let other = [boxed(b"tfhd", &words(&[0x2_0010, 6, 1])), runs].concat();
     let fragment = boxed(b"moof", &boxed(b"traf", &other));
     assert!(open(&[&file[..first], &fragment, &file[first..]].concat()).is_err());
+}
+
+const HIGH_EFFICIENCY: [&[u8]; 2] = [
+    include_bytes!("../../../../tests/fixtures/aac-he.m4a"),
+    include_bytes!("../../../../tests/fixtures/aac-he-v2.aac"),
+];
+const TOOLS: [&[u8]; 3] = [
+    include_bytes!("../../../../tests/fixtures/aac-tools-48000-1.aac"),
+    include_bytes!("../../../../tests/fixtures/aac-tools-44100-2.aac"),
+    include_bytes!("../../../../tests/fixtures/aac-tools-48000-6.aac"),
+];
+
+fn sound_of(file: &[u8]) -> Result<Box<dyn Stream>> {
+    crate::open(Box::new(Bytes(file.to_vec())), crate::Format::Aac)
+}
+
+fn rest_of(stream: &mut dyn Stream) -> Vec<f32> {
+    let channels = stream.info().channels as usize;
+    let mut out = vec![0.0; 777 * channels];
+    let mut all = Vec::new();
+    loop {
+        match stream.read_float(&mut out).unwrap() {
+            0 => return all,
+            frames => all.extend_from_slice(&out[..frames * channels]),
+        }
+    }
+}
+
+#[test]
+fn both_containers_sound_the_same() {
+    let mut movie = sound_of(MOVIE).unwrap();
+    let frames = movie.info().frames.unwrap() as usize;
+    let whole = rest_of(&mut *movie);
+    assert_eq!(whole.len(), frames * 2);
+    assert_eq!(whole, rest_of(&mut *sound_of(ADTS).unwrap())[..frames * 2]);
+    assert!(movie.damage().is_empty());
+}
+
+#[test]
+fn a_seek_lands_on_the_sample() {
+    for file in TOOLS.into_iter().chain([MOVIE, ADTS]) {
+        let mut stream = sound_of(file).unwrap();
+        let channels = stream.info().channels as usize;
+        let whole = rest_of(&mut *stream);
+        assert!(stream.damage().is_empty());
+        let frames = whole.len() / channels;
+        for frame in [frames - 1, 0, 1, 1023, 1024, frames / 2, frames / 3] {
+            stream.seek(frame as u64).unwrap();
+            assert!(
+                rest_of(&mut *stream) == whole[frame * channels..],
+                "{frame}"
+            );
+        }
+        assert_eq!(stream.seek(frames as u64), Err(Error::PastEnd));
+    }
+}
+
+#[test]
+fn a_damaged_packet_is_silence_of_its_length() {
+    let whole = rest_of(&mut *sound_of(ADTS).unwrap());
+    let packet = PACKET_FRAMES as usize * 2;
+    let (first, second) = (starts()[40], starts()[41]);
+    let mut broken = ADTS.to_vec();
+    broken[first + 7..second].fill(0);
+    let mut stream = sound_of(&broken).unwrap();
+    let played = rest_of(&mut *stream);
+    assert_eq!(played.len(), whole.len());
+    assert_eq!(played[..40 * packet], whole[..40 * packet]);
+    assert!(played[40 * packet..41 * packet].iter().all(|&x| x == 0.0));
+    assert_eq!(played[42 * packet..], whole[42 * packet..]);
+    assert_eq!(stream.damage(), [40 * u64::from(PACKET_FRAMES)]);
+}
+
+#[test]
+fn high_efficiency_is_told_apart() {
+    for file in HIGH_EFFICIENCY {
+        assert_eq!(
+            sound_of(file).err(),
+            Some(Error::Unsupported(c"HE-AAC is not supported"))
+        );
+    }
+}
+
+#[test]
+fn damage_anywhere_ends_without_a_panic() {
+    let mut noise = 1u32;
+    let mut random = || {
+        noise ^= noise << 13;
+        noise ^= noise >> 17;
+        noise ^= noise << 5;
+        noise as usize
+    };
+    for file in TOOLS {
+        for _ in 0..if cfg!(miri) { 1 } else { 200 } {
+            let mut broken = file.to_vec();
+            for _ in 0..1 + random() % 8 {
+                let at = random() % broken.len();
+                broken[at] = random() as u8;
+            }
+            broken.truncate(broken.len() - random() % 100);
+            let Ok(mut stream) = sound_of(&broken) else {
+                continue;
+            };
+            let mut out = vec![0.0; PACKET_FRAMES as usize * stream.info().channels as usize];
+            while let Ok(1..) = stream.read_float(&mut out) {
+                assert!(out.iter().all(|sample| sample.is_finite()));
+            }
+        }
+    }
+}
+
+#[test]
+fn fill_of_any_length_is_passed_over() {
+    let mut bits = String::from("110") + "1111" + "00000000" + &"0".repeat(14 * 8);
+    bits += &"1100000".repeat(7);
+    let fill: Vec<u8> = bits
+        .as_bytes()
+        .chunks(8)
+        .map(|byte| byte.iter().fold(0, |all, bit| all << 1 | (bit - b'0')))
+        .collect();
+    let mut packets = open(ADTS).unwrap();
+    let mut filled = Vec::new();
+    for (packet, at) in all(&mut packets).into_iter().zip(starts()) {
+        let size = 7 + fill.len() + packet.len();
+        let mut head = ADTS[at..at + 7].to_vec();
+        head[3] = head[3] & !3 | (size >> 11) as u8;
+        head[4] = (size >> 3) as u8;
+        head[5] = head[5] & 31 | (size << 5) as u8;
+        filled.extend([head, fill.clone(), packet].concat());
+    }
+    let whole = rest_of(&mut *sound_of(ADTS).unwrap());
+    assert!(rest_of(&mut *sound_of(&filled).unwrap()) == whole);
 }

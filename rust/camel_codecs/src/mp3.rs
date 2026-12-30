@@ -7,6 +7,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 
+use crate::bits::{Bits, Cache};
 use crate::{Error, Result};
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use std::sync::OnceLock;
@@ -125,87 +126,6 @@ impl Header {
             (false, _) => 17,
         };
         4 + if self.crc { 2 } else { 0 } + side
-    }
-}
-
-struct Bits<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl Bits<'_> {
-    fn peek(&self, count: u32) -> u32 {
-        (self.window() >> (64 - count)) as u32
-    }
-
-    #[inline]
-    fn window(&self) -> u64 {
-        let byte = self.at / 8;
-        let word = match self.bytes.get(byte..byte + 8) {
-            Some(word) => u64::from_be_bytes(word.try_into().unwrap_or_default()),
-            None => {
-                let mut word = [0u8; 8];
-                let rest = self.bytes.get(byte..).unwrap_or_default();
-                word[..rest.len().min(8)].copy_from_slice(&rest[..rest.len().min(8)]);
-                u64::from_be_bytes(word)
-            }
-        };
-        word << (self.at % 8)
-    }
-
-    fn take(&mut self, count: u32) -> u32 {
-        if count == 0 {
-            return 0;
-        }
-        let value = self.peek(count);
-        self.at += count as usize;
-        value
-    }
-}
-
-struct Cache<'a> {
-    bytes: &'a [u8],
-    bits: u64,
-    count: u32,
-    next: usize,
-}
-
-impl<'a> Cache<'a> {
-    fn new(b: &Bits<'a>) -> Self {
-        let mut cache = Self {
-            bytes: b.bytes,
-            bits: 0,
-            count: 0,
-            next: b.at / 8,
-        };
-        cache.refill();
-        cache.consume((b.at % 8) as u32);
-        cache
-    }
-
-    #[inline]
-    fn refill(&mut self) {
-        let word = match self.bytes.get(self.next..self.next + 8) {
-            Some(word) => u64::from_be_bytes(word.try_into().unwrap_or_default()),
-            None => Bits {
-                bytes: self.bytes,
-                at: self.next * 8,
-            }
-            .window(),
-        };
-        self.bits |= word >> self.count;
-        self.next += ((63 - self.count) >> 3) as usize;
-        self.count |= 56;
-    }
-
-    #[inline]
-    fn consume(&mut self, count: u32) {
-        self.bits <<= count;
-        self.count -= count;
-    }
-
-    fn position(&self) -> usize {
-        self.next * 8 - self.count as usize
     }
 }
 

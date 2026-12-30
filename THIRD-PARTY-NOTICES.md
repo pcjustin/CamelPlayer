@@ -50,6 +50,8 @@ The headphone crossfeed (`rust/audio_engine/src/crossfeed.rs`) follows the filte
 
 The ALAC decoder (`rust/camel_codecs/src/alac.rs`) is written after Apple's [reference decoder](https://github.com/macosforge/alac), copyright Apple Inc., used under the Apache License 2.0 ([notice](third_party/licenses/adapted/alac.txt)).
 
+The AAC decoder (`rust/camel_codecs/src/aac`) is written after [libxaac](https://github.com/ittiam-systems/libxaac) 0.1.14, copyright The Android Open Source Project, originally by Ittiam Systems, used under the Apache License 2.0 ([notice](third_party/licenses/adapted/libxaac.txt)). No libxaac code is linked.
+
 The APE decoder (`rust/camel_codecs/src/ape.rs` and `rust/camel_codecs/src/ape`) is written after the [Monkey's Audio](https://monkeysaudio.com) SDK 13.74, copyright Matthew T. Ashland, used under the 3-clause BSD license ([notice](third_party/licenses/adapted/monkeys-audio.txt)). No SDK code is linked.
 
 The Mac build reads WinUI's colors, corner radii and type ramp from three files of [microsoft-ui-xaml](https://github.com/microsoft/microsoft-ui-xaml), commit `19dcc58`, kept unchanged in `third_party/winui`, and shows the [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) fonts, commit `acc9fda`, kept unchanged in `third_party/fluent-icons`. Both are copyright Microsoft Corporation, used under the MIT license ([WinUI notice](third_party/licenses/adapted/winui.txt), [icons notice](third_party/licenses/adapted/fluentui-system-icons.txt)). The Windows build uses neither.

@@ -17,6 +17,7 @@
 #include <thread>
 #include <utility>
 
+#include "Engine/decode/DecoderImpl.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/IDecoder.h"
 #include "Engine/PlaybackEngine.h"
@@ -562,6 +563,43 @@ TEST(LossyDecoderPolicy, AacOfALowRateKeepsItsRateAndChannels) {
         worst = std::max(worst, std::abs(std::ldexp(double(all[i]), 1 - int(kBits)) - double(symphonia[i])));
     EXPECT_LT(worst, 1e-5);
     expectExactSeeks(file, all);
+}
+
+TEST(LossyDecoderPolicy, AacOfEveryRateAndLayoutDecodesAsTheSystemDecodesIt) {
+    constexpr double kLeastAgreementDb = 80;
+    constexpr double kMostNoiseDifferenceDb = 0.1;
+    const auto floats = [](IDecoder& decoder) {
+        std::vector<float> all, chunk(size_t(4096) * decoder.info().channels);
+        while (const size_t got = decoder.readFloat(chunk.data(), 4096))
+            all.insert(all.end(), chunk.begin(), chunk.begin() + ptrdiff_t(got * decoder.info().channels));
+        return all;
+    };
+    for (const char* name : {"8000-2", "11025-2", "12000-2", "16000-2", "22050-2", "24000-2", "32000-2", "44100-2", "48000-2",
+                             "64000-2", "88200-2", "96000-2", "48000-1", "48000-3", "48000-5", "48000-6", "noise"}) {
+        const auto file = testutil::fixtureFile(std::string("aac-tools-") + name + ".aac");
+        const auto ours = openCamelCodec(file, AudioFormat::Aac, kBits), systems = openSystemAac(file, kBits);
+        const uint32_t channels = ours->info().channels;
+        ASSERT_EQ(ours->info().sampleRate, systems->info().sampleRate) << name;
+        ASSERT_EQ(channels, systems->info().channels) << name;
+        EXPECT_EQ(ours->info().channelMask, systems->info().channelMask) << name;
+        EXPECT_EQ(ours->estimatedFrames(), systems->estimatedFrames()) << name;
+        const auto got = floats(*ours), wanted = floats(*systems);
+        ASSERT_EQ(got.size(), wanted.size()) << name;
+        EXPECT_TRUE(ours->damage().empty()) << name;
+        EXPECT_TRUE(systems->damage().empty()) << name;
+        for (uint32_t c = 0; c < channels; c++) {
+            double level = 0, systemsLevel = 0, difference = 0;
+            for (size_t i = c; i < got.size(); i += channels) {
+                level += std::pow(double(got[i]), 2);
+                systemsLevel += std::pow(double(wanted[i]), 2);
+                difference += std::pow(double(got[i]) - double(wanted[i]), 2);
+            }
+            EXPECT_NEAR(10 * std::log10(level / systemsLevel), 0, kMostNoiseDifferenceDb) << name << " channel " << c;
+            if (std::string_view(name) != "noise") {
+                EXPECT_GT(10 * std::log10(systemsLevel / difference), kLeastAgreementDb) << name << " channel " << c;
+            }
+        }
+    }
 }
 
 TEST(LossyDecoderPolicy, AFragmentedAacMoviePlaysWhole) {

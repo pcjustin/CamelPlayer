@@ -4,7 +4,7 @@
 
 #![no_main]
 
-use camel_codecs::{AacPackets, Result, Source};
+use camel_codecs::{AacPackets, Format, Result, Source, open};
 use libfuzzer_sys::fuzz_target;
 use sancov_bounds as _;
 
@@ -39,4 +39,14 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let _ = packets.frames();
+    let Ok(mut stream) = open(Box::new(Bytes(file.to_vec())), Format::Aac) else {
+        return;
+    };
+    let mut out = vec![0.0; 1000 * stream.info().channels as usize];
+    for _ in 0..2 {
+        while let Ok(1..) = stream.read_float(&mut out) {
+            assert!(out.iter().all(|sample| sample.is_finite()));
+        }
+        let _ = stream.seek(u64::from(u16::from_le_bytes(*target)));
+    }
 });
