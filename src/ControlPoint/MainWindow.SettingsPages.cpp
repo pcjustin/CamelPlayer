@@ -368,6 +368,8 @@ void MainWindow::addOutputPage() {
     pages.volume = &volume->row(line(tr(L"Settings_VolumeMode/Header"), {VolumeModeCombo()}));
     choices(AutoplayCombo(), {L"Settings_Autoplay/OnContent", L"Settings_Autoplay/OffContent"});
     volume->row(line(tr(L"Settings_Autoplay/Header"), {AutoplayCombo()}));
+    choices(AutoplayPickCombo(), {L"Settings_AutoplayPick/SimilarContent", L"Settings_AutoplayPick/RandomContent"});
+    volume->row(line(tr(L"Settings_AutoplayPick/Header"), {AutoplayPickCombo()}));
     volume->row(folded(tr(L"Settings_Crossfade/Text"), {CrossfadeSwitch()}, tr(L"Settings_CrossfadeNote/Text")));
     volume->row(line(tr(L"Settings_CrossfadeSeconds/Header"), {CrossfadeSecondsBox()}));
 
