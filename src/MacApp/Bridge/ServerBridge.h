@@ -58,6 +58,7 @@ template <class T> struct Outcome {
 
 using StampOutcome = Outcome<server::CommandStamp>;
 using TrackRowsOutcome = Outcome<server::LibraryTrackRowPage>;
+using MonthsOutcome = Outcome<std::vector<server::PlayedMonth>>;
 using TracksOutcome = Outcome<server::LibraryTrackPage>;
 using AlbumsOutcome = Outcome<server::LibraryAlbumPage>;
 using GroupsOutcome = Outcome<server::LibraryGroupPage>;
@@ -170,6 +171,9 @@ public:
     TrackRowsOutcome trackRows(server::TrackSort sort, bool descending, const GroupFilter& filter, int64_t offset, int64_t limit,
                                Revision revision, const server::CancellationToken& token) const noexcept;
     TrackRowsOutcome smartTracks(server::SmartList list, int64_t offset, int64_t limit, Revision revision,
+                                 const server::CancellationToken& token) const noexcept;
+    MonthsOutcome playedMonths(const server::CancellationToken& token) const noexcept;
+    TrackRowsOutcome monthTracks(const std::string& monthStart, int64_t offset, int64_t limit, Revision revision,
                                  const server::CancellationToken& token) const noexcept;
     TracksOutcome searchTracks(const std::string& query, int64_t offset, int64_t limit, Revision revision,
                                const server::CancellationToken& token) const noexcept;

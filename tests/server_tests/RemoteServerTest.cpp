@@ -204,6 +204,9 @@ TEST_F(RemoteServerTest, EveryCallAnswersAsTheServersOwn) {
     EXPECT_EQ(remote->albumTrackPaths({album}), server.albumTrackPaths({album}));
     EXPECT_EQ(json(remote->smartTracks(SmartList::RecentlyAdded, 0, 10, std::nullopt)),
               json(server.smartTracks(SmartList::RecentlyAdded, 0, 10, std::nullopt)));
+    EXPECT_EQ(json(remote->playedMonths()), json(server.playedMonths()));
+    EXPECT_EQ(json(remote->monthTracks("2026-12-01", 0, 10, std::nullopt)),
+              json(server.monthTracks("2026-12-01", 0, 10, std::nullopt)));
     EXPECT_EQ(json(remote->browseFolder(std::nullopt)), json(server.browseFolder(std::nullopt)));
     EXPECT_EQ(json(remote->libraryRoots()), json(server.libraryRoots()));
     EXPECT_EQ(json(remote->libraryScanProgress()), json(server.libraryScanProgress()));

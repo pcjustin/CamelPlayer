@@ -50,7 +50,7 @@ final class CardView: NSView {
     var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
     private var row: Row?
     private var context: CardContext?
-    private var picture: CGImage?
+    private var pictures: [CGImage?] = []
     private var loading: Task<Void, Never>?
     private var hovered = false { didSet { needsDisplay = true } }
 
@@ -58,7 +58,7 @@ final class CardView: NSView {
 
     func show(_ row: Row?, _ context: CardContext, _ artwork: Artwork) {
         guard row != self.row || context != self.context else { return }
-        if source(row, context) != source(self.row, self.context) { load(source(row, context), artwork) }
+        if sources(row, context) != sources(self.row, self.context) { load(sources(row, context), artwork) }
         (self.row, self.context) = (row, context)
         needsDisplay = true
         setAccessibilityElement(row != nil)
@@ -75,22 +75,26 @@ final class CardView: NSView {
         return !DrawnLine(row.title, .bodyStrong, .black, within: room).cut && !DrawnLine(row.subtitle, .caption, .black, within: room).cut
     }
 
-    private func source(_ row: Row?, _ context: CardContext?) -> Artwork.Source? {
-        guard let row, let context else { return nil }
-        if context.round { return row.value.isEmpty ? nil : .artist(row.value) }
-        if row.folder { return .folder(row.id) }
-        return row.id == 0 ? nil : .album(row.id)
+    private func sources(_ row: Row?, _ context: CardContext?) -> [Artwork.Source] {
+        guard let row, let context else { return [] }
+        if row.month { return row.covers.prefix(row.covers.count < 4 ? 1 : 4).map { .album($0) } }
+        if context.round { return row.value.isEmpty ? [] : [.artist(row.value)] }
+        if row.folder { return [.folder(row.id)] }
+        return row.id == 0 ? [] : [.album(row.id)]
     }
 
-    private func load(_ source: Artwork.Source?, _ artwork: Artwork) {
+    private func load(_ sources: [Artwork.Source], _ artwork: Artwork) {
         loading?.cancel()
-        picture = source.flatMap(artwork.last)
-        guard let source else { return }
+        pictures = sources.map(artwork.last)
+        guard !sources.isEmpty else { return }
         loading = Task { [weak self] in
-            let found = await artwork.image(source)
-            guard !Task.isCancelled, let self, found !== picture else { return }
-            picture = found
-            needsDisplay = true
+            for (index, source) in sources.enumerated() {
+                let found = await artwork.image(source)
+                guard !Task.isCancelled, let self else { return }
+                if found === pictures[index] { continue }
+                pictures[index] = found
+                needsDisplay = true
+            }
         }
     }
 
@@ -109,7 +113,7 @@ final class CardView: NSView {
         let side = bounds.width - Self.extra
         let cover = CGRect(x: Self.padding, y: Self.padding, width: side, height: side)
         if context.round {
-            if let row { Avatar.draw(row.title, picture, in: cover, font: .systemFont(ofSize: 48, weight: .semibold), drawing) }
+            if let row { Avatar.draw(row.title, pictures.first ?? nil, in: cover, font: .systemFont(ofSize: 48, weight: .semibold), drawing) }
         } else {
             drawCover(cover, look, drawing)
         }
@@ -137,12 +141,25 @@ final class CardView: NSView {
         drawing.saveGState()
         defer { drawing.restoreGState() }
         NSBezierPath(roundedRect: rect, xRadius: Corner.overlay, yRadius: Corner.overlay).addClip()
-        if let picture { return picture.fill(rect, drawing) }
+        if pictures.count == 1, let picture = pictures[0] { return picture.fill(rect, drawing) }
         look.nsColor(.controlFillColorSecondary).setFill()
         rect.fill(using: .sourceOver)
+        if pictures.count > 1 { return drawMosaic(rect, drawing) }
         let icon = row?.folder == true ? DrawnLine(.folder, size: 72, look.nsColor(.textFillColorSecondary))
             : DrawnLine(.album, size: 40, look.nsColor(.textFillColorPrimary).withAlphaComponent(0.4))
         icon.draw(x: rect.midX - icon.width / 2, middle: rect.midY, in: drawing)
+    }
+
+    private func drawMosaic(_ rect: CGRect, _ drawing: CGContext) {
+        let side = CGSize(width: rect.width / 2, height: rect.height / 2)
+        for (index, picture) in pictures.enumerated() {
+            let part = CGRect(origin: CGPoint(x: rect.minX + CGFloat(index % 2) * side.width, y: rect.minY + CGFloat(index / 2) * side.height),
+                              size: side)
+            drawing.saveGState()
+            drawing.clip(to: part)
+            picture?.fill(part, drawing)
+            drawing.restoreGState()
+        }
     }
 
     private func badge(_ icon: Icon, at center: CGPoint, _ look: Look, _ drawing: CGContext) {
@@ -222,8 +239,8 @@ struct CardRow: View {
     @State private var first = 0
 
     private var actions: CardActions {
-        CardActions(open: { model.open(.album($0.id, title: $0.title)) }, menu: { row in
-            NSMenu(model.cardMenu(row, RowStore([row]), [0]))
+        CardActions(open: { model.open($0.month ? .month($0.value) : .album($0.id, title: $0.title)) }, menu: { row in
+            row.month ? nil : NSMenu(model.cardMenu(row, RowStore([row]), [0]))
         })
     }
 

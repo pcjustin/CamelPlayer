@@ -134,11 +134,13 @@ struct Icon {
 
 struct Words {
     let language: String?
+    let locale: Locale
     private let bundle: Bundle
 
     init(language: String? = nil) {
         self.language = language
         let name = language ?? lookBundle.preferredLocalizations.first ?? "en"
+        locale = Locale(identifier: name)
         bundle = lookBundle.path(forResource: name, ofType: "lproj").flatMap(Bundle.init(path:)) ?? lookBundle
     }
 

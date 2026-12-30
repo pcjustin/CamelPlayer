@@ -2,6 +2,10 @@
 
 ## 0.7.1
 
+Added in 0.7.1:
+
+- **Monthly playlists:** each of the last 12 months you listened in has a list of the tracks played in it, most played first, to play, shuffle or save as a playlist. The months are on Home and under **Monthly** in the smart playlists, each with the covers of its most played albums.
+
 Changed in 0.7.1:
 
 - **Autoplay follows what you played:** when the queue ends, autoplay now picks library tracks like the last ones you queued, by genre, artist, the artists on the same albums or with the same composers, and year, and favors those you play often or marked as favorites. Where nothing fits, it picks at random as before. **Autoplay picks**, on each output's page in Settings, brings random tracks back.

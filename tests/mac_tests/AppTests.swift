@@ -406,6 +406,20 @@ final class AppTests: XCTestCase {
         }
     }
 
+    func testAMonthIsNamedInTheAppsLanguageAndLeadsBackToTheMonths() {
+        var month = Server.PlayedMonth()
+        (month.start, month.tracks) = ("2026-11-01", 1)
+        for album in 1...5 { month.covers.push_back(Int64(album)) }
+        let row = Words(language: "en").row(month)
+        XCTAssertEqual([row.title, row.subtitle, row.value], ["November 2026", "1 track", "2026-11-01"])
+        XCTAssertTrue(row.month)
+        XCTAssertEqual(row.covers, [1, 2, 3, 4, 5])
+        XCTAssertEqual(Words(language: "zh-Hant").month("2026-11-01"), "2026年11月")
+        var trail = Trail()
+        trail.open(.month(row.value))
+        XCTAssertEqual(trail.selected, .monthly)
+    }
+
     func testTheNotesOfAReleaseShowNoMarkdown() throws {
         let words = Words(language: "zh-Hant")
         let notes = releaseNotes("0.6.4\n\nAdded:\n\n- **Mono:** see `library.db`\r\n- Two", "0.6.4", words)

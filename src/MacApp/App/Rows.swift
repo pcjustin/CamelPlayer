@@ -29,6 +29,8 @@ struct Row: Equatable, Sendable {
     var fileName = ""
     var depth = 0
     var expanded = false
+    var month = false
+    var covers: [Int64] = []
 }
 
 struct Playing: Equatable {
@@ -87,6 +89,16 @@ extension Words {
     func row(_ g: Server.LibraryGroup) -> Row {
         Row(value: String(g.name), title: orUnknown(g.name), subtitle: g.albums > 0 ? counted("Library_Albums", Int(g.albums)) : "",
             trailing: counted("Library_Tracks", Int(g.tracks)), favorite: g.favorite, composer: g.field == .Composer)
+    }
+
+    func row(_ m: Server.PlayedMonth) -> Row {
+        let start = String(m.start)
+        return Row(value: start, title: month(start), subtitle: counted("Library_Tracks", Int(m.tracks)), month: true, covers: Array(m.covers))
+    }
+
+    func month(_ start: String) -> String {
+        guard let date = try? Date(start, strategy: .iso8601.year().month().day()) else { return start }
+        return date.formatted(Date.FormatStyle(locale: locale, calendar: Calendar(identifier: .gregorian), timeZone: .gmt).year().month(.wide))
     }
 
     func favoriteRow(_ g: Server.LibraryGroup) -> Row {

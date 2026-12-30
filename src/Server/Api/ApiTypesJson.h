@@ -160,6 +160,7 @@ CAMEL_JSON_STRUCT(PlayStatistics, overview, tracks, albums, artists, buckets, hi
 CAMEL_JSON_STRUCT(LibraryGroupFilter, field, value, role)
 CAMEL_JSON_STRUCT(LibraryAlbum, id, folder, title, artist, year, tracks, discs, added, durationMs, favorite)
 CAMEL_JSON_STRUCT(LibraryAlbumPage, revision, total, albums)
+CAMEL_JSON_STRUCT(PlayedMonth, start, tracks, covers)
 CAMEL_JSON_STRUCT(LibraryGroup, name, albums, tracks, favorite, field)
 CAMEL_JSON_STRUCT(LibraryGroupPage, revision, total, groups)
 CAMEL_JSON_STRUCT(LibraryTrackRow, id, track, title, artist, album, path, format, year, disc, number, durationMs, name, favorite)

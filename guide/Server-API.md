@@ -174,6 +174,8 @@ Arguments are listed in order. `?` marks a value that may be `null`.
 | `trackRowPosition` | sort, descending, filter?, file | position? |
 | `artistPage` | filter | artist page |
 | `smartTracks` | list, offset, limit, revision? | track row page |
+| `playedMonths` | | the months of the last 12 with counted plays, newest first: each its `start` ("2026-11-01"), how many `tracks`, and the album ids of its `covers` |
+| `monthTracks` | start, offset, limit, revision? | track row page, most played that month first |
 | `favoriteAlbums` | offset, limit, revision? | album page |
 | `favoriteArtists` | offset, limit, revision? | group page |
 | `artistPicture` | name, lookUp | artist picture |

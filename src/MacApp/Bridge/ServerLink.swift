@@ -261,6 +261,9 @@ extension Bridge.RootsOutcome: ServerOutcome {
 extension Bridge.InitialsOutcome: ServerOutcome {
     var result: Result<[Server.LibraryInitial], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
 }
+extension Bridge.MonthsOutcome: ServerOutcome {
+    var result: Result<[Server.PlayedMonth], ServerFault> { value.value.map { .success(Array($0)) } ?? .failure(ServerFault(fault)) }
+}
 extension Bridge.CreditsOutcome: ServerOutcome {
     var result: Result<[[Server.LibraryNamePart]], ServerFault> { value.value.map { .success($0.map { Array($0) }) } ?? .failure(ServerFault(fault)) }
 }

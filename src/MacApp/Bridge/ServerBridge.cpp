@@ -149,6 +149,15 @@ TrackRowsOutcome ServerBridge::smartTracks(server::SmartList list, int64_t offse
     return guarded(token, [&] { return server_->smartTracks(list, offset, limit, revision, token); });
 }
 
+MonthsOutcome ServerBridge::playedMonths(const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->playedMonths(token); });
+}
+
+TrackRowsOutcome ServerBridge::monthTracks(const std::string& monthStart, int64_t offset, int64_t limit, Revision revision,
+                                           const server::CancellationToken& token) const noexcept {
+    return guarded(token, [&] { return server_->monthTracks(monthStart, offset, limit, revision, token); });
+}
+
 TracksOutcome ServerBridge::searchTracks(const std::string& query, int64_t offset, int64_t limit, Revision revision,
                                          const server::CancellationToken& token) const noexcept {
     return guarded(token, [&] { return server_->searchTracks(query, offset, limit, revision, token); });

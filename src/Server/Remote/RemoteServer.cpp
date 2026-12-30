@@ -887,6 +887,16 @@ LibraryTrackRowPage RemoteServer::smartTracks(SmartList list, int64_t offset, in
     return impl_->sawLibrary(as<LibraryTrackRowPage>(impl_->call("smartTracks", args(list, offset, limit, revision), token)));
 }
 
+std::vector<PlayedMonth> RemoteServer::playedMonths(const CancellationToken& token) const {
+    return as<std::vector<PlayedMonth>>(impl_->call("playedMonths", args(), token));
+}
+
+LibraryTrackRowPage RemoteServer::monthTracks(const std::string& monthStart, int64_t offset, int64_t limit,
+                                              std::optional<uint64_t> revision, const CancellationToken& token) const {
+    return impl_->sawLibrary(
+        as<LibraryTrackRowPage>(impl_->call("monthTracks", args(monthStart, offset, limit, revision), token)));
+}
+
 LibraryAlbumPage RemoteServer::favoriteAlbums(int64_t offset, int64_t limit, std::optional<uint64_t> revision,
                                               const CancellationToken& token) const {
     return impl_->sawLibrary(as<LibraryAlbumPage>(impl_->call("favoriteAlbums", args(offset, limit, revision), token)));

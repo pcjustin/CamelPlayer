@@ -38,9 +38,10 @@ struct PageView: View {
         case .person(let person): PersonPage(model: model, person: person)
         case .search(let query): SearchPage(model: model, query: query)
         case .tag(.health): HealthPage(model: model)
+        case .tag(.monthly): MonthsPage(model: model)
         case .tag(.folders): FoldersPage(model: model, folder: nil)
         case .folder(let id): FoldersPage(model: model, folder: id)
-        case .tag, .tracks, .albums, .genre, .year, .recentlyPlayed, .recentlyAdded, .played: ListPage(model: model, page: model.trail.page)
+        case .tag, .tracks, .albums, .genre, .year, .recentlyPlayed, .recentlyAdded, .month, .played: ListPage(model: model, page: model.trail.page)
         }
     }
 
@@ -177,19 +178,20 @@ private struct ListPage: View {
         case .tag(.genres): .genres
         case .tag(.years): .years
         case .tag(.composers): .composers
-        case .tag(.tracks), .tracks, .played(.topTracks, _), .played(.history, _): .tracks
+        case .tag(.tracks), .tracks, .month, .played(.topTracks, _), .played(.history, _): .tracks
         case .tag(let tag) where tag.smart != nil: .tracks
         default: .albums
         }
     }
     private var people: Bool { kind == .artists || kind == .composers }
     private var played: Bool { if case .played = page { true } else { false } }
+    private var month: Bool { if case .month = page { true } else { false } }
     private var own: Bool {
         if case .tag(let tag) = page { return PageTag.smart.contains(tag) }
-        return played || page == .recentlyPlayed || page == .recentlyAdded
+        return played || month || page == .recentlyPlayed || page == .recentlyAdded
     }
     private var sortable: Bool { !own && (kind == .albums || kind == .tracks) }
-    private var smart: Bool { if case .tag(let tag) = page { tag.smart != nil || tag == .favoriteAlbums } else { false } }
+    private var smart: Bool { if case .tag(let tag) = page { tag.smart != nil || tag == .favoriteAlbums } else { month } }
     private var grid: Bool {
         kind == .albums || !own && (kind == .artists && model.settings.artistGrid || kind == .composers && model.settings.composerGrid)
     }
@@ -251,6 +253,7 @@ private struct ListPage: View {
         case .tracks(let person), .albums(let person, _): person.name
         case .genre(let name), .year(let name): name
         case .recentlyPlayed: model.words("Home_RecentlyPlayed.Text")
+        case .month(let start): model.words.month(start)
         case .played(let list, let choice): model.words(list.title) + " · " + model.words(choice.period.title)
         default: model.words("Home_RecentlyAdded.Text")
         }
@@ -443,6 +446,10 @@ extension AppModel {
             return RowStore { offset, limit, revision in
                 RowPage(try await link.read { $0.smartTracks(list, Int64(offset), Int64(limit), .init(from: revision), $1) }, words)
             }
+        case .month(let start):
+            return RowStore { offset, limit, revision in
+                RowPage(try await link.read { $0.monthTracks(std.string(start), Int64(offset), Int64(limit), .init(from: revision), $1) }, words)
+            }
         case .tag(.tracks), .tracks:
             let sort = order.trackSort, down = order.tracksDescending
             return RowStore { offset, limit, revision in
@@ -460,6 +467,32 @@ extension AppModel {
         default: return albums(order.albumSort, order.albumsDescending)
         }
     }
+}
+
+private struct MonthsPage: View {
+    let model: AppModel
+    @State private var rows = RowStore()
+    @State private var read = false
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let title = model.words(PageTag.monthly.title)
+        VStack(alignment: .leading, spacing: 12) {
+            PageTitle(text: title)
+            if read, rows.total == 0 { Text(model.words("Smart_Empty")).foregroundStyle(look.color(.textFillColorSecondary)) }
+            CoverWall(model: model, rows: rows, round: false, name: title, open: { model.open(.month($0.value)) }, menu: { _, _ in nil })
+                .padding(.leading, -CardView.padding)
+        }
+        .rereading(model) {
+            guard let next = await model.months() else { return }
+            if next != rows.all { rows.all = next }
+            read = true
+        }
+    }
+}
+
+extension AppModel {
+    func months() async -> [Row]? { try? await link?.read { $0.playedMonths($1) }.map(words.row) }
 }
 
 struct ColumnHeader: View {
@@ -553,6 +586,7 @@ private struct HomePage: View {
     @State private var counts = ""
     @State private var played: [Row]?
     @State private var added: [Row] = []
+    @State private var months: [Row] = []
     @State private var month: ListeningCard.Month?
     @State private var revision: UInt64?
     @Environment(\.look) private var look
@@ -574,6 +608,9 @@ private struct HomePage: View {
                     if !added.isEmpty {
                         CardRow(model: model, title: words("Home_RecentlyAdded.Text"), cards: added, fitted: true) { model.open(.recentlyAdded) }
                     }
+                    if !months.isEmpty {
+                        CardRow(model: model, title: words("Home_Monthly.Text"), cards: months, fitted: true) { model.open(.tag(.monthly)) }
+                    }
                     ListeningCard(model: model, month: month).padding(.top, 12)
                 }
             }
@@ -592,6 +629,7 @@ private struct HomePage: View {
             let newest = try await link.read { $0.albums(.Added, false, .init(), 0, 30, .init(from: nil), $1) }
             let tracks = try await link.read { $0.trackRows(.Title, false, .init(), 0, 1, .init(from: nil), $1) }.total
             let artists = try await link.read { $0.groups(.Artist, false, 0, 1, .init(from: nil), $1) }.total
+            let monthly = await model.months() ?? months
             let next = model.roots.isEmpty && tracks == 0 ? words("Library_Empty.Text") : [
                 words.counted("Library_Albums", Int(newest.total)), words.counted("Library_Tracks", Int(tracks)),
                 words.counted("Search_ArtistCount", Int(artists)),
@@ -600,6 +638,7 @@ private struct HomePage: View {
             if next != counts { counts = next }
             if rows.0 != played { played = rows.0 }
             if rows.1 != added { added = rows.1 }
+            if monthly != months { months = monthly }
             if !Self.measured {
                 Self.measured = true
                 Bridge.logMeasured("home shown")
