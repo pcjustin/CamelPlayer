@@ -45,15 +45,13 @@ function Invoke-Logged([string] $Name, [string] $Program, [string[]] $Arguments,
 function Test-Asan {
     Invoke-Build 'Asan' 'tests'
     Copy-AsanRuntime 'build\Asan\tests'
-    & (Join-Path $root 'build\Asan\tests\tests.exe') --gtest_brief=1
-    if ($LASTEXITCODE) { throw "the suite under ASan failed ($LASTEXITCODE)" }
+    & (Join-Path $PSScriptRoot 'run-tests.ps1') -Configuration 'Asan'
 }
 
 function Test-Ubsan {
     Invoke-Build 'Ubsan' 'tests'
     $env:UBSAN_OPTIONS = 'halt_on_error=1:print_stacktrace=1'
-    & (Join-Path $root 'build\Ubsan\tests\tests.exe') --gtest_brief=1
-    if ($LASTEXITCODE) { throw "the suite under UBSan failed ($LASTEXITCODE)" }
+    & (Join-Path $PSScriptRoot 'run-tests.ps1') -Configuration 'Ubsan'
 }
 
 function Test-Locks {
