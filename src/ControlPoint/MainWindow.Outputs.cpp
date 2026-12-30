@@ -487,6 +487,8 @@ void MainWindow::fillOutputPage() {
     showOutputParameters(p);
     showVolumeMode(p);
     AutoplayCombo().SelectedIndex(p.autoplay ? 0 : 1);
+    AutoplayPickCombo().SelectedIndex(p.autoplaySimilar ? 0 : 1);
+    AutoplayPickCombo().IsEnabled(p.autoplay);
     CrossfadeSwitch().IsOn(p.crossfade.enabled);
     CrossfadeSecondsBox().Value(p.crossfade.seconds);
     CrossfadeSecondsBox().IsEnabled(p.crossfade.enabled);

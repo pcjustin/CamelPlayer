@@ -528,11 +528,13 @@ void MainWindow::settingsChanged() {
             readOutputParameters(p);
             p.volume.mode = chosenVolumeMode(backend);
             p.autoplay = AutoplayCombo().SelectedIndex() != 1;
+            p.autoplaySimilar = AutoplayPickCombo().SelectedIndex() != 1;
             p.crossfade.enabled = CrossfadeSwitch().IsOn();
             if (const double seconds = CrossfadeSecondsBox().Value(); !std::isnan(seconds))
                 p.crossfade.seconds =
                     std::clamp(std::round(seconds * 2) / 2, CrossfadeSettings::kMinSeconds, CrossfadeSettings::kMaxSeconds);
         });
+        AutoplayPickCombo().IsEnabled(AutoplayCombo().SelectedIndex() != 1);
         CrossfadeSecondsBox().IsEnabled(CrossfadeSwitch().IsOn());
         updateBackendGroups();
         QueueAutoplayItem().IsChecked(settings_.autoplay);

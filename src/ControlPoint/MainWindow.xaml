@@ -272,6 +272,7 @@
                             <ComboBoxItem x:Name="VolumeModeHQPlayerItem" x:Uid="Volume_ModeHQPlayerItem" />
                         </ComboBox>
                         <ComboBox x:Name="AutoplayCombo" SelectionChanged="OnSettingChanged" />
+                        <ComboBox x:Name="AutoplayPickCombo" SelectionChanged="OnSettingChanged" />
                         <ToggleSwitch x:Name="CrossfadeSwitch" Toggled="OnSettingToggled" />
                         <NumberBox x:Name="CrossfadeSecondsBox" Minimum="1" Maximum="10" SmallChange="0.5" LargeChange="1" SpinButtonPlacementMode="Compact" ValueChanged="OnCrossfadeSecondsChanged" />
                         <ComboBox x:Name="WasapiShareCombo" SelectionChanged="OnSettingChanged" />
