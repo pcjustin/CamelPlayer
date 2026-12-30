@@ -19,6 +19,10 @@ Encoded audio the tests read, so that neither the build nor the tests need FFmpe
 | `alac-24-96k.m4a` | ALAC, 0.25 s of the test signal, 24-bit, 96 kHz stereo | 138,393 | `c9451b62358cd4c7eec83d64b9d481cc9dd06d8feecfae0b240419121649389e` |
 | `alac-24-192k.m4a` | ALAC, 0.25 s of the test signal, 24-bit, 192 kHz stereo | 275,472 | `bd733b6f2171045acbfa4dc9b38eb83fd2132bb18dfa9ec1e33dbb8e9440db8a` |
 | `alac-short.m4a` | ALAC, 0.1 s of the test signal, 16-bit, 44.1 kHz stereo | 17,417 | `768ddfe046842bfb758e9b01a0e996db68277ca0522b2585c4d9c2a0f219b9c5` |
+| `ape-16-44.1k.ape` | APE by Monkey's Audio 13.74: 0.5 s of the test signal, 16-bit, 44.1 kHz stereo, Extra High | 85,280 | `ea4a02aa0dc1cadaa5ccf93a13cd0779fa450c7cbee8d724edc950faf476a052` |
+| `ape-24-96k.ape` | APE by Monkey's Audio 13.74: 0.25 s of the test signal, 24-bit, 96 kHz stereo, Normal | 142,136 | `ee61b2a8bb887512273fb79a8f759de2695796daf4f8a7761b9298fb216e13a7` |
+| `ape-24-192k.ape` | APE by Monkey's Audio 13.74: 0.25 s of the test signal, 24-bit, 192 kHz stereo, High | 279,772 | `23e524a637041bcafa80f97c3a761a862436866fa3d9f5f77efff4752d766acb` |
+| `ape-short.ape` | APE by Monkey's Audio 13.74: 0.1 s of the test signal, 16-bit, 44.1 kHz stereo, Fast | 20,812 | `65684b5b5e4be8c399efc70e221a309b607c052833605a5628b496f3c2925715` |
 | `dts-cd.wav` | DTS-CD: 0.5 s of six tones, 5.1 at 1234.8 kbit/s, 14-bit words in 44.1 kHz 16-bit stereo WAVE | 88,108 | `301cbd7493ddee9a28adb312e322fad9b8e419b156c6957d80171abd513f491f` |
 | `dts-cd.f32` | FFmpeg's decode of that stream: 32-bit little-endian float, interleaved L R C LFE Ls Rs | 528,384 | `df8dbcc0303b4a55ee8309cf1b0957b53ea136fdb3d1b48dd71867b8cc32e0c9` |
 | `dts-51-lfe.bin` | DTS core, 16-bit big-endian: 10 frames of 5.1 at 48 kHz | 10,240 | `66a05fbbded0aec7d329940a4fd24a31eb15a0d45f2998dc0a5c06d0a96195d9` |

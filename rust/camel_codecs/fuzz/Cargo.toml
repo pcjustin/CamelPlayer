@@ -60,6 +60,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "ape"
+path = "fuzz_targets/ape.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "adpcm"
 path = "fuzz_targets/adpcm.rs"
 test = false

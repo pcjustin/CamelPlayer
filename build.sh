@@ -58,6 +58,7 @@ $1/pcm rust/camel_codecs/fuzz/seeds/pcm 4096
 $1/dsd rust/camel_codecs/fuzz/seeds/dsd 16384
 $1/alac rust/camel_codecs/fuzz/seeds/alac 16384
 $1/aac rust/camel_codecs/fuzz/seeds/aac 16384
+$1/ape rust/camel_codecs/fuzz/seeds/ape 16384
 $1/adpcm rust/camel_codecs/fuzz/seeds/adpcm 4096
 $1/dts rust/camel_codecs/fuzz/seeds/dts 16384
 $1/mp3 rust/camel_codecs/fuzz/seeds/mp3 16384

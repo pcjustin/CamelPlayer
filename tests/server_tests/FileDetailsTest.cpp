@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <taglib/aifffile.h>
+#include <taglib/apefile.h>
 #include <taglib/apetag.h>
 #include <taglib/attachedpictureframe.h>
 #include <taglib/commentsframe.h>
@@ -226,6 +227,23 @@ TEST_F(FileDetailsTest, Mp4AtomsShowTheirNamesAndLeaveOutCoversAndLyrics) {
               nullptr);
     EXPECT_EQ(tagOf(mp4, "covr"), nullptr);
     EXPECT_EQ(details.format, "ALAC");
+}
+
+TEST_F(FileDetailsTest, AnApeShowsItsApeAndId3v1Tags) {
+    const auto file = dir / "music" / "track.ape";
+    testutil::copyFixture("ape-short.ape", file);
+    {
+        TagLib::APE::File tags(file.c_str());
+        tags.APETag(true)->setTitle(u8("Ape title"));
+        tags.ID3v1Tag(true)->setTitle("Short title");
+        ASSERT_TRUE(tags.save());
+    }
+    const auto details = read(file);
+    EXPECT_EQ(formats(details), (Values{"APEv2", "ID3v1"}));
+    EXPECT_EQ(sectionOf(details, "APEv2")->tags.front().values, (Values{"Ape title"}));
+    EXPECT_EQ(details.format, "APE");
+    EXPECT_EQ(details.bitsPerSample, 16U);
+    EXPECT_EQ(details.frames, 4410U);
 }
 
 TEST_F(FileDetailsTest, AWavShowsRiffInfoAndItsId3Chunk) {

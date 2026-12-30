@@ -5,6 +5,7 @@
 #include "Server/Library/FileDetails.h"
 
 #include <taglib/aifffile.h>
+#include <taglib/apefile.h>
 #include <taglib/apeitem.h>
 #include <taglib/apetag.h>
 #include <taglib/commentsframe.h>
@@ -207,6 +208,9 @@ std::vector<FileTagSection> sectionsOf(TagLib::File* file) {
         if (mpeg->hasID3v2Tag()) keep(id3v2Section(*mpeg->ID3v2Tag()));
         if (mpeg->hasAPETag()) keep(apeSection(*mpeg->APETag()));
         if (mpeg->hasID3v1Tag()) keep(id3v1Section(*mpeg->ID3v1Tag()));
+    } else if (auto* ape = dynamic_cast<TagLib::APE::File*>(file)) {
+        if (ape->hasAPETag()) keep(apeSection(*ape->APETag()));
+        if (ape->hasID3v1Tag()) keep(id3v1Section(*ape->ID3v1Tag()));
     } else if (auto* mp4 = dynamic_cast<TagLib::MP4::File*>(file)) {
         if (mp4->hasMP4Tag()) keep(mp4Section(*mp4->tag()));
     } else if (auto* wav = dynamic_cast<TagLib::RIFF::WAV::File*>(file)) {

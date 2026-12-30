@@ -7,6 +7,7 @@
 mod aac;
 mod adpcm;
 mod alac;
+mod ape;
 mod dsd;
 pub mod dts;
 mod flac;
@@ -36,6 +37,7 @@ pub enum Format {
     Dts,
     Adpcm,
     Aac,
+    Ape,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +95,7 @@ pub fn open(source: Box<dyn Source>, format: Format) -> Result<Box<dyn Stream>> 
         Format::Adpcm => Ok(Box::new(adpcm::Adpcm::wave(source)?)),
         Format::Dsd => Ok(Box::new(dsd::Dsd::open(source)?)),
         Format::Mp3 => mp3::open(source),
+        Format::Ape => Ok(Box::new(ape::Ape::open(source)?)),
         _ => Err(Error::Unsupported(
             c"the set does not decode this format yet",
         )),

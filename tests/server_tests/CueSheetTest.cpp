@@ -172,8 +172,9 @@ TEST(TrackPart, PartsDecodeAsTheirStretchOfTheFile) {
     const auto flac = testutil::testFile("16-44.1k");
     dsdfixture::writeFile(dir / "part.dsf", dsdfixture::dsf(dsdfixture::rawDsd(40000, 2), {}));
     testutil::writeMp3(dir / "part-vbr.mp3", samplesOf(flac), 44100, 16, 2, true, true);
-    for (const auto& file : {flac, dir / "part-vbr.mp3", testutil::fixtureFile("aac.m4a"),
-                             testutil::fixtureFile("alac-16-44.1k.m4a"), testutil::fixtureFile("dts-cd.wav"), dir / "part.dsf"}) {
+    for (const auto& file :
+         {flac, dir / "part-vbr.mp3", testutil::fixtureFile("aac.m4a"), testutil::fixtureFile("alac-16-44.1k.m4a"),
+          testutil::fixtureFile("ape-16-44.1k.ape"), testutil::fixtureFile("dts-cd.wav"), dir / "part.dsf"}) {
         SCOPED_TRACE(file.filename().string());
         const auto whole = samplesOf(file);
         const auto channels = openDecoder(file)->info().channels;
@@ -348,6 +349,14 @@ TEST_F(CueLibraryTest, ASheetCutsItsFileAndTheWholeFileComesBackWithoutIt) {
     scan();
     EXPECT_EQ(tracks(), std::vector<std::string>{"0 The whole | Someone | " + kFolderAlbum + " | 88200"});
     EXPECT_TRUE(parts().empty());
+}
+
+TEST_F(CueLibraryTest, ASheetCutsAnApeWhoseNameIsSpelledWithSeparateMarks) {
+    testutil::copyFixture("ape-16-44.1k.ape", album / pathFromUtf8("Tra\xCC\x88ume.ape"));
+    sheet("PERFORMER \"The Band\"\nTITLE \"Dreams\"\nFILE \"Tr\xC3\xA4ume.ape\" WAVE\nTRACK 01 AUDIO\nTITLE \"One\"\n"
+          "INDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Two\"\nINDEX 01 00:00:15\n");
+    scan();
+    EXPECT_EQ(tracks(), (std::vector<std::string>{"1 One | The Band | Dreams | 8820", "2 Two | The Band | Dreams | 13230"}));
 }
 
 TEST_F(CueLibraryTest, AFileCutStaysCutInANewVersion) {

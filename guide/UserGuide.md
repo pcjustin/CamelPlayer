@@ -1,6 +1,6 @@
 # CamelPlayer user guide
 
-CamelPlayer plays FLAC, ALAC, WAV (including ADPCM and DTS-CD), AIFF, AAC, MP3 and DSD (DSF and DSDIFF) files on Windows and on a Mac, sending lossless music to your DAC bit-perfect. This guide covers installing it, getting around, choosing how it reaches your DAC, DSD playback, controlling it from another computer and common problems. [繁體中文版](UserGuide.zh-TW.md)
+CamelPlayer plays FLAC, ALAC, APE, WAV (including ADPCM and DTS-CD), AIFF, AAC, MP3 and DSD (DSF and DSDIFF) files on Windows and on a Mac, sending lossless music to your DAC bit-perfect. This guide covers installing it, getting around, choosing how it reaches your DAC, DSD playback, controlling it from another computer and common problems. [繁體中文版](UserGuide.zh-TW.md)
 
 ## Installing
 
@@ -249,7 +249,7 @@ CamelPlayer on one computer can play the music while CamelPlayer on others contr
 
 **A file is skipped with "The device cannot play this format bit-perfectly".** The device does not accept the file's sample rate, bit depth or channel count. Check that the right device is selected, try a different **Sample format**, or allow conversion (see above).
 
-**A bar says that a track is damaged and "The damaged parts play as silence".** The times beside it are where they are. Part of the file cannot be decoded. CamelPlayer plays silence of the same length there and goes on with the track, so the rest is heard in its place. Copy the file again from a good source; **Check files now** in Settings › Library finds other files like it.
+**A bar says that a track is damaged and "The damaged parts play as silence".** The times beside it are where they are. Part of the file cannot be decoded. CamelPlayer plays silence of the same length there and goes on with the track, so the rest is heard in its place. In an APE file the silence can last up to half a minute, as Monkey's Audio packs its sound in long pieces, the longest at the highest compression levels. Copy the file again from a good source; **Check files now** in Settings › Library finds other files like it.
 
 **No sound, or "Output device not connected".** Turn the DAC on and choose its zone in the zone picker. The lists update by themselves when a device appears or goes away; **Refresh device lists** in Settings › Audio outputs reads them again at once. A device you selected yourself is never replaced by another one; choose another output or "Windows default device (WASAPI)".
 

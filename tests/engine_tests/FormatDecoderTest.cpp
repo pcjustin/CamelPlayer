@@ -31,7 +31,10 @@ const testaudio::GenSpec kSpecs[] = {
     {"16-44.1k", 44100, 16, 2, 0.5}, {"24-96k", 96000, 24, 2, 0.25}, {"24-192k", 192000, 24, 2, 0.25}};
 
 const char* extension(AudioFormat format) {
-    return format == AudioFormat::Alac ? ".m4a" : format == AudioFormat::Wav ? ".wav" : ".aiff";
+    return format == AudioFormat::Alac  ? ".m4a"
+           : format == AudioFormat::Ape ? ".ape"
+           : format == AudioFormat::Wav ? ".wav"
+                                        : ".aiff";
 }
 
 std::filesystem::path fixture(AudioFormat format, const testaudio::GenSpec& spec) {
@@ -48,6 +51,7 @@ const std::vector<int32_t>& reference(const testaudio::GenSpec& spec) {
             testaudio::writeWav(fixture(AudioFormat::Wav, s), signals.back(), s.sampleRate, s.bits, s.channels);
             testaudio::writeAiff(fixture(AudioFormat::Aiff, s), signals.back(), s.sampleRate, s.bits, s.channels);
             testutil::copyFixture("alac-" + s.name + ".m4a", fixture(AudioFormat::Alac, s));
+            testutil::copyFixture("ape-" + s.name + ".ape", fixture(AudioFormat::Ape, s));
         }
     });
     return signals[size_t(&spec - kSpecs)];
@@ -73,7 +77,7 @@ using Case = std::tuple<AudioFormat, size_t>;
 
 std::vector<Case> cases() {
     std::vector<Case> all;
-    for (const auto format : {AudioFormat::Alac, AudioFormat::Wav, AudioFormat::Aiff})
+    for (const auto format : {AudioFormat::Alac, AudioFormat::Wav, AudioFormat::Aiff, AudioFormat::Ape})
         for (size_t spec = 0; spec < std::size(kSpecs); spec++) all.emplace_back(format, spec);
     return all;
 }
@@ -321,7 +325,7 @@ TEST(FormatDecoderPolicy, RejectsOtherDepthsAndFloat) {
 TEST(FormatDecoderPolicy, PlaysBitExactThroughTheEngine) {
     const auto& spec = kSpecs[1];
     const auto& expected = reference(spec);
-    for (const auto format : {AudioFormat::Alac, AudioFormat::Wav, AudioFormat::Aiff}) {
+    for (const auto format : {AudioFormat::Alac, AudioFormat::Wav, AudioFormat::Aiff, AudioFormat::Ape}) {
         const auto out = testutil::tempDir() / "format-capture.raw";
         CaptureOptions options;
         options.file = out;

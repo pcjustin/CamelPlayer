@@ -25,6 +25,39 @@ pub fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i3
     by_width::<[i32; 4], [i64; 4]>(coefficients, shift, narrow, samples);
 }
 
+pub fn adapt(weights: &mut [i16], samples: &[i16], steps: &[i16], input: i32) -> i32 {
+    assert!(weights.len() == samples.len() && weights.len() == steps.len());
+    #[cfg(all(target_arch = "x86_64", not(miri)))]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        return unsafe { lanes::avx2::adapt(weights, samples, steps, input) };
+    }
+    by_sign(weights, samples, steps, input)
+}
+
+#[inline(always)]
+fn by_sign(weights: &mut [i16], samples: &[i16], steps: &[i16], input: i32) -> i32 {
+    match input.signum() {
+        1 => adapted(weights, samples, steps, i16::wrapping_add),
+        -1 => adapted(weights, samples, steps, i16::wrapping_sub),
+        _ => adapted(weights, samples, steps, |weight, _| weight),
+    }
+}
+
+#[inline(always)]
+fn adapted(
+    weights: &mut [i16],
+    samples: &[i16],
+    steps: &[i16],
+    step: impl Fn(i16, i16) -> i16,
+) -> i32 {
+    let mut sum = 0i32;
+    for ((weight, &sample), &by) in weights.iter_mut().zip(samples).zip(steps) {
+        sum = sum.wrapping_add(i32::from(*weight) * i32::from(sample));
+        *weight = step(*weight, by);
+    }
+    sum
+}
+
 pub fn widen<const BIG: bool>(bytes: &[u8], out: &mut [i32]) {
     assert!(bytes.len() == out.len() * 3);
     #[cfg(all(target_arch = "x86_64", not(miri)))]
@@ -209,6 +242,26 @@ mod tests {
                 }
                 predict(&coefficients, shift, narrow, &mut got);
                 assert_eq!(got, wanted, "order {order}, narrow {narrow}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_filter_step_sums_the_old_weights_and_moves_them_by_the_sign() {
+        let mut next = numbers();
+        for length in [16, 32, 256] {
+            let mut taken = || -> Vec<i16> { (0..length).map(|_| next() as i16).collect() };
+            let (weights, samples, steps) = (taken(), taken(), taken());
+            let products = weights.iter().zip(&samples);
+            let sum = products.fold(0i32, |sum, (&weight, &sample)| {
+                sum.wrapping_add(i32::from(weight) * i32::from(sample))
+            });
+            for (input, sign) in [(70_000, 1i16), (0, 0), (-1, -1)] {
+                let mut moved = weights.clone();
+                assert_eq!(adapt(&mut moved, &samples, &steps, input), sum);
+                let wanted = weights.iter().zip(&steps);
+                let wanted = wanted.map(|(&w, &step)| w.wrapping_add(step.wrapping_mul(sign)));
+                assert_eq!(moved, wanted.collect::<Vec<_>>());
             }
         }
     }

@@ -8,6 +8,8 @@
 #include <wrl/client.h>
 #endif
 #include <taglib/aifffile.h>
+#include <taglib/apefile.h>
+#include <taglib/apetag.h>
 #include <taglib/dsffile.h>
 #include <taglib/flacfile.h>
 #include <taglib/flacpicture.h>
@@ -313,6 +315,24 @@ TEST_F(ArtworkCacheTest, APictureOfTypeOtherIsTheCoverInEveryTaggedFormat) {
         EXPECT_TRUE(cover) << name;
         if (cover) EXPECT_EQ(dimensions(cover->path), (std::pair<unsigned, unsigned>{48, 24})) << name;
     }
+}
+
+TEST_F(ArtworkCacheTest, TheFrontCoverOfAnApeTagIsTheCover) {
+    ArtworkCache cache(dir / "thumbs");
+    const auto file = dir / "music" / "track.ape";
+    testutil::copyFixture("ape-short.ape", file);
+    const auto image = bitmap(48, 24, 120);
+    {
+        TagLib::APE::File tags(file.c_str());
+        TagLib::ByteVector cover("cover.bmp");
+        cover.append('\0');
+        cover.append(TagLib::ByteVector(reinterpret_cast<const char*>(image.bytes.data()), unsigned(image.bytes.size())));
+        tags.APETag(true)->setData("Cover Art (Front)", cover);
+        ASSERT_TRUE(tags.save());
+    }
+    const auto cover = cache.get(nullptr, {ArtworkKind::Track, 0, camel::utf8Of(file)});
+    ASSERT_TRUE(cover);
+    EXPECT_EQ(dimensions(cover->path), (std::pair<unsigned, unsigned>{48, 24}));
 }
 
 // A file whose only picture is of another kind, as a back cover, shows that rather than none; a file icon, 32 pixels

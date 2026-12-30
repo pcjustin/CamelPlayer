@@ -48,6 +48,9 @@ pub fn probe(source: Box<dyn Source>) -> Result<Option<Format>> {
     if header == *b"fLaC" {
         return Ok(Some(Format::Flac));
     }
+    if header == *b"MAC " || header == *b"MACF" {
+        return Ok(Some(Format::Ape));
+    }
     if start > 0 && !frame_sync(&header) {
         match file.confirmed_mpeg_frame(start)? {
             Some(frame) => header = frame,

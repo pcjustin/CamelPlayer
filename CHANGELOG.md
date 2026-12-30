@@ -4,6 +4,7 @@
 
 Added in 0.7.1:
 
+- **APE:** Monkey's Audio files play bit-perfect through a decoder of CamelPlayer's own, at every compression level, in 16 and 24 bits, from version 3.93 on. Their tags and covers are read, and an album kept as one APE file with a CUE sheet shows as its tracks. APE files already in your music folders come in with the next library scan.
 - **Monthly playlists:** each of the last 12 months you listened in has a list of the tracks played in it, most played first, to play, shuffle or save as a playlist. The months are on Home and under **Monthly** in the smart playlists, each with the covers of its most played albums.
 
 Changed in 0.7.1:

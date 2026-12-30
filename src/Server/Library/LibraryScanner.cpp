@@ -29,6 +29,7 @@
 #include <utility>
 
 #include <taglib/aifffile.h>
+#include <taglib/apefile.h>
 #include <taglib/dsdifffile.h>
 #include <taglib/dsffile.h>
 #include <taglib/flacfile.h>
@@ -204,7 +205,8 @@ std::string kind(const Path& path) {
     if (ext == ".lrc") return "lrc";
     if (ext == ".cue") return "cue";
     if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp") return "image";
-    for (const auto* e : {".flac", ".m4a", ".mp4", ".wav", ".wave", ".aif", ".aiff", ".aifc", ".aac", ".mp3", ".dsf", ".dff"})
+    for (const auto* e :
+         {".flac", ".m4a", ".mp4", ".wav", ".wave", ".aif", ".aiff", ".aifc", ".aac", ".mp3", ".dsf", ".dff", ".ape"})
         if (ext == e) return "audio";
     return {};
 }
@@ -311,6 +313,9 @@ Metadata metadata(const Path& path, int64_t fileSize) {
         break;
     case audio::AudioFormat::Mp3:
         file = std::make_unique<TagLib::MPEG::File>(&stream);
+        break;
+    case audio::AudioFormat::Ape:
+        file = std::make_unique<TagLib::APE::File>(&stream);
         break;
     case audio::AudioFormat::Aac:
         if (memcmp(header + 4, "ftyp", 4) == 0) file = std::make_unique<TagLib::MP4::File>(&stream);

@@ -36,6 +36,8 @@ uint32_t codecOf(AudioFormat format) {
         return CODEC_DTS;
     case AudioFormat::Adpcm:
         return CODEC_ADPCM;
+    case AudioFormat::Ape:
+        return CODEC_APE;
     case AudioFormat::Aac:
         return CODEC_AAC;
     }
