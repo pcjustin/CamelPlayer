@@ -437,6 +437,8 @@ private struct OutputPage {
             SettingsRow(words("Settings_VolumeMode.Header"), note: words(note), folds: true).pick(scope.bind(\.volume.mode), modes),
             SettingsRow(words("Settings_Autoplay.Header"))
                 .pick(scope.bind(\.autoplay), [(true, words("Settings_Autoplay.OnContent")), (false, words("Settings_Autoplay.OffContent"))]),
+            SettingsRow(words("Settings_AutoplayPick.Header"), enabled: settings.autoplay)
+                .pick(scope.bind(\.autoplaySimilar), [(true, words("Settings_AutoplayPick.SimilarContent")), (false, words("Settings_AutoplayPick.RandomContent"))]),
             SettingsRow(words("Settings_Crossfade.Text"), note: words("Settings_CrossfadeNote.Text"), folds: true)
                 .toggle(scope.bind(\.crossfade.enabled)),
             SettingsRow(words("Settings_CrossfadeSeconds.Header"), enabled: settings.crossfade.enabled)

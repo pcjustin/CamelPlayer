@@ -436,6 +436,7 @@ TEST(SettingsBoundary, EverySettingIsInAResetGroupOrKeptOnPurpose) {
                                               "convertDsdWhenUnsupported",
                                               "resampleQuality",
                                               "autoplay",
+                                              "autoplaySimilar",
                                               "folderPlaysOn",
                                               "eq",
                                               "convolution",

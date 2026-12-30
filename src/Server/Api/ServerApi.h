@@ -68,6 +68,7 @@ struct SettingsDto {
     bool trayNoticeShown = false;
     bool firstRunDone = false;
     bool autoplay = true;
+    bool autoplaySimilar = true;
     bool folderPlaysOn = false;
     bool checkUpdates = true;
     OnlineLookup artistPictures = OnlineLookup::Ask;

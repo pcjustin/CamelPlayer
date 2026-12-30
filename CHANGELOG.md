@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1
+
+Changed in 0.7.1:
+
+- **Autoplay follows what you played:** when the queue ends, autoplay now picks library tracks like the last ones you queued, by genre, artist, the artists on the same albums or with the same composers, and year, and favors those you play often or marked as favorites. Where nothing fits, it picks at random as before. **Autoplay picks**, on each output's page in Settings, brings random tracks back.
+
+Fixed in 0.7.1:
+
+- **Hidden duplicates:** autoplay no longer plays a copy hidden in Library health.
+
 ## 0.7.0
 
 Upgrading from 0.6.4: the library gains what CUE sheets need (library schema 33); a copy of it as it was is kept beside it as `library.db.v32.bak`, and 0.6.4 cannot open the new one. The settings are kept as they are, except that a decoder chosen for a format no longer counts. As with every new version, the first complete library scan reads every MP3, and every file an earlier version could not read, once more; it now also reads every file of ten minutes or longer again, for a CUE sheet embedded in it. Two computers now work together only with the same version. Update the one that controls first: it then offers to update CamelPlayer on the other from there. A computer that still runs 0.6 cannot control one with 0.7.0; it says that it needs an update, or, when it was never paired with it, only that the other does not answer. A CamelPlayer that already lets other computers control it lets in any computer on the network from now on, without a pairing code; turn on **New computers need a pairing code** in Settings › Connections to keep the code.

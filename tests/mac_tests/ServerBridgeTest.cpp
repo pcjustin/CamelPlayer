@@ -420,15 +420,18 @@ TEST(SettingsBridge, AnOutputNotInUseKeepsItsOwnSettings) {
     edited.coreaudio.shared = true;
     edited.crossfeed.enabled = true;
     edited.autoplay = false;
+    edited.autoplaySimilar = false;
     const auto kept = withOutputSettings(settings, edited, Backend::CoreAudio, "amp", devices);
     EXPECT_EQ(kept.coreaudio.deviceId, "dac");
     EXPECT_FALSE(kept.coreaudio.shared);
     EXPECT_FALSE(kept.crossfeed.enabled);
     EXPECT_TRUE(kept.autoplay);
+    EXPECT_TRUE(kept.autoplaySimilar);
     const auto read = outputSettings(kept, Backend::CoreAudio, "amp", devices);
     EXPECT_TRUE(read.coreaudio.shared);
     EXPECT_TRUE(read.crossfeed.enabled);
     EXPECT_FALSE(read.autoplay);
+    EXPECT_FALSE(read.autoplaySimilar);
     EXPECT_TRUE(withDspOf(settings, read).crossfeed.enabled);
     EXPECT_FALSE(withoutDsp(read).crossfeed.enabled);
     auto shaped = read;

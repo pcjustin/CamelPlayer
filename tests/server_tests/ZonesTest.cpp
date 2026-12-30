@@ -615,14 +615,18 @@ TEST(ZoneSettingsTest, AnEarlierVersionsCrossfadeAndAutoplayBecomeEveryOutputsOw
     for (size_t i = 1; i <= 2; ++i) {
         EXPECT_EQ(savedOutput(read, i).zone.crossfade, (CrossfadeSettings{true, 4.0})) << i;
         EXPECT_FALSE(savedOutput(read, i).zone.autoplay) << i;
+        EXPECT_TRUE(savedOutput(read, i).zone.autoplaySimilar) << i;
     }
     // Saved again, each output has its own.
     Settings changed = read;
     changed.outputs[1].zone.crossfade = {true, 2.0};
+    changed.outputs[1].zone.autoplaySimilar = false;
     changed.adoptQueueChoices = false;
     const Settings again = fromJson(toJson(changed));
     EXPECT_FALSE(again.adoptQueueChoices);
     EXPECT_EQ(savedOutput(again, 1).zone.crossfade, (CrossfadeSettings{true, 4.0}));
+    EXPECT_TRUE(savedOutput(again, 1).zone.autoplaySimilar);
+    EXPECT_FALSE(savedOutput(again, 2).zone.autoplaySimilar);
     EXPECT_EQ(savedOutput(again, 2).zone.crossfade, (CrossfadeSettings{true, 2.0}));
 }
 

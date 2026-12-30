@@ -230,7 +230,7 @@ OutputDsp switchedOff(OutputDsp dsp) {
 }
 
 ZoneChoices zoneChoices(const Settings& s) {
-    return {s.shuffle, s.repeat, s.crossfade, s.autoplay};
+    return {s.shuffle, s.repeat, s.crossfade, s.autoplay, s.autoplaySimilar};
 }
 
 void setZoneChoices(Settings& s, const ZoneChoices& choices) {
@@ -238,6 +238,7 @@ void setZoneChoices(Settings& s, const ZoneChoices& choices) {
     s.repeat = choices.repeat;
     s.crossfade = choices.crossfade;
     s.autoplay = choices.autoplay;
+    s.autoplaySimilar = choices.autoplaySimilar;
 }
 
 std::vector<EqBand> defaultEqBands() {
@@ -722,7 +723,8 @@ static json zoneJson(const ZoneChoices& z) {
     return {{"shuffle", z.shuffle},
             {"repeat", kRepeatIds[int(z.repeat)]},
             {"crossfade", crossfadeJson(z.crossfade)},
-            {"autoplay", z.autoplay}};
+            {"autoplay", z.autoplay},
+            {"autoplaySimilar", z.autoplaySimilar}};
 }
 
 static ZoneChoices zoneFrom(const json& z) {
@@ -731,6 +733,7 @@ static ZoneChoices zoneFrom(const json& z) {
     choices.repeat = repeatFromId(str(z, "repeat", "off"));
     if (z.contains("crossfade") && z["crossfade"].is_object()) choices.crossfade = crossfadeFrom(z["crossfade"]);
     choices.autoplay = boolean(z, "autoplay", true);
+    choices.autoplaySimilar = boolean(z, "autoplaySimilar", true);
     return choices;
 }
 
@@ -832,6 +835,7 @@ std::string toJson(const Settings& s) {
     j["trayNoticeShown"] = s.trayNoticeShown;
     j["firstRunDone"] = s.firstRunDone;
     j["autoplay"] = s.autoplay;
+    j["autoplaySimilar"] = s.autoplaySimilar;
     j["folderPlaysOn"] = s.folderPlaysOn;
     j["checkUpdates"] = s.checkUpdates;
     j["artistPictures"] = s.artistPictures == OnlineLookup::Allowed   ? "allowed"
@@ -928,6 +932,7 @@ Settings fromJson(const std::string& text) {
     s.trayNoticeShown = boolean(j, "trayNoticeShown", false);
     s.firstRunDone = boolean(j, "firstRunDone", false);
     s.autoplay = boolean(j, "autoplay", true);
+    s.autoplaySimilar = boolean(j, "autoplaySimilar", true);
     s.folderPlaysOn = boolean(j, "folderPlaysOn", false);
     s.checkUpdates = boolean(j, "checkUpdates", true);
     const auto pictures = str(j, "artistPictures", "ask");
