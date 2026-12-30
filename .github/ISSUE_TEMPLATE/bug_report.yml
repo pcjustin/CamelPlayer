@@ -33,6 +33,7 @@ body:
     attributes:
       label: Output backend
       options:
+        - Not sure, or not about playback
         - WASAPI exclusive
         - WASAPI shared
         - ASIO
