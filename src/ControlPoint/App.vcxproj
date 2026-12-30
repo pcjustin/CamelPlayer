@@ -155,6 +155,7 @@
     <ClCompile Include="MainWindow.Computers.cpp" />
     <ClCompile Include="MainWindow.Dsp.cpp" />
     <ClCompile Include="MainWindow.FileCheck.cpp" />
+    <ClCompile Include="MainWindow.ListenBrainz.cpp" />
     <ClCompile Include="MainWindow.Sleep.cpp" />
     <ClCompile Include="MainWindow.Guide.cpp" />
     <ClCompile Include="MainWindow.NowPlaying.cpp" />

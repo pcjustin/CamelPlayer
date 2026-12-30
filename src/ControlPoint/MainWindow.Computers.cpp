@@ -39,6 +39,17 @@ using ui::tr;
 
 namespace winrt::CamelPlayer::implementation {
 
+namespace mainwindow {
+
+std::wstring trimmed(hstring const& text) {
+    std::wstring s(text);
+    s.erase(0, s.find_first_not_of(L" \t"));
+    s.erase(s.find_last_not_of(L" \t") + 1);
+    return s;
+}
+
+} // namespace mainwindow
+
 using namespace mainwindow;
 
 namespace {
@@ -60,13 +71,6 @@ std::wstring lines(const std::vector<std::wstring>& names) {
 void showNotice(InfoBar const& notice, bool open) {
     notice.IsOpen(open);
     notice.Visibility(open ? Visibility::Visible : Visibility::Collapsed);
-}
-
-std::wstring trimmed(hstring const& text) {
-    std::wstring s(text);
-    s.erase(0, s.find_first_not_of(L" \t"));
-    s.erase(s.find_last_not_of(L" \t") + 1);
-    return s;
 }
 
 // "host" or "host:port", as typed.

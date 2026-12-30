@@ -469,6 +469,11 @@
                         <StackPanel x:Name="PairedDeviceRows" Visibility="Collapsed" />
                         <Button x:Name="ShowPairingCodeButton" x:Uid="Settings_ShowPairingCode" Click="OnShowPairingCodeClick" />
                         <Button x:Name="ResetOwnerButton" x:Uid="Settings_ResetOwner" Click="OnResetOwnerClick" />
+                        <ToggleSwitch x:Name="ListenBrainzSwitch" Toggled="OnSettingToggled" />
+                        <PasswordBox x:Name="ListenBrainzTokenBox" Width="200" PasswordChanged="OnListenBrainzTokenChanged" KeyDown="OnListenBrainzTokenKeyDown" />
+                        <Button x:Name="ConnectListenBrainzButton" IsEnabled="False" Click="OnConnectListenBrainzClick" />
+                        <Button x:Name="DisconnectListenBrainzButton" Click="OnDisconnectListenBrainzClick" />
+                        <TextBlock x:Name="ListenBrainzProblemText" Style="{StaticResource SettingNoteStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" />
                         <ToggleSwitch x:Name="ArtistPicturesSwitch" Toggled="OnSettingToggled" />
                         <ToggleSwitch x:Name="DiscordSwitch" Toggled="OnDiscordToggled" />
                         <ToggleSwitch x:Name="DiscordCoversSwitch" Toggled="OnDiscordToggled" />
