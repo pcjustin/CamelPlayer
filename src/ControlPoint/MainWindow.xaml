@@ -136,6 +136,9 @@
                         <NavigationViewItem x:Uid="Nav_SmartNeverPlayed" Tag="smart:neverPlayed">
                             <NavigationViewItem.Icon><FontIcon Glyph="&#xE7C1;" /></NavigationViewItem.Icon>
                         </NavigationViewItem>
+                        <NavigationViewItem x:Uid="Nav_SmartMonthly" Tag="smart:monthly">
+                            <NavigationViewItem.Icon><FontIcon Glyph="&#xE787;" /></NavigationViewItem.Icon>
+                        </NavigationViewItem>
                         <NavigationViewItem x:Uid="Nav_SmartHealth" Tag="smart:health">
                             <NavigationViewItem.Icon><FontIcon Glyph="&#xE95E;" /></NavigationViewItem.Icon>
                         </NavigationViewItem>

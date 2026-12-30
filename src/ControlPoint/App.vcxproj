@@ -115,6 +115,7 @@
     <ClInclude Include="StartUpdate.h" />
     <ClInclude Include="GlobalHotkeys.h" />
     <ClInclude Include="MediaControls.h" />
+    <ClInclude Include="MonthCard.h" />
     <ClInclude Include="LibraryView.xaml.h">
       <DependentUpon>LibraryView.xaml</DependentUpon>
     </ClInclude>
@@ -176,6 +177,7 @@
     <ClCompile Include="StartUpdate.cpp" />
     <ClCompile Include="GlobalHotkeys.cpp" />
     <ClCompile Include="MediaControls.cpp" />
+    <ClCompile Include="MonthCard.cpp" />
     <ClCompile Include="BrowseItem.cpp">
       <DependentUpon>BrowseItem.idl</DependentUpon>
     </ClCompile>

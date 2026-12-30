@@ -38,6 +38,7 @@
 #include "Substitute.h"
 #include "FilePicker.h"
 #include "MenuSelection.h"
+#include "MonthCard.h"
 #include "UiText.h"
 #include "TrimmedText.h"
 #include "ArtworkLoader.h"
@@ -318,6 +319,7 @@ void LibraryView::attach(std::shared_ptr<IServer> server, std::function<void(Com
     refreshTimer_.Tick([this](auto&&, auto&&) {
         if (collection_) collection_->refresh();
         if (current_.mode == Mode::AlbumDetail) checkAlbum();
+        if (current_.mode == Mode::Months) loadMonths();
         if (current_.mode == Mode::Health && !healthChecking_ && server_ && healthRevision_) {
             healthChecking_ = true;
             background([this, server = server_, revision = healthRevision_, generation = generation_] {
@@ -352,6 +354,8 @@ void LibraryView::show(hstring const& tag, hstring const& title) {
     view.favoriteArtists = tag == L"smart:favoriteArtists";
     if (tag == L"smart:health")
         view.mode = Mode::Health;
+    else if (tag == L"smart:monthly")
+        view.mode = Mode::Months;
     else if (tag == L"albums" || view.favoriteAlbums)
         view.mode = Mode::Albums;
     else if (tag == L"tracks" || view.smart)
@@ -423,6 +427,59 @@ void LibraryView::showAlbumList(hstring const& title, ui::BrowseFetch fetch, std
     leave_ = std::move(leave);
     open(std::move(view), false);
     refreshTimer_.Start();
+}
+
+void LibraryView::showMonths(hstring const& title, std::function<void()> leave) {
+    if (!server_) return;
+    View view;
+    view.mode = Mode::Months;
+    view.title = title;
+    back_.clear();
+    leave_ = std::move(leave);
+    open(std::move(view), false);
+    refreshTimer_.Start();
+}
+
+void LibraryView::showMonth(const std::string& start, hstring const& title, std::function<void()> leave) {
+    if (!server_) return;
+    back_.clear();
+    leave_ = std::move(leave);
+    openMonth(start, title, false);
+    refreshTimer_.Start();
+}
+
+void LibraryView::openMonth(const std::string& start, hstring const& title, bool push) {
+    View view;
+    view.mode = Mode::Tracks;
+    view.month = start;
+    view.title = title;
+    open(std::move(view), push);
+}
+
+void LibraryView::loadMonths() {
+    if (std::exchange(monthsReading_, true)) return;
+    if (!months_) loading_.start();
+    background([this, server = server_] {
+        std::optional<std::vector<PlayedMonth>> read;
+        try {
+            read = server->playedMonths();
+        } catch (const std::exception& e) {
+            camel::log::warn("library view: %s", e.what());
+        }
+        return std::function<void()>([this, read = std::move(read)] {
+            monthsReading_ = false;
+            loading_.stop();
+            if (!read && !months_) showEmpty(0);
+            if (!read || months_ == read) return;
+            const bool first = !months_;
+            months_ = read;
+            auto items = single_threaded_observable_vector<Windows::Foundation::IInspectable>();
+            for (const auto& row : ui::monthRows(*months_)) items.Append(item(row));
+            AlbumGrid().ItemsSource(items);
+            showEmpty(items.Size());
+            if (first) restoreOffset();
+        });
+    });
 }
 
 void LibraryView::showArtistList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave) {
@@ -527,7 +584,7 @@ void LibraryView::showEmpty(int64_t total) {
         return;
     constexpr double kBelowColumnHeaders = 40;
     EmptyText().Margin(ThicknessHelper::FromLengths(0, current_.mode == Mode::Tracks ? kBelowColumnHeaders : 0, 0, 0));
-    if (current_.smartList() || current_.favoriteArtists || current_.favoritesOnly) {
+    if (current_.smartList() || current_.favoriteArtists || current_.favoritesOnly || current_.mode == Mode::Months) {
         EmptyText().Text(tr(L"Smart_Empty"));
         EmptyText().Visibility(total == 0 ? Visibility::Visible : Visibility::Collapsed);
         return;
@@ -574,8 +631,9 @@ void LibraryView::showNowPlaying(const ui::NowPlaying& was) {
 }
 
 void LibraryView::setActive(bool active) {
-    const bool album = current_.mode == Mode::AlbumDetail && Visibility() == Visibility::Visible;
-    if (!refreshTimer_ || (!collection_ && !album)) return;
+    const bool reread =
+        (current_.mode == Mode::AlbumDetail || current_.mode == Mode::Months) && Visibility() == Visibility::Visible;
+    if (!refreshTimer_ || (!collection_ && !reread)) return;
     if (active) {
         refreshTimer_.Start();
         if (collection_) collection_->refresh();
@@ -645,6 +703,8 @@ void LibraryView::open(View view, bool push) {
     }
     current_ = std::move(view);
     ++generation_;
+    months_.reset();
+    monthsReading_ = false;
     HeaderTitle().Text(current_.title);
     HeaderDetail().Text(current_.detail);
     if (backChanged_) backChanged_(canGoBack());
@@ -684,6 +744,9 @@ void LibraryView::open(View view, bool push) {
     case Mode::Health:
         loadHealth();
         break;
+    case Mode::Months:
+        loadMonths();
+        break;
     default:
         startCollection();
         break;
@@ -693,6 +756,7 @@ void LibraryView::open(View view, bool push) {
 void LibraryView::showList(Mode mode) {
     const bool tiles = mode == Mode::Groups && gridShown();
     const wchar_t* tile = mode == Mode::Albums   ? L"AlbumTemplate"
+                          : mode == Mode::Months ? L"MonthTemplate"
                           : mode == Mode::Groups ? L"ArtistTileTemplate"
                                                  : L"FolderTileTemplate";
     if (const auto wanted = Resources().Lookup(box_value(tile)).as<DataTemplate>(); AlbumGrid().ItemTemplate() != wanted) {
@@ -703,7 +767,7 @@ void LibraryView::showList(Mode mode) {
             panel.ItemHeight(std::numeric_limits<double>::quiet_NaN());
         }
     }
-    AlbumGrid().Visibility(mode == Mode::Albums || tiles ? Visibility::Visible : Visibility::Collapsed);
+    AlbumGrid().Visibility(mode == Mode::Albums || mode == Mode::Months || tiles ? Visibility::Visible : Visibility::Collapsed);
     RowList().Visibility((mode == Mode::Groups && !tiles) || mode == Mode::Tracks || mode == Mode::AlbumDetail ||
                                  mode == Mode::Artist || mode == Mode::Search
                              ? Visibility::Visible
@@ -715,7 +779,7 @@ void LibraryView::showList(Mode mode) {
 }
 
 ListViewBase LibraryView::listOf(Mode mode) {
-    if (mode == Mode::Albums || (mode == Mode::Groups && gridShown())) return AlbumGrid();
+    if (mode == Mode::Albums || mode == Mode::Months || (mode == Mode::Groups && gridShown())) return AlbumGrid();
     if (mode == Mode::Folders)
         return folderTree_    ? FolderTree().as<ListViewBase>()
                : folderTiles_ ? AlbumGrid().as<ListViewBase>()
@@ -803,7 +867,7 @@ void LibraryView::goToPlaying() {
         });
         return;
     }
-    if (current_.mode == Mode::Tracks && collection_ && !current_.fetch && !current_.smart) {
+    if (current_.mode == Mode::Tracks && collection_ && !current_.fetch && !current_.smartList()) {
         background([this, server = server_, playing, total = int64_t(collection_->Size()), sort = trackSort_,
                     descending = descending_, filter = current_.filter] {
             const auto index = server->trackRowPosition(sort, descending, filter, playing.file);
@@ -910,7 +974,7 @@ void LibraryView::fillSortChoices() {
     for (const auto* key : keys) SortCombo().Items().Append(box_value(tr(key)));
     SortCombo().Visibility(keys.empty() ? Visibility::Collapsed : Visibility::Visible);
     if (!keys.empty()) SortCombo().SelectedIndex(selected);
-    const bool sortable = current_.mode == Mode::Tracks && !current_.smart && !current_.fetch;
+    const bool sortable = current_.mode == Mode::Tracks && !current_.smartList() && !current_.fetch;
     const bool albums = current_.mode == Mode::Albums && !keys.empty() && server_ && server_->serves("albumDescending");
     OrderButton().Visibility(sortable || albums ? Visibility::Visible : Visibility::Collapsed);
     showOrder();
@@ -940,9 +1004,11 @@ void LibraryView::startCollection() {
     ui::BrowseFetch fetch;
     if (current_.fetch) {
         fetch = current_.fetch;
-    } else if (current_.smart) {
-        fetch = [server, texts, list = *current_.smart](int64_t offset, int64_t limit, std::optional<uint64_t> revision) {
-            const auto page = server->smartTracks(list, offset, limit, revision);
+    } else if (current_.smart || !current_.month.empty()) {
+        fetch = [server, texts, list = current_.smart, month = current_.month](int64_t offset, int64_t limit,
+                                                                               std::optional<uint64_t> revision) {
+            const auto page =
+                list ? server->smartTracks(*list, offset, limit, revision) : server->monthTracks(month, offset, limit, revision);
             ui::BrowsePage out{page.revision, page.total, {}};
             for (const auto& t : page.tracks) {
                 out.rows.push_back(trackRow(t, texts));
@@ -2900,7 +2966,8 @@ void LibraryView::loadRowArtwork(Image const& image) {
             if (row.avatar) wanted = ui::RowArtwork{ArtworkKind::Artist, 0, row.value};
         } else if (row.id && (image.Name() != L"FolderCover" || row.folder) && (!trackCover || !row.folder)) {
             const auto kind = row.folder ? ArtworkKind::Folder : trackCover ? ArtworkKind::Track : ArtworkKind::Album;
-            wanted = ui::RowArtwork{kind, row.id, trackCover ? row.value : std::string{}};
+            const auto id = ui::albumShownBy(image, row);
+            if (id) wanted = ui::RowArtwork{kind, id, trackCover ? row.value : std::string{}};
         }
     }
     auto& slot = it->second;
@@ -3217,6 +3284,7 @@ void LibraryView::OnAlbumClick(Windows::Foundation::IInspectable const& sender, 
     if (!clicked) return; // a click landing as the list is replaced names no item
     const auto& row = ui::LibraryCollection::rowOf(clicked);
     if (!row.id) return; // still a placeholder
+    if (!row.month.empty()) return openMonth(row.month, row.title, true);
     View view;
     view.mode = Mode::AlbumDetail;
     view.album = row.id;

@@ -51,6 +51,8 @@ struct LibraryView : LibraryViewT<LibraryView> {
     // Albums as the library's walls show them, cards the playing album is marked on.
     static ui::BrowsePage albumRows(const camel::server::LibraryAlbumPage& page);
     void showArtistList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave);
+    void showMonths(hstring const& title, std::function<void()> leave);
+    void showMonth(const std::string& start, hstring const& title, std::function<void()> leave);
     void showTrackList(hstring const& title, ui::BrowseFetch fetch, std::function<void()> leave, const wchar_t* albumColumn,
                        const wchar_t* durationColumn);
     void hide();
@@ -167,7 +169,7 @@ private:
     std::unordered_map<void*, ArtworkSlot> artworkSlots_;
     camel::server::CancellationToken detailArtwork_;
     camel::server::CancellationToken pictureToken_; // the artist page's picture lookup
-    enum class Mode { Albums, Groups, Tracks, AlbumDetail, Artist, Folders, Search, Health };
+    enum class Mode { Albums, Groups, Tracks, AlbumDetail, Artist, Folders, Search, Health, Months };
     struct View {
         Mode mode = Mode::Albums;
         camel::server::LibraryGroupField field = camel::server::LibraryGroupField::Artist;
@@ -178,7 +180,8 @@ private:
         ui::BrowseFetch fetch;         // replaces the browse query for Home's lists
         std::optional<camel::server::SmartList> smart;
         bool favoriteAlbums = false;
-        bool smartList() const { return smart || favoriteAlbums; }
+        std::string month;
+        bool smartList() const { return smart || favoriteAlbums || !month.empty(); }
         bool favoriteArtists = false; // artists and composers, so it lists groups of both fields
         bool favoritesOnly = false;   // the Artists or Composers list narrowed to its favorites
         hstring title, detail;
@@ -191,6 +194,10 @@ private:
     void showList(Mode mode);
     Microsoft::UI::Xaml::Controls::ListViewBase listOf(Mode mode);
     void openPlayingAlbum();
+    void openMonth(const std::string& start, hstring const& title, bool push);
+    void loadMonths();
+    std::optional<std::vector<camel::server::PlayedMonth>> months_;
+    bool monthsReading_ = false;
     void openPlayingFolder(std::vector<int64_t> folders);
     void scrollToIndex(int64_t index);
     // Selects the row of `pendingTrack_` in `list` and scrolls to it, if the list has it.

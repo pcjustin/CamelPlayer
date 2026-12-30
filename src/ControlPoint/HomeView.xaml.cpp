@@ -18,6 +18,7 @@
 #include "BrowseItem.h"
 #include "CardSize.h"
 #include "ItemEdits.h"
+#include "MonthCard.h"
 #include "PeriodPage.h"
 #include "TrackMarks.h"
 #include "ThemeBrush.h"
@@ -176,7 +177,17 @@ struct HomeData {
     std::optional<PlayRankedGroup> monthAlbum; // the month's most played album
     LibraryAlbumPage played, added;
     int64_t tracks = 0, artists = 0;
+    std::optional<std::vector<PlayedMonth>> months;
 };
+
+std::optional<std::vector<PlayedMonth>> readMonths(const IServer& server) {
+    try {
+        return server.playedMonths();
+    } catch (const std::exception& e) {
+        camel::log::warn("home: %s", e.what());
+        return std::nullopt;
+    }
+}
 
 struct PeriodData {
     PlayStatistics ranked;
@@ -284,6 +295,7 @@ winrt::fire_and_forget HomeView::refresh() {
         });
         auto artists = std::async(
             std::launch::async, [&] { return server->browseGroups(LibraryGroupField::Artist, false, 0, 1, std::nullopt).total; });
+        auto months = std::async(std::launch::async, [&] { return readMonths(*server); });
         data->today = overview(localStartMs(0));
         data->week = overview(localStartMs((now.wDayOfWeek + 6) % 7)); // weeks start on Monday
         const auto month = statistics(localStartMs(0, Start::Month));
@@ -295,6 +307,7 @@ winrt::fire_and_forget HomeView::refresh() {
         data->added = added.get();
         data->tracks = tracks.get();
         data->artists = artists.get();
+        data->months = months.get();
     } catch (const std::exception&) {
         queue.TryEnqueue([weak, generation] {
             if (auto self = weak.get(); self && generation == self->generation_) self->loading_.stop();
@@ -330,6 +343,15 @@ winrt::fire_and_forget HomeView::refresh() {
         self->rows_[L"PlayedRow"] = albums(data->played);
         self->rows_[L"AddedRow"] = albums(data->added);
         for (const auto& row : {self->PlayedRow(), self->AddedRow()}) self->fill(row);
+        if (data->months) {
+            const auto shown = data->months->empty() ? Visibility::Collapsed : Visibility::Visible;
+            auto& cards = self->rows_[L"MonthRow"];
+            cards.clear();
+            for (const auto& row : ui::monthRows(*data->months)) cards.push_back(item(row));
+            self->MonthHeading().Visibility(shown);
+            self->MonthRow().Visibility(shown);
+            self->fill(self->MonthRow());
+        }
         self->PlayedEmpty().Visibility(data->played.albums.empty() ? Visibility::Visible : Visibility::Collapsed);
         self->PlayedMore().Visibility(data->played.albums.empty() ? Visibility::Collapsed : Visibility::Visible);
         self->AddedMore().Visibility(data->added.albums.empty() ? Visibility::Collapsed : Visibility::Visible);
@@ -626,7 +648,7 @@ void HomeView::OnRowSizeChanged(Windows::Foundation::IInspectable const& sender,
     if (e.NewSize().Width <= 0) return; // a row of the page that is hidden
     const auto fit = ui::fitCovers(e.NewSize().Width + 4, kCoverExtra);
     Resources().Lookup(box_value(L"HomeCards")).as<CamelPlayer::CardSize>().Cover(fit.cover);
-    for (const auto& row : {PlayedRow(), AddedRow(), TopAlbumsRow()}) row.Height(fit.cover + kCoverRowExtra);
+    for (const auto& row : {PlayedRow(), AddedRow(), MonthRow(), TopAlbumsRow()}) row.Height(fit.cover + kCoverRowExtra);
     if (ui::fitCovers(e.PreviousSize().Width + 4, kCoverExtra).columns != fit.columns) fill(sender.as<ItemsControl>());
 }
 
@@ -635,6 +657,13 @@ void HomeView::OnAlbumClick(Windows::Foundation::IInspectable const&, ItemClickE
     if (!clicked) return; // a click landing as the list is replaced names no item
     const auto& row = get_self<BrowseItem>(clicked)->row();
     if (row.id > 0 && handlers_.openAlbum) handlers_.openAlbum(row.id, row.title);
+}
+
+void HomeView::OnMonthClick(Windows::Foundation::IInspectable const&, ItemClickEventArgs const& e) {
+    const auto clicked = e.ClickedItem().as<CamelPlayer::BrowseItem>();
+    if (!clicked) return;
+    const auto& row = get_self<BrowseItem>(clicked)->row();
+    if (!row.month.empty() && handlers_.openMonth) handlers_.openMonth(row.month, row.title);
 }
 
 void HomeView::OnArtistClick(Windows::Foundation::IInspectable const&, ItemClickEventArgs const& e) {
@@ -734,7 +763,7 @@ ui::BrowseFetch HomeView::periodFetch(std::wstring_view list) {
 void HomeView::OnViewAllClick(Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&) {
     if (!handlers_.viewAll) return;
     const auto list = unbox_value_or<hstring>(sender.as<FrameworkElement>().Tag(), L"");
-    if (list == L"played" || list == L"added") {
+    if (list == L"played" || list == L"added" || list == L"months") {
         handlers_.viewAll(list, {}, {}, false);
         return;
     }
@@ -782,7 +811,7 @@ void HomeView::OnCoverContextChanged(FrameworkElement const& sender, DataContext
 void HomeView::loadCover(Image const& image) {
     const auto value = image.DataContext().try_as<CamelPlayer::BrowseItem>();
     if (!value || !server_) return;
-    const int64_t album = get_self<BrowseItem>(value)->row().id;
+    const int64_t album = ui::albumShownBy(image, get_self<BrowseItem>(value)->row());
     auto& asked = coverAlbums_[winrt::get_abi(image)];
     if (asked == album && covers_.contains(winrt::get_abi(image))) return;
     asked = album;

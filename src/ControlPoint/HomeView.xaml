@@ -77,6 +77,41 @@
                            Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
         </DataTemplate>
+        <DataTemplate x:Key="MonthTemplate" x:DataType="local:BrowseItem">
+            <StackPanel Width="{Binding Cover, Source={StaticResource HomeCards}}" Spacing="2" Margin="0,0,12,0">
+                <Border Width="{Binding Cover, Source={StaticResource HomeCards}}" Height="{Binding Cover, Source={StaticResource HomeCards}}"
+                        CornerRadius="8" Margin="0,0,0,6"
+                        Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Grid.RowSpan="2" Grid.ColumnSpan="2" Glyph="&#xE787;" FontSize="40" Opacity="0.4" />
+                        <Image Tag="0" Grid.RowSpan="{x:Bind CoverSpan, Mode=OneWay}" Grid.ColumnSpan="{x:Bind CoverSpan, Mode=OneWay}"
+                               Stretch="UniformToFill" Loaded="OnCoverLoaded" Unloaded="OnCoverUnloaded"
+                               DataContextChanged="OnCoverContextChanged" />
+                        <Image Tag="1" Grid.Column="1"
+                               Stretch="UniformToFill" Loaded="OnCoverLoaded" Unloaded="OnCoverUnloaded"
+                               DataContextChanged="OnCoverContextChanged" />
+                        <Image Tag="2" Grid.Row="1"
+                               Stretch="UniformToFill" Loaded="OnCoverLoaded" Unloaded="OnCoverUnloaded"
+                               DataContextChanged="OnCoverContextChanged" />
+                        <Image Tag="3" Grid.Row="1" Grid.Column="1"
+                               Stretch="UniformToFill" Loaded="OnCoverLoaded" Unloaded="OnCoverUnloaded"
+                               DataContextChanged="OnCoverContextChanged" />
+                    </Grid>
+                </Border>
+                <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"
+                           Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock Text="{x:Bind Subtitle, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </DataTemplate>
         <DataTemplate x:Key="ArtistTemplate" x:DataType="local:BrowseItem">
             <Border Padding="12,6" CornerRadius="16" Background="{ThemeResource ControlFillColorSecondaryBrush}"
                     ContextRequested="OnArtistContextRequested">
@@ -169,6 +204,19 @@
                 </Grid>
                 <GridView x:Name="AddedRow" AutomationProperties.LabeledBy="{x:Bind AddedHeader}" ItemTemplate="{StaticResource CoverTemplate}" ItemsPanel="{StaticResource RowPanel}"
                           SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnAlbumClick"
+                          ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                          ScrollViewer.VerticalScrollMode="Disabled" Height="250" SizeChanged="OnRowSizeChanged">
+                    <GridView.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </GridView.ItemContainerTransitions>
+                </GridView>
+
+                <Grid x:Name="MonthHeading" Margin="0,12,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="MonthHeader" x:Uid="Home_Monthly" Style="{StaticResource SectionHeaderStyle}" />
+                    <HyperlinkButton x:Name="MonthMore" x:Uid="Home_ViewAll" Tag="months" Click="OnViewAllClick" HorizontalAlignment="Right" />
+                </Grid>
+                <GridView x:Name="MonthRow" AutomationProperties.LabeledBy="{x:Bind MonthHeader}" ItemTemplate="{StaticResource MonthTemplate}" ItemsPanel="{StaticResource RowPanel}"
+                          SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnMonthClick" Visibility="Collapsed"
                           ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                           ScrollViewer.VerticalScrollMode="Disabled" Height="250" SizeChanged="OnRowSizeChanged">
                     <GridView.ItemContainerTransitions>

@@ -26,6 +26,7 @@ struct HomeView : HomeViewT<HomeView> {
         std::function<void(hstring const& list, hstring const& title, ui::BrowseFetch fetch, bool byTime)> viewAll;
         std::function<void(camel::server::Command)> submit;
         std::function<void()> openListening;
+        std::function<void(const std::string& start, hstring const& title)> openMonth;
     };
     void attach(std::shared_ptr<camel::server::IServer> server, Handlers handlers);
     // Shows the Home page or the Listening page.
@@ -36,6 +37,7 @@ struct HomeView : HomeViewT<HomeView> {
     void setActive(bool active);
 
     void OnAlbumClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::ItemClickEventArgs const&);
+    void OnMonthClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::ItemClickEventArgs const&);
     void OnArtistClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::ItemClickEventArgs const&);
     void OnTrackClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::ItemClickEventArgs const&);
     void OnTextTrimmedChanged(Microsoft::UI::Xaml::Controls::TextBlock const& text,

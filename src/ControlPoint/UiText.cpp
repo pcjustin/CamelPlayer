@@ -38,6 +38,16 @@ void useSystemTextIn(const std::string& language) {
         camel::log::warn("system text in \"%s\" refused: error %lu", language.c_str(), GetLastError());
 }
 
+winrt::hstring textLanguage() {
+    using winrt::Microsoft::Windows::ApplicationModel::Resources::ResourceManager;
+    try {
+        return ResourceManager().MainResourceMap().GetValue(L"Resources/Smart_Empty").QualifierValues().Lookup(L"Language");
+    } catch (const winrt::hresult_error& e) {
+        camel::log::warn("the language of the text unknown: 0x%08X", static_cast<unsigned>(e.code()));
+        return L"en-US";
+    }
+}
+
 winrt::hstring tr(const wchar_t* key) {
     try {
         auto s = loader().GetString(key);
