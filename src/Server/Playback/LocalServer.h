@@ -67,6 +67,9 @@ public:
     LibraryArtistPage artistPage(const LibraryGroupFilter& artist, const CancellationToken& token = {}) const override;
     LibraryTrackRowPage smartTracks(SmartList list, int64_t offset, int64_t limit, std::optional<uint64_t> revision,
                                     const CancellationToken& token = {}) const override;
+    std::vector<PlayedMonth> playedMonths(const CancellationToken& token = {}) const override;
+    LibraryTrackRowPage monthTracks(const std::string& monthStart, int64_t offset, int64_t limit,
+                                    std::optional<uint64_t> revision, const CancellationToken& token = {}) const override;
     LibraryAlbumPage favoriteAlbums(int64_t offset, int64_t limit, std::optional<uint64_t> revision,
                                     const CancellationToken& token = {}) const override;
     LibraryGroupPage favoriteArtists(int64_t offset, int64_t limit, std::optional<uint64_t> revision,

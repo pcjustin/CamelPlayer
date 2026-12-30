@@ -80,6 +80,13 @@ struct LibraryTrackRowPage {
     std::vector<LibraryTrackRow> tracks;
 };
 
+struct PlayedMonth {
+    std::string start;
+    int64_t tracks = 0;
+    std::vector<int64_t> covers;
+    bool operator==(const PlayedMonth&) const = default;
+};
+
 // One combination of format, bit depth and sample rate among an album's tracks.
 struct LibraryAlbumFormat {
     std::string format; // as tracks.format: flac, mp3, dsd and so on
@@ -201,6 +208,9 @@ std::optional<int64_t> trackRowPosition(const LibraryStore& store, TrackSort sor
 LibraryArtistPage artistPage(const LibraryStore& store, const LibraryGroupFilter& artist, int64_t songs, int64_t albums,
                              const CancellationToken& token = {});
 LibraryTrackRowPage smartTracks(const LibraryStore& store, SmartList list, int64_t offset, int64_t limit,
+                                std::optional<uint64_t> expectedRevision = std::nullopt, const CancellationToken& token = {});
+std::vector<PlayedMonth> playedMonths(const LibraryStore& store, int64_t localNowSeconds, const CancellationToken& token = {});
+LibraryTrackRowPage monthTracks(const LibraryStore& store, const std::string& monthStart, int64_t offset, int64_t limit,
                                 std::optional<uint64_t> expectedRevision = std::nullopt, const CancellationToken& token = {});
 // Favorite albums, the latest marked first.
 LibraryAlbumPage favoriteAlbums(const LibraryStore& store, int64_t offset, int64_t limit,

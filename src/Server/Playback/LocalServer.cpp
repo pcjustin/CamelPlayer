@@ -44,6 +44,7 @@
 #include "Common/util/Log.h"
 #include "Common/util/Measure.h"
 #include "Common/platform/Environment.h"
+#include "Common/platform/LocalTime.h"
 #include "Common/platform/Paths.h"
 #include "Server/Support/Updates.h"
 #include "Common/platform/TextFolding.h"
@@ -3928,6 +3929,15 @@ LibraryArtistPage LocalServer::artistPage(const LibraryGroupFilter& artist, cons
 LibraryTrackRowPage LocalServer::smartTracks(SmartList list, int64_t offset, int64_t limit, std::optional<uint64_t> revision,
                                              const CancellationToken& token) const {
     return camel::server::smartTracks(impl_->library(), list, offset, limit, revision, token);
+}
+std::vector<PlayedMonth> LocalServer::playedMonths(const CancellationToken& token) const {
+    const auto now =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    return camel::server::playedMonths(impl_->library(), now + int64_t{platform::utcOffsetMinutes()} * 60, token);
+}
+LibraryTrackRowPage LocalServer::monthTracks(const std::string& monthStart, int64_t offset, int64_t limit,
+                                             std::optional<uint64_t> revision, const CancellationToken& token) const {
+    return camel::server::monthTracks(impl_->library(), monthStart, offset, limit, revision, token);
 }
 LibraryAlbumPage LocalServer::favoriteAlbums(int64_t offset, int64_t limit, std::optional<uint64_t> revision,
                                              const CancellationToken& token) const {

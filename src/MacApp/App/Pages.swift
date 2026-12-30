@@ -14,6 +14,7 @@ enum PageTag: String, CaseIterable {
     case favoriteAlbums = "smart:favoriteAlbums"
     case favoriteArtists = "smart:favoriteArtists"
     case neverPlayed = "smart:neverPlayed"
+    case monthly = "smart:monthly"
     case health = "smart:health"
 
     var smart: Server.SmartList? {
@@ -29,7 +30,7 @@ enum PageTag: String, CaseIterable {
 
     static let library: [PageTag] = [.home, .albums, .artists, .composers, .genres, .years, .tracks, .folders]
     static let smart: [PageTag] = [
-        .added, .mostPlayed, .recentlyPlayed, .favorites, .favoriteAlbums, .favoriteArtists, .neverPlayed, .health,
+        .added, .mostPlayed, .recentlyPlayed, .favorites, .favoriteAlbums, .favoriteArtists, .neverPlayed, .monthly, .health,
     ]
 
     var title: String {
@@ -55,6 +56,7 @@ enum PageTag: String, CaseIterable {
         case .favoriteAlbums: .album
         case .favoriteArtists: .person
         case .neverPlayed: .flag
+        case .monthly: .calendarLtr
         case .health: .heartPulse
         }
     }
@@ -76,6 +78,7 @@ enum Page: Equatable {
     case genre(String), year(String)
     case folder(Int64)
     case recentlyPlayed, recentlyAdded
+    case month(String)
     case listening
     case played(PlayedList, ListeningChoice)
 
@@ -98,6 +101,7 @@ struct Trail: Equatable {
         case .tag(let tag): tag
         case .listening: .home
         case .folder: .folders
+        case .month: .monthly
         default: nil
         }
     }

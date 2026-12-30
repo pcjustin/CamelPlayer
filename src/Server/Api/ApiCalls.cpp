@@ -114,6 +114,11 @@ const std::map<std::string, Handler, std::less<>>& calls() {
          [](IServer& s, const json& a, const CancellationToken& t) {
              return json(s.smartTracks(arg<SmartList>(a, 0), arg<int64_t>(a, 1), arg<int64_t>(a, 2), arg<Revision>(a, 3), t));
          }},
+        {"playedMonths", [](IServer& s, const json&, const CancellationToken& t) { return json(s.playedMonths(t)); }},
+        {"monthTracks",
+         [](IServer& s, const json& a, const CancellationToken& t) {
+             return json(s.monthTracks(arg<std::string>(a, 0), arg<int64_t>(a, 1), arg<int64_t>(a, 2), arg<Revision>(a, 3), t));
+         }},
         {"favoriteAlbums",
          [](IServer& s, const json& a, const CancellationToken& t) {
              return json(s.favoriteAlbums(arg<int64_t>(a, 0), arg<int64_t>(a, 1), arg<Revision>(a, 2), t));

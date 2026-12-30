@@ -379,6 +379,7 @@
   <data name="Home_Plays_One" xml:space="preserve"><value>{0} play</value></data>
   <data name="Home_RecentlyPlayed.Text" xml:space="preserve"><value>Recently played</value></data>
   <data name="Home_RecentlyAdded.Text" xml:space="preserve"><value>Recently added</value></data>
+  <data name="Home_Monthly.Text" xml:space="preserve"><value>Monthly</value></data>
   <data name="Home_ViewAll.Content" xml:space="preserve"><value>View all</value></data>
   <data name="Home_NoPlays.Text" xml:space="preserve"><value>Albums you play appear here.</value></data>
   <data name="Home_MostPlayed.Text" xml:space="preserve"><value>Most played</value></data>
@@ -678,6 +679,7 @@ Details: {0}</value></data>
   <data name="Health_Plays_One" xml:space="preserve"><value>{0} play</value></data>
   <data name="Health_Nothing" xml:space="preserve"><value>Nothing to put right: every album has a cover, every track its title, artist, album and number, every file reads, and no recording is there twice.</value></data>
   <data name="Nav_SmartNeverPlayed.Content" xml:space="preserve"><value>Never played</value></data>
+  <data name="Nav_SmartMonthly.Content" xml:space="preserve"><value>Monthly</value></data>
   <data name="Smart_PlayAll.Text" xml:space="preserve"><value>Play all</value></data>
   <data name="Smart_Shuffle.Text" xml:space="preserve"><value>Shuffle</value></data>
   <data name="Smart_Save.Text" xml:space="preserve"><value>Save as playlist</value></data>

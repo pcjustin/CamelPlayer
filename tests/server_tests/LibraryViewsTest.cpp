@@ -376,6 +376,58 @@ TEST_F(LibraryViewsTest, SmartListsFollowPlaysFavoritesAndTheDateAdded) {
     EXPECT_TRUE(albums.albums[0].favorite);
 }
 
+TEST_F(LibraryViewsTest, EachMonthListsTheTracksCountedInItByTheirPlays) {
+    using namespace std::chrono;
+    const auto seconds = [](year_month_day day) { return int64_t(sys_days{day}.time_since_epoch().count()) * 86400; };
+    const int64_t now = seconds(2026y / December / 30);
+    EXPECT_TRUE(playedMonths(*store, now).empty());
+    const auto play = [&](int64_t file, int64_t localSeconds, int offsetMinutes, int64_t heardMs, bool counted) {
+        store
+            ->write([=](sqlite::Database& db) {
+                db.exec("INSERT INTO play_events(file_id,started,utc_offset,heard_ms,counted) VALUES(" + std::to_string(file) +
+                        "," + std::to_string((localSeconds - int64_t{offsetMinutes} * 60) * 1000) + "," +
+                        std::to_string(offsetMinutes) + "," + std::to_string(heardMs) + "," + (counted ? "1" : "0") + ")");
+            })
+            .get();
+    };
+    play(1, seconds(2026y / December / 1), 480, 1000, true);
+    play(4, seconds(2026y / December / 31) + 86399, -720, 1000, true);
+    play(4, seconds(2026y / December / 5), 480, 1000, true);
+    play(2, seconds(2026y / December / 6), 480, 5000, true);
+    play(3, seconds(2026y / December / 7), 480, 10, false);
+    play(5, seconds(2026y / December / 7), 480, 1000, true);
+    play(6, seconds(2026y / December / 7), 480, 1000, true);
+    play(3, seconds(2026y / November / 7), 480, 10, false);
+    play(1, seconds(2026y / October / 31) + 86399, 480, 1000, true);
+    play(1, seconds(2026y / January / 1), 840, 1000, true);
+    play(1, seconds(2025y / December / 31) + 86399, -720, 1000, true);
+    store
+        ->write([](sqlite::Database& db) {
+            db.exec("INSERT INTO covers(id,source,file_id) VALUES(1,'folder',1),(2,'folder',4);"
+                    "UPDATE albums SET cover_id=id WHERE id IN (1,2)");
+        })
+        .get();
+
+    EXPECT_EQ(playedMonths(*store, now),
+              (std::vector<PlayedMonth>{{"2026-12-01", 3, {1, 2}}, {"2026-10-01", 1, {1}}, {"2026-01-01", 1, {1}}}));
+    const auto listed = [&](const std::string& month) { return ids(monthTracks(*store, month, 0, 50)); };
+    EXPECT_EQ(listed("2026-12-01"), (std::vector<int64_t>{4, 2, 1}));
+    EXPECT_EQ(listed("2026-10-01"), (std::vector<int64_t>{1}));
+    EXPECT_TRUE(listed("2026-11-01").empty());
+    const auto second = monthTracks(*store, "2026-12-01", 1, 1);
+    EXPECT_EQ(second.total, 3);
+    EXPECT_EQ(ids(second), (std::vector<int64_t>{2}));
+
+    play(1, seconds(2026y / December / 30), 480, 1000, true);
+    play(1, seconds(2026y / December / 30), 480, 1000, true);
+    EXPECT_EQ(listed("2026-12-01"), (std::vector<int64_t>{1, 4, 2}));
+    store->write([](sqlite::Database& db) { db.exec("DELETE FROM play_events WHERE id=(SELECT MAX(id) FROM play_events)"); })
+        .get();
+    play(2, seconds(2026y / December / 30) + 1, 480, 1000, true);
+    EXPECT_EQ(listed("2026-12-01"), (std::vector<int64_t>{2, 1, 4}));
+    EXPECT_EQ(playedMonths(*store, seconds(2027y / January / 1)).back().start, "2026-10-01");
+}
+
 TEST_F(LibraryViewsTest, FavoriteArtistsAndComposersAreKeptByName) {
     using Names = std::vector<std::pair<LibraryGroupField, std::string>>;
     const auto names = [](const LibraryGroupPage& page) {

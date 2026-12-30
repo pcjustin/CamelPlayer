@@ -379,6 +379,7 @@
   <data name="Home_Plays_One" xml:space="preserve"><value>{0} 次播放</value></data>
   <data name="Home_RecentlyPlayed.Text" xml:space="preserve"><value>最近播放</value></data>
   <data name="Home_RecentlyAdded.Text" xml:space="preserve"><value>最近加入</value></data>
+  <data name="Home_Monthly.Text" xml:space="preserve"><value>每月播放</value></data>
   <data name="Home_ViewAll.Content" xml:space="preserve"><value>檢視全部</value></data>
   <data name="Home_NoPlays.Text" xml:space="preserve"><value>播放過的專輯會顯示在這裡。</value></data>
   <data name="Home_MostPlayed.Text" xml:space="preserve"><value>最常播放</value></data>
@@ -678,6 +679,7 @@
   <data name="Health_Plays_One" xml:space="preserve"><value>播放 {0} 次</value></data>
   <data name="Health_Nothing" xml:space="preserve"><value>沒有需要處理的項目：每張專輯都有封面，每首曲目都有標題、演出者、專輯和編號，每個檔案都能讀取，也沒有重複的錄音。</value></data>
   <data name="Nav_SmartNeverPlayed.Content" xml:space="preserve"><value>從未播放</value></data>
+  <data name="Nav_SmartMonthly.Content" xml:space="preserve"><value>每月播放</value></data>
   <data name="Smart_PlayAll.Text" xml:space="preserve"><value>全部播放</value></data>
   <data name="Smart_Shuffle.Text" xml:space="preserve"><value>隨機播放</value></data>
   <data name="Smart_Save.Text" xml:space="preserve"><value>存成播放清單</value></data>

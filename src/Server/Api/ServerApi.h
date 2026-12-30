@@ -580,6 +580,9 @@ public:
     virtual LibraryArtistPage artistPage(const LibraryGroupFilter& artist, const CancellationToken& token = {}) const = 0;
     virtual LibraryTrackRowPage smartTracks(SmartList list, int64_t offset, int64_t limit, std::optional<uint64_t> revision,
                                             const CancellationToken& token = {}) const = 0;
+    virtual std::vector<PlayedMonth> playedMonths(const CancellationToken& token = {}) const = 0;
+    virtual LibraryTrackRowPage monthTracks(const std::string& monthStart, int64_t offset, int64_t limit,
+                                            std::optional<uint64_t> revision, const CancellationToken& token = {}) const = 0;
     virtual LibraryAlbumPage favoriteAlbums(int64_t offset, int64_t limit, std::optional<uint64_t> revision,
                                             const CancellationToken& token = {}) const = 0;
     virtual LibraryGroupPage favoriteArtists(int64_t offset, int64_t limit, std::optional<uint64_t> revision,

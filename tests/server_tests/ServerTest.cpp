@@ -1730,12 +1730,19 @@ TEST_P(ServerTest, PlayingALibraryTrackRecordsOneCountedSessionThatResetClears) 
     EXPECT_NEAR(double(statistics.history[0].heardMs), 500.0, 50.0);
     EXPECT_EQ(statistics.overview.plays, 1);
     EXPECT_EQ(store.openReader().scalar("SELECT play_count FROM stats WHERE file_id=" + std::to_string(file)), 1);
+    const auto months = api().playedMonths();
+    ASSERT_EQ(months.size(), 1u);
+    EXPECT_EQ(months[0].tracks, 1);
+    const auto played = api().monthTracks(months[0].start, 0, 10, std::nullopt);
+    ASSERT_EQ(played.tracks.size(), 1u);
+    EXPECT_EQ(played.tracks[0].track, (LibraryTrackKey{file}));
 
     Command reset = command(CommandKind::ResetPlayStatistics);
     EXPECT_THROW(api().submit(reset), std::invalid_argument);
     reset.tracks = {{file}};
     ASSERT_FALSE(send(reset).commandError);
     EXPECT_EQ(api().playStatistics({}).historyTotal, 0);
+    EXPECT_TRUE(api().playedMonths().empty());
     EXPECT_EQ(store.openReader().scalar("SELECT play_count+listened_ms FROM stats WHERE file_id=" + std::to_string(file)), 0);
     Command all = command(CommandKind::ResetAllPlayStatistics);
     all.tracks = {{file}};

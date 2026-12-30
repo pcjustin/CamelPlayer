@@ -16,6 +16,7 @@
 #include <random>
 #include <ranges>
 #include <stdexcept>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -656,6 +657,44 @@ LibraryArtistPage artistPage(const LibraryStore& store, const LibraryGroupFilter
     return page;
 }
 
+namespace {
+
+std::string playsKey(Query& q) {
+    auto plays = q.db.prepare("SELECT coalesce(MAX(id),0)||':'||coalesce(started,0)||':'||COUNT(*)||':'||"
+                              "(SELECT coalesce(SUM(play_count),0) FROM stats) FROM play_events");
+    plays.step();
+    return plays.text(0);
+}
+
+LibraryTrackRowPage rowsAt(Query& q, const std::vector<int64_t>& listed, int64_t offset, int64_t limit) {
+    LibraryTrackRowPage page;
+    page.revision = q.revision;
+    page.total = int64_t(listed.size());
+    const auto slice = idList(listed, offset, limit);
+    if (slice.empty()) return page;
+    std::vector<LibraryTrackRow> rows;
+    auto statement = q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration + " FROM tracks t" + kJoins + kStats +
+                                  "WHERE t.id IN (" + slice + ")");
+    while (statement.step()) rows.push_back(trackRow(statement));
+    page.tracks = inOrder(listed, offset, limit, std::move(rows), [](const LibraryTrackRow& t) { return t.id; });
+    return page;
+}
+
+constexpr const char* kPlayedMonth = "strftime('%Y-%m-01',e.started/1000+e.utc_offset*60,'unixepoch')";
+constexpr int64_t kMonthsListed = 12;
+constexpr size_t kMonthCovers = 4;
+
+std::string countedPlays(const std::string& startedCondition) {
+    return " FROM play_events e INDEXED BY play_events_started CROSS JOIN tracks t ON t.file_id=e.file_id" + std::string(kJoins) +
+           "LEFT JOIN albums a ON a.id=t.album_id WHERE" + kVisible + " AND e.counted<>0 AND " + startedCondition;
+}
+
+std::string startedMs(const std::string& day, const char* move) {
+    return "unixepoch(" + day + ",'" + move + "')*1000";
+}
+
+} // namespace
+
 LibraryTrackRowPage smartTracks(const LibraryStore& store, SmartList list, int64_t offset, int64_t limit,
                                 std::optional<uint64_t> expectedRevision, const CancellationToken& token) {
     checkRange(offset, limit);
@@ -688,22 +727,59 @@ LibraryTrackRowPage smartTracks(const LibraryStore& store, SmartList list, int64
         break;
     }
     // Plays and the date do not change the library revision, so they are part of the cached order's key.
-    auto plays = q.db.prepare("SELECT coalesce(MAX(id),0)||':'||COUNT(*)||':'||(SELECT coalesce(SUM(play_count),0) FROM stats) "
-                              "FROM play_events");
-    plays.step();
-    const auto key = "smart|" + std::to_string(int(list)) + "|" + plays.text(0) + "|" + std::to_string(days);
-    const auto listed = ordered<int64_t>(store, q.revision, key, [&] { return ids(q.db, order); });
-    LibraryTrackRowPage page;
-    page.revision = q.revision;
-    page.total = int64_t(listed->size());
-    const auto slice = idList(*listed, offset, limit);
-    if (slice.empty()) return page;
-    std::vector<LibraryTrackRow> rows;
-    auto statement = q.db.prepare(std::string("SELECT ") + kTrackColumns + kDuration + " FROM tracks t" + kJoins + kStats +
-                                  "WHERE t.id IN (" + slice + ")");
-    while (statement.step()) rows.push_back(trackRow(statement));
-    page.tracks = inOrder(*listed, offset, limit, std::move(rows), [](const LibraryTrackRow& t) { return t.id; });
-    return page;
+    const auto key = "smart|" + std::to_string(int(list)) + "|" + playsKey(q) + "|" + std::to_string(days);
+    return rowsAt(q, *ordered<int64_t>(store, q.revision, key, [&] { return ids(q.db, order); }), offset, limit);
+}
+
+std::vector<PlayedMonth> playedMonths(const LibraryStore& store, int64_t localNowSeconds, const CancellationToken& token) {
+    Query q(store, std::nullopt, token);
+    auto oldest = q.db.prepare("SELECT date(?1,'unixepoch','start of month','-'||(?2-1)||' months')");
+    oldest.bind(1, localNowSeconds).bind(2, kMonthsListed).step();
+    const std::string first = literal(oldest.text(0));
+    return *ordered<PlayedMonth>(store, q.revision, "months|" + playsKey(q) + "|" + first, [&] {
+        struct Album {
+            int64_t id = 0, plays = 0, heardMs = 0;
+        };
+        std::vector<PlayedMonth> months;
+        std::vector<Album> albums;
+        const auto chooseCovers = [&] {
+            std::ranges::sort(albums, [](const Album& a, const Album& b) {
+                return std::tie(b.plays, b.heardMs, a.id) < std::tie(a.plays, a.heardMs, b.id);
+            });
+            for (size_t i = 0; i < std::min(albums.size(), kMonthCovers); ++i) months.back().covers.push_back(albums[i].id);
+            albums.clear();
+        };
+        auto rows =
+            q.db.prepare(std::string("SELECT ") + kPlayedMonth +
+                         " m,coalesce(t.album_id,0),a.cover_id IS NOT NULL,COUNT(DISTINCT t.id),COUNT(*),SUM(e.heard_ms)" +
+                         countedPlays("e.started>=" + startedMs(first, "-1 day")) + " AND m>=" + first +
+                         " GROUP BY m,t.album_id ORDER BY m DESC");
+        while (rows.step()) {
+            const auto start = rows.text(0);
+            if (months.empty() || months.back().start != start) {
+                if (!months.empty()) chooseCovers();
+                months.push_back({start});
+            }
+            months.back().tracks += rows.integer(3);
+            if (rows.integer(2)) albums.push_back({rows.integer(1), rows.integer(4), rows.integer(5)});
+        }
+        if (!months.empty()) chooseCovers();
+        return months;
+    });
+}
+
+LibraryTrackRowPage monthTracks(const LibraryStore& store, const std::string& monthStart, int64_t offset, int64_t limit,
+                                std::optional<uint64_t> expectedRevision, const CancellationToken& token) {
+    checkRange(offset, limit);
+    Query q(store, expectedRevision, token);
+    const auto month = literal(monthStart);
+    const auto listed = ordered<int64_t>(store, q.revision, "month|" + monthStart + "|" + playsKey(q), [&] {
+        return ids(q.db,
+                   "SELECT t.id" +
+                       countedPlays("e.started BETWEEN " + startedMs(month, "-1 day") + " AND " + startedMs(month, "+32 days")) +
+                       " AND " + kPlayedMonth + "=" + month + " GROUP BY t.id ORDER BY COUNT(*) DESC,SUM(e.heard_ms) DESC,t.id");
+    });
+    return rowsAt(q, *listed, offset, limit);
 }
 
 LibraryAlbumPage favoriteAlbums(const LibraryStore& store, int64_t offset, int64_t limit,
