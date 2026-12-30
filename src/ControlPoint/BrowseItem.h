@@ -5,6 +5,7 @@
 #pragma once
 
 #include "ArtistAvatar.h"
+#include "CoverMosaic.h"
 #include "UiText.h"
 #include "BrowseItem.g.h"
 
@@ -27,6 +28,8 @@ struct BrowseRow {
     bool avatar = false;   // an artist or composer row, shown with their picture
     int depth = -1;        // a folder tree row: how far below the music folders it is
     bool expanded = false; // a folder tree row whose folder is open
+    std::string month;
+    std::vector<int64_t> covers;
 };
 
 // The track the queue is on while it plays or pauses, which rows mark; read and changed on the UI thread only.
@@ -78,6 +81,7 @@ struct BrowseItem : BrowseItemT<BrowseItem> {
     }
     Microsoft::UI::Xaml::Thickness Indent() const { return {20.0 * std::max(row_.depth, 0), 0, 0, 0}; }
     hstring ChevronGlyph() const { return !row_.folder ? L"" : row_.expanded ? L"\xE70D" : L"\xE76C"; }
+    int32_t CoverSpan() const { return ui::showsMosaic(row_.covers) ? 1 : 2; }
     hstring TreeGlyph() const { return row_.folder ? L"\xE8B7" : L"\xE8D6"; }
     // What a screen reader announces for the tile or row.
     hstring ToString() const {

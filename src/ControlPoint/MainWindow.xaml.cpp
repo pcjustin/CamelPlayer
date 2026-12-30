@@ -432,7 +432,10 @@ void MainWindow::InitializeComponent() {
                   [this](hstring const& list, hstring const& title, ui::BrowseFetch fetch, bool byTime) {
                       viewAll(list, title, std::move(fetch), byTime);
                   },
-                  [this](Command command) { submitCommand(std::move(command)); }, [this] { showPage(L"listening"); }});
+                  [this](Command command) { submitCommand(std::move(command)); }, [this] { showPage(L"listening"); },
+                  [this, leaveHome](const std::string& start, hstring const& title) {
+                      get_self<LibraryView>(Library())->showMonth(start, title, leaveHome());
+                  }});
     std::ifstream queueState(camel::dataDirectory() / L"queue-panel-open");
     queueState >> queueOpen_;
     QueueList().ItemsSource(*queueItems_);
@@ -1551,6 +1554,8 @@ void MainWindow::viewAll(hstring const& list, hstring const& title, ui::BrowseFe
                 return albums(server->recentlyPlayedAlbums(offset, limit));
             },
             back);
+    } else if (list == L"months") {
+        view->showMonths(tr(L"Home_Monthly/Text"), back);
     } else if (list == L"topAlbums") {
         view->showAlbumList(title, std::move(fetch), back);
     } else if (list == L"topArtists") {

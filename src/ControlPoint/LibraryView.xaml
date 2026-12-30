@@ -201,6 +201,42 @@
                 </StackPanel>
             </Grid>
         </DataTemplate>
+        <DataTemplate x:Key="MonthTemplate" x:DataType="local:BrowseItem">
+            <Grid Padding="8" Background="Transparent">
+                <StackPanel Width="{Binding Cover, Source={StaticResource WallCards}}" Spacing="2">
+                    <Border Width="{Binding Cover, Source={StaticResource WallCards}}" Height="{Binding Cover, Source={StaticResource WallCards}}"
+                            CornerRadius="8" Margin="0,0,0,6" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Grid.RowSpan="2" Grid.ColumnSpan="2" Glyph="&#xE787;" FontSize="40" Opacity="0.4" />
+                            <Image Tag="0" Grid.RowSpan="{x:Bind CoverSpan, Mode=OneWay}" Grid.ColumnSpan="{x:Bind CoverSpan, Mode=OneWay}"
+                                   Stretch="UniformToFill" Loaded="OnArtworkLoaded" Unloaded="OnArtworkUnloaded"
+                                   DataContextChanged="OnArtworkContextChanged" />
+                            <Image Tag="1" Grid.Column="1"
+                                   Stretch="UniformToFill" Loaded="OnArtworkLoaded" Unloaded="OnArtworkUnloaded"
+                                   DataContextChanged="OnArtworkContextChanged" />
+                            <Image Tag="2" Grid.Row="1"
+                                   Stretch="UniformToFill" Loaded="OnArtworkLoaded" Unloaded="OnArtworkUnloaded"
+                                   DataContextChanged="OnArtworkContextChanged" />
+                            <Image Tag="3" Grid.Row="1" Grid.Column="1"
+                                   Stretch="UniformToFill" Loaded="OnArtworkLoaded" Unloaded="OnArtworkUnloaded"
+                                   DataContextChanged="OnArtworkContextChanged" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"
+                               Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock Text="{x:Bind Subtitle, Mode=OneWay}" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="OnTextTrimmedChanged" TextWrapping="NoWrap"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
         <!-- An artist's or composer's tile on the Artists and Composers grids: their picture in a circle, as their rows
              and page show it, over their initial on their colour, or a person for a name the library does not have. -->
         <DataTemplate x:Key="ArtistTileTemplate" x:DataType="local:BrowseItem">
