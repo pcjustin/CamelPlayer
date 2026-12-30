@@ -63,8 +63,7 @@ if ($Test) {
     if ($LASTEXITCODE) { throw "Clippy failed ($LASTEXITCODE)" }
     cargo test --locked --manifest-path (Join-Path $root 'rust\Cargo.toml') --workspace
     if ($LASTEXITCODE) { throw "Rust tests failed ($LASTEXITCODE)" }
-    & (Join-Path $root "build\$Configuration\tests\tests.exe") --gtest_brief=1
-    if ($LASTEXITCODE) { throw "tests failed ($LASTEXITCODE)" }
+    & (Join-Path $root 'msbuild\run-tests.ps1') -Configuration $Configuration
 }
 
 if ($Configuration -eq 'Release' -and -not $NoPackage) {

@@ -306,7 +306,9 @@ TEST(HQPlayerOutputTest, OurOwnPauseAndPlayAreNotAnotherSource) {
     testutil::FakeHQPlayer fake;
     fake.plays = true;
     CountingSource source(k16.bytesPerFrame(), 44100ULL * 60);
-    OutputRun output(fake, source, k16);
+    auto options = quick();
+    options.playAgainAfter = HQPlayerOutputOptions{}.playAgainAfter;
+    OutputRun output(fake, source, k16, options);
     output->start();
     ASSERT_TRUE(eventually([&] { return fake.state().position > 0.5; }));
     output->pause();
