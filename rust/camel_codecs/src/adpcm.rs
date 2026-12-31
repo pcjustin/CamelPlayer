@@ -27,34 +27,57 @@ impl Code {
         match self {
             Self::Microsoft(pairs) => microsoft(pairs, block, channels, out),
             Self::Ima => {
-                for channel in 0..channels {
-                    let [low, high, index, _] = number(block, 4 * channel);
-                    let mut ima = Ima::new(i16::from_le_bytes([low, high]), index);
-                    out[channel] = ima.sample;
-                    let codes = block[4 * channels..]
-                        .chunks_exact(if channels == 1 { 1 } else { 4 })
-                        .skip(channel)
-                        .step_by(channels)
-                        .flatten();
-                    let first = out.len().min(channels + channel);
-                    ima.decode(codes, &mut out[first..], channels);
+                let heads = block.as_chunks::<4>().0.iter().take(channels);
+                let mut heads = heads.zip(out.iter_mut());
+                let mut head = || {
+                    let (&[low, high, index, _], first) = heads.next()?;
+                    let ima = Ima::new(i16::from_le_bytes([low, high]), index);
+                    *first = ima.sample;
+                    Some(ima)
+                };
+                let (Some(mut left), right) = (head(), head()) else {
+                    return;
+                };
+                let (codes, out) = (&block[4 * channels..], &mut out[channels..]);
+                match right {
+                    Some(mut right) => {
+                        for (codes, out) in codes.as_chunks::<8>().0.iter().zip(out.chunks_mut(16))
+                        {
+                            Ima::decode_two(
+                                [&mut left, &mut right],
+                                [&codes[..4], &codes[4..]],
+                                out,
+                            );
+                        }
+                    }
+                    None => left.decode(codes, out),
                 }
             }
             Self::Ima4 => {
-                for (channel, block) in block.as_chunks::<34>().0.iter().take(channels).enumerate()
-                {
-                    let head = u16::from_be_bytes(number(block, 0));
-                    let mut ima = Ima::new((head & 0xFF80) as i16, (head & 0x7F) as u8);
-                    ima.decode(block[2..].iter(), &mut out[channel..], channels);
+                let packets = block.as_chunks::<34>().0.iter().take(channels);
+                let mut packets = packets.map(|packet| {
+                    let head = u16::from_be_bytes(number(packet, 0));
+                    let ima = Ima::new((head & 0xFF80) as i16, (head & 0x7F) as u8);
+                    (ima, &packet[2..])
+                });
+                let Some((mut left, lefts)) = packets.next() else {
+                    return;
+                };
+                match packets.next() {
+                    Some((mut right, rights)) => {
+                        Ima::decode_two([&mut left, &mut right], [lefts, rights], out);
+                    }
+                    None => left.decode(lefts, out),
                 }
             }
         }
     }
 }
 
+#[derive(Clone, Copy)]
 struct Ima {
     sample: i32,
-    index: usize,
+    row: usize,
 }
 
 impl Ima {
@@ -66,13 +89,15 @@ impl Ima {
         8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086,
         29794, 32767,
     ];
-    const MOVES: [[(i32, u8); 16]; 89] = {
-        let mut moves = [[(0, 0); 16]; 89];
+    const CODES: usize = 16;
+    const MOVES: usize = Self::STEPS.len() * Self::CODES;
+    const TABLES: ([i32; Self::MOVES], [u16; Self::MOVES]) = {
+        let (mut changes, mut rows) = ([0; Self::MOVES], [0; Self::MOVES]);
         let mut index = 0;
-        while index < 89 {
+        while index < Self::STEPS.len() {
             let step = Self::STEPS[index];
             let mut code = 0;
-            while code < 16 {
+            while code < Self::CODES {
                 let mut change = step >> 3;
                 if code & 4 != 0 {
                     change += step;
@@ -87,41 +112,55 @@ impl Ima {
                     0..=3 => index.saturating_sub(1),
                     size => index + 2 * (size - 3),
                 };
-                moves[index][code] = (
-                    if code & 8 != 0 { -change } else { change },
-                    if next > 88 { 88 } else { next as u8 },
-                );
+                let last = Self::STEPS.len() - 1;
+                let next = if next > last { last } else { next };
+                let at = index * Self::CODES + code;
+                changes[at] = if code & 8 != 0 { -change } else { change };
+                rows[at] = (next * Self::CODES) as u16;
                 code += 1;
             }
             index += 1;
         }
-        moves
+        (changes, rows)
     };
+    const CHANGES: [i32; Self::MOVES] = Self::TABLES.0;
+    const ROWS: [u16; Self::MOVES] = Self::TABLES.1;
 
     fn new(sample: i16, index: u8) -> Self {
         Self {
             sample: sample.into(),
-            index: usize::from(index.min(88)),
+            row: usize::from(index.min(88)) * Self::CODES,
         }
     }
 
-    fn decode<'a>(
-        &mut self,
-        codes: impl Iterator<Item = &'a u8>,
-        out: &mut [i32],
-        channels: usize,
-    ) {
-        for (&codes, pair) in codes.zip(out.chunks_mut(2 * channels)) {
-            for (code, frame) in [codes & 15, codes >> 4]
-                .into_iter()
-                .zip(pair.chunks_mut(channels))
-            {
-                let (change, next) = Self::MOVES[self.index][usize::from(code)];
-                self.sample = (self.sample + change).clamp(-32768, 32767);
-                self.index = next.into();
-                frame[0] = self.sample;
-            }
+    fn step(&mut self, code: u8) -> i32 {
+        let at = self.row + usize::from(code);
+        self.sample = (self.sample + Self::CHANGES[at]).clamp(-32768, 32767);
+        self.row = Self::ROWS[at].into();
+        self.sample
+    }
+
+    fn decode(&mut self, codes: &[u8], out: &mut [i32]) {
+        let mut ima = *self;
+        for (&codes, out) in codes.iter().zip(out.as_chunks_mut::<2>().0) {
+            *out = [ima.step(codes & 15), ima.step(codes >> 4)];
         }
+        *self = ima;
+    }
+
+    fn decode_two(both: [&mut Self; 2], codes: [&[u8]; 2], out: &mut [i32]) {
+        let [left, right] = both;
+        let (mut first, mut second) = (*left, *right);
+        let codes = codes[0].iter().zip(codes[1]);
+        for ((&lefts, &rights), out) in codes.zip(out.as_chunks_mut::<4>().0) {
+            *out = [
+                first.step(lefts & 15),
+                second.step(rights & 15),
+                first.step(lefts >> 4),
+                second.step(rights >> 4),
+            ];
+        }
+        (*left, *right) = (first, second);
     }
 }
 
@@ -136,7 +175,7 @@ fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32])
         before: i32,
     }
     let value = |at| i32::from(i16::from_le_bytes(number(block, at)));
-    let mut state: [Channel; 2] = std::array::from_fn(|channel| {
+    let state: [Channel; 2] = std::array::from_fn(|channel| {
         let channel = channel.min(channels - 1);
         let field = |nth: usize| value(channels + 2 * (nth * channels + channel));
         Channel {
@@ -160,14 +199,16 @@ fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32])
         state.before = std::mem::replace(&mut state.last, sample);
         sample
     };
-    let second = channels - 1;
-    for (codes, pair) in block[7 * channels..]
-        .iter()
-        .zip(out[2 * channels..].chunks_mut(2))
-    {
-        pair[0] = step(&mut state[0], codes >> 4);
-        if let Some(out) = pair.get_mut(1) {
-            *out = step(&mut state[second], codes & 15);
+    let [mut first, mut second] = state;
+    let codes = block[7 * channels..].iter();
+    let pairs = codes.zip(out[2 * channels..].as_chunks_mut::<2>().0);
+    if channels == 1 {
+        for (codes, pair) in pairs {
+            *pair = [step(&mut first, codes >> 4), step(&mut first, codes & 15)];
+        }
+    } else {
+        for (codes, pair) in pairs {
+            *pair = [step(&mut first, codes >> 4), step(&mut second, codes & 15)];
         }
     }
 }
