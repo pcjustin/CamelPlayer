@@ -20,6 +20,9 @@
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
 #include <pthread.h>
+#else
+#include <windows.h>
+#include <winternl.h>
 #endif
 
 #include "Commands.h"
@@ -300,11 +303,42 @@ struct LateRequest {
     double afterMs = 0, periodMs = 0;
 };
 
+struct PaceStep {
+    uint64_t call = 0;
+    double ms = 0;
+};
+
+#ifdef __APPLE__
 struct RenderThread {
     bool known = false, timeConstraint = false;
     double computationMs = 0, constraintMs = 0;
     int priority = 0;
+
+    void followPriority() noexcept {}
+    nlohmann::json report() const {
+        return {{"timeConstraint", timeConstraint},
+                {"computationMs", computationMs},
+                {"constraintMs", constraintMs},
+                {"priority", priority}};
+    }
 };
+#else
+struct RenderThread {
+    bool known = false;
+    int priority = 0, basePriority = 0, relativePriority = 0;
+    uint64_t loweredRequests = 0;
+
+    void followPriority() noexcept {
+        if (GetThreadPriority(GetCurrentThread()) < THREAD_PRIORITY_NORMAL) ++loweredRequests;
+    }
+    nlohmann::json report() const {
+        return {{"priority", priority},
+                {"basePriority", basePriority},
+                {"relativePriority", relativePriority},
+                {"loweredRequests", loweredRequests}};
+    }
+};
+#endif
 
 struct Timing {
     Spread took{1'000}, between{10'000};
@@ -313,6 +347,9 @@ struct Timing {
     double largestShareOfPeriod = 0, longestGapInDeviceTimeMs = 0;
     std::array<PositionStep, 32> firstSteps{};
     std::array<LateRequest, 32> firstLate{};
+    std::array<PaceStep, 32> firstPaceSteps{};
+    uint64_t paceSteps = 0;
+    double largestPaceStepMs = 0;
     Clock::duration longestStretch{};
     uint64_t framesInLongestStretch = 0;
     uint32_t rateOfLongestStretch = 0;
@@ -341,10 +378,31 @@ RenderThread thisThread() noexcept {
     return thread;
 }
 #else
+struct ThreadBasicInformation {
+    NTSTATUS exitStatus;
+    void* teb;
+    HANDLE process, thread;
+    ULONG_PTR affinity;
+    LONG priority, basePriority;
+};
+
 RenderThread thisThread() noexcept {
-    return {};
+    constexpr auto kThreadBasicInformation = THREADINFOCLASS(0);
+    RenderThread thread;
+    ThreadBasicInformation info{};
+    if (!NT_SUCCESS(NtQueryInformationThread(GetCurrentThread(), kThreadBasicInformation, &info, sizeof info, nullptr)))
+        return thread;
+    thread.known = true;
+    thread.priority = info.priority;
+    thread.basePriority = info.basePriority;
+    thread.relativePriority = GetThreadPriority(GetCurrentThread());
+    return thread;
 }
 #endif
+
+constexpr uint64_t kCallsBeforeTheDeviceRuns = 16;
+constexpr double kPaceStepMs = 5.0;
+constexpr auto kSameWake = std::chrono::milliseconds(1);
 
 class TimedOutput final : public IOutput, private IRenderSource {
 public:
@@ -385,7 +443,8 @@ private:
         const auto ended = Clock::now();
         Timing& t = timing_;
         const bool fresh = fresh_.exchange(false);
-        if (!t.calls) t.thread = thisThread();
+        if (t.calls == kCallsBeforeTheDeviceRuns) t.thread = thisThread();
+        t.thread.followPriority();
         ++t.calls;
         t.asked += frames;
         t.given += got;
@@ -397,7 +456,9 @@ private:
         if (fresh) {
             stretchBegan_ = began;
             stretchFrames_ = 0;
+            paceSeconds_ = 0;
         } else {
+            if (began - lastBegan_ > kSameWake) followPace(std::chrono::duration<double>(began - stretchBegan_).count());
             t.between.add(began - lastBegan_);
             const double after = std::chrono::duration<double, std::milli>(began - lastBegan_).count();
             const double period = double(lastFrames_) * 1000.0 / rate_;
@@ -427,6 +488,23 @@ private:
         }
         return got;
     }
+    void followPace(double elapsed) noexcept {
+        const double behindMs = (elapsed - double(stretchFrames_) / rate_) * 1000.0;
+        if (elapsed < double(paceSeconds_ + 1)) {
+            leastBehindMs_ = std::min(leastBehindMs_, behindMs);
+            return;
+        }
+        Timing& t = timing_;
+        const double step = leastBehindMs_ - leastBehindBeforeMs_;
+        if (paceSeconds_ >= 2 && std::abs(step) > std::abs(t.largestPaceStepMs)) t.largestPaceStepMs = step;
+        if (paceSeconds_ >= 2 && std::abs(step) > kPaceStepMs) {
+            if (t.paceSteps < t.firstPaceSteps.size()) t.firstPaceSteps[t.paceSteps] = {t.calls, step};
+            ++t.paceSteps;
+        }
+        leastBehindBeforeMs_ = leastBehindMs_;
+        leastBehindMs_ = behindMs;
+        paceSeconds_ = uint64_t(elapsed);
+    }
     bool writesSilence() const noexcept override { return source_->writesSilence(); }
     size_t boundaryInLastRender() const noexcept override { return source_->boundaryInLastRender(); }
     bool renderEnded() const noexcept override { return source_->renderEnded(); }
@@ -442,7 +520,8 @@ private:
     bool open_ = false;
     std::atomic<bool> fresh_{true};
     Clock::time_point lastBegan_, stretchBegan_;
-    uint64_t stretchFrames_ = 0, lastFrames_ = 0;
+    uint64_t stretchFrames_ = 0, lastFrames_ = 0, paceSeconds_ = 0;
+    double leastBehindMs_ = 0, leastBehindBeforeMs_ = 0;
     RenderedPoint last_;
 };
 
@@ -512,6 +591,9 @@ int cmdTiming(const Args& args) {
     for (size_t i = 0; i < std::min<uint64_t>(t.late, t.firstLate.size()); ++i)
         late.push_back(
             {{"call", t.firstLate[i].call}, {"afterMs", t.firstLate[i].afterMs}, {"periodMs", t.firstLate[i].periodMs}});
+    nlohmann::json paceSteps = nlohmann::json::array();
+    for (size_t i = 0; i < std::min<uint64_t>(t.paceSteps, t.firstPaceSteps.size()); ++i)
+        paceSteps.push_back({{"call", t.firstPaceSteps[i].call}, {"ms", t.firstPaceSteps[i].ms}});
     nlohmann::json report{
         {"files", files.size()},
         {"tracksStarted", transitions},
@@ -532,6 +614,9 @@ int cmdTiming(const Args& args) {
         {"longestGapInDeviceTimeMs", t.longestGapInDeviceTimeMs},
         {"lateRequests", t.late},
         {"firstLateRequests", late},
+        {"paceSteps", t.paceSteps},
+        {"firstPaceSteps", paceSteps},
+        {"largestPaceStepMs", t.largestPaceStepMs},
         {"positionSteps", t.steps},
         {"firstPositionSteps", steps},
         {"longestStretchSeconds", stretch},
@@ -541,11 +626,7 @@ int cmdTiming(const Args& args) {
         {"shownOffMs", shownOff.report()},
         {"error", seen.error ? seen.errorDetail : std::string()},
     };
-    if (t.thread.known)
-        report["thread"] = {{"timeConstraint", t.thread.timeConstraint},
-                            {"computationMs", t.thread.computationMs},
-                            {"constraintMs", t.thread.constraintMs},
-                            {"priority", t.thread.priority}};
+    if (t.thread.known) report["thread"] = t.thread.report();
     std::puts(report.dump(2).c_str());
     if (auto out = option(args, "--out")) std::ofstream(pathFromUtf8(*out), std::ios::binary) << report.dump(2);
     return seen.error ? 1 : 0;
