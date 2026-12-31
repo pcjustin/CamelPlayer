@@ -7,6 +7,7 @@ mod tables;
 mod tests;
 
 use crate::{Error, Result};
+use std::array::from_fn;
 use std::sync::OnceLock;
 use tables::*;
 
@@ -16,6 +17,7 @@ pub const NO_SYNC: Error = Error::Corrupt(c"no DTS frame starts here");
 
 const SUBBANDS: usize = 32;
 const HISTORY: usize = 4;
+const BLOCKS: usize = 16;
 const HEADER_BYTES: usize = 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,14 +77,21 @@ fn unpacked(container: &[u8], packing: Packing) -> Vec<u8> {
         Packing::Little16 => words.flat_map(|w| [w[1], w[0]]).collect(),
         Packing::Big14 | Packing::Little14 => {
             let mut out = Vec::with_capacity(container.len());
-            let (mut acc, mut held) = (0u32, 0);
-            for w in words {
-                let word = if packing == Packing::Big14 {
-                    u16::from_be_bytes([w[0], w[1]])
+            let word = |w: &[u8; 2]| {
+                u64::from(if packing == Packing::Big14 {
+                    u16::from_be_bytes(*w)
                 } else {
-                    u16::from_le_bytes([w[0], w[1]])
-                };
-                acc = acc << 14 | u32::from(word & 0x3fff);
+                    u16::from_le_bytes(*w)
+                }) & 0x3fff
+            };
+            let (fours, rest) = words.as_slice().as_chunks::<4>();
+            for four in fours {
+                let bits = four.iter().fold(0, |bits, w| bits << 14 | word(w));
+                out.extend_from_slice(&bits.to_be_bytes()[1..]);
+            }
+            let (mut acc, mut held) = (0u64, 0);
+            for w in rest {
+                acc = acc << 14 | word(w);
                 held += 14;
                 while held >= 8 {
                     held -= 8;
@@ -106,12 +115,21 @@ struct Bits<'a> {
     at: usize,
 }
 
+#[cold]
+fn last_word(bytes: &[u8], from: usize) -> [u8; 8] {
+    let mut word = [0; 8];
+    let left = &bytes[from.min(bytes.len())..];
+    word[..left.len()].copy_from_slice(left);
+    word
+}
+
 impl Bits<'_> {
     fn peek(&self, count: u32) -> u32 {
         let byte = self.at / 8;
-        let mut word = [0u8; 8];
-        let have = self.bytes.len().saturating_sub(byte).min(8);
-        word[..have].copy_from_slice(&self.bytes[byte..byte + have]);
+        let word = match self.bytes.get(byte..).and_then(<[u8]>::first_chunk) {
+            Some(&word) => word,
+            None => last_word(self.bytes, byte),
+        };
         ((u64::from_be_bytes(word) << (self.at % 8)) >> (64 - count)) as u32
     }
 
@@ -304,7 +322,8 @@ pub struct Decoded {
 #[derive(Clone)]
 struct Channel {
     history: [[f64; HISTORY]; SUBBANDS],
-    x: [f64; 512],
+    x: [[f64; 32]; BLOCKS],
+    newest: usize,
     z: [f64; 64],
 }
 
@@ -320,7 +339,8 @@ impl State {
             channels: vec![
                 Channel {
                     history: [[0.0; HISTORY]; SUBBANDS],
-                    x: [0.0; 512],
+                    x: [[0.0; 32]; BLOCKS],
+                    newest: 0,
                     z: [0.0; 64],
                 };
                 channels
@@ -643,13 +663,17 @@ fn subframe(
         } else {
             (64, &LFE_64)
         };
-        let taps = 512 / factor;
         for &value in &decimated[..count] {
             state.lfe.copy_within(0..7, 1);
             state.lfe[0] = f64::from(value) * scale;
-            for k in 0..factor {
-                lfe_out.push((0..taps).map(|j| state.lfe[j] * fir[k + j * factor]).sum());
+            let mut sums = [-0.0; 128];
+            let sums = &mut sums[..factor];
+            for (held, taps) in state.lfe.iter().zip(fir.chunks_exact(factor)) {
+                for (sum, tap) in sums.iter_mut().zip(taps) {
+                    *sum += held * tap;
+                }
             }
+            lfe_out.extend_from_slice(sums);
         }
     }
 
@@ -800,33 +824,25 @@ fn front_pair(amode: u32) -> (usize, usize) {
     }
 }
 
-fn cos_mod() -> &'static [f64; 544] {
-    static TABLE: OnceLock<[f64; 544]> = OnceLock::new();
+struct Modulation {
+    pairs: [[f64; 16]; 16],
+    singles: [[f64; 16]; 16],
+    sums: [f64; 16],
+    differences: [f64; 16],
+}
+
+fn modulation() -> &'static Modulation {
+    static TABLE: OnceLock<Modulation> = OnceLock::new();
     TABLE.get_or_init(|| {
         use std::f64::consts::PI;
-        let mut t = [0.0; 544];
-        let mut j = 0;
-        for k in 0..16 {
-            for i in 0..16 {
-                t[j] = (f64::from((2 * i + 1) * (2 * k + 1)) * PI / 64.0).cos();
-                j += 1;
-            }
+        let odd = |n: usize| f64::from((2 * n + 1) as u32);
+        let quarter = |k: usize| odd(k) * PI / 128.0;
+        Modulation {
+            pairs: from_fn(|i| from_fn(|k| (odd(i) * odd(k) * PI / 64.0).cos())),
+            singles: from_fn(|i| from_fn(|k| (f64::from(i as u32) * odd(k) * PI / 32.0).cos())),
+            sums: from_fn(|k| 0.25 / (2.0 * quarter(k).cos())),
+            differences: from_fn(|k| -0.25 / (2.0 * quarter(k).sin())),
         }
-        for k in 0..16 {
-            for i in 0..16 {
-                t[j] = (f64::from(i * (2 * k + 1)) * PI / 32.0).cos();
-                j += 1;
-            }
-        }
-        for k in 0..16 {
-            t[j] = 0.25 / (2.0 * (f64::from(2 * k + 1) * PI / 128.0).cos());
-            j += 1;
-        }
-        for k in 0..16 {
-            t[j] = -0.25 / (2.0 * (f64::from(2 * k + 1) * PI / 128.0).sin());
-            j += 1;
-        }
-        t
     })
 }
 
@@ -836,48 +852,37 @@ fn synthesize(
     prototype: &[f64; 512],
     out: &mut Vec<f64>,
 ) {
-    let cos = cos_mod();
-    let (mut sum, mut diff) = ([0.0; 16], [0.0; 16]);
-    let mut j = 0;
-    let mut a = [0.0; 16];
-    for ak in &mut a {
-        for i in 0..16 {
-            *ak += (input[2 * i] + input[2 * i + 1]) * cos[j];
-            j += 1;
+    let table = modulation();
+    let (mut a, mut b) = ([0.0; 16], [0.0; 16]);
+    for i in 0..16 {
+        let pair = input[2 * i] + input[2 * i + 1];
+        let single = if i > 0 {
+            input[2 * i] + input[2 * i - 1]
+        } else {
+            input[0]
+        };
+        for k in 0..16 {
+            a[k] += pair * table.pairs[i][k];
+            b[k] += single * table.singles[i][k];
         }
     }
+    channel.newest = (channel.newest + BLOCKS - 1) % BLOCKS;
+    let new = &mut channel.x[channel.newest];
     for k in 0..16 {
-        let mut bk = 0.0;
-        for i in 0..16 {
-            bk += if i > 0 {
-                input[2 * i] + input[2 * i - 1]
-            } else {
-                input[0]
-            } * cos[j];
-            j += 1;
-        }
-        sum[k] = a[k] + bk;
-        diff[k] = a[k] - bk;
+        new[k] = table.sums[k] * (a[k] + b[k]);
+        new[31 - k] = table.differences[k] * (a[k] - b[k]);
     }
-    let x = &mut channel.x;
-    for k in 0..16 {
-        x[k] = cos[j] * sum[k];
-        j += 1;
-    }
-    for k in 0..16 {
-        x[31 - k] = cos[j] * diff[k];
-        j += 1;
-    }
-    let z = &mut channel.z;
-    for i in 0..32 {
-        let k = 31 - i;
-        for j in (0..512).step_by(64) {
-            z[i] += prototype[i + j] * (x[i + j] - x[j + k]);
-            z[32 + i] += prototype[32 + i + j] * (-x[i + j] - x[j + k]);
+    let (rising, falling) = channel.z.split_at_mut(32);
+    for (pair, taps) in prototype.as_chunks::<64>().0.iter().enumerate() {
+        let x = &channel.x[(channel.newest + 2 * pair) % BLOCKS];
+        let mut back = *x;
+        back.reverse();
+        for i in 0..32 {
+            rising[i] += taps[i] * (x[i] - back[i]);
+            falling[i] += taps[32 + i] * (-x[i] - back[i]);
         }
     }
-    out.extend(z[..32].iter().map(|v| v * QMF_GAIN));
-    x.copy_within(0..480, 32);
-    z.copy_within(32..64, 0);
-    z[32..].fill(0.0);
+    out.extend(rising.iter().map(|v| v * QMF_GAIN));
+    rising.copy_from_slice(falling);
+    falling.fill(0.0);
 }
