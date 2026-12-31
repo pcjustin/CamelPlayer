@@ -165,12 +165,12 @@ impl Ima {
 }
 
 fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32]) {
-    const ADAPTATION: [i32; 16] = [
+    const ADAPTATION: [i64; 16] = [
         230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230,
     ];
     struct Channel {
         pair: [i32; 2],
-        delta: i32,
+        delta: i64,
         last: i32,
         before: i32,
     }
@@ -180,7 +180,7 @@ fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32])
         let field = |nth: usize| value(channels + 2 * (nth * channels + channel));
         Channel {
             pair: *pairs.get(usize::from(block[channel])).unwrap_or(&pairs[0]),
-            delta: field(0),
+            delta: field(0).into(),
             last: field(1),
             before: field(2),
         }
@@ -193,9 +193,9 @@ fn microsoft(pairs: &[[i32; 2]], block: &[u8], channels: usize, out: &mut [i32])
         let [first, second] = state.pair;
         let predicted = (state.last * first).wrapping_add(state.before * second) >> 8;
         let signed = i32::from((code << 4) as i8 >> 4);
-        let sample = (predicted + signed * state.delta).clamp(-32768, 32767);
-        state.delta =
-            ((ADAPTATION[usize::from(code)] * state.delta) >> 8).clamp(16, i32::MAX / 768);
+        let sample = (predicted + signed * state.delta as i32).clamp(-32768, 32767);
+        state.delta = ((ADAPTATION[usize::from(code)] * state.delta) >> 8)
+            .clamp(16, i64::from(i32::MAX / 768));
         state.before = std::mem::replace(&mut state.last, sample);
         sample
     };
