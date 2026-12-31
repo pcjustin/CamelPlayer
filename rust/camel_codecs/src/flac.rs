@@ -152,8 +152,16 @@ static CRC16: [[u16; 256]; 16] = {
 };
 
 fn crc16(bytes: &[u8]) -> u16 {
+    const KEYS: [u64; 2] = camel_simd::fold_keys(0x8005);
+    match camel_simd::folded(bytes, KEYS) {
+        Some((head, rest)) => crc16_by_tables(crc16_by_tables(0, &head), rest),
+        None => crc16_by_tables(0, bytes),
+    }
+}
+
+fn crc16_by_tables(crc: u16, bytes: &[u8]) -> u16 {
     let (words, rest) = bytes.as_chunks::<16>();
-    let crc = words.iter().fold(0u16, |crc, word| {
+    let crc = words.iter().fold(crc, |crc, word| {
         let [high, low] = crc.to_be_bytes();
         let mut word = *word;
         word[0] ^= high;

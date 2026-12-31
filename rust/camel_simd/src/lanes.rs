@@ -119,6 +119,33 @@ pub mod neon {
         }
     }
 
+    #[target_feature(enable = "neon,aes")]
+    pub unsafe fn folded<'a>(
+        first: &[u8; 16],
+        more: &'a [u8],
+        keys: [u64; 2],
+    ) -> ([u8; 16], &'a [u8]) {
+        let (chunks, rest) = more.as_chunks::<16>();
+        let ordered = |chunk: &[u8; 16]| {
+            let turned = vrev64q_u8(vld1q_u8(chunk.as_ptr()));
+            vextq_u8(turned, turned, 8)
+        };
+        let keys = vreinterpretq_p64_u64(vld1q_u64(keys.as_ptr()));
+        let sum = chunks.iter().fold(ordered(first), |sum, chunk| {
+            let sum = vreinterpretq_p64_u8(sum);
+            let near = vmull_p64(vgetq_lane_p64(sum, 0), vgetq_lane_p64(keys, 0));
+            let far = vmull_high_p64(sum, keys);
+            let both = veorq_u8(vreinterpretq_u8_p128(near), vreinterpretq_u8_p128(far));
+            veorq_u8(both, ordered(chunk))
+        });
+        let mut bytes = [0; 16];
+        vst1q_u8(
+            bytes.as_mut_ptr(),
+            ordered(&transmute::<uint8x16_t, [u8; 16]>(sum)),
+        );
+        (bytes, rest)
+    }
+
     #[target_feature(enable = "crc")]
     pub unsafe fn crc32_of_16(crc: u32, samples: &[i16]) -> u32 {
         let (fours, rest) = samples.as_chunks::<4>();
@@ -204,6 +231,27 @@ pub mod avx2 {
     use super::Lanes;
     use std::arch::x86_64::*;
     use std::mem::transmute;
+
+    #[target_feature(enable = "pclmulqdq,ssse3")]
+    pub unsafe fn folded<'a>(
+        first: &[u8; 16],
+        more: &'a [u8],
+        keys: [u64; 2],
+    ) -> ([u8; 16], &'a [u8]) {
+        let (chunks, rest) = more.as_chunks::<16>();
+        let turn = _mm_set_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+        let ordered =
+            |chunk: &[u8; 16]| _mm_shuffle_epi8(_mm_loadu_si128(chunk.as_ptr().cast()), turn);
+        let keys = _mm_loadu_si128(keys.as_ptr().cast());
+        let sum = chunks.iter().fold(ordered(first), |sum, chunk| {
+            let near = _mm_clmulepi64_si128::<0x00>(sum, keys);
+            let far = _mm_clmulepi64_si128::<0x11>(sum, keys);
+            _mm_xor_si128(_mm_xor_si128(near, far), ordered(chunk))
+        });
+        let mut bytes = [0; 16];
+        _mm_storeu_si128(bytes.as_mut_ptr().cast(), _mm_shuffle_epi8(sum, turn));
+        (bytes, rest)
+    }
 
     #[target_feature(enable = "avx2")]
     pub unsafe fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i32]) {

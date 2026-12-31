@@ -145,6 +145,37 @@ fn crc32_of_24_by_tables(crc: u32, samples: &[i32]) -> u32 {
     })
 }
 
+pub const fn fold_keys(polynomial: u16) -> [u64; 2] {
+    let mut keys = [0; 2];
+    let mut power = 1u16;
+    let mut exponent = 0;
+    while exponent < 192 {
+        power = power << 1 ^ if power & 0x8000 != 0 { polynomial } else { 0 };
+        exponent += 1;
+        if exponent == 128 {
+            keys[0] = power as u64;
+        }
+    }
+    keys[1] = power as u64;
+    keys
+}
+
+pub fn folded(bytes: &[u8], keys: [u64; 2]) -> Option<([u8; 16], &[u8])> {
+    let (first, more) = bytes.split_first_chunk::<16>()?;
+    #[cfg(all(target_arch = "x86_64", not(miri)))]
+    if std::arch::is_x86_feature_detected!("pclmulqdq")
+        && std::arch::is_x86_feature_detected!("ssse3")
+    {
+        return Some(unsafe { lanes::avx2::folded(first, more, keys) });
+    }
+    #[cfg(all(target_arch = "aarch64", not(miri)))]
+    if std::arch::is_aarch64_feature_detected!("aes") {
+        return Some(unsafe { lanes::neon::folded(first, more, keys) });
+    }
+    let _ = (first, more, keys);
+    None
+}
+
 pub fn widen<const BIG: bool>(bytes: &[u8], out: &mut [i32]) {
     assert!(bytes.len() == out.len() * 3);
     #[cfg(all(target_arch = "x86_64", not(miri)))]
@@ -329,6 +360,29 @@ mod tests {
                 }
                 predict(&coefficients, shift, narrow, &mut got);
                 assert_eq!(got, wanted, "order {order}, narrow {narrow}");
+            }
+        }
+    }
+
+    #[test]
+    fn folded_bytes_have_the_remainder_of_the_whole() {
+        const POLYNOMIAL: u16 = 0x8005;
+        fn remainder(bytes: &[u8]) -> u16 {
+            bytes.iter().fold(0, |crc, &byte| {
+                (0..8).fold(crc ^ u16::from(byte) << 8, |crc, _| {
+                    crc << 1 ^ if crc & 0x8000 != 0 { POLYNOMIAL } else { 0 }
+                })
+            })
+        }
+        assert_eq!(remainder(b"123456789"), 0xFEE8);
+        let keys = fold_keys(POLYNOMIAL);
+        let mut next = numbers();
+        for length in [0, 15, 16, 17, 31, 32, 33, 48, 100, 4099] {
+            let bytes: Vec<u8> = (0..length).map(|_| next() as u8).collect();
+            if let Some((head, rest)) = folded(&bytes, keys) {
+                assert_eq!(rest.len(), length % 16);
+                let short = [&head[..], rest].concat();
+                assert_eq!(remainder(&short), remainder(&bytes), "length {length}");
             }
         }
     }
