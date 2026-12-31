@@ -21,6 +21,7 @@
 #include <thread>
 
 #include "Common/util/Log.h"
+#include "OutputBridge/DeviceTime.h"
 #include "OutputBridge/DeviceWatcher.h"
 
 namespace camel::audio {
@@ -251,6 +252,7 @@ public:
         fmt_ = f;
         source_ = source;
         raised_ = false;
+        deviceTime_.reset();
         device_ = findDevice(cfg_.deviceId);
         try {
             const auto streams = outputStreams(device_);
@@ -290,6 +292,7 @@ public:
 
     void start() override {
         if (!proc_) return;
+        deviceTime_.restart();
         const OSStatus status = AudioDeviceStart(device_, proc_);
         if (status != noErr) raiseError(Error(ErrorCode::DriverError, "AudioDeviceStart failed: " + std::to_string(status)));
     }
@@ -330,7 +333,11 @@ public:
 
     OutputStatus status() const override {
         std::lock_guard lock(statusMutex_);
-        return status_;
+        OutputStatus status = status_;
+        status.lateCallbacks = deviceTime_.gaps();
+        status.longestGapMs = deviceTime_.longestGapMs();
+        if (fmt_.sampleRate) status.periodMs = double(status.bufferFrames) * 1000.0 / fmt_.sampleRate;
+        return status;
     }
 
 private:
@@ -402,11 +409,13 @@ private:
     }
 
     static OSStatus ioProc(AudioObjectID, const AudioTimeStamp*, const AudioBufferList*, const AudioTimeStamp*,
-                           AudioBufferList* out, const AudioTimeStamp*, void* context) {
+                           AudioBufferList* out, const AudioTimeStamp* playedAt, void* context) {
         auto* self = static_cast<CoreAudioOutput*>(context);
         if (!out || !out->mNumberBuffers) return noErr;
         AudioBuffer& buffer = out->mBuffers[0];
         const size_t bytesPerFrame = self->fmt_.bytesPerFrame(), frames = buffer.mDataByteSize / bytesPerFrame;
+        if (playedAt && (playedAt->mFlags & kAudioTimeStampSampleTimeValid))
+            self->deviceTime_.took(playedAt->mSampleTime, frames, self->fmt_.sampleRate);
         auto* data = static_cast<uint8_t*>(buffer.mData);
         if (buffer.mNumberChannels != self->fmt_.channels) {
             memset(data, 0, buffer.mDataByteSize);
@@ -427,6 +436,7 @@ private:
     bool hogged_ = false;
     std::optional<AudioStreamBasicDescription> nonMixable_;
     std::atomic<bool> raised_{false};
+    DeviceTime deviceTime_;
     std::unique_ptr<Listener> listener_, streamListener_;
     mutable std::mutex statusMutex_;
     OutputStatus status_;

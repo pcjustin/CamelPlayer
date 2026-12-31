@@ -33,6 +33,9 @@ void usage() {
         "      play the files as one queue (gapless where formats match) and report device opens\n"
         "  capture <file.flac> <out.raw> [--accept 16,24,24in32,32] [play's device options]\n"
         "      run the engine into a file and compare it bit for bit with the libFLAC reference\n"
+        "  timing <file>... --seconds N [--jumps N] [--out results.json] [play's device options]\n"
+        "      play the files as one queue and time every request of the device: how long each took and how far\n"
+        "      apart they came, frames asked and given, and the position told against the frames handed over\n"
         "  gen-test-audio [dir] [--seconds N] [--tone dBFS [--rate Hz] [--bits N]]\n"
         "      write the FLAC test matrix (docs/Plan.md §16.6), default build\\testaudio, or one tone\n"
         "  gen-library <dir> [--tracks N] [--per-album N]\n"
@@ -73,6 +76,7 @@ int main() {
         if (cmd == "play") return camelcli::cmdPlay(args);
         if (cmd == "play-queue") return camelcli::cmdPlayQueue(args);
         if (cmd == "capture") return camelcli::cmdCapture(args);
+        if (cmd == "timing") return camelcli::cmdTiming(args);
         if (cmd == "gen-test-audio") return camelcli::cmdGenTestAudio(args);
         if (cmd == "split-flac") return camelcli::cmdSplitFlac(args);
         if (cmd == "gen-library") return camelcli::cmdGenLibrary(args);

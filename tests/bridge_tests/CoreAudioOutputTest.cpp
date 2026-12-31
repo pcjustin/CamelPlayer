@@ -12,6 +12,7 @@
 #include <atomic>
 
 #include "OutputBridge/CoreAudioOutput.h"
+#include "OutputBridge/DeviceTime.h"
 #include "OutputBridge/DeviceWatcher.h"
 
 using namespace camel;
@@ -75,6 +76,23 @@ CoreAudioSettings settingsFor(const std::string& uid, bool shared = false) {
 }
 
 } // namespace
+
+TEST(DeviceTime, CountsOnlyRequestsThatDoNotFollowTheOneBefore) {
+    DeviceTime time;
+    time.took(1000, 512, 44100);
+    time.took(1512, 512, 44100);
+    EXPECT_EQ(time.gaps(), 0u);
+    time.took(2024 + 441, 512, 44100);
+    time.took(2024 + 441 + 512, 512, 44100);
+    EXPECT_EQ(time.gaps(), 1u);
+    EXPECT_NEAR(time.longestGapMs(), 10.0, 0.001);
+    time.restart();
+    time.took(0, 512, 44100);
+    EXPECT_EQ(time.gaps(), 1u);
+    time.reset();
+    EXPECT_EQ(time.gaps(), 0u);
+    EXPECT_EQ(time.longestGapMs(), 0.0);
+}
 
 TEST(CoreAudioOutput, ListsEveryOutputByItsUidWithTheDefault) {
     const auto devices = listCoreAudioDevices();
