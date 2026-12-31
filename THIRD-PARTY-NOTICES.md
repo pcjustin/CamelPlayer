@@ -64,7 +64,7 @@ The Rust Engine and decoders use no crates but CamelPlayer's own; the standard l
 
 | Component | Version | License | Text |
 |---|---|---|---|
-| `Rust standard library` | 1.99.1 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust-runtime/) |
+| `Rust standard library` | 1.101.0 | MIT OR Apache-2.0 | [Notices](third_party/licenses/rust-runtime/) |
 
 ## Microsoft components
 
