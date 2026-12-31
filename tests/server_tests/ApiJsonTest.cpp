@@ -6,6 +6,7 @@
 // stable string IDs, and malformed input is refused.
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <stdexcept>
 #include <string>
 
@@ -135,6 +136,22 @@ TEST(ApiJson, ASnapshotWithoutASkippedTrackIsRead) {
     const auto s = snapshotFromJson(j);
     EXPECT_FALSE(s.playback.skipped);
     EXPECT_EQ(s.playback.pathUtf8, "C:/music/a.dsf");
+}
+
+TEST(ApiJson, ThePositionsMomentCrossesAsItsAge) {
+    Snapshot s = fullSnapshot();
+    const auto taken = std::chrono::steady_clock::now() - std::chrono::milliseconds(40);
+    s.playback.positionAt.time = taken;
+    json j = toJson(s);
+    EXPECT_GE(j["playback"]["positionAgeUs"].get<int64_t>(), 40'000);
+    const auto read = snapshotFromJson(j).playback.positionAt;
+    ASSERT_TRUE(read.known());
+    EXPECT_LT(std::chrono::abs(read.time - taken), std::chrono::milliseconds(5));
+    EXPECT_EQ(snapshotFromJson(j), s);
+
+    EXPECT_TRUE(toJson(fullSnapshot())["playback"]["positionAgeUs"].is_null());
+    j["playback"].erase("positionAgeUs");
+    EXPECT_FALSE(snapshotFromJson(j).playback.positionAt.known());
 }
 
 TEST(ApiJson, ASkippedTrackWithoutItsFormatIsRead) {

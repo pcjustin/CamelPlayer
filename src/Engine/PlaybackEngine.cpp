@@ -316,6 +316,7 @@ public:
         const size_t n = rendered.frames;
         const bool drained = rendered.ended || rendered.fault;
         const auto transitions = rust_->transitions();
+        positionWrites_.fetch_add(1, std::memory_order_acq_rel);
         const uint64_t renderedFrames = renderedFrames_.fetch_add(n, std::memory_order_relaxed) + n;
         boundary_.store(kNoBoundary, std::memory_order_relaxed);
         if (transitions.count != renderTransitions_.load(std::memory_order_relaxed)) {
@@ -334,6 +335,8 @@ public:
         } else {
             consumed_.fetch_add(n, std::memory_order_relaxed);
         }
+        positionAt_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_relaxed);
+        positionWrites_.fetch_add(1, std::memory_order_release);
         if (n && !firstAudio_.load(std::memory_order_relaxed)) firstAudio_.store(measure::now(), std::memory_order_release);
         if (n < frames) {
             if (drained) {
@@ -793,7 +796,7 @@ public:
         std::lock_guard lock(snapMutex_);
         EngineSnapshot s = snap_;
         if (active_) {
-            s.position = sourcePosition();
+            s.position = positionAndWhen(s.positionAt);
             s.underruns = underruns_.load(std::memory_order_relaxed);
             const auto sinceFull =
                 std::chrono::steady_clock::now().time_since_epoch().count() - fullAt_.load(std::memory_order_relaxed);
@@ -1002,6 +1005,7 @@ private:
     // Frames handed to the device minus what its buffer still holds; refined once drivers report latency.
     void reportAudible() {
         uint64_t buffered = 0;
+        const int64_t asked = std::chrono::steady_clock::now().time_since_epoch().count();
         const OutputStatus status = outputStatus(); // drivers add measurements once the stream runs
         logLateCallbacks(status);
         bool waitingChanged = false;
@@ -1015,7 +1019,11 @@ private:
         const uint64_t consumed = consumed_.load(std::memory_order_relaxed);
         held_.store(status.heldFrames, std::memory_order_relaxed);
         const uint64_t rendered = renderedFrames_.load(std::memory_order_relaxed);
-        heard_.store(rendered - std::min(status.heldFrames, rendered), std::memory_order_relaxed);
+        {
+            std::lock_guard lock(snapMutex_);
+            heard_.store(rendered - std::min(status.heldFrames, rendered), std::memory_order_relaxed);
+            heardAt_.store(asked, std::memory_order_relaxed);
+        }
         rust_->reportAudible(toOutput(base_) + consumed - std::min(buffered, consumed));
     }
 
@@ -1048,6 +1056,20 @@ private:
     bool stillHeld() const { return heldFrames() > consumed_.load(std::memory_order_relaxed); }
 
     uint64_t currentPosition() const { return active_ ? sourcePosition() : position_; }
+
+    uint64_t positionAndWhen(std::chrono::steady_clock::time_point& when) const {
+        for (;;) {
+            const uint64_t before = positionWrites_.load(std::memory_order_acquire);
+            const uint64_t position = sourcePosition();
+            const int64_t ticks =
+                (pulled_.load(std::memory_order_relaxed) ? heardAt_ : positionAt_).load(std::memory_order_relaxed);
+            if (before % 2 == 0 && before == positionWrites_.load(std::memory_order_acquire)) {
+                when = std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(ticks));
+                return position;
+            }
+            std::this_thread::yield();
+        }
+    }
 
     // The device consumes output frames; positions count source frames, which differ when the stream is resampled. A
     // manual crossfade's file stays at its start until its fade is heard.
@@ -1504,6 +1526,7 @@ private:
         pulled_ = isStreamed(settings_.backend);
         base_ = startFrame;
         consumed_ = 0;
+        positionAt_ = heardAt_ = std::chrono::steady_clock::now().time_since_epoch().count();
         prefilled_ = 0;
         fullAt_ = 0;
         underruns_ = 0;
@@ -1989,6 +2012,8 @@ private:
     std::atomic<bool> pulled_{false}; // a network player takes what is ready, so nothing short is an underrun
     std::atomic<uint64_t> held_{0};   // frames rendered that the device has not played
     std::atomic<uint64_t> heard_{0};  // frames a network player has played since the session started
+    std::atomic<uint64_t> positionWrites_{0};
+    std::atomic<int64_t> positionAt_{0}, heardAt_{0};
     std::atomic<uint64_t> renderedFrames_{0}, trackStartFrame_{0}; // since the session started
     std::atomic<uint64_t> leaving_{0}; // where the track being left ended, while a network player still plays it
     std::atomic<size_t> boundary_{kNoBoundary};

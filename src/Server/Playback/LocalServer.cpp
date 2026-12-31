@@ -191,6 +191,7 @@ PlaybackSnapshot playback(const audio::EngineSnapshot& s) {
     }
     p.pathUtf8 = utf8Of(s.file);
     p.position = s.position;
+    p.positionAt.time = s.positionAt;
     p.total = s.total;
     p.source = s.source;
     p.format = s.format;

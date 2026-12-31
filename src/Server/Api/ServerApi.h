@@ -4,6 +4,7 @@
 
 #pragma once
 #include "Server/Artwork/ArtworkCache.h"
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -302,10 +303,17 @@ struct Failure {
     bool operator==(const Failure&) const = default;
 };
 
+struct TakenAt {
+    std::chrono::steady_clock::time_point time;
+    bool known() const { return time != std::chrono::steady_clock::time_point{}; }
+    bool operator==(const TakenAt&) const { return true; }
+};
+
 struct PlaybackSnapshot {
     PlaybackState state = PlaybackState::Stopped;
     std::string pathUtf8;
     uint64_t position = 0;
+    TakenAt positionAt;
     uint64_t total = 0;
     std::optional<audio::SourceInfo> source;
     std::optional<audio::AudioFormat> format;
