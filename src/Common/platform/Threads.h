@@ -15,6 +15,12 @@ double threadCpuMilliseconds();
 enum class RaisedPriority : uint8_t { AboveNormal, Highest };
 void raiseThreadPriority(RaisedPriority priority);
 
+struct ThreadPriority {
+    bool known = false;
+    int now = 0, base = 0, relative = 0;
+};
+ThreadPriority threadPriority();
+
 class BackgroundMode {
 public:
     enum class Ends : uint8_t { IfItBegan, Always };

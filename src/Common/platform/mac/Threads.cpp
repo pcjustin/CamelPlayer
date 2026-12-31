@@ -43,6 +43,13 @@ void raiseThreadPriority(RaisedPriority priority) {
     pthread_set_qos_class_self_np(priority == RaisedPriority::Highest ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_USER_INITIATED, 0);
 }
 
+ThreadPriority threadPriority() {
+    sched_param scheduling{};
+    int scheduler = 0;
+    if (pthread_getschedparam(pthread_self(), &scheduler, &scheduling) != 0) return {};
+    return {true, scheduling.sched_priority, scheduling.sched_priority, 0};
+}
+
 BackgroundMode::BackgroundMode(Ends ends) : ends_(beganBackground() || ends == Ends::Always) {}
 
 BackgroundMode::~BackgroundMode() {

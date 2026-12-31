@@ -65,6 +65,19 @@ bool keptAwake() {
 
 } // namespace
 
+TEST(PlatformThreadPriority, AThreadTellsItsOwn) {
+    onAThreadOfItsOwn([] {
+        platform::raiseThreadPriority(platform::RaisedPriority::Highest);
+        const auto priority = platform::threadPriority();
+        EXPECT_TRUE(priority.known);
+        EXPECT_GT(priority.now, 0);
+#if defined(_WIN32)
+        EXPECT_EQ(priority.base, THREAD_PRIORITY_HIGHEST);
+        EXPECT_EQ(priority.relative, THREAD_PRIORITY_HIGHEST);
+#endif
+    });
+}
+
 TEST(PlatformThreadPriority, AThreadIsRaisedAboveTheOthers) {
     onAThreadOfItsOwn([] {
         platform::raiseThreadPriority(platform::RaisedPriority::AboveNormal);

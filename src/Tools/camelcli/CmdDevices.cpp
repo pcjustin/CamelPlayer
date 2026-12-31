@@ -21,9 +21,6 @@
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
 #include <pthread.h>
-#else
-#include <windows.h>
-#include <winternl.h>
 #endif
 
 #include "Commands.h"
@@ -35,6 +32,7 @@
 #include "Server/Playback/LocalServer.h"
 #include "Common/platform/Console.h"
 #include "Common/platform/Paths.h"
+#include "Common/platform/Threads.h"
 
 using namespace camel;
 using namespace camel::audio;
@@ -330,7 +328,7 @@ struct RenderThread {
     uint64_t loweredRequests = 0;
 
     void followPriority() noexcept {
-        if (GetThreadPriority(GetCurrentThread()) < THREAD_PRIORITY_NORMAL) ++loweredRequests;
+        if (platform::threadPriority().relative < 0) ++loweredRequests;
     }
     nlohmann::json report() const {
         return {{"priority", priority},
@@ -413,24 +411,13 @@ RenderThread thisThread() noexcept {
     return thread;
 }
 #else
-struct ThreadBasicInformation {
-    NTSTATUS exitStatus;
-    void* teb;
-    HANDLE process, thread;
-    ULONG_PTR affinity;
-    LONG priority, basePriority;
-};
-
 RenderThread thisThread() noexcept {
-    constexpr auto kThreadBasicInformation = THREADINFOCLASS(0);
+    const auto priority = platform::threadPriority();
     RenderThread thread;
-    ThreadBasicInformation info{};
-    if (!NT_SUCCESS(NtQueryInformationThread(GetCurrentThread(), kThreadBasicInformation, &info, sizeof info, nullptr)))
-        return thread;
-    thread.known = true;
-    thread.priority = info.priority;
-    thread.basePriority = info.basePriority;
-    thread.relativePriority = GetThreadPriority(GetCurrentThread());
+    thread.known = priority.known;
+    thread.priority = priority.now;
+    thread.basePriority = priority.base;
+    thread.relativePriority = priority.relative;
     return thread;
 }
 #endif
