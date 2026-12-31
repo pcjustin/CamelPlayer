@@ -165,6 +165,12 @@ impl Book {
     fn find_long(&self, ahead: u32) -> Code {
         self.long[self.ends.partition_point(|&end| end < ahead)]
     }
+
+    #[cfg(test)]
+    pub fn longest(&self) -> u32 {
+        let codes = self.first.iter().chain(&self.long);
+        codes.map(|code| code.length()).max().unwrap_or(0)
+    }
 }
 
 fn values(symbol: u32, count: u32, base: i32) -> [i32; 4] {
