@@ -7,9 +7,11 @@
 #include <windows.h>
 #include <intrin.h>
 #include <objbase.h>
+#include <winternl.h>
 
 #include <chrono>
 
+#pragma comment(lib, "ntdll.lib")
 #pragma comment(lib, "ole32.lib")
 
 namespace camel::platform {
@@ -24,6 +26,14 @@ double measuredCyclesPerMillisecond() {
     while (passed.count() < 10.0) passed = Clock::now() - start;
     return double(__rdtsc() - startCycles) / passed.count();
 }
+
+struct ThreadBasicInformation {
+    NTSTATUS exitStatus;
+    void* teb;
+    HANDLE process, thread;
+    ULONG_PTR affinity;
+    LONG priority, basePriority;
+};
 
 } // namespace
 
@@ -41,6 +51,14 @@ double threadCpuMilliseconds() {
 void raiseThreadPriority(RaisedPriority priority) {
     SetThreadPriority(GetCurrentThread(),
                       priority == RaisedPriority::Highest ? THREAD_PRIORITY_HIGHEST : THREAD_PRIORITY_ABOVE_NORMAL);
+}
+
+ThreadPriority threadPriority() {
+    constexpr auto kThreadBasicInformation = THREADINFOCLASS(0);
+    ThreadBasicInformation info{};
+    if (!NT_SUCCESS(NtQueryInformationThread(GetCurrentThread(), kThreadBasicInformation, &info, sizeof info, nullptr)))
+        return {};
+    return {true, info.priority, info.basePriority, GetThreadPriority(GetCurrentThread())};
 }
 
 BackgroundMode::BackgroundMode(Ends ends)
