@@ -1222,6 +1222,22 @@ TEST(NetworkOutputTest, ANextTrackQueuedAsTheStreamEndsIsNotSentAsSilence) {
     }
 }
 
+TEST(NetworkOutputTest, TwoShortTracksArePlayedOnceEach) {
+    for (const auto kind : {RendererKind::UpnpAv, RendererKind::OpenHome}) {
+        SCOPED_TRACE(int(kind));
+        FakeRenderer renderer(kind);
+        renderer.limitFetch(k16.bytesPerFrame() * 44100ULL);
+        CountingSource source(k16.bytesPerFrame(), 30000, 36150);
+        source.queueSecond();
+        OutputRun output(renderer, source, k16);
+        output->start();
+        ASSERT_TRUE(waitFor([&] { return renderer.played().size() >= 2; }));
+        std::this_thread::sleep_for(500ms);
+        EXPECT_EQ(renderer.played().size(), 2U);
+        EXPECT_EQ(output->status().heldFrames, 0U);
+    }
+}
+
 TEST(NetworkOutputTest, ANextTrackQueuedTooLateIsNotAStopOfItsOwn) {
     FakeRenderer renderer(RendererKind::UpnpAv);
     renderer.limitFetch(k16.bytesPerFrame() * 44100ULL);
