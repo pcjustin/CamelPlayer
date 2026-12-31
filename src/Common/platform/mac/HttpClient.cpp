@@ -90,13 +90,6 @@ struct HeaderList {
     void add(std::string_view line) {
         if (!line.empty()) list = curl_slist_append(list, std::string(line).c_str());
     }
-    void addLines(std::string_view lines) {
-        while (!lines.empty()) {
-            const size_t end = lines.find("\r\n");
-            add(lines.substr(0, end));
-            lines.remove_prefix(end == std::string_view::npos ? lines.size() : end + 2);
-        }
-    }
 };
 
 int whileNotCancelled(void* cancelled, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
@@ -153,12 +146,6 @@ unsigned downloadOverHttp(const HttpDownload& download) {
     };
     HeaderList headers;
     headers.add("Accept: " + download.accept);
-    headers.addLines(download.headers);
-    if (!download.body.empty()) {
-        headers.add("Expect:");
-        curl_easy_setopt(easy.get(), CURLOPT_POSTFIELDS, download.body.data());
-        curl_easy_setopt(easy.get(), CURLOPT_POSTFIELDSIZE_LARGE, curl_off_t(download.body.size()));
-    }
     curl_easy_setopt(easy.get(), CURLOPT_HTTPHEADER, headers.list);
     curl_easy_setopt(easy.get(), CURLOPT_CONNECTTIMEOUT_MS, 20000L);
     curl_easy_setopt(easy.get(), CURLOPT_LOW_SPEED_LIMIT, 1L);
@@ -195,7 +182,11 @@ LanHttpReply requestOnLan(const LanHttpRequest& lan) {
     headers.add("Accept:");
     headers.add("Expect:");
     headers.add("Content-Type:");
-    headers.addLines(lan.headers);
+    for (std::string_view rest = lan.headers; !rest.empty();) {
+        const size_t end = rest.find("\r\n");
+        headers.add(rest.substr(0, end));
+        rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 2);
+    }
     headers.add("Connection: close");
     curl_easy_setopt(easy.get(), CURLOPT_HTTPHEADER, headers.list);
     easy.perform(transfer);

@@ -920,19 +920,6 @@
   <data name="Discord_CoverStarting" xml:space="preserve"><value>封面通道準備中…</value></data>
   <data name="Discord_CoverReady" xml:space="preserve"><value>封面通道已就緒。</value></data>
   <data name="Discord_CoverFailed" xml:space="preserve"><value>封面通道無法使用：{0}</value></data>
-  <data name="Settings_ListenBrainz.Header" xml:space="preserve"><value>ListenBrainz</value></data>
-  <data name="Settings_ListenBrainz.OnContent" xml:space="preserve"><value>把聽歌紀錄送到 ListenBrainz</value></data>
-  <data name="Settings_ListenBrainz.OffContent" xml:space="preserve"><value>把聽歌紀錄送到 ListenBrainz</value></data>
-  <data name="Settings_ListenBrainzNote.Text" xml:space="preserve"><value>ListenBrainz 會保存你的聽歌紀錄，任何人都能在你的 ListenBrainz 頁面看到。媒體庫裡 30 秒以上的曲目，會在開始播放時，以及聽滿一半或 4 分鐘時，送出曲名、演出者、專輯、長度和時間。</value></data>
-  <data name="ListenBrainz_Token" xml:space="preserve"><value>ListenBrainz 使用者權杖</value></data>
-  <data name="ListenBrainz_TokenNote" xml:space="preserve"><value>登入 listenbrainz.org，從那裡的設定複製使用者權杖（User token），貼到這裡。權杖會加密保存在播放的電腦上。</value></data>
-  <data name="ListenBrainz_Connect" xml:space="preserve"><value>連線</value></data>
-  <data name="ListenBrainz_Disconnect" xml:space="preserve"><value>中斷連線</value></data>
-  <data name="ListenBrainz_Connected" xml:space="preserve"><value>已用 {0} 連線 ListenBrainz</value></data>
-  <data name="ListenBrainz_TokenRefused" xml:space="preserve"><value>ListenBrainz 不接受這個權杖，請從它的設定重新複製。</value></data>
-  <data name="ListenBrainz_NotChecked" xml:space="preserve"><value>ListenBrainz 沒有回應，無法確認權杖，請稍後再試。</value></data>
-  <data name="ListenBrainz_Unreachable" xml:space="preserve"><value>ListenBrainz 沒有回應，每 5 分鐘重試一次。</value></data>
-  <data name="ListenBrainz_Waiting" xml:space="preserve"><value>等待送出的曲目：{0}</value></data>
   <data name="Settings_Outputs.Text" xml:space="preserve"><value>音訊輸出</value></data>
   <data name="Settings_OutputsNote.Text" xml:space="preserve"><value>打開的輸出會出現在播放列的區域選單。點一列就能設定它。</value></data>
   <data name="Output_Button.ToolTipService.ToolTip" xml:space="preserve"><value>區域</value></data>
@@ -1463,7 +1450,7 @@
   <data name="Reset_OutputsPageText" xml:space="preserve"><value>每個輸出的設定和 DSP 回到預設值，並改用系統的預設裝置。輸出的名稱和音量方式會保留。</value></data>
   <data name="Reset_PlaybackPageText" xml:space="preserve"><value>格式轉換和資料夾播放方式回到預設值。</value></data>
   <data name="Reset_InterfacePageText" xml:space="preserve"><value>語言、主題、強調色、關閉視窗、登入時啟動、資料夾顯示、快捷鍵、佇列面板和曲目清單欄寬回到預設值。</value></data>
-  <data name="Reset_ConnectionsPageText" xml:space="preserve"><value>Discord、ListenBrainz 和演出者照片回到預設值。配對的電腦和名稱不變。</value></data>
+  <data name="Reset_ConnectionsPageText" xml:space="preserve"><value>Discord 和演出者照片回到預設值。配對的電腦和名稱不變。</value></data>
   <data name="Reset_Output" xml:space="preserve"><value>重設這個輸出</value></data>
   <data name="Reset_OutputNote" xml:space="preserve"><value>只重設這一個，其他輸出不變。</value></data>
   <data name="Reset_OutputText" xml:space="preserve"><value>這個輸出的設定和 DSP 回到預設值，名稱和音量方式保留。其他輸出不變。</value></data>

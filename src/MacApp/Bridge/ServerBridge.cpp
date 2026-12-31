@@ -406,14 +406,6 @@ PeaksOutcome ServerBridge::waveform(const std::string& file) const noexcept {
     return {std::move(*found.value), {}};
 }
 
-ListenBrainzOutcome ServerBridge::listenBrainz() const noexcept {
-    return guarded({}, [&] { return server_->listenBrainzStatus(); });
-}
-
-ListenBrainzOutcome ServerBridge::connectListenBrainz(const std::string& token) const noexcept {
-    return guarded({}, [&] { return server_->connectListenBrainz(token); });
-}
-
 PlaylistOutcome ServerBridge::playlistItems(int64_t playlist, int64_t offset, int64_t limit) const noexcept {
     return guarded({}, [&] { return server_->playlistItems(playlist, offset, limit); });
 }

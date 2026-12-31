@@ -369,8 +369,6 @@ void MainWindow::populateSettings() {
     FolderPlaysOnCombo().SelectedIndex(settings_.folderPlaysOn ? 1 : 0);
     AutoUpdateSwitch().IsOn(settings_.checkUpdates);
     ArtistPicturesSwitch().IsOn(settings_.artistPictures == camel::OnlineLookup::Allowed);
-    ListenBrainzSwitch().IsOn(settings_.listenBrainz);
-    showListenBrainz();
     FolderTreeSwitch().IsOn(settings_.folderTree);
     ScanSpeedCombo().SelectedIndex(int(settings_.scanSpeed));
     WaveformSwitch().IsOn(settings_.waveform.enabled);
@@ -479,8 +477,6 @@ void MainWindow::readSettingsFromUi() {
         settings_.artistPictures = camel::OnlineLookup::Allowed;
     else if (settings_.artistPictures == camel::OnlineLookup::Allowed)
         settings_.artistPictures = camel::OnlineLookup::Refused;
-    settings_.listenBrainz = ListenBrainzSwitch().IsOn();
-    showListenBrainz();
     settings_.folderTree = FolderTreeSwitch().IsOn();
     if (const int speed = ScanSpeedCombo().SelectedIndex(); speed >= 0) settings_.scanSpeed = camel::ScanSpeed(speed);
     settings_.waveform.enabled = WaveformSwitch().IsOn();

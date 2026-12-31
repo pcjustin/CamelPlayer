@@ -766,18 +766,8 @@ void MainWindow::addConnectionsPage() {
     const auto online = addGroup(pages, page, tr(L"Settings_OnlineServices"), SettingsOwner::ThisComputer);
     online->row(detailed(line(tr(L"Settings_Discord/OnContent"), {DiscordSwitch()}), {DiscordStatusText()}));
     online->row(folded(tr(L"Settings_DiscordCovers/OnContent"), {DiscordCoversSwitch()}, tr(L"Settings_DiscordCoversNote/Text")));
-    const auto played = addGroup(pages, page, {}, SettingsOwner::Controlled);
-    pages.listenBrainz = &played->row(
-        folded(tr(L"Settings_ListenBrainz/OnContent"), {ListenBrainzSwitch()}, tr(L"Settings_ListenBrainzNote/Text")));
-    AutomationProperties::SetName(ListenBrainzTokenBox(), tr(L"ListenBrainz_Token"));
-    ConnectListenBrainzButton().Content(box_value(tr(L"ListenBrainz_Connect")));
-    DisconnectListenBrainzButton().Content(box_value(tr(L"ListenBrainz_Disconnect")));
-    pages.listenBrainzToken = &played->row(detailed(
-        line(tr(L"ListenBrainz_Token"), {ListenBrainzTokenBox(), ConnectListenBrainzButton()}, tr(L"ListenBrainz_TokenNote")),
-        {ListenBrainzProblemText()}));
-    pages.listenBrainzUser = &played->row(line({}, {DisconnectListenBrainzButton()}));
-    showListenBrainz();
-    played->row(line(tr(L"Settings_ArtistPictures/OnContent"), {ArtistPicturesSwitch()}));
+    const auto pictures = addGroup(pages, page, {}, SettingsOwner::Controlled);
+    pictures->row(line(tr(L"Settings_ArtistPictures/OnContent"), {ArtistPicturesSwitch()}));
     addReset(page, [this] { resetSettings(camel::SettingsPage::Connections); }, L"Reset_ConnectionsPageText");
 }
 

@@ -305,31 +305,6 @@ private struct NameField: View {
     private func send() { Task { if let free = await take(text.trimmed) { text = free } } }
 }
 
-private struct TokenField: View {
-    let name: String
-    let button: String
-    let take: (String) async -> Bool
-    @State private var token = ""
-    @State private var asking = false
-
-    var body: some View {
-        HStack(spacing: 8) {
-            SecureField(name, text: $token).textFieldStyle(.roundedBorder).labelsHidden().frame(width: 200).onSubmit(send)
-            Button(button, action: send).buttonStyle(FilledButtonStyle()).disabled(token.trimmed.isEmpty || asking)
-        }
-    }
-
-    private func send() {
-        let typed = token.trimmed
-        guard !typed.isEmpty, !asking else { return }
-        asking = true
-        Task {
-            if await take(typed) { token = "" }
-            asking = false
-        }
-    }
-}
-
 extension SettingsPages {
     var connections: SettingsPage {
         let elsewhere = model.elsewhere, controlled = settings.controlled, controls = SettingsOwner.controlled
@@ -376,7 +351,7 @@ extension SettingsPages {
             SettingsGroup(title: words("Settings_Role"), owner: .this, rows: role),
             SettingsGroup(title: words("Settings_ControlByOthers"), owner: controls, rows: control),
             online,
-            SettingsGroup(owner: controls, rows: (model.serves("listenBrainz") ? listenBrainz : []) + [
+            SettingsGroup(owner: controls, rows: [
                 SettingsRow(words("Settings_ArtistPictures.OnContent"))
                     .toggle(model.setting { $0.artistPictures == .Allowed } _: { $0.artistPictures = $1 ? .Allowed : .Refused }),
             ]),
@@ -472,42 +447,6 @@ extension SettingsPages {
         guard await Dialog.ask(words("Paired_ResetTitle"), text, primary: words("Paired_Reset"), cancel: words("Reset_Cancel"), safe: true) else { return }
         _ = try? await model.link?.read { bridge, _ in bridge.resetOwner() }
         await state.readDevices(model)
-    }
-
-    private var listenBrainz: [SettingsRow] {
-        let status = state.listenBrainz, connected = !status.user.empty()
-        let on = SettingsRow(words("Settings_ListenBrainz.OnContent"), note: words("Settings_ListenBrainzNote.Text"), folds: true)
-            .toggle(model.setting(\.listenBrainz) { $0.listenBrainz = $1 })
-        guard settings.listenBrainz else { return [on] }
-        guard connected else {
-            let name = words("ListenBrainz_Token")
-            return [on, SettingsRow(name, note: state.listenBrainzSaid.isEmpty ? words("ListenBrainz_TokenNote") : state.listenBrainzSaid,
-                                    enabled: model.answers).with(named: true) {
-                TokenField(name: name, button: words("ListenBrainz_Connect")) { await connectListenBrainz($0) }
-            }]
-        }
-        var said: [String] = []
-        if status.problem == .TokenRefused { said.append(words("ListenBrainz_TokenRefused")) }
-        if status.problem == .Unreachable { said.append(words("ListenBrainz_Unreachable")) }
-        if status.waiting > 0 { said.append(words("ListenBrainz_Waiting", String(status.waiting))) }
-        return [on, SettingsRow(words("ListenBrainz_Connected", String(status.user)), id: "listenBrainzUser", note: said.joined(separator: " "),
-                                enabled: model.answers)
-                .button(words("ListenBrainz_Disconnect")) { Task { _ = await connectListenBrainz("") } }]
-    }
-
-    private func connectListenBrainz(_ token: String) async -> Bool {
-        do {
-            guard let link = model.link else { return false }
-            let told = try await link.read { bridge, _ in bridge.connectListenBrainz(std.string(token)) }
-            state.listenBrainz = told
-            state.listenBrainzSaid = switch told.problem {
-            case .TokenRefused: words("ListenBrainz_TokenRefused")
-            case .Unreachable: words("ListenBrainz_NotChecked")
-            default: ""
-            }
-        } catch { state.listenBrainzSaid = words("ListenBrainz_NotChecked") }
-        if !state.listenBrainzSaid.isEmpty { announce(state.listenBrainzSaid) }
-        return state.listenBrainzSaid.isEmpty
     }
 
     private var discord: String {

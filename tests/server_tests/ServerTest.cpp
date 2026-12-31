@@ -27,7 +27,6 @@
 #include "Engine/SamplePacker.h"
 #include "Common/platform/Paths.h"
 #include "Engine/decode/IDecoder.h"
-#include "FakeHttp.h"
 #include "LameFixture.h"
 #include "TestUtil.h"
 
@@ -1535,59 +1534,6 @@ TEST_P(LibraryPlaybackTest, TheCountIsSavedWhilePlayingSoACrashCannotLoseIt) {
     ASSERT_TRUE(waitFor([&] { return store->openReader().scalar(sql) == 1; }, 10s));
     EXPECT_EQ(api().snapshot().playback.state, PlaybackState::Playing); // persisted at 3 s, before the play ended
     send(command(CommandKind::Stop));
-}
-
-class ListenBrainzNamed {
-public:
-    explicit ListenBrainzNamed(const std::string& address) {
-#if defined(_WIN32)
-        SetEnvironmentVariableA("CAMELPLAYER_LISTENBRAINZ_URL", address.c_str());
-#else
-        setenv("CAMELPLAYER_LISTENBRAINZ_URL", address.c_str(), 1);
-#endif
-    }
-    ~ListenBrainzNamed() {
-#if defined(_WIN32)
-        SetEnvironmentVariableA("CAMELPLAYER_LISTENBRAINZ_URL", nullptr);
-#else
-        unsetenv("CAMELPLAYER_LISTENBRAINZ_URL");
-#endif
-    }
-    ListenBrainzNamed(const ListenBrainzNamed&) = delete;
-    ListenBrainzNamed& operator=(const ListenBrainzNamed&) = delete;
-};
-
-TEST_P(LibraryPlaybackTest, APlayedTrackGoesToListenBrainzAsItStartsAndOnceHalfOfItWasHeard) {
-    testutil::FakeHttp service;
-    service.route("/1/validate-token", R"({"valid":true,"user_name":"listener"})");
-    service.route("/1/submit-listens", "{}");
-    const auto sent = [&] { return service.bodies("/1/submit-listens"); };
-    const ListenBrainzNamed named(service.base());
-    const auto a = testutil::generatedFile({"play-listenbrainz", 48000, 16, 2, 31.0});
-    setUp({a});
-    store->write([](sqlite::Database& db) { db.exec("UPDATE tracks SET title='First',artist='Lyon Strings'"); }).get();
-
-    Command on = command(CommandKind::ApplySettings);
-    on.settings = api().snapshot().settings;
-    on.settings->listenBrainz = true;
-    EXPECT_TRUE(send(on).settings.listenBrainz);
-    EXPECT_EQ(api().connectListenBrainz("a-token"), (ListenBrainzStatus{"listener", 0, ListenBrainzProblem::None}));
-    EXPECT_EQ(api().listenBrainzStatus().user, "listener");
-
-    send(queueReplace({track(a)}));
-    ASSERT_TRUE(waitFor([&] { return sent().size() == 1; }));
-    EXPECT_NE(sent()[0].find("playing_now"), std::string::npos) << sent()[0];
-    EXPECT_NE(sent()[0].find("Lyon Strings"), std::string::npos) << sent()[0];
-    if (!GetParam()) {
-        ASSERT_TRUE(waitFor([&] { return sent().size() == 2; }, 30s));
-        EXPECT_NE(sent()[1].find("\"single\""), std::string::npos) << sent()[1];
-        EXPECT_NE(sent()[1].find("listened_at"), std::string::npos) << sent()[1];
-        EXPECT_EQ(api().snapshot().playback.state, PlaybackState::Playing);
-        EXPECT_GE(api().playStatistics({}).history.at(0).heardMs, 15'000);
-    }
-    send(command(CommandKind::Stop));
-    std::this_thread::sleep_for(200ms);
-    EXPECT_EQ(sent().size(), GetParam() ? 1U : 2U);
 }
 
 TEST_P(LibraryPlaybackTest, PlaysGoWithARemovedRootAndTheRootAddedAgainStartsAfresh) {

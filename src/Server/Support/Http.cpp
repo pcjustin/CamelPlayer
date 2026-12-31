@@ -16,17 +16,6 @@ std::string userAgent() {
     return "CamelPlayer/" CAMEL_VERSION_STRING " (https://github.com/pcjustin/CamelPlayer)";
 }
 
-namespace {
-
-std::function<void(const char*, size_t)> into(std::string& body, size_t maxBytes) {
-    return [&body, maxBytes](const char* data, size_t size) {
-        if (body.size() + size > maxBytes) throw std::runtime_error("HTTP response too large");
-        body.append(data, size);
-    };
-}
-
-} // namespace
-
 unsigned get(const std::string& url, const char* accept, const CancellationToken& token,
              const std::function<void(unsigned status, uint64_t length)>& onStart,
              const std::function<void(const char*, size_t)>& sink) {
@@ -40,21 +29,10 @@ unsigned get(const std::string& url, const char* accept, const CancellationToken
 
 Response get(const std::string& url, const char* accept, const CancellationToken& token, size_t maxBytes) {
     Response response;
-    response.status = get(url, accept, token, nullptr, into(response.body, maxBytes));
-    return response;
-}
-
-Response ask(const std::string& url, const std::string& headers, const std::string& body, const CancellationToken& token,
-             size_t maxBytes) {
-    Response response;
-    response.status = platform::downloadOverHttp({.url = url,
-                                                  .accept = "application/json",
-                                                  .userAgent = userAgent(),
-                                                  .headers = headers,
-                                                  .body = body,
-                                                  .cancelled = [&token] { return token.cancelled(); },
-                                                  .onStart = nullptr,
-                                                  .sink = into(response.body, maxBytes)});
+    response.status = get(url, accept, token, nullptr, [&](const char* data, size_t size) {
+        if (response.body.size() + size > maxBytes) throw std::runtime_error("HTTP response too large");
+        response.body.append(data, size);
+    });
     return response;
 }
 

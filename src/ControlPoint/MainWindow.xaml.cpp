@@ -816,14 +816,11 @@ winrt::fire_and_forget MainWindow::refreshProgress() {
     const auto weak = get_weak();
     const auto server = server_;
     const bool settingsShown = SettingsPanel().Visibility() == Visibility::Visible;
-    const bool listensShown = settingsShown && settings_.listenBrainz && server->serves("listenBrainz");
-    const auto asked = listenBrainzAsked_;
     winrt::apartment_context foreground;
     co_await winrt::resume_background();
     std::optional<LibraryScanProgress> scan;
     std::optional<LoudnessProgress> loudness;
     std::optional<DiscordStatus> discord;
-    std::optional<ListenBrainzStatus> listenBrainz;
     std::string failure;
     try {
         scan = server->libraryScanProgress();
@@ -833,7 +830,6 @@ winrt::fire_and_forget MainWindow::refreshProgress() {
     try {
         if (settingsShown) loudness = server->loudnessProgress();
         discord = server->discordStatus();
-        if (listensShown) listenBrainz = server->listenBrainzStatus();
     } catch (const std::exception& e) {
         failure = e.what();
     }
@@ -847,9 +843,6 @@ winrt::fire_and_forget MainWindow::refreshProgress() {
         self->showLoudnessProgress();
     }
     if (discord) self->showDiscordStatus(*discord);
-    if (listenBrainz && server == self->server_ && asked == self->listenBrainzAsked_)
-        self->listenBrainz_ = std::move(listenBrainz);
-    if (settingsShown) self->showListenBrainz();
     if (!std::exchange(self->refreshFailed_, !failure.empty()) && !failure.empty())
         camel::log::warn("the Server does not answer: %s", failure.c_str());
 }

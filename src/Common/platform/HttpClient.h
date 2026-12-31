@@ -14,7 +14,6 @@ namespace camel::platform {
 
 struct HttpDownload {
     std::string url, accept, userAgent;
-    std::string headers, body;
     std::function<bool()> cancelled;
     std::function<void(unsigned status, uint64_t length)> onStart;
     std::function<void(const char*, size_t)> sink;
