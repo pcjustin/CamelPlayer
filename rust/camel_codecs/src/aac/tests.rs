@@ -384,3 +384,32 @@ fn fill_of_any_length_is_passed_over() {
     let whole = rest_of(&mut *sound_of(ADTS).unwrap());
     assert!(rest_of(&mut *sound_of(&filled).unwrap()) == whole);
 }
+
+#[test]
+fn every_band_joined_turns_intensity_as_each_band_joined_does() {
+    let decoded = |mask: &str| {
+        let one_band = "0".to_owned() + "00" + "0" + "000001" + "0";
+        let left = "01111000".to_owned() + "0001" + "00001" + "0" + "000" + "10000";
+        let right = "01111000".to_owned() + "1111" + "00001" + "0" + "000";
+        let bits = ["001", "0000", "1", &one_band, mask, &left, &right, "111"].concat();
+        let packet: Vec<u8> = bits
+            .as_bytes()
+            .chunks(8)
+            .map(|byte| {
+                let value = byte.iter().fold(0, |all, bit| all << 1 | (bit - b'0'));
+                value << (8 - byte.len())
+            })
+            .collect();
+        let mut decoder = decoder::Decoder::new(44_100, 2);
+        let mut out = vec![0.0; decoder::FRAMES * 2];
+        decoder.read(&packet, 0).unwrap();
+        decoder.sound(&mut out).unwrap();
+        out
+    };
+    let apart = decoded("00");
+    assert!(apart.iter().any(|&sample| sample != 0.0));
+    assert!(apart.chunks(2).all(|frame| frame[0] == frame[1]));
+    for joined in ["10", "011"] {
+        assert!(decoded(joined).chunks(2).all(|frame| frame[0] == -frame[1]));
+    }
+}
