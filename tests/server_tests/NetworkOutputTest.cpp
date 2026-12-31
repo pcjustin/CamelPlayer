@@ -619,6 +619,7 @@ TEST(NetworkOutputTest, TheNextTrackIsFetchableAheadOnceTheFirstIsSent) {
     FakeRenderer renderer(RendererKind::UpnpAv);
     renderer.limitFetch(k16.bytesPerFrame() * 44100ULL);         // real time
     renderer.fillNextTrack(k16.bytesPerFrame() * 44100ULL * 20); // more than the lead, which then sets the limit
+    renderer.keepReportingFirstTrack();
     constexpr uint64_t first = 44100ULL * 1;
     CountingSource source(k16.bytesPerFrame(), first, 44100ULL * 600);
     source.queueSecond();
