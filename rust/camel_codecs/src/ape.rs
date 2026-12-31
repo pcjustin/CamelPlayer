@@ -40,7 +40,7 @@ mod tests;
 use crate::pcm::number;
 use crate::{Encoding, Error, Input, Result, Source, Stream, StreamInfo};
 use predict::{ExtraHigh, Filters, High, Insane, Normal, Predictor};
-use range::{Model, Range, State};
+use range::{Model, Place, Range, State};
 
 const DAMAGED: Error = Error::Corrupt(c"a damaged APE frame");
 const ENDS_EARLY: Error = Error::Corrupt(c"the file ends early");
@@ -262,6 +262,99 @@ enum Predictors {
     Insane(Vec<Predictor<Insane>>),
 }
 
+#[derive(Debug)]
+enum Samples {
+    Narrow(Vec<i16>),
+    Wide(Vec<i32>),
+}
+
+impl Samples {
+    fn new(bits: u32) -> Self {
+        if bits <= 16 {
+            Self::Narrow(Vec::new())
+        } else {
+            Self::Wide(Vec::new())
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Narrow(all) => all.len(),
+            Self::Wide(all) => all.len(),
+        }
+    }
+
+    fn clear(&mut self) {
+        match self {
+            Self::Narrow(all) => all.clear(),
+            Self::Wide(all) => all.clear(),
+        }
+    }
+
+    fn start(&mut self, count: usize) {
+        self.clear();
+        match self {
+            Self::Narrow(all) => all.reserve_exact(count),
+            Self::Wide(all) => all.reserve_exact(count),
+        }
+    }
+
+    fn silence(&mut self, count: usize) {
+        self.start(count);
+        match self {
+            Self::Narrow(all) => all.resize(count, 0),
+            Self::Wide(all) => all.resize(count, 0),
+        }
+    }
+
+    fn take(&mut self, decoded: &[i32], sum: u32) -> u32 {
+        const UNUSED: u32 = 8;
+        match self {
+            Self::Narrow(all) => {
+                let before = all.len();
+                all.extend(decoded.iter().map(|&sample| sample as i16));
+                camel_simd::crc32_of_16(sum, &all[before..])
+            }
+            Self::Wide(all) => {
+                let before = all.len();
+                all.extend(decoded.iter().map(|&sample| sample << UNUSED >> UNUSED));
+                camel_simd::crc32_of_24(sum, &all[before..])
+            }
+        }
+    }
+
+    fn give(&self, from: usize, out: &mut [i32]) {
+        match self {
+            Self::Narrow(all) => {
+                for (out, &sample) in out.iter_mut().zip(&all[from..]) {
+                    *out = sample.into();
+                }
+            }
+            Self::Wide(all) => out.copy_from_slice(&all[from..][..out.len()]),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Run {
+    place: Place,
+    coded_from: usize,
+    special: u32,
+    crc: u32,
+    sum: u32,
+    middle: i32,
+    left: usize,
+}
+
+impl Run {
+    fn checked(&self) -> Result<()> {
+        if self.left > 0 || !self.sum >> 1 != self.crc {
+            return Err(DAMAGED);
+        }
+        Ok(())
+    }
+}
+
 struct Decoder {
     old: bool,
     bits: u32,
@@ -269,6 +362,7 @@ struct Decoder {
     states: Vec<State>,
     predictors: Predictors,
     wide: bool,
+    decoded: Vec<i32>,
 }
 
 impl Decoder {
@@ -288,10 +382,11 @@ impl Decoder {
                 Level::Insane => Predictors::Insane(vec![Predictor::new(version); channels]),
             },
             wide: false,
+            decoded: Vec::new(),
         }
     }
 
-    fn frame(&mut self, bytes: &[u8], frames: usize, out: &mut Vec<i32>) -> Result<()> {
+    fn frame(&mut self, bytes: &[u8], frames: usize, out: &mut Samples) -> Result<()> {
         let decoded = self.try_frame(bytes, frames, out);
         if self.bits != 24 || self.old || decoded.is_ok() {
             return decoded;
@@ -304,40 +399,75 @@ impl Decoder {
         again
     }
 
-    fn try_frame(&mut self, bytes: &[u8], frames: usize, out: &mut Vec<i32>) -> Result<()> {
+    fn try_frame(&mut self, bytes: &[u8], frames: usize, out: &mut Samples) -> Result<()> {
+        let mut run = self.begin(bytes, frames, out)?;
+        self.go_on(&mut run, bytes, frames, out)?;
+        run.checked()
+    }
+
+    fn begin(&mut self, bytes: &[u8], frames: usize, out: &mut Samples) -> Result<Run> {
         const SPECIAL: u32 = 1 << 31;
-        out.clear();
-        let (&crc, mut rest) = bytes.split_first_chunk().ok_or(DAMAGED)?;
+        out.start(frames * self.states.len());
+        let (&crc, rest) = bytes.split_first_chunk().ok_or(DAMAGED)?;
         let crc = u32::from_be_bytes(crc);
         let mut special = 0;
+        let mut coded_from = crc.to_be_bytes().len();
         if crc & SPECIAL != 0 {
-            let (&codes, after) = rest.split_first_chunk().ok_or(DAMAGED)?;
-            special = u32::from_be_bytes(codes);
-            rest = after;
+            let codes = rest.first_chunk().ok_or(DAMAGED)?;
+            special = u32::from_be_bytes(*codes);
+            coded_from += codes.len();
         }
         self.states.fill(State::default());
-        out.resize(frames * self.states.len(), 0);
-        let coded = Coded {
-            model: &self.model,
-            bytes: rest,
-            old: self.old,
-            wide: self.wide,
-            special,
-        };
-        let states = self.states.as_mut_slice();
+        let wide = self.wide;
         match &mut self.predictors {
-            Predictors::Fast(all) => unpack(all, states, &coded, out),
-            Predictors::Normal(all) => unpack(all, states, &coded, out),
-            Predictors::High(all) => unpack(all, states, &coded, out),
-            Predictors::ExtraHigh(all) => unpack(all, states, &coded, out),
-            Predictors::Insane(all) => unpack(all, states, &coded, out),
-        }?;
-        let unused = 32 - self.bits;
-        for sample in out.iter_mut() {
-            *sample = *sample << unused >> unused;
+            Predictors::Fast(all) => all.iter_mut().for_each(|one| one.start(wide)),
+            Predictors::Normal(all) => all.iter_mut().for_each(|one| one.start(wide)),
+            Predictors::High(all) => all.iter_mut().for_each(|one| one.start(wide)),
+            Predictors::ExtraHigh(all) => all.iter_mut().for_each(|one| one.start(wide)),
+            Predictors::Insane(all) => all.iter_mut().for_each(|one| one.start(wide)),
         }
-        if checksum(out, self.bits) != crc & !SPECIAL {
-            return Err(DAMAGED);
+        Ok(Run {
+            place: Place::start(&bytes[coded_from..])?,
+            coded_from,
+            special,
+            crc: crc & !SPECIAL,
+            sum: !0,
+            middle: 0,
+            left: frames,
+        })
+    }
+
+    fn go_on(
+        &mut self,
+        run: &mut Run,
+        bytes: &[u8],
+        frames: usize,
+        out: &mut Samples,
+    ) -> Result<()> {
+        const AT_ONCE: usize = 1024;
+        let channels = self.states.len();
+        let mut wanted = frames.min(run.left);
+        while wanted > 0 {
+            let count = wanted.min(AT_ONCE);
+            self.decoded.clear();
+            self.decoded.resize(count * channels, 0);
+            let coded = Coded {
+                model: &self.model,
+                bytes: &bytes[run.coded_from..],
+                old: self.old,
+                special: run.special,
+            };
+            let (states, decoded) = (self.states.as_mut_slice(), self.decoded.as_mut_slice());
+            match &mut self.predictors {
+                Predictors::Fast(all) => unpack(all, states, &coded, run, decoded),
+                Predictors::Normal(all) => unpack(all, states, &coded, run, decoded),
+                Predictors::High(all) => unpack(all, states, &coded, run, decoded),
+                Predictors::ExtraHigh(all) => unpack(all, states, &coded, run, decoded),
+                Predictors::Insane(all) => unpack(all, states, &coded, run, decoded),
+            }?;
+            run.sum = out.take(&self.decoded, run.sum);
+            run.left -= count;
+            wanted -= count;
         }
         Ok(())
     }
@@ -347,7 +477,6 @@ struct Coded<'a> {
     model: &'a Model,
     bytes: &'a [u8],
     old: bool,
-    wide: bool,
     special: u32,
 }
 
@@ -356,16 +485,14 @@ fn unpack<F: Filters>(
     predictors: &mut [Predictor<F>],
     states: &mut [State],
     coded: &Coded,
+    run: &mut Run,
     out: &mut [i32],
 ) -> Result<()> {
     const SILENCE: u32 = 1;
     const STEREO_SILENCE: u32 = 3;
     const PSEUDO_STEREO: u32 = 4;
     let (old, special) = (coded.old, coded.special);
-    for predictor in predictors.iter_mut() {
-        predictor.start(coded.wide);
-    }
-    let mut range = Range::new(coded.model, coded.bytes)?;
+    let mut range = Range::at(coded.model, coded.bytes, run.place);
     let mut next = |state: &mut State| {
         if old {
             range.old_value(state)
@@ -388,13 +515,14 @@ fn unpack<F: Filters>(
             }
         }
         ([of_x, of_y], [x, y]) if x.uses_other() => {
-            let mut middle = 0;
+            let mut middle = run.middle;
             for pair in out.as_chunks_mut().0 {
                 let coded = next(of_y)?;
                 let side = y.next(coded, middle);
                 middle = x.next(next(of_x)?, side);
                 *pair = unpaired(middle, side);
             }
+            run.middle = middle;
         }
         (states, predictors) => {
             let channels = states.len();
@@ -413,6 +541,7 @@ fn unpack<F: Filters>(
             }
         }
     }
+    run.place = range.place();
     Ok(())
 }
 
@@ -431,53 +560,20 @@ fn unpaired(middle: i32, side: i32) -> [i32; 2] {
     [left, left.wrapping_add(side)]
 }
 
-const CRC: [[u32; 256]; 4] = {
-    let mut tables = [[0; 256]; 4];
-    let mut byte = 0;
-    while byte < 256 {
-        let mut crc = byte as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            crc = crc >> 1 ^ if crc & 1 != 0 { 0xEDB8_8320 } else { 0 };
-            bit += 1;
-        }
-        tables[0][byte] = crc;
-        byte += 1;
-    }
-    let mut byte = 0;
-    while byte < 256 {
-        let mut table = 1;
-        while table < 4 {
-            let before = tables[table - 1][byte];
-            tables[table][byte] = before >> 8 ^ tables[0][(before & 0xFF) as usize];
-            table += 1;
-        }
-        byte += 1;
-    }
-    tables
-};
+#[derive(Debug, Clone, Copy)]
+enum Ahead {
+    Idle,
+    Running(usize, Run),
+    GivenUp,
+}
 
-fn checksum(samples: &[i32], bits: u32) -> u32 {
-    let step = |crc: u32, word: u32, bytes: usize| {
-        let mixed = (crc ^ word).to_le_bytes();
-        let rest = if bytes < 4 { crc >> (8 * bytes) } else { 0 };
-        (0..bytes).fold(rest, |crc, at| {
-            crc ^ CRC[bytes - 1 - at][usize::from(mixed[at])]
-        })
-    };
-    let crc = if bits == 24 {
-        samples
-            .iter()
-            .fold(!0, |crc, &sample| step(crc, sample as u32 & 0xFF_FFFF, 3))
-    } else {
-        let (pairs, last) = samples.as_chunks::<2>();
-        let crc = pairs.iter().fold(!0, |crc, &[a, b]| {
-            step(crc, a as u32 & 0xFFFF | (b as u32) << 16, 4)
-        });
-        last.iter()
-            .fold(crc, |crc, &sample| step(crc, sample as u32 & 0xFFFF, 2))
-    };
-    !crc >> 1
+impl Ahead {
+    fn of(self, frame: usize) -> Option<Run> {
+        match self {
+            Self::Running(number, run) if number == frame => Some(run),
+            _ => None,
+        }
+    }
 }
 
 pub struct Ape {
@@ -486,9 +582,12 @@ pub struct Ape {
     info: StreamInfo,
     decoder: Decoder,
     bytes: Vec<u8>,
-    block: Vec<i32>,
+    coded_from: usize,
+    block: Samples,
     from: usize,
     frame: usize,
+    ahead: Ahead,
+    coming: Samples,
     damage: Vec<u64>,
     damaged_to: Option<u64>,
 }
@@ -509,17 +608,20 @@ impl Ape {
                 md5: None,
             },
             decoder: Decoder::new(&header),
-            header,
             bytes: Vec::new(),
-            block: Vec::new(),
+            coded_from: 0,
+            block: Samples::new(header.bits),
             from: 0,
             frame: 0,
+            ahead: Ahead::Idle,
+            coming: Samples::new(header.bits),
+            header,
             damage: Vec::new(),
             damaged_to: None,
         })
     }
 
-    fn read_frame(&mut self, frame: usize) -> Result<()> {
+    fn load(&mut self, frame: usize) -> Result<()> {
         let starts = &self.header.starts;
         let size = self.input.size();
         if starts[frame..].iter().all(|&start| start >= size) {
@@ -546,11 +648,60 @@ impl Ape {
         for word in self.bytes.as_chunks_mut::<4>().0 {
             word.reverse();
         }
+        self.coded_from = skip;
+        Ok(())
+    }
+
+    fn read_frame(&mut self, frame: usize) -> Result<()> {
+        self.load(frame)?;
         self.decoder.frame(
-            &self.bytes[skip..],
+            &self.bytes[self.coded_from..],
             self.header.length(frame),
             &mut self.block,
         )
+    }
+
+    fn look_ahead(&mut self, read: usize) {
+        let next = self.frame;
+        if next >= self.header.starts.len() || self.header.length(next) == 0 {
+            return;
+        }
+        let length = self.header.length(next);
+        if let Ahead::Idle = self.ahead {
+            let begun = self.load(next).and_then(|()| {
+                let coded = &self.bytes[self.coded_from..];
+                self.decoder.begin(coded, length, &mut self.coming)
+            });
+            self.ahead = begun.map_or(Ahead::GivenUp, |run| Ahead::Running(next, run));
+        }
+        let Ahead::Running(_, run) = &mut self.ahead else {
+            return;
+        };
+        let unread = self.block.len() - self.from + read;
+        let due = (run.left as u64 * read as u64).div_ceil(unread as u64) as usize;
+        let coded = &self.bytes[self.coded_from..];
+        if self
+            .decoder
+            .go_on(run, coded, due, &mut self.coming)
+            .is_err()
+        {
+            self.ahead = Ahead::GivenUp;
+        }
+    }
+
+    fn enter(&mut self, frame: usize) -> Result<()> {
+        let ahead = std::mem::replace(&mut self.ahead, Ahead::Idle);
+        if let Some(mut run) = ahead.of(frame) {
+            let coded = &self.bytes[self.coded_from..];
+            let left = run.left;
+            let rest = self.decoder.go_on(&mut run, coded, left, &mut self.coming);
+            if rest.and_then(|()| run.checked()).is_ok() {
+                std::mem::swap(&mut self.block, &mut self.coming);
+                self.from = 0;
+                return Ok(());
+            }
+        }
+        self.decode(frame)
     }
 
     fn decode(&mut self, frame: usize) -> Result<()> {
@@ -562,8 +713,7 @@ impl Ape {
         }
         match self.read_frame(frame) {
             Err(error @ Error::Corrupt(_)) if error != ENDS_EARLY => {
-                self.block.clear();
-                self.block.resize(length * self.info.channels as usize, 0);
+                self.block.silence(length * self.info.channels as usize);
                 let first = frame as u64 * u64::from(self.header.frame_length);
                 if self.damaged_to != Some(first) {
                     if let Err(at) = self.damage.binary_search(&first) {
@@ -594,15 +744,16 @@ impl Stream for Ape {
         while done < room {
             if self.from < self.block.len() {
                 let count = (self.block.len() - self.from).min(room - done);
-                out[done..done + count].copy_from_slice(&self.block[self.from..][..count]);
+                self.block.give(self.from, &mut out[done..done + count]);
                 self.from += count;
                 done += count;
+                self.look_ahead(count);
                 continue;
             }
             if self.frame == self.header.starts.len() {
                 break;
             }
-            match self.decode(self.frame) {
+            match self.enter(self.frame) {
                 Ok(()) => self.frame += 1,
                 Err(_) if done > 0 => break,
                 Err(error) => return Err(error),
@@ -617,9 +768,9 @@ impl Stream for Ape {
         }
         let length = u64::from(self.header.frame_length);
         let number = (frame / length) as usize;
-        if number + 1 != self.frame || self.block.is_empty() {
+        if number + 1 != self.frame || self.block.len() == 0 {
             self.frame = number;
-            self.decode(number)?;
+            self.enter(number)?;
             self.frame = number + 1;
         }
         self.from = (frame % length) as usize * self.info.channels as usize;

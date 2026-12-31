@@ -120,17 +120,45 @@ pub struct Range<'a> {
     range: u32,
 }
 
-impl<'a> Range<'a> {
-    pub fn new(model: &'a Model, bytes: &'a [u8]) -> Result<Self> {
+#[derive(Debug, Clone, Copy)]
+pub struct Place {
+    at: usize,
+    buffer: u32,
+    low: u32,
+    range: u32,
+}
+
+impl Place {
+    pub fn start(bytes: &[u8]) -> Result<Self> {
         let buffer = u32::from(*bytes.get(1).ok_or(DAMAGED)?);
         Ok(Self {
-            model,
-            bytes,
             at: 2,
             buffer,
             low: buffer >> 1,
             range: 1 << 7,
         })
+    }
+}
+
+impl<'a> Range<'a> {
+    pub fn at(model: &'a Model, bytes: &'a [u8], place: Place) -> Self {
+        Self {
+            model,
+            bytes,
+            at: place.at,
+            buffer: place.buffer,
+            low: place.low,
+            range: place.range,
+        }
+    }
+
+    pub fn place(&self) -> Place {
+        Place {
+            at: self.at,
+            buffer: self.buffer,
+            low: self.low,
+            range: self.range,
+        }
     }
 
     #[inline(always)]

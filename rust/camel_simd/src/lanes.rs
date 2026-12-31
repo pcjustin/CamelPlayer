@@ -119,6 +119,31 @@ pub mod neon {
         }
     }
 
+    #[target_feature(enable = "crc")]
+    pub unsafe fn crc32_of_16(crc: u32, samples: &[i16]) -> u32 {
+        let (fours, rest) = samples.as_chunks::<4>();
+        let crc = fours.iter().fold(crc, |crc, four| {
+            let [a, b, c, d] = four.map(|sample| u64::from(sample as u16));
+            __crc32d(crc, a | b << 16 | c << 32 | d << 48)
+        });
+        rest.iter()
+            .fold(crc, |crc, &sample| __crc32h(crc, sample as u16))
+    }
+
+    #[target_feature(enable = "crc")]
+    pub unsafe fn crc32_of_24(crc: u32, samples: &[i32]) -> u32 {
+        let (eights, rest) = samples.as_chunks::<8>();
+        let crc = eights.iter().fold(crc, |crc, eight| {
+            let [a, b, c, d, e, f, g, h] = eight.map(|sample| u64::from(sample as u32 & 0xFF_FFFF));
+            let crc = __crc32d(crc, a | b << 24 | c << 48);
+            let crc = __crc32d(crc, c >> 16 | d << 8 | e << 32 | f << 56);
+            __crc32d(crc, f >> 8 | g << 16 | h << 40)
+        });
+        rest.iter().fold(crc, |crc, &sample| {
+            __crc32b(__crc32h(crc, sample as u16), (sample >> 16) as u8)
+        })
+    }
+
     #[derive(Clone, Copy)]
     pub struct Narrow4(int32x4_t);
 

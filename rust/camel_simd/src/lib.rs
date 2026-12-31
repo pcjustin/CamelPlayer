@@ -72,6 +72,78 @@ fn adapted<const N: usize>(
     sum
 }
 
+const CRC: [[u32; 256]; 8] = {
+    let mut tables = [[0; 256]; 8];
+    let mut byte = 0;
+    while byte < 256 {
+        let mut crc = byte as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = crc >> 1 ^ if crc & 1 != 0 { 0xEDB8_8320 } else { 0 };
+            bit += 1;
+        }
+        tables[0][byte] = crc;
+        byte += 1;
+    }
+    let mut byte = 0;
+    while byte < 256 {
+        let mut table = 1;
+        while table < 8 {
+            let before = tables[table - 1][byte];
+            tables[table][byte] = before >> 8 ^ tables[0][(before & 0xFF) as usize];
+            table += 1;
+        }
+        byte += 1;
+    }
+    tables
+};
+
+#[inline(always)]
+fn crc32_of_bytes<const N: usize>(crc: u32, bytes: [u8; N]) -> u32 {
+    let mut mixed = bytes;
+    for (byte, of_crc) in mixed.iter_mut().zip(crc.to_le_bytes()) {
+        *byte ^= of_crc;
+    }
+    let rest = if N < 4 { crc >> (8 * N) } else { 0 };
+    (0..N).fold(rest, |crc, at| {
+        crc ^ CRC[N - 1 - at][usize::from(mixed[at])]
+    })
+}
+
+pub fn crc32_of_16(crc: u32, samples: &[i16]) -> u32 {
+    #[cfg(all(target_arch = "aarch64", not(miri)))]
+    if std::arch::is_aarch64_feature_detected!("crc") {
+        return unsafe { lanes::neon::crc32_of_16(crc, samples) };
+    }
+    crc32_of_16_by_tables(crc, samples)
+}
+
+fn crc32_of_16_by_tables(crc: u32, samples: &[i16]) -> u32 {
+    let (fours, rest) = samples.as_chunks::<4>();
+    let crc = fours.iter().fold(crc, |crc, four| {
+        let [[a, b], [c, d], [e, f], [g, h]] = four.map(i16::to_le_bytes);
+        crc32_of_bytes(crc, [a, b, c, d, e, f, g, h])
+    });
+    rest.iter().fold(crc, |crc, &sample| {
+        crc32_of_bytes(crc, sample.to_le_bytes())
+    })
+}
+
+pub fn crc32_of_24(crc: u32, samples: &[i32]) -> u32 {
+    #[cfg(all(target_arch = "aarch64", not(miri)))]
+    if std::arch::is_aarch64_feature_detected!("crc") {
+        return unsafe { lanes::neon::crc32_of_24(crc, samples) };
+    }
+    crc32_of_24_by_tables(crc, samples)
+}
+
+fn crc32_of_24_by_tables(crc: u32, samples: &[i32]) -> u32 {
+    samples.iter().fold(crc, |crc, &sample| {
+        let [a, b, c, _] = sample.to_le_bytes();
+        crc32_of_bytes(crc, [a, b, c])
+    })
+}
+
 pub fn widen<const BIG: bool>(bytes: &[u8], out: &mut [i32]) {
     assert!(bytes.len() == out.len() * 3);
     #[cfg(all(target_arch = "x86_64", not(miri)))]
@@ -256,6 +328,37 @@ mod tests {
                 }
                 predict(&coefficients, shift, narrow, &mut got);
                 assert_eq!(got, wanted, "order {order}, narrow {narrow}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_checksum_is_the_same_bit_by_bit_by_tables_and_in_parts() {
+        fn bit_by_bit(crc: u32, bytes: impl Iterator<Item = u8>) -> u32 {
+            bytes.fold(crc, |crc, byte| {
+                (0..8).fold(crc ^ u32::from(byte), |crc, _| {
+                    crc >> 1 ^ if crc & 1 != 0 { 0xEDB8_8320 } else { 0 }
+                })
+            })
+        }
+        assert_eq!(!bit_by_bit(!0, b"123456789".iter().copied()), 0xCBF4_3926);
+        let mut next = numbers();
+        for length in [0, 1, 3, 4, 7, 8, 9, 31, 64, 1001] {
+            let narrow: Vec<i16> = (0..length).map(|_| next() as i16).collect();
+            let wide: Vec<i32> = (0..length).map(|_| next() as i32 >> 8).collect();
+            let start = next();
+            let of_narrow = bit_by_bit(start, narrow.iter().flat_map(|one| one.to_le_bytes()));
+            let three = |one: &i32| one.to_le_bytes().into_iter().take(3);
+            let of_wide = bit_by_bit(start, wide.iter().flat_map(three));
+            assert_eq!(crc32_of_16(start, &narrow), of_narrow);
+            assert_eq!(crc32_of_16_by_tables(start, &narrow), of_narrow);
+            assert_eq!(crc32_of_24(start, &wide), of_wide);
+            assert_eq!(crc32_of_24_by_tables(start, &wide), of_wide);
+            for cut in [0, length / 3, length] {
+                let first = crc32_of_16(start, &narrow[..cut]);
+                assert_eq!(crc32_of_16(first, &narrow[cut..]), of_narrow);
+                let first = crc32_of_24(start, &wide[..cut]);
+                assert_eq!(crc32_of_24(first, &wide[cut..]), of_wide);
             }
         }
     }
