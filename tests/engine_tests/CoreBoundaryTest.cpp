@@ -419,7 +419,7 @@ TEST(SettingsBoundary, EverySettingIsInAResetGroupOrKeptOnPurpose) {
         "language",         "closeAction",    "theme",        "trayNoticeShown", "firstRunDone", "hotkeys",
         "checkUpdates",     "artistPictures", "folderTree",   "folderGrid",      "artistGrid",   "composerGrid",
         "nowPlayingLyrics", "waveform",       "trackColumns", "window",          "discord",      "startWithWindowsAsked",
-        "libraryOrder",     "listenBrainz"};
+        "libraryOrder"};
     const std::set<std::string> playbackGroup{"backend",
                                               "wasapi",
                                               "asio",
@@ -496,7 +496,6 @@ TEST(SettingsBoundary, APagesResetCoversThatPageAlone) {
     changed.checkUpdates = false;
     changed.artistPictures = OnlineLookup::Allowed;
     changed.discord = {true, true};
-    changed.listenBrainz = true;
     changed.ownName = "Study";
     changed.allowControl = true;
     changed.mono = true;
@@ -517,7 +516,7 @@ TEST(SettingsBoundary, APagesResetCoversThatPageAlone) {
     EXPECT_EQ(keysReset(SettingsPage::Playback),
               (std::set<std::string>{"convertUnsupported", "convertDsdWhenUnsupported", "folderPlaysOn"}));
     EXPECT_EQ(keysReset(SettingsPage::Interface), (std::set<std::string>{"language", "theme", "accentColor", "folderTree"}));
-    EXPECT_EQ(keysReset(SettingsPage::Connections), (std::set<std::string>{"artistPictures", "discord", "listenBrainz"}));
+    EXPECT_EQ(keysReset(SettingsPage::Connections), (std::set<std::string>{"artistPictures", "discord"}));
 }
 
 TEST(SettingsBoundary, TheRoleAndControlByOtherComputersAreReadBackAndKeptThroughResets) {
@@ -556,7 +555,6 @@ TEST(SettingsBoundary, ComputerSettingsAreCopiedAndTheServersAreLeft) {
     own.theme = Theme::Black;
     own.hotkeys.playPause = {2, 'P'};
     own.discord.enabled = true;
-    own.listenBrainz = true;
     own.role = Role::Control;
     own.controlled.id = "server";
     own.ownName = "Study PC";
@@ -569,7 +567,6 @@ TEST(SettingsBoundary, ComputerSettingsAreCopiedAndTheServersAreLeft) {
     EXPECT_EQ(server.theme, Theme::Black);
     EXPECT_EQ(server.hotkeys.playPause, own.hotkeys.playPause);
     EXPECT_TRUE(server.discord.enabled);
-    EXPECT_FALSE(server.listenBrainz);
     EXPECT_EQ(server.role, Role::Control);
     EXPECT_EQ(server.controlled.id, "server");
     EXPECT_EQ(server.ownName, "Study PC");

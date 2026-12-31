@@ -249,9 +249,6 @@ const std::map<std::string, Handler, std::less<>>& calls() {
              s.setDiscordTexts(arg<DiscordTexts>(a, 0));
              return json();
          }},
-        {"listenBrainzStatus", [](IServer& s, const json&, const auto&) { return json(s.listenBrainzStatus()); }},
-        {"connectListenBrainz",
-         [](IServer& s, const json& a, const auto&) { return json(s.connectListenBrainz(arg<std::string>(a, 0))); }},
     };
     return table;
 }

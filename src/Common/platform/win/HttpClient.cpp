@@ -117,11 +117,6 @@ private:
     Internet connection_;
 };
 
-void stayAtThisAddress(HINTERNET request) {
-    DWORD redirects = WINHTTP_DISABLE_REDIRECTS;
-    WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &redirects, sizeof(redirects));
-}
-
 unsigned statusOf(HINTERNET request) {
     DWORD status = 0, size = sizeof(status);
     WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status,
@@ -145,11 +140,9 @@ std::optional<UrlParts> partsOfUrl(const std::string& url) {
 
 unsigned downloadOverHttp(const HttpDownload& download) {
     const Opener opener(download.url, download.userAgent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, {10000, 10000, 15000, 30000});
-    const CancellableRequest request(opener.open(download.body.empty() ? "GET" : "POST"), download.cancelled);
-    if (!download.headers.empty()) stayAtThisAddress(request.get());
-    const std::wstring headers = toWide("Accept: " + download.accept + "\r\n" + download.headers);
-    if (!WinHttpSendRequest(request.get(), headers.c_str(), DWORD(headers.size()), const_cast<char*>(download.body.data()),
-                            DWORD(download.body.size()), DWORD(download.body.size()), 0) ||
+    const CancellableRequest request(opener.open("GET"), download.cancelled);
+    const std::wstring headers = L"Accept: " + toWide(download.accept);
+    if (!WinHttpSendRequest(request.get(), headers.c_str(), DWORD(headers.size()), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.get(), nullptr)) {
         if (download.cancelled()) throw std::runtime_error("cancelled");
         fail("HTTP request");
@@ -182,7 +175,8 @@ LanHttpReply requestOnLan(const LanHttpRequest& lan) {
     const auto deadline = std::chrono::steady_clock::now() + 4 * std::chrono::milliseconds(lan.timeoutMs);
     const CancellableRequest request(opener.open(lan.method),
                                      [deadline] { return std::chrono::steady_clock::now() >= deadline; });
-    stayAtThisAddress(request.get());
+    DWORD redirects = WINHTTP_DISABLE_REDIRECTS;
+    WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE, &redirects, sizeof(redirects));
     if (opener.secure()) {
         DWORD acceptSelfSigned = SECURITY_FLAG_IGNORE_UNKNOWN_CA | SECURITY_FLAG_IGNORE_CERT_CN_INVALID |
                                  SECURITY_FLAG_IGNORE_CERT_DATE_INVALID | SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE;

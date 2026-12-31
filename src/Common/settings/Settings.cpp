@@ -863,7 +863,6 @@ std::string toJson(const Settings& s) {
                        {"height", s.window->height},
                        {"maximized", s.window->maximized}};
     j["discord"] = {{"enabled", s.discord.enabled}, {"covers", s.discord.covers}};
-    j["listenBrainz"] = s.listenBrainz;
     j["skippedVersion"] = s.skippedVersion;
     j["hotkeys"] = {{"playPause", {s.hotkeys.playPause.modifiers, s.hotkeys.playPause.key}},
                     {"previous", {s.hotkeys.previous.modifiers, s.hotkeys.previous.key}},
@@ -992,7 +991,6 @@ Settings fromJson(const std::string& text) {
         if (x && y && width && height && *width > 0 && *height > 0)
             s.window = WindowPlace{*x, *y, *width, *height, boolean(*window, "maximized", false)};
     }
-    s.listenBrainz = boolean(j, "listenBrainz", false);
     if (j.contains("discord") && j["discord"].is_object()) {
         s.discord.enabled = boolean(j["discord"], "enabled", false);
         s.discord.covers = boolean(j["discord"], "covers", false);
@@ -1140,7 +1138,6 @@ Settings resetPlayback(const Settings& s) {
     reset.libraryOrder = s.libraryOrder;
     reset.window = s.window;
     reset.discord = s.discord;
-    reset.listenBrainz = s.listenBrainz;
     reset.skippedVersion = s.skippedVersion;
     reset.eq.presets = s.eq.presets;
     reset.lastFile = s.lastFile;
@@ -1175,7 +1172,6 @@ Settings resetInterface(const Settings& s) {
     reset.libraryOrder = defaults.libraryOrder;
     reset.window = defaults.window;
     reset.discord = defaults.discord;
-    reset.listenBrainz = defaults.listenBrainz;
     reset.startWithWindowsAsked = defaults.startWithWindowsAsked;
     return reset;
 }
@@ -1199,12 +1195,10 @@ Settings resetPage(const Settings& s, SettingsPage page) {
         reset.checkUpdates = s.checkUpdates;
         reset.artistPictures = s.artistPictures;
         reset.discord = s.discord;
-        reset.listenBrainz = s.listenBrainz;
         break;
     case SettingsPage::Connections:
         reset.artistPictures = defaults.artistPictures;
         reset.discord = defaults.discord;
-        reset.listenBrainz = defaults.listenBrainz;
         break;
     }
     return reset;
