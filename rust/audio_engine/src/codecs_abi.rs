@@ -39,6 +39,7 @@ pub struct CodecInfo {
     total_frames: u64,
     has_md5: u32,
     md5: [u8; 16],
+    estimated_frames: u64,
 }
 
 pub struct CodecStream {
@@ -152,7 +153,7 @@ unsafe fn read_into<T>(
     })
 }
 
-unsafe fn describe_stream(found: &StreamInfo, info: *mut CodecInfo) {
+unsafe fn describe_stream(found: &StreamInfo, estimated_frames: u64, info: *mut CodecInfo) {
     *info = CodecInfo {
         struct_size: mem::size_of::<CodecInfo>() as u32,
         sample_rate: found.sample_rate,
@@ -167,6 +168,7 @@ unsafe fn describe_stream(found: &StreamInfo, info: *mut CodecInfo) {
         total_frames: found.frames.unwrap_or(u64::MAX),
         has_md5: found.md5.is_some().into(),
         md5: found.md5.unwrap_or_default(),
+        estimated_frames,
     };
 }
 
@@ -225,7 +227,7 @@ pub unsafe extern "C" fn codec_open(
     let source = CallerSource(*source);
     let opened = catch_unwind(AssertUnwindSafe(|| {
         let decoder = open(Box::new(source), format).map_err(describe)?;
-        describe_stream(decoder.info(), info);
+        describe_stream(decoder.info(), decoder.estimated_frames(), info);
         *stream = Box::into_raw(Box::new(CodecStream {
             channels: decoder.info().channels as usize,
             stream: Some(decoder),
@@ -327,7 +329,7 @@ pub unsafe extern "C" fn codec_impulse(
     let source = CallerSource(*source);
     let read = catch_unwind(AssertUnwindSafe(|| {
         let mut impulse = Impulse::open(Box::new(source)).map_err(describe)?;
-        describe_stream(&impulse.info(), info);
+        describe_stream(&impulse.info(), 0, info);
         if !out.is_null() {
             let out = slice::from_raw_parts_mut(out, samples);
             *got = impulse.read(out).map_err(describe)?;
@@ -493,6 +495,7 @@ mod tests {
             total_frames: 0,
             has_md5: 0,
             md5: [0; 16],
+            estimated_frames: 0,
         }
     }
 
@@ -586,7 +589,7 @@ mod tests {
             assert_eq!(open(ptr::null(), 1, &mut info), CODEC_E_ARG);
             assert_eq!(open(&source, 0, &mut info), CODEC_E_ARG);
             assert_eq!(open(&source, 1, ptr::null_mut()), CODEC_E_ARG);
-            assert_eq!(open(&source, 9, &mut info), CODEC_E_UNSUPPORTED);
+            assert_eq!(open(&source, 9, &mut info), CODEC_E_CANCELLED);
             info.struct_size = 4;
             assert_eq!(open(&source, 1, &mut info), CODEC_E_ARG);
             assert!(stream.is_null());

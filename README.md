@@ -165,7 +165,7 @@ The [user guide](guide/UserGuide.md#on-a-mac) has the rest of what differs on th
 | MP3 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end. MP3 inside an MP4 file is not supported. |
 | DSF, DSDIFF | Raw DSD; DST-compressed DSDIFF is not supported. |
 
-CamelPlayer decodes every format itself (`rust/camel_codecs`), except AAC, which the system decodes (Media Foundation on Windows, AudioToolbox on the Mac).
+CamelPlayer decodes every format itself (`rust/camel_codecs`), except HE-AAC, which the system decodes (Media Foundation on Windows, AudioToolbox on the Mac).
 
 Files are recognized by their content, not their extension. Mono files are copied to both channels bit for bit, and only stereo output is produced; a surround file plays only when downmixing is allowed (ITU-R BS.775).
 

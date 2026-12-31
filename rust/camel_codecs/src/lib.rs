@@ -8,6 +8,7 @@ mod aac;
 mod adpcm;
 mod alac;
 mod ape;
+mod bits;
 mod dsd;
 pub mod dts;
 mod flac;
@@ -72,6 +73,10 @@ pub struct StreamInfo {
 pub trait Stream: Send {
     fn info(&self) -> &StreamInfo;
 
+    fn estimated_frames(&self) -> u64 {
+        0
+    }
+
     fn read(&mut self, out: &mut [i32]) -> Result<usize>;
 
     fn read_float(&mut self, _out: &mut [f32]) -> Result<usize> {
@@ -96,8 +101,6 @@ pub fn open(source: Box<dyn Source>, format: Format) -> Result<Box<dyn Stream>> 
         Format::Dsd => Ok(Box::new(dsd::Dsd::open(source)?)),
         Format::Mp3 => mp3::open(source),
         Format::Ape => Ok(Box::new(ape::Ape::open(source)?)),
-        _ => Err(Error::Unsupported(
-            c"the set does not decode this format yet",
-        )),
+        Format::Aac => aac::open(source),
     }
 }

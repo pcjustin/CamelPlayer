@@ -50,6 +50,7 @@ typedef struct CodecInfo {
     uint64_t total_frames;
     uint32_t has_md5;
     uint8_t md5[16];
+    uint64_t estimated_frames;
 } CodecInfo;
 
 int32_t codec_probe(const CodecSource* source, uint32_t* format, char* why, size_t why_size);

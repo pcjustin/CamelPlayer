@@ -67,6 +67,7 @@ public:
         info_.totalFrames = found.total_frames == UINT64_MAX ? 0 : found.total_frames;
         info_.channelMask = found.channel_mask;
         if (found.has_md5) info_.md5 = std::to_array(found.md5);
+        estimate_ = found.estimated_frames;
         if (!info_.totalFrames && format == AudioFormat::Mp3) {
             const auto known = scanning ? std::nullopt : libraryLength(path);
             const auto xing = known ? 0 : xingFrames(path);

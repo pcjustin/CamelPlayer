@@ -2,9 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+mod books;
+mod decoder;
+mod filterbank;
+mod stream;
+mod tables;
+
 use crate::mp4::{Packets, Track};
 use crate::probe::{sound_config, Refused};
 use crate::{Error, Input, Result, Source};
+
+pub use stream::open;
 
 const PACKET_FRAMES: u32 = 1024;
 const ADTS_HEADER: usize = 7;
