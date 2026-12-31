@@ -79,19 +79,40 @@ CoreAudioSettings settingsFor(const std::string& uid, bool shared = false) {
 
 TEST(DeviceTime, CountsOnlyRequestsThatDoNotFollowTheOneBefore) {
     DeviceTime time;
-    time.took(1000, 512, 44100);
-    time.took(1512, 512, 44100);
+    time.tookAsItsTimeRunsOn(1000, 512, 44100);
+    time.tookAsItsTimeRunsOn(1512, 512, 44100);
     EXPECT_EQ(time.gaps(), 0u);
-    time.took(2024 + 441, 512, 44100);
-    time.took(2024 + 441 + 512, 512, 44100);
+    time.tookAsItsTimeRunsOn(2024 + 441, 512, 44100);
+    time.tookAsItsTimeRunsOn(2024 + 441 + 512, 512, 44100);
     EXPECT_EQ(time.gaps(), 1u);
     EXPECT_NEAR(time.longestGapMs(), 10.0, 0.001);
     time.restart();
-    time.took(0, 512, 44100);
+    time.tookAsItsTimeRunsOn(0, 512, 44100);
     EXPECT_EQ(time.gaps(), 1u);
     time.reset();
     EXPECT_EQ(time.gaps(), 0u);
     EXPECT_EQ(time.longestGapMs(), 0.0);
+}
+
+TEST(DeviceTime, AStreamBeginsOnceARequestFollowsTheOneBefore) {
+    DeviceTime time;
+    EXPECT_FALSE(time.tookAsItsTimeRunsOn(1000, 512, 44100));
+    EXPECT_TRUE(time.tookAsItsTimeRunsOn(1512, 512, 44100));
+    EXPECT_TRUE(time.tookAsItsTimeRunsOn(4000, 512, 44100));
+    EXPECT_EQ(time.gaps(), 1u);
+
+    time.reset();
+    EXPECT_FALSE(time.tookAsItsTimeRunsOn(1000, 512, 44100));
+    EXPECT_FALSE(time.tookAsItsTimeRunsOn(1512 + 1796, 512, 44100));
+    EXPECT_EQ(time.gaps(), 0u);
+    EXPECT_TRUE(time.tookAsItsTimeRunsOn(2024 + 1796, 512, 44100));
+}
+
+TEST(DeviceTime, ADeviceWhoseTimeNeverRunsOnStillPlays) {
+    DeviceTime time;
+    for (uint32_t request = 0; request < DeviceTime::kSettlesWithin; ++request)
+        EXPECT_FALSE(time.tookAsItsTimeRunsOn(request * 5000.0, 512, 44100)) << request;
+    EXPECT_TRUE(time.tookAsItsTimeRunsOn(1e6, 512, 44100));
 }
 
 TEST(CoreAudioOutput, ListsEveryOutputByItsUidWithTheDefault) {

@@ -414,10 +414,10 @@ private:
         if (!out || !out->mNumberBuffers) return noErr;
         AudioBuffer& buffer = out->mBuffers[0];
         const size_t bytesPerFrame = self->fmt_.bytesPerFrame(), frames = buffer.mDataByteSize / bytesPerFrame;
-        if (playedAt && (playedAt->mFlags & kAudioTimeStampSampleTimeValid))
-            self->deviceTime_.took(playedAt->mSampleTime, frames, self->fmt_.sampleRate);
+        const bool timed = playedAt && (playedAt->mFlags & kAudioTimeStampSampleTimeValid);
+        const bool runsOn = !timed || self->deviceTime_.tookAsItsTimeRunsOn(playedAt->mSampleTime, frames, self->fmt_.sampleRate);
         auto* data = static_cast<uint8_t*>(buffer.mData);
-        if (buffer.mNumberChannels != self->fmt_.channels) {
+        if (buffer.mNumberChannels != self->fmt_.channels || !runsOn) {
             memset(data, 0, buffer.mDataByteSize);
             return noErr;
         }
