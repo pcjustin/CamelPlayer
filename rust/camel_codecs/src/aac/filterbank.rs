@@ -44,16 +44,16 @@ pub struct Window {
 
 #[cfg(target_arch = "aarch64")]
 #[inline(always)]
-fn fma(a: f32, b: f32, c: f32) -> f32 {
+pub fn fma(a: f32, b: f32, c: f32) -> f32 {
     a.mul_add(b, c)
 }
 #[cfg(not(target_arch = "aarch64"))]
 #[inline(always)]
-fn fma(a: f32, b: f32, c: f32) -> f32 {
+pub fn fma(a: f32, b: f32, c: f32) -> f32 {
     a * b + c
 }
 
-type Point = (f32, f32);
+pub type Point = (f32, f32);
 
 #[inline(always)]
 fn add(a: Point, b: Point) -> Point {
@@ -66,7 +66,7 @@ fn sub(a: Point, b: Point) -> Point {
 }
 
 #[inline(always)]
-fn times(a: Point, by: Point) -> Point {
+pub fn times(a: Point, by: Point) -> Point {
     (fma(-a.1, by.1, a.0 * by.0), fma(a.1, by.0, a.0 * by.1))
 }
 
@@ -81,7 +81,7 @@ fn eighth(a: Point) -> Point {
 }
 
 #[inline(always)]
-fn four(a: Point, b: Point, c: Point, d: Point) -> [Point; 4] {
+pub fn four(a: Point, b: Point, c: Point, d: Point) -> [Point; 4] {
     let (even, odd) = (add(a, c), add(b, d));
     let (even_less, odd_less) = (sub(a, c), minus_i(sub(b, d)));
     [
@@ -89,6 +89,23 @@ fn four(a: Point, b: Point, c: Point, d: Point) -> [Point; 4] {
         add(even_less, odd_less),
         sub(even, odd),
         sub(even_less, odd_less),
+    ]
+}
+
+#[inline(always)]
+pub fn eight(points: [Point; 8]) -> [Point; 8] {
+    let [a, b, c, d] = four(points[0], points[2], points[4], points[6]);
+    let [e, f, g, h] = four(points[1], points[3], points[5], points[7]);
+    let (f, g, h) = (eighth(f), minus_i(g), eighth(minus_i(h)));
+    [
+        add(a, e),
+        add(b, f),
+        add(c, g),
+        add(d, h),
+        sub(a, e),
+        sub(b, f),
+        sub(c, g),
+        sub(d, h),
     ]
 }
 
@@ -119,20 +136,9 @@ impl<const COLUMNS: usize> Complex<COLUMNS> {
     #[inline(never)]
     fn eights<const TURN: bool>(&self, turns: &Self, to: &mut Self) {
         for n in 0..COLUMNS {
-            let point = |row: usize| (self.re[row][n], self.im[row][n]);
-            let [a, b, c, d] = four(point(0), point(2), point(4), point(6));
-            let [e, f, g, h] = four(point(1), point(3), point(5), point(7));
-            let (f, g, h) = (eighth(f), minus_i(g), eighth(minus_i(h)));
-            let out = [
-                add(a, e),
-                add(b, f),
-                add(c, g),
-                add(d, h),
-                sub(a, e),
-                sub(b, f),
-                sub(c, g),
-                sub(d, h),
-            ];
+            let out = eight(std::array::from_fn(|row| {
+                (self.re[row][n], self.im[row][n])
+            }));
             (to.re[0][n], to.im[0][n]) = out[0];
             for row in 1..8 {
                 let turn = (turns.re[row][n], turns.im[row][n]);

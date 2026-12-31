@@ -64,7 +64,7 @@ pub fn probe(source: Box<dyn Source>) -> Result<Option<Format>> {
         0 if header[1] & 0x10 != 0 => match header[2] >> 6 {
             1 => Ok(Some(Format::Aac)),
             profile => unsupported(format!(
-                "ADTS AAC profile {profile} is not supported (AAC-LC only)"
+                "ADTS AAC profile {profile} is not supported (AAC-LC and HE-AAC only)"
             )),
         },
         1 if (header[1] >> 3) & 3 != 1 => Ok(Some(Format::Mp3)),
@@ -313,9 +313,9 @@ fn esds_config(file: &mut File, esds: Span) -> Result<Vec<u8>> {
         31 => 32 + ((config[0] & 7) << 3 | second >> 5),
         kind => kind,
     };
-    if kind != 2 {
+    if !matches!(kind, 2 | 5 | 29) {
         return unsupported(format!(
-            "AAC audio object type {kind} is not supported (AAC-LC only)"
+            "AAC audio object type {kind} is not supported (AAC-LC and HE-AAC only)"
         ));
     }
     Ok(config)

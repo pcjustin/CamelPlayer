@@ -23,13 +23,16 @@
 use super::books::{
     Book, Code, Tables, ESCAPE, LONG_SCALE, MOST, NOISE_BOOK, SCALE_CENTRE, TABLES,
 };
+use super::extension::Extension;
 use super::filterbank::{Overlap, Room, Sequence, Window, LONG, SHORT};
+use super::highs::Highs;
+use super::qmf::{Slots, Synthesis, Workspace, BANDS as SLOT_BANDS};
+use super::stereo::{Picture, Stage};
 use super::tables::{LONG_BANDS, RATES_FROM, SHORT_BANDS, TNS_BANDS};
 use crate::bits::{Bits, Cache};
 use crate::{Error, Result};
 use std::f64::consts::PI;
-
-pub const FRAMES: usize = LONG;
+use std::ops::Range;
 
 const DAMAGED: Error = Error::Corrupt(c"a damaged AAC packet");
 const COUPLED: Error = Error::Unsupported(c"AAC with coupled channels");
@@ -149,10 +152,44 @@ impl Rate {
     }
 }
 
+const HIGHS: u32 = 13;
+const CHECKED_HIGHS: u32 = 14;
+
+type Wide = [f32; 2 * LONG];
+
+struct Voice {
+    highs: Highs,
+    synthesis: Synthesis,
+}
+
+impl Voice {
+    const NEW: Self = Self {
+        highs: Highs::NEW,
+        synthesis: Synthesis::NEW,
+    };
+}
+
+struct Second {
+    stage: Stage,
+    bands: [Slots; SLOT_BANDS],
+    synthesis: Synthesis,
+}
+
+struct Extras {
+    rate: u32,
+    extensions: Vec<Option<Extension>>,
+    voices: Vec<Voice>,
+    second: Option<Box<Second>>,
+    waves: Box<[Wide; 2]>,
+    room: Box<Workspace>,
+}
+
 pub struct Decoder {
     rate: Rate,
     channels: Vec<Channel>,
     extended: bool,
+    extras: Option<Extras>,
+    number: u32,
     room: Box<Room>,
     waves: Box<[[f32; LONG]; 2]>,
 }
@@ -163,6 +200,8 @@ impl Decoder {
             rate: Rate::new(sample_rate),
             channels: (0..channels).map(|_| Channel::NEW).collect(),
             extended: false,
+            extras: None,
+            number: 0,
             room: Box::new(Room::NEW),
             waves: Box::new([[0.0; LONG]; 2]),
         }
@@ -172,10 +211,86 @@ impl Decoder {
         for channel in &mut self.channels {
             channel.overlap = Overlap::EMPTY;
         }
+        if let Some(extras) = &mut self.extras {
+            extras.voices.fill_with(|| Voice::NEW);
+            if let Some(second) = &mut extras.second {
+                second.stage = Stage::new();
+                second.synthesis = Synthesis::NEW;
+            }
+        }
+    }
+
+    pub fn extend(&mut self, sample_rate: u32) {
+        let count = self.channels.len();
+        self.extras = Some(Extras {
+            rate: 2 * sample_rate,
+            extensions: (0..count).map(|_| None).collect(),
+            voices: (0..count).map(|_| Voice::NEW).collect(),
+            second: None,
+            waves: Box::new([[0.0; 2 * LONG]; 2]),
+            room: Box::new(Workspace::EMPTY),
+        });
+    }
+
+    pub fn stay_plain(&mut self) {
+        self.extras = None;
+    }
+
+    pub fn widen(&mut self) {
+        if let Some(extras) = &mut self.extras {
+            extras.second = Some(Box::new(Second {
+                stage: Stage::new(),
+                bands: [Slots::ZERO; SLOT_BANDS],
+                synthesis: Synthesis::NEW,
+            }));
+        }
+    }
+
+    fn extensions(&self) -> impl Iterator<Item = &Extension> {
+        self.extras
+            .iter()
+            .flat_map(|extras| extras.extensions.iter().flatten())
+    }
+
+    fn extensions_mut(&mut self) -> impl Iterator<Item = &mut Extension> {
+        let extras = self.extras.iter_mut();
+        extras.flat_map(|extras| extras.extensions.iter_mut().flatten())
     }
 
     pub fn extended(&self) -> bool {
         self.extended
+    }
+
+    pub fn has_headers(&self) -> bool {
+        self.extensions()
+            .all(|extension| extension.header.is_some())
+    }
+
+    pub fn has_picture(&self) -> bool {
+        self.extensions()
+            .any(|extension| extension.picture.is_some())
+    }
+
+    pub fn widened(&self) -> bool {
+        self.extras
+            .as_ref()
+            .is_some_and(|extras| extras.second.is_some())
+    }
+
+    pub fn told(&self) -> bool {
+        self.extensions().all(Extension::told)
+    }
+
+    pub fn settled(&self) -> bool {
+        self.extensions().all(Extension::settled)
+    }
+
+    pub fn forget(&mut self) {
+        let extensions = self
+            .extras
+            .iter_mut()
+            .flat_map(|extras| extras.extensions.iter_mut());
+        extensions.flatten().for_each(Extension::forget);
     }
 
     pub fn read(&mut self, packet: &[u8], number: u32) -> Result<()> {
@@ -184,23 +299,34 @@ impl Decoder {
             at: 0,
         });
         let mut filled = 0;
+        let mut last = 0..0;
         self.extended = false;
+        self.number = number;
+        if let Some(extras) = &mut self.extras {
+            extras
+                .extensions
+                .iter_mut()
+                .flatten()
+                .for_each(Extension::begin);
+        }
         loop {
             match b.take(3) {
-                0 | 3 => {
+                kind @ (0 | 3) => {
                     b.take(4);
                     self.single(&mut b, filled, number)?;
+                    last = filled..filled + usize::from(kind == 0);
                     filled += 1;
                 }
                 1 => {
                     b.take(4);
                     self.pair(&mut b, filled, number)?;
+                    last = filled..filled + 2;
                     filled += 2;
                 }
                 2 => return Err(COUPLED),
                 4 => skip_data(&mut b),
                 5 => skip_program(&mut b),
-                6 => self.extended |= skip_fill(&mut b),
+                6 => self.fill(&mut b, last.clone())?,
                 _ => break,
             }
             if b.past_end() {
@@ -210,6 +336,33 @@ impl Decoder {
         if b.past_end() || filled != self.channels.len() {
             return Err(DAMAGED);
         }
+        Ok(())
+    }
+
+    fn fill(&mut self, b: &mut Cache, last: Range<usize>) -> Result<()> {
+        let mut count = b.take(4) as usize;
+        if count == 15 {
+            count = 14 + b.take(8) as usize;
+        }
+        if count == 0 {
+            return Ok(());
+        }
+        let end = b.position() + 8 * count;
+        let kind = b.take(4);
+        if kind == HIGHS || kind == CHECKED_HIGHS {
+            self.extended = true;
+            if let Some(extras) = self.extras.as_mut().filter(|_| !last.is_empty()) {
+                let place = &mut extras.extensions[last.start];
+                let extension = match place {
+                    Some(extension) if extension.channels.len() == last.len() => extension,
+                    _ => place.insert(Extension::new(last.len())),
+                };
+                extension
+                    .read(b, extras.rate, end, kind == CHECKED_HIGHS)
+                    .ok_or(DAMAGED)?;
+            }
+        }
+        b.skip(end.checked_sub(b.position()).ok_or(DAMAGED)?);
         Ok(())
     }
 
@@ -256,6 +409,15 @@ impl Decoder {
         Ok(())
     }
 
+    pub fn read_silence(&mut self) {
+        for channel in &mut self.channels {
+            channel.spectrum.fill(0.0);
+        }
+        for extension in self.extensions_mut() {
+            extension.begin();
+        }
+    }
+
     pub fn sound(&mut self, out: &mut [f32]) -> Result<()> {
         let count = self.channels.len();
         let order = order(count);
@@ -264,6 +426,8 @@ impl Decoder {
             channels,
             room,
             waves,
+            extras,
+            number,
             ..
         } = self;
         let mut sound = |channel: &mut Channel, wave: &mut [f32; LONG]| {
@@ -272,7 +436,13 @@ impl Decoder {
                 .sound(&channel.spectrum, channel.layout.window, room, wave);
             finite &= wave.iter().fold(true, |all, x| all & x.is_finite());
         };
-        if let [left, right] = &mut channels[..] {
+        if let Some(extras) = extras {
+            for (at, channel) in channels.iter_mut().enumerate() {
+                sound(channel, &mut waves[0]);
+                extras.sound(&waves[0], at, *number, count, out);
+            }
+            finite &= out.iter().fold(true, |all, x| all & x.is_finite());
+        } else if let [left, right] = &mut channels[..] {
             let [one, two] = &mut **waves;
             sound(left, one);
             sound(right, two);
@@ -291,6 +461,50 @@ impl Decoder {
             Ok(())
         } else {
             Err(DAMAGED)
+        }
+    }
+}
+
+impl Extras {
+    fn sound(&mut self, wave: &[f32; LONG], at: usize, number: u32, count: usize, out: &mut [f32]) {
+        let pair = at
+            .checked_sub(1)
+            .and_then(|first| self.extensions[first].as_ref());
+        let pair = pair.filter(|pair| pair.channels.len() == 2);
+        let (extension, place) = match &self.extensions[at] {
+            Some(extension) => (Some(extension), 0),
+            None => (pair, 1),
+        };
+        let Voice { highs, synthesis } = &mut self.voices[at];
+        let room = &mut *self.room;
+        highs.run(wave, extension, place, number, room);
+        let [one, two] = &mut *self.waves;
+        if let Some(second) = &mut self.second {
+            let none = Picture::new();
+            let picture = extension.and_then(|extension| extension.picture.as_ref());
+            second.stage.spread(
+                picture.unwrap_or(&none),
+                &highs.low,
+                &mut highs.all,
+                &mut second.bands,
+            );
+            synthesis.run(&highs.all, one, room);
+            second.synthesis.run(&second.bands, two, room);
+            for ((frame, x), y) in out.as_chunks_mut::<2>().0.iter_mut().zip(one).zip(two) {
+                *frame = [*x, *y];
+            }
+            return;
+        }
+        synthesis.run(&highs.all, one, room);
+        if count == 2 {
+            for (frame, x) in out.as_chunks_mut::<2>().0.iter_mut().zip(one) {
+                frame[at] = *x;
+            }
+            return;
+        }
+        let place = if count == 1 { 0 } else { order(count)[at] };
+        for (frame, x) in out.chunks_exact_mut(count).zip(one) {
+            frame[place] = *x;
         }
     }
 }
@@ -338,19 +552,6 @@ fn skip_program(b: &mut Cache) {
     align(b);
     let comment = b.take(8);
     b.skip(comment as usize * 8);
-}
-
-fn skip_fill(b: &mut Cache) -> bool {
-    let mut count = b.take(4);
-    if count == 15 {
-        count = 14 + b.take(8);
-    }
-    if count == 0 {
-        return false;
-    }
-    let kind = b.take(4);
-    b.skip(count as usize * 8 - 4);
-    kind == 13 || kind == 14
 }
 
 fn read_layout(b: &mut Cache, rate: &Rate) -> Result<Layout> {
@@ -471,12 +672,7 @@ fn read_scales(b: &mut Cache, gain: i32, channel: &mut Channel) -> Result<()> {
     for group in 0..layout.groups {
         let row = group * GROUP_BANDS;
         for index in row..row + layout.bands {
-            let mut step = || {
-                b.refill();
-                let code = tables.scales.find(b.bits);
-                b.consume(code.length());
-                code.number() - SCALE_CENTRE
-            };
+            let mut step = || tables.scales.read(b) - SCALE_CENTRE;
             let (track, within) = match books[index] {
                 0 => {
                     scales[index] = 0;

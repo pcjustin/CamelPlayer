@@ -37,6 +37,7 @@ impl Bits<'_> {
     }
 }
 
+#[derive(Clone)]
 pub struct Cache<'a> {
     pub bytes: &'a [u8],
     pub bits: u64,

@@ -24,6 +24,7 @@ use super::tables::{
     BOOK_1, BOOK_10, BOOK_11, BOOK_2, BOOK_3, BOOK_4, BOOK_5, BOOK_6, BOOK_7, BOOK_8, BOOK_9,
     SCALE_FACTORS,
 };
+use crate::bits::Cache;
 use std::sync::LazyLock;
 
 const FIRST_BITS: u32 = 10;
@@ -106,6 +107,10 @@ impl Book {
         book
     }
 
+    pub fn of_numbers(codes: &[u16]) -> Self {
+        Self::new(codes, |symbol, length| Code(symbol << FIELD_BITS | length))
+    }
+
     fn signed(codes: &[u16], count: u32, base: i32) -> Self {
         Self::new(codes, |symbol, length| {
             let values = values(symbol, count, base).map(|value| value - base / 2);
@@ -150,6 +155,13 @@ impl Book {
         }
     }
 
+    pub fn read(&self, b: &mut Cache) -> i32 {
+        b.refill();
+        let code = self.find(b.bits);
+        b.consume(code.length());
+        code.number()
+    }
+
     fn find_long(&self, ahead: u32) -> Code {
         self.long[self.ends.partition_point(|&end| end < ahead)]
     }
@@ -173,9 +185,7 @@ pub struct Tables {
 pub static TABLES: LazyLock<Tables> = LazyLock::new(|| {
     let power = |n: f64| (n.abs().cbrt() * n) as f32;
     Tables {
-        scales: Book::new(&SCALE_FACTORS, |symbol, length| {
-            Code(symbol << FIELD_BITS | length)
-        }),
+        scales: Book::of_numbers(&SCALE_FACTORS),
         books: [
             Book::signed(&BOOK_1, 4, 3),
             Book::signed(&BOOK_2, 4, 3),
