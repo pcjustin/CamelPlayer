@@ -136,16 +136,26 @@ impl Made {
     }
 
     fn frame(&self, samples: &[i32]) -> Vec<u8> {
+        match self.level {
+            Level::Fast => self.frame_of::<()>(samples),
+            Level::Normal => self.frame_of::<Normal>(samples),
+            Level::High => self.frame_of::<High>(samples),
+            Level::ExtraHigh => self.frame_of::<ExtraHigh>(samples),
+            Level::Insane => self.frame_of::<Insane>(samples),
+        }
+    }
+
+    fn frame_of<F: Filters>(&self, samples: &[i32]) -> Vec<u8> {
         let model = Model::new(self.version);
         let mut states = vec![State::default(); self.channels];
-        let mut predictors = vec![Predictor::new(self.version, self.level); self.channels];
+        let mut predictors = vec![Predictor::<F>::new(self.version); self.channels];
         predictors.iter_mut().for_each(|one| one.start(self.wide));
         let mut coder = Coder {
             bytes: vec![0],
             low: 0,
             range: 1 << 31,
         };
-        let mut code = |state: &mut State, predictor: &mut Predictor, sample: i32, other| {
+        let mut code = |state: &mut State, predictor: &mut Predictor<F>, sample: i32, other| {
             let coded = sample.wrapping_sub(predictor.clone().next(0, other));
             assert_eq!(predictor.next(coded, other), sample);
             if self.version >= 3990 {
@@ -263,6 +273,15 @@ fn signal(bits: u32, channels: usize, frames: usize, level: f64) -> Vec<i32> {
             (sample * full).clamp(-full, full - 1.0) as i32
         })
         .collect()
+}
+
+fn checksum(samples: &[i32], bits: u32) -> u32 {
+    let narrow: Vec<i16> = samples.iter().map(|&sample| sample as i16).collect();
+    let sum = match bits {
+        24 => camel_simd::crc32_of_24(!0, samples),
+        _ => camel_simd::crc32_of_16(!0, &narrow),
+    };
+    !sum >> 1
 }
 
 fn open(file: &[u8]) -> Result<Ape> {
@@ -384,6 +403,29 @@ fn seeks_are_exact() {
         );
     }
     assert_eq!(ape.seek(3300), Err(Error::PastEnd));
+}
+
+#[test]
+fn reads_of_any_length_between_seeks_give_the_same_samples() {
+    for (version, bits) in [(3990, 16), (3990, 24), (3950, 24)] {
+        let made = Made::new(version, Level::High, bits, 2, 4700);
+        let mut ape = open(&made.file()).unwrap();
+        let mut next = numbers(version.into());
+        let mut out = [0; 1400];
+        let mut at = 0;
+        for step in 0..400 {
+            if step % 7 == 3 {
+                at = next() as usize % 4700;
+                ape.seek(at as u64).unwrap();
+            }
+            let room = 2 * (1 + next() as usize % 700);
+            let frames = ape.read(&mut out[..room]).unwrap();
+            assert_eq!(frames, (room / 2).min(4700 - at), "{version} {at}");
+            assert!(out[..frames * 2] == made.samples[at * 2..][..frames * 2]);
+            at += frames;
+        }
+        assert!(ape.damage().is_empty());
+    }
 }
 
 #[test]

@@ -7,7 +7,7 @@ mod predict;
 
 use crate::{Encoding, Error, Input, Result, Source, Stream, StreamInfo};
 use bits::Bits;
-use predict::HISTORY;
+use predict::{Fixed, Linear, Predict, HISTORY};
 
 const ENDS_EARLY: Error = Error::Corrupt(c"the file ends early");
 const LONGEST_HEADER: usize = 16;
@@ -152,8 +152,16 @@ static CRC16: [[u16; 256]; 16] = {
 };
 
 fn crc16(bytes: &[u8]) -> u16 {
+    const KEYS: [u64; 2] = camel_simd::fold_keys(0x8005);
+    match camel_simd::folded(bytes, KEYS) {
+        Some((head, rest)) => crc16_by_tables(crc16_by_tables(0, &head), rest),
+        None => crc16_by_tables(0, bytes),
+    }
+}
+
+fn crc16_by_tables(crc: u16, bytes: &[u8]) -> u16 {
     let (words, rest) = bytes.as_chunks::<16>();
-    let crc = words.iter().fold(0u16, |crc, word| {
+    let crc = words.iter().fold(crc, |crc, word| {
         let [high, low] = crc.to_be_bytes();
         let mut word = *word;
         word[0] ^= high;
@@ -269,8 +277,7 @@ fn subframe(bits: &mut Bits, depth: u32, samples: &mut [i32]) -> Result<()> {
         8..=12 => {
             let order = kind as usize - 8;
             warm_up(bits, depth, order, samples)?;
-            residual(bits, order, &mut samples[HISTORY..])?;
-            predict::fixed(order, samples);
+            residual(bits, order, samples, &Fixed(order))?;
         }
         32..=63 => {
             let order = kind as usize - 31;
@@ -282,8 +289,8 @@ fn subframe(bits: &mut Bits, depth: u32, samples: &mut [i32]) -> Result<()> {
             }
             let mut coefficients = [0; HISTORY];
             bits.take_all_signed(precision, &mut coefficients[..order])?;
-            residual(bits, order, &mut samples[HISTORY..])?;
-            predict::linear(&coefficients[..order], shift as u32, depth, samples);
+            let linear = Linear::new(&coefficients[..order], shift as u32, depth);
+            residual(bits, order, samples, &linear)?;
         }
         _ => return Err(Error::Corrupt(c"a subframe's type is reserved")),
     }
@@ -302,29 +309,65 @@ fn warm_up(bits: &mut Bits, depth: u32, order: usize, samples: &mut [i32]) -> Re
     }
 }
 
-fn residual(bits: &mut Bits, order: usize, samples: &mut [i32]) -> Result<()> {
+fn residual(
+    bits: &mut Bits,
+    order: usize,
+    samples: &mut [i32],
+    predict: &impl Predict,
+) -> Result<()> {
     let width = match bits.take(2)? {
         0 => 4,
         1 => 5,
         _ => return Err(Error::Corrupt(c"a residual's coding is reserved")),
     };
     let partitions = 1 << bits.take(4)?;
-    let length = samples.len() / partitions;
-    if !samples.len().is_multiple_of(partitions) || length < order {
+    let block = samples.len() - HISTORY;
+    let length = block / partitions;
+    if !block.is_multiple_of(partitions) || length < order {
         return Err(Error::Corrupt(c"a residual's partitions are invalid"));
     }
     let escape = (1 << width) - 1;
-    for (index, part) in samples.chunks_exact_mut(length).enumerate() {
-        let part = &mut part[if index == 0 { order } else { 0 }..];
-        match bits.take(width)? {
-            parameter if parameter < escape => bits.rice(parameter, part)?,
-            _ => match bits.take(5)? {
-                0 => part.fill(0),
-                depth => bits.take_all_signed(depth, part)?,
-            },
+    for index in 0..partitions {
+        let start = HISTORY + index * length;
+        let from = start + if index == 0 { order } else { 0 };
+        let part = &mut samples[..start + length];
+        let parameter = bits.take(width)?;
+        let plain = if parameter == escape {
+            Some(bits.take(5)?)
+        } else {
+            None
+        };
+        match plain {
+            Some(depth) => {
+                match depth {
+                    0 => part[from..].fill(0),
+                    _ => bits.take_all_signed(depth, &mut part[from..])?,
+                }
+                predict.run_filled(part, from)?;
+            }
+            None => rice(bits, parameter, part, from, predict)?,
         }
     }
     Ok(())
+}
+
+#[inline(always)]
+fn rice(
+    bits: &mut Bits,
+    parameter: u32,
+    part: &mut [i32],
+    from: usize,
+    predict: &impl Predict,
+) -> Result<()> {
+    let mut reader = *bits;
+    let done = predict.run(
+        part,
+        from,
+        #[inline(always)]
+        |group| reader.rice_group(parameter, group),
+    );
+    *bits = reader;
+    done
 }
 
 #[derive(Clone, Copy, Debug)]

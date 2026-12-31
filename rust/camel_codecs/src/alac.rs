@@ -253,6 +253,14 @@ impl Stream for Alac {
     }
 }
 
+#[cold]
+fn last_word(bytes: &[u8], from: usize) -> u64 {
+    let rest = bytes.get(from..).unwrap_or(&[]);
+    let mut word = [0; 8];
+    word[..rest.len()].copy_from_slice(rest);
+    u64::from_be_bytes(word)
+}
+
 #[derive(Clone)]
 struct Bits<'a> {
     bytes: &'a [u8],
@@ -264,17 +272,9 @@ impl Bits<'_> {
     fn word(&self) -> u64 {
         let word = match self.bytes.get(self.at / 8..).and_then(<[u8]>::first_chunk) {
             Some(word) => u64::from_be_bytes(*word),
-            None => self.last_word(),
+            None => last_word(self.bytes, self.at / 8),
         };
         word << (self.at % 8)
-    }
-
-    #[cold]
-    fn last_word(&self) -> u64 {
-        let rest = self.bytes.get(self.at / 8..).unwrap_or(&[]);
-        let mut word = [0; 8];
-        word[..rest.len()].copy_from_slice(rest);
-        u64::from_be_bytes(word)
     }
 
     #[inline(always)]
@@ -293,21 +293,6 @@ impl Bits<'_> {
 
     fn ran_out(&self) -> bool {
         self.at > self.bytes.len() * 8
-    }
-
-    #[inline(always)]
-    fn golomb(&mut self, low: u32, one: u32, plain: u32) -> u32 {
-        const LONGEST: u32 = 9;
-        let word = self.word();
-        let ones = (!word).leading_zeros();
-        if ones >= LONGEST {
-            self.at += (LONGEST + plain) as usize;
-            return (word << LONGEST >> (64 - plain)) as u32;
-        }
-        let rest = (word << (ones + 1) >> (64 - low)) as u32;
-        let more = rest >= 2;
-        self.at += (ones + low + u32::from(more)) as usize;
-        ones * one + if more { rest - 1 } else { 0 }
     }
 }
 
@@ -554,19 +539,86 @@ impl Predictor {
         samples: &mut [i32],
     ) -> Result<()> {
         let history = config.history * self.history / 4;
-        residual(bits, config, history, width, samples)?;
+        let count = samples.len();
+        let slots = samples.iter_mut();
+        match (self.mode, self.order) {
+            (0, 4) => {
+                let steps = Steps::<4>::new(&self.coefficients, self.shift, width);
+                return residual(bits, config, history, width, count, (steps, slots));
+            }
+            (0, 8) => {
+                let steps = Steps::<8>::new(&self.coefficients, self.shift, width);
+                return residual(bits, config, history, width, count, (steps, slots));
+            }
+            _ => residual(bits, config, history, width, count, ((), slots))?,
+        }
         if self.mode != 0 {
             sum_up(width, samples);
         }
-        let coefficients = &mut self.coefficients;
         match self.order {
             0 => {}
             31 => sum_up(width, samples),
-            4 => predict(&mut coefficients[..4], self.shift, width, samples),
-            8 => predict(&mut coefficients[..8], self.shift, width, samples),
-            order => predict(&mut coefficients[..order], self.shift, width, samples),
+            order => predict(&mut self.coefficients[..order], self.shift, width, samples),
         }
         Ok(())
+    }
+}
+
+struct Window<'a> {
+    bytes: &'a [u8],
+    next: usize,
+    word: u64,
+    valid: u32,
+}
+
+impl<'a> Window<'a> {
+    fn new(bits: &Bits<'a>) -> Self {
+        let mut window = Self {
+            bytes: bits.bytes,
+            next: bits.at / 8,
+            word: 0,
+            valid: 0,
+        };
+        window.fill();
+        window.pass((bits.at % 8) as u32);
+        window
+    }
+
+    fn at(&self) -> usize {
+        self.next * 8 - self.valid as usize
+    }
+
+    #[inline(always)]
+    fn fill(&mut self) {
+        let word = match self.bytes.get(self.next..).and_then(<[u8]>::first_chunk) {
+            Some(word) => u64::from_be_bytes(*word),
+            None => last_word(self.bytes, self.next),
+        };
+        self.word |= word >> self.valid;
+        self.next += ((63 - self.valid) / 8) as usize;
+        self.valid |= 56;
+    }
+
+    #[inline(always)]
+    fn pass(&mut self, bits: u32) {
+        self.word <<= bits;
+        self.valid -= bits;
+        self.fill();
+    }
+
+    #[inline(always)]
+    fn golomb(&mut self, low: u32, one: u32, plain: u32) -> u32 {
+        const LONGEST: u32 = 9;
+        let word = self.word;
+        let ones = (!word).leading_zeros();
+        if ones >= LONGEST {
+            self.pass(LONGEST + plain);
+            return (word << LONGEST >> (64 - plain)) as u32;
+        }
+        let rest = (word << (ones + 1) >> (64 - low)) as u32;
+        let more = rest >= 2;
+        self.pass(ones + low + u32::from(more));
+        ones * one + if more { rest - 1 } else { 0 }
     }
 }
 
@@ -575,17 +627,24 @@ fn residual(
     config: &Config,
     history: u32,
     width: u32,
-    out: &mut [i32],
+    count: usize,
+    mut to: (impl Step, std::slice::IterMut<i32>),
 ) -> Result<()> {
+    let mut put = |missed: i32| {
+        if let Some(slot) = to.1.next() {
+            *slot = to.0.next(missed);
+        }
+    };
     const ONE: u32 = 9;
+    let mut window = Window::new(bits);
     let mut mean = config.first_mean;
     let mut after_zeros = 0;
     let mut at = 0;
-    while let Some(sample) = out.get_mut(at) {
+    while at < count {
         let low = (31 - ((mean >> ONE) + 3).leading_zeros()).min(config.most_low_bits);
-        let code = bits.golomb(low, (1 << low) - 1, width);
+        let code = window.golomb(low, (1 << low) - 1, width);
         let value = code + after_zeros;
-        *sample = (value >> 1) as i32 ^ -((value & 1) as i32);
+        put((value >> 1) as i32 ^ -((value & 1) as i32));
         at += 1;
         after_zeros = 0;
         mean = if code > 0xFFFF {
@@ -595,21 +654,97 @@ fn residual(
                 .wrapping_add(mean)
                 .wrapping_sub(history.wrapping_mul(mean) >> ONE)
         };
-        if mean < 128 && at < out.len() {
+        if mean < 128 && at < count {
             let low = mean.leading_zeros() - 24 + ((mean + 16) >> 6);
-            let zeros = bits.golomb(
+            let zeros = window.golomb(
                 low,
                 ((1 << low) - 1) & ((1 << config.most_low_bits) - 1),
                 16,
             );
-            let run = out.get_mut(at..at + zeros as usize).ok_or(DAMAGED)?;
-            run.fill(0);
+            if zeros as usize > count - at {
+                return Err(DAMAGED);
+            }
+            (0..zeros).for_each(|_| put(0));
             at += zeros as usize;
             after_zeros = u32::from(zeros < 0xFFFF);
             mean = 0;
         }
     }
+    bits.at = window.at();
     Ok(())
+}
+
+trait Step {
+    fn next(&mut self, missed: i32) -> i32;
+}
+
+impl Step for () {
+    #[inline(always)]
+    fn next(&mut self, missed: i32) -> i32 {
+        missed
+    }
+}
+
+struct Steps<const ORDER: usize> {
+    coefficients: [i32; ORDER],
+    base: i32,
+    before: [i32; ORDER],
+    plain: usize,
+    shift: u32,
+    width: u32,
+}
+
+impl<const ORDER: usize> Steps<ORDER> {
+    fn new(coefficients: &[i16], shift: u32, width: u32) -> Self {
+        Self {
+            coefficients: std::array::from_fn(|at| coefficients[at].into()),
+            base: 0,
+            before: [0; ORDER],
+            plain: ORDER + 1,
+            shift,
+            width,
+        }
+    }
+}
+
+impl<const ORDER: usize> Step for Steps<ORDER> {
+    #[inline(always)]
+    fn next(&mut self, missed: i32) -> i32 {
+        let (base, before, shift) = (self.base, self.before, self.shift);
+        let value = if self.plain > 0 {
+            self.plain -= 1;
+            before[ORDER - 1].wrapping_add(missed)
+        } else {
+            let away: [i32; ORDER] = std::array::from_fn(|at| base.wrapping_sub(before[at]));
+            let sum = (0..ORDER).fold(0i32, |sum, at| {
+                sum.wrapping_sub(self.coefficients[at].wrapping_mul(away[at]))
+            });
+            let below = missed >> 31;
+            let negated = |value: i32| (value ^ below).wrapping_sub(below);
+            let mut left = negated(missed);
+            let mut going = -i32::from(left > 0);
+            for at in 0..ORDER {
+                let step = negated(away[at].signum());
+                self.coefficients[at] = i32::from((self.coefficients[at] - (step & going)) as i16);
+                let part = negated(step.wrapping_mul(away[at]) >> shift);
+                left = left.wrapping_sub(part.wrapping_mul(at as i32 + 1));
+                going &= -i32::from(left > 0);
+            }
+            let half = 1 << shift >> 1;
+            let predicted = base.wrapping_add(sum.wrapping_add(half) >> shift);
+            missed.wrapping_add(predicted)
+        };
+        let value = signed(value, self.width);
+        self.base = before[0];
+        self.before = std::array::from_fn(|at| {
+            if at + 1 < ORDER {
+                before[at + 1]
+            } else {
+                value
+            }
+        });
+        value
+    }
 }
 
 fn sum_up(width: u32, samples: &mut [i32]) {
@@ -620,7 +755,6 @@ fn sum_up(width: u32, samples: &mut [i32]) {
     }
 }
 
-#[inline(always)]
 fn predict(coefficients: &mut [i16], shift: u32, width: u32, samples: &mut [i32]) {
     let order = coefficients.len();
     let start = samples.len().min(order + 1);

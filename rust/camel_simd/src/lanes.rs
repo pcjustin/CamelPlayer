@@ -73,6 +73,104 @@ pub mod neon {
         }
     }
 
+    pub const ADAPTED_AT_ONCE: usize = 16;
+    const SUMS: usize = 16;
+
+    #[inline(always)]
+    pub fn adapt<const N: usize>(
+        weights: &mut [i16; N],
+        samples: &[i16; N],
+        steps: &[i16; N],
+        input: i32,
+    ) -> i32 {
+        assert!(N.is_multiple_of(ADAPTED_AT_ONCE));
+        let (weights, samples, steps) = (weights.as_mut_ptr(), samples.as_ptr(), steps.as_ptr());
+        unsafe {
+            let sign = vdupq_n_s16(input.signum() as i16);
+            let mut sums = [vdupq_n_s32(0); SUMS];
+            let eight = |sums: &mut [int32x4_t; SUMS], sum: usize, at: usize| {
+                let weight = vld1q_s16(weights.add(at));
+                let sample = vld1q_s16(samples.add(at));
+                let step = vld1q_s16(steps.add(at));
+                sums[sum] = vmlal_s16(sums[sum], vget_low_s16(weight), vget_low_s16(sample));
+                sums[sum + 1] = vmlal_high_s16(sums[sum + 1], weight, sample);
+                vst1q_s16(weights.add(at), vmlaq_s16(weight, step, sign));
+            };
+            let whole = N / (4 * SUMS) * (4 * SUMS);
+            for at in (0..whole).step_by(4 * SUMS) {
+                eight(&mut sums, 0, at);
+                eight(&mut sums, 2, at + 8);
+                eight(&mut sums, 4, at + 16);
+                eight(&mut sums, 6, at + 24);
+                eight(&mut sums, 8, at + 32);
+                eight(&mut sums, 10, at + 40);
+                eight(&mut sums, 12, at + 48);
+                eight(&mut sums, 14, at + 56);
+            }
+            for at in (whole..N).step_by(ADAPTED_AT_ONCE) {
+                eight(&mut sums, 0, at);
+                eight(&mut sums, 2, at + 8);
+            }
+            let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = sums;
+            let add = |a, b| vaddq_s32(a, b);
+            let halves = [add(add(a, b), add(c, d)), add(add(e, f), add(g, h))];
+            let others = [add(add(i, j), add(k, l)), add(add(m, n), add(o, p))];
+            vaddvq_s32(add(add(halves[0], halves[1]), add(others[0], others[1])))
+        }
+    }
+
+    #[target_feature(enable = "neon,aes")]
+    pub unsafe fn folded<'a>(
+        first: &[u8; 16],
+        more: &'a [u8],
+        keys: [u64; 2],
+    ) -> ([u8; 16], &'a [u8]) {
+        let (chunks, rest) = more.as_chunks::<16>();
+        let ordered = |chunk: &[u8; 16]| {
+            let turned = vrev64q_u8(vld1q_u8(chunk.as_ptr()));
+            vextq_u8(turned, turned, 8)
+        };
+        let keys = vreinterpretq_p64_u64(vld1q_u64(keys.as_ptr()));
+        let sum = chunks.iter().fold(ordered(first), |sum, chunk| {
+            let sum = vreinterpretq_p64_u8(sum);
+            let near = vmull_p64(vgetq_lane_p64(sum, 0), vgetq_lane_p64(keys, 0));
+            let far = vmull_high_p64(sum, keys);
+            let both = veorq_u8(vreinterpretq_u8_p128(near), vreinterpretq_u8_p128(far));
+            veorq_u8(both, ordered(chunk))
+        });
+        let mut bytes = [0; 16];
+        vst1q_u8(
+            bytes.as_mut_ptr(),
+            ordered(&transmute::<uint8x16_t, [u8; 16]>(sum)),
+        );
+        (bytes, rest)
+    }
+
+    #[target_feature(enable = "crc")]
+    pub unsafe fn crc32_of_16(crc: u32, samples: &[i16]) -> u32 {
+        let (fours, rest) = samples.as_chunks::<4>();
+        let crc = fours.iter().fold(crc, |crc, four| {
+            let [a, b, c, d] = four.map(|sample| u64::from(sample as u16));
+            __crc32d(crc, a | b << 16 | c << 32 | d << 48)
+        });
+        rest.iter()
+            .fold(crc, |crc, &sample| __crc32h(crc, sample as u16))
+    }
+
+    #[target_feature(enable = "crc")]
+    pub unsafe fn crc32_of_24(crc: u32, samples: &[i32]) -> u32 {
+        let (eights, rest) = samples.as_chunks::<8>();
+        let crc = eights.iter().fold(crc, |crc, eight| {
+            let [a, b, c, d, e, f, g, h] = eight.map(|sample| u64::from(sample as u32 & 0xFF_FFFF));
+            let crc = __crc32d(crc, a | b << 24 | c << 48);
+            let crc = __crc32d(crc, c >> 16 | d << 8 | e << 32 | f << 56);
+            __crc32d(crc, f >> 8 | g << 16 | h << 40)
+        });
+        rest.iter().fold(crc, |crc, &sample| {
+            __crc32b(__crc32h(crc, sample as u16), (sample >> 16) as u8)
+        })
+    }
+
     #[derive(Clone, Copy)]
     pub struct Narrow4(int32x4_t);
 
@@ -134,14 +232,67 @@ pub mod avx2 {
     use std::arch::x86_64::*;
     use std::mem::transmute;
 
-    #[target_feature(enable = "avx2")]
-    pub unsafe fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i32]) {
-        crate::by_width::<Narrow4, Wide4>(coefficients, shift, narrow, samples);
+    #[target_feature(enable = "pclmulqdq,ssse3")]
+    pub unsafe fn folded<'a>(
+        first: &[u8; 16],
+        more: &'a [u8],
+        keys: [u64; 2],
+    ) -> ([u8; 16], &'a [u8]) {
+        let (chunks, rest) = more.as_chunks::<16>();
+        let turn = _mm_set_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+        let ordered =
+            |chunk: &[u8; 16]| _mm_shuffle_epi8(_mm_loadu_si128(chunk.as_ptr().cast()), turn);
+        let keys = _mm_loadu_si128(keys.as_ptr().cast());
+        let sum = chunks.iter().fold(ordered(first), |sum, chunk| {
+            let near = _mm_clmulepi64_si128::<0x00>(sum, keys);
+            let far = _mm_clmulepi64_si128::<0x11>(sum, keys);
+            _mm_xor_si128(_mm_xor_si128(near, far), ordered(chunk))
+        });
+        let mut bytes = [0; 16];
+        _mm_storeu_si128(bytes.as_mut_ptr().cast(), _mm_shuffle_epi8(sum, turn));
+        (bytes, rest)
     }
 
     #[target_feature(enable = "avx2")]
-    pub unsafe fn adapt(weights: &mut [i16], samples: &[i16], steps: &[i16], input: i32) -> i32 {
-        crate::by_sign(weights, samples, steps, input)
+    pub unsafe fn predict<E>(
+        predictor: &crate::Predictor,
+        samples: &mut [i32],
+        fill: impl FnMut(&mut [i32]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        crate::by_order::<Narrow4, Wide4, E>(predictor, samples, fill)
+    }
+
+    pub const ADAPTED_AT_ONCE: usize = 16;
+
+    #[target_feature(enable = "avx2")]
+    pub unsafe fn adapt<const N: usize>(
+        weights: &mut [i16; N],
+        samples: &[i16; N],
+        steps: &[i16; N],
+        input: i32,
+    ) -> i32 {
+        let sign = _mm256_set1_epi16(input.signum() as i16);
+        let mut sums = _mm256_setzero_si256();
+        let blocks = weights.as_chunks_mut::<ADAPTED_AT_ONCE>().0;
+        let others = samples
+            .as_chunks::<ADAPTED_AT_ONCE>()
+            .0
+            .iter()
+            .zip(steps.as_chunks::<ADAPTED_AT_ONCE>().0);
+        for (weight, (sample, step)) in blocks.iter_mut().zip(others) {
+            let load =
+                |from: &[i16; ADAPTED_AT_ONCE]| unsafe { _mm256_loadu_si256(from.as_ptr().cast()) };
+            let old = load(weight);
+            sums = _mm256_add_epi32(sums, _mm256_madd_epi16(old, load(sample)));
+            let moved = _mm256_add_epi16(old, _mm256_sign_epi16(load(step), sign));
+            unsafe { _mm256_storeu_si256(weight.as_mut_ptr().cast(), moved) };
+        }
+        let halves = _mm_add_epi32(
+            _mm256_castsi256_si128(sums),
+            _mm256_extracti128_si256::<1>(sums),
+        );
+        let lanes = unsafe { transmute::<__m128i, [i32; 4]>(halves) };
+        lanes.into_iter().fold(0, i32::wrapping_add)
     }
 
     #[target_feature(enable = "avx2")]

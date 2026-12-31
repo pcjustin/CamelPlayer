@@ -501,3 +501,19 @@ fn every_band_joined_turns_intensity_as_each_band_joined_does() {
         assert!(decoded(joined).chunks(2).all(|frame| frame[0] == -frame[1]));
     }
 }
+
+#[test]
+fn the_codes_read_after_one_refill_fit_its_bits() {
+    for (n, book) in books::TABLES.books[..10].iter().enumerate() {
+        let (signs, codes) = if n < 4 {
+            (4, decoder::QUADS_A_REFILL)
+        } else {
+            (2, decoder::PAIRS_A_REFILL)
+        };
+        assert!(
+            codes as u32 * (book.longest() + signs) <= 56,
+            "book {}",
+            n + 1
+        );
+    }
+}

@@ -5,6 +5,7 @@
 use super::ENDS_EARLY;
 use crate::{Error, Result};
 
+#[derive(Clone, Copy)]
 pub struct Bits<'a> {
     bytes: &'a [u8],
     next: usize,
@@ -115,7 +116,9 @@ impl<'a> Bits<'a> {
         }
     }
 
-    pub fn rice(&mut self, parameter: u32, out: &mut [i32]) -> Result<()> {
+    #[cfg(target_arch = "x86_64")]
+    #[inline(never)]
+    fn rice(&mut self, parameter: u32, out: &mut [i32]) -> Result<()> {
         match 56 / (parameter + 3) {
             0..=2 => self.rice_by::<2>(parameter, out),
             3 => self.rice_by::<3>(parameter, out),
@@ -126,6 +129,7 @@ impl<'a> Bits<'a> {
         }
     }
 
+    #[cfg(target_arch = "x86_64")]
     fn rice_by<const N: usize>(&mut self, parameter: u32, out: &mut [i32]) -> Result<()> {
         let mut bits = Bits { ..*self };
         let (groups, rest) = out.as_chunks_mut::<N>();
@@ -140,6 +144,29 @@ impl<'a> Bits<'a> {
             *value = bits.rice_one(parameter)?;
         }
         *self = bits;
+        Ok(())
+    }
+
+    #[inline(always)]
+    pub fn rice_group(&mut self, parameter: u32, group: &mut [i32]) -> Result<()> {
+        #[cfg(target_arch = "x86_64")]
+        if group.len() > 8 {
+            return self.rice(parameter, group);
+        }
+        let four_fit = 4 * (parameter + 3) <= 56;
+        for values in group.chunks_mut(4) {
+            let (first, second) = values.split_at_mut(values.len().min(2));
+            self.refill()?;
+            for value in first {
+                *value = self.rice_one(parameter)?;
+            }
+            if !four_fit {
+                self.refill()?;
+            }
+            for value in second {
+                *value = self.rice_one(parameter)?;
+            }
+        }
         Ok(())
     }
 

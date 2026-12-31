@@ -167,6 +167,22 @@ impl Input {
         Ok(done)
     }
 
+    pub fn read_past_the_buffer(&mut self, out: &mut [u8]) -> Result<usize> {
+        let mut done = 0;
+        while done < out.len() && self.position < self.size {
+            let most = (out.len() - done).min(MOST_AHEAD as usize);
+            let got = self
+                .source
+                .read_at(self.position, &mut out[done..done + most])?;
+            if got == 0 {
+                return Err(Error::Io);
+            }
+            self.position += got as u64;
+            done += got;
+        }
+        Ok(done)
+    }
+
     pub fn read_exact(&mut self, out: &mut [u8]) -> Result<()> {
         if self.read(out)? < out.len() {
             return Err(Error::Corrupt(c"the file ends early"));
@@ -258,6 +274,21 @@ pub(crate) mod tests {
         assert_eq!(out, bytes[REQUEST - 5..REQUEST - 2]);
         input.seek(bytes.len() as u64);
         assert!(input.peek(1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_read_past_the_buffer_is_one_read_and_leaves_the_buffer_as_it_is() {
+        let (mut input, bytes, watch) = input(REQUEST * 8);
+        assert_eq!(input.peek(4).unwrap(), &bytes[..REQUEST]);
+        input.seek(REQUEST as u64 * 2 + 5);
+        let mut out = vec![0; REQUEST * 7];
+        assert_eq!(input.read_past_the_buffer(&mut out), Ok(REQUEST * 6 - 5));
+        assert_eq!(out[..REQUEST * 6 - 5], bytes[REQUEST * 2 + 5..]);
+        assert_eq!(input.position(), REQUEST as u64 * 8);
+        assert_eq!(input.buffer.len(), REQUEST);
+        input.seek(4);
+        assert_eq!(input.peek(4).unwrap(), &bytes[4..REQUEST]);
+        assert_eq!(watch.reads.load(Ordering::Relaxed), 2);
     }
 
     #[test]

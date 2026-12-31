@@ -32,56 +32,55 @@
 //
 // Changed by CamelPlayer: written anew in Rust after the Monkey's Audio SDK 13.74.
 
-use super::Level;
-
 const WINDOW: usize = 512;
 
 #[derive(Debug, Clone)]
-struct Filter {
-    order: usize,
-    shift: u32,
-    weights: Vec<i16>,
+#[repr(align(64))]
+struct Weights<const N: usize>([i16; N]);
+
+#[derive(Debug, Clone)]
+pub struct Filter<const N: usize, const SHIFT: u32> {
+    weights: Weights<N>,
     samples: Vec<i16>,
     steps: Vec<i16>,
     at: usize,
     average: i32,
 }
 
-impl Filter {
-    fn new(order: usize, shift: u32) -> Self {
+impl<const N: usize, const SHIFT: u32> Filter<N, SHIFT> {
+    fn new() -> Self {
         Self {
-            order,
-            shift,
-            weights: vec![0; order],
-            samples: vec![0; order + WINDOW],
-            steps: vec![0; order + WINDOW],
-            at: order,
+            weights: Weights([0; N]),
+            samples: vec![0; N + WINDOW],
+            steps: vec![0; N + WINDOW],
+            at: N,
             average: 0,
         }
     }
 
     fn start(&mut self) {
-        self.weights.fill(0);
-        self.samples[..self.order].fill(0);
-        self.steps[..self.order].fill(0);
-        self.at = self.order;
+        self.weights.0.fill(0);
+        self.samples[..N].fill(0);
+        self.steps[..N].fill(0);
+        self.at = N;
         self.average = 0;
     }
 
     #[inline(always)]
     fn next(&mut self, input: i32, old: bool, wide: bool) -> i32 {
-        let before = self.at - self.order..self.at;
-        let sum = camel_simd::adapt(
-            &mut self.weights,
-            &self.samples[before.clone()],
-            &self.steps[before],
-            input,
-        );
-        let half = 1 << (self.shift - 1);
+        let before = self.at - N;
+        let (Some(samples), Some(steps)) = (
+            self.samples[before..].first_chunk(),
+            self.steps[before..].first_chunk(),
+        ) else {
+            return input;
+        };
+        let sum = camel_simd::adapt(&mut self.weights.0, samples, steps, input);
+        let half = 1 << (SHIFT - 1);
         let predicted = if wide {
-            ((i64::from(sum) + i64::from(half)) >> self.shift) as i32
+            ((i64::from(sum) + i64::from(half)) >> SHIFT) as i32
         } else {
-            sum.wrapping_add(half) >> self.shift
+            sum.wrapping_add(half) >> SHIFT
         };
         let output = input.wrapping_add(predicted);
         let step = if old {
@@ -97,13 +96,13 @@ impl Filter {
         if self.at == self.samples.len() {
             self.samples.copy_within(WINDOW.., 0);
             self.steps.copy_within(WINDOW.., 0);
-            self.at = self.order;
+            self.at = N;
         }
         output
     }
 
     #[inline(always)]
-    fn weaken<const N: usize>(&mut self, back: [usize; N]) {
+    fn weaken<const COUNT: usize>(&mut self, back: [usize; COUNT]) {
         for back in back {
             self.steps[self.at - back] >>= 1;
         }
@@ -123,11 +122,64 @@ impl Filter {
     }
 }
 
+pub trait Filters: Clone {
+    fn new() -> Self;
+    fn start(&mut self);
+    fn next(&mut self, coded: i32, old: bool, wide: bool) -> i32;
+}
+
+impl Filters for () {
+    fn new() -> Self {}
+
+    fn start(&mut self) {}
+
+    #[inline(always)]
+    fn next(&mut self, coded: i32, _old: bool, _wide: bool) -> i32 {
+        coded
+    }
+}
+
+impl<const N: usize, const SHIFT: u32> Filters for Filter<N, SHIFT> {
+    fn new() -> Self {
+        Self::new()
+    }
+
+    fn start(&mut self) {
+        self.start();
+    }
+
+    #[inline(always)]
+    fn next(&mut self, coded: i32, old: bool, wide: bool) -> i32 {
+        self.next(coded, old, wide)
+    }
+}
+
+impl<A: Filters, B: Filters> Filters for (A, B) {
+    fn new() -> Self {
+        (A::new(), B::new())
+    }
+
+    fn start(&mut self) {
+        self.0.start();
+        self.1.start();
+    }
+
+    #[inline(always)]
+    fn next(&mut self, coded: i32, old: bool, wide: bool) -> i32 {
+        self.1.next(self.0.next(coded, old, wide), old, wide)
+    }
+}
+
+pub type Normal = Filter<16, 11>;
+pub type High = Filter<64, 11>;
+pub type ExtraHigh = (Filter<32, 10>, Filter<256, 13>);
+pub type Insane = (Filter<16, 11>, (Filter<256, 13>, Filter<1280, 15>));
+
 #[derive(Debug, Clone)]
-pub struct Predictor {
+pub struct Predictor<F> {
     version: u16,
     wide: bool,
-    filters: Vec<Filter>,
+    filters: F,
     own: [i32; 4],
     own_weights: [i32; 4],
     other: [i32; 5],
@@ -137,22 +189,12 @@ pub struct Predictor {
     last_other: i32,
 }
 
-impl Predictor {
-    pub fn new(version: u16, level: Level) -> Self {
-        let filters: &[(usize, u32)] = match level {
-            Level::Fast => &[],
-            Level::Normal => &[(16, 11)],
-            Level::High => &[(64, 11)],
-            Level::ExtraHigh => &[(32, 10), (256, 13)],
-            Level::Insane => &[(16, 11), (256, 13), (1280, 15)],
-        };
+impl<F: Filters> Predictor<F> {
+    pub fn new(version: u16) -> Self {
         Self {
             version,
             wide: false,
-            filters: filters
-                .iter()
-                .map(|&(order, shift)| Filter::new(order, shift))
-                .collect(),
+            filters: F::new(),
             own: [0; 4],
             own_weights: [0; 4],
             other: [0; 5],
@@ -169,7 +211,7 @@ impl Predictor {
 
     pub fn start(&mut self, wide: bool) {
         self.wide = wide;
-        self.filters.iter_mut().for_each(Filter::start);
+        self.filters.start();
         self.own = [0; 4];
         self.own_weights = [360, 317, -109, 98];
         self.other = [0; 5];
@@ -182,9 +224,7 @@ impl Predictor {
     #[inline(always)]
     pub fn next(&mut self, coded: i32, other: i32) -> i32 {
         let old_steps = self.version < 3980;
-        let input = self.filters.iter_mut().fold(coded, |value, filter| {
-            filter.next(value, old_steps, self.wide)
-        });
+        let input = self.filters.next(coded, old_steps, self.wide);
         let [a, b, c, _] = self.own;
         self.own = [self.last, self.last.wrapping_sub(a), b, c];
         let predicted = if self.uses_other() {

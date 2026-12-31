@@ -253,9 +253,16 @@ const fn quads(codes: &[(u8, u8, u32); 16]) -> [([i8; 4], u8); 1024] {
     out
 }
 
-fn power43() -> &'static [f64; 256] {
-    static TABLE: OnceLock<[f64; 256]> = OnceLock::new();
-    TABLE.get_or_init(|| std::array::from_fn(|i| (i as f64).powf(4.0 / 3.0)))
+const TABLED: i32 = 255;
+
+fn signed_power43() -> &'static [f64; 511] {
+    static TABLE: OnceLock<[f64; 511]> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let v = i as f64 - f64::from(TABLED);
+            v.abs().powf(4.0 / 3.0).copysign(v)
+        })
+    })
 }
 
 #[derive(Default, Clone, Copy)]
@@ -648,7 +655,7 @@ fn requantize(
     coded: usize,
     xr: &mut [f64; 576],
 ) {
-    let pow43 = power43();
+    let pow43 = signed_power43();
     let step = if g.scalefac_scale { 4 } else { 2 };
     for (band, start, end) in bands(g, rate_index) {
         if start >= coded {
@@ -675,14 +682,14 @@ fn requantize(
         ];
         let gain = QUARTERS[(exponent & 3) as usize]
             * f64::from_bits(((1023 + (exponent >> 2)) as u64) << 52);
-        for i in start..end.min(coded) {
-            let v = is[i];
-            let v_abs = v.unsigned_abs().min(8206);
-            let magnitude = match pow43.get(v_abs as usize) {
+        let end = end.min(coded);
+        for (x, &v) in xr[start..end].iter_mut().zip(&is[start..end]) {
+            *x = match pow43.get(v.wrapping_add(TABLED) as usize) {
                 Some(&power) => power,
-                None => f64::from(v_abs).powf(4.0 / 3.0),
+                None => f64::from(v.unsigned_abs().min(8206))
+                    .powf(4.0 / 3.0)
+                    .copysign(f64::from(v)),
             } * gain;
-            xr[i] = if v < 0 { -magnitude } else { magnitude };
         }
     }
     xr[coded..].fill(0.0);
@@ -1029,7 +1036,12 @@ impl Channel {
     fn imdct(&mut self, g: &Granule, rate_index: usize, xr: &[f64; 576], out: &mut [Slots; 32]) {
         let t = transforms();
         let long_subbands = long_subbands(g, rate_index);
-        let coded = xr.iter().rposition(|&v| v != 0.0).map_or(0, |n| n / 18 + 1);
+        let coded = xr
+            .as_chunks::<18>()
+            .0
+            .iter()
+            .rposition(|subband| subband.iter().fold(false, |any, &v| any | (v != 0.0)))
+            .map_or(0, |last| last + 1);
         for sb in (0..long_subbands.min(coded)).step_by(4) {
             let x = &xr[18 * sb..][..72];
             let z: &mut [[f32; 20]; 4] = (&mut out[sb..sb + 4])

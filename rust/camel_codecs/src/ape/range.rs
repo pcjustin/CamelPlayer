@@ -34,6 +34,7 @@
 
 use super::DAMAGED;
 use crate::Result;
+use std::hint::select_unpredictable;
 
 const BOTTOM: u32 = 1 << 23;
 const SYMBOLS: usize = 64;
@@ -119,17 +120,45 @@ pub struct Range<'a> {
     range: u32,
 }
 
-impl<'a> Range<'a> {
-    pub fn new(model: &'a Model, bytes: &'a [u8]) -> Result<Self> {
+#[derive(Debug, Clone, Copy)]
+pub struct Place {
+    at: usize,
+    buffer: u32,
+    low: u32,
+    range: u32,
+}
+
+impl Place {
+    pub fn start(bytes: &[u8]) -> Result<Self> {
         let buffer = u32::from(*bytes.get(1).ok_or(DAMAGED)?);
         Ok(Self {
-            model,
-            bytes,
             at: 2,
             buffer,
             low: buffer >> 1,
             range: 1 << 7,
         })
+    }
+}
+
+impl<'a> Range<'a> {
+    pub fn at(model: &'a Model, bytes: &'a [u8], place: Place) -> Self {
+        Self {
+            model,
+            bytes,
+            at: place.at,
+            buffer: place.buffer,
+            low: place.low,
+            range: place.range,
+        }
+    }
+
+    pub fn place(&self) -> Place {
+        Place {
+            at: self.at,
+            buffer: self.buffer,
+            low: self.low,
+            range: self.range,
+        }
     }
 
     #[inline(always)]
@@ -146,6 +175,19 @@ impl<'a> Range<'a> {
             self.range <<= 8;
         }
         Ok(())
+    }
+
+    #[inline(always)]
+    fn normalize_evenly(&mut self) -> Result<()> {
+        if let Some(&byte) = self.bytes.get(self.at) {
+            let one = self.range <= BOTTOM;
+            let buffer = self.buffer << 8 | u32::from(byte);
+            self.range = select_unpredictable(one, self.range << 8, self.range);
+            self.low = select_unpredictable(one, self.low << 8 | buffer >> 1 & 0xFF, self.low);
+            self.buffer = select_unpredictable(one, buffer, self.buffer);
+            self.at += usize::from(one);
+        }
+        self.normalize()
     }
 
     #[inline(always)]
@@ -166,7 +208,7 @@ impl<'a> Range<'a> {
 
     #[inline(always)]
     fn part(&mut self, of: u32) -> Result<u32> {
-        self.normalize()?;
+        self.normalize_evenly()?;
         self.range /= of;
         let value = self.low / self.range;
         if value >= of {

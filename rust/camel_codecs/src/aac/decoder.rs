@@ -826,6 +826,9 @@ fn read_spectrum(b: &mut Cache, rate: &Rate, channel: &mut Channel) -> Result<()
     Ok(())
 }
 
+pub const QUADS_A_REFILL: usize = 2;
+pub const PAIRS_A_REFILL: usize = 3;
+
 fn read_lines(
     b: &mut Cache,
     tables: &Tables,
@@ -835,15 +838,22 @@ fn read_lines(
 ) -> Result<()> {
     let book = &tables.books[usize::from(number) - 1];
     if number <= 4 {
-        for lines in lines.as_chunks_mut::<4>().0 {
-            read_code(b, tables, book, gain, lines);
+        for lines in lines.chunks_mut(4 * QUADS_A_REFILL) {
+            b.refill();
+            for lines in lines.as_chunks_mut::<4>().0 {
+                read_code(b, tables, book, gain, lines);
+            }
         }
     } else if number < ESCAPE {
-        for lines in lines.as_chunks_mut::<2>().0 {
-            read_code(b, tables, book, gain, lines);
+        for lines in lines.chunks_mut(2 * PAIRS_A_REFILL) {
+            b.refill();
+            for lines in lines.as_chunks_mut::<2>().0 {
+                read_code(b, tables, book, gain, lines);
+            }
         }
     } else {
         for lines in lines.as_chunks_mut::<2>().0 {
+            b.refill();
             let code = read_code(b, tables, book, gain, lines);
             if !code.is_whole() {
                 for (n, line) in lines.iter_mut().enumerate() {
@@ -865,7 +875,6 @@ fn read_code<const COUNT: usize>(
     gain: f32,
     lines: &mut [f32; COUNT],
 ) -> Code {
-    b.refill();
     let code = book.find(b.bits);
     b.consume(code.length());
     for (n, line) in lines.iter_mut().enumerate() {
