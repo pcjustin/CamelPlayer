@@ -3,12 +3,24 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // list-devices, play, play-queue, capture, gen-test-audio
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#include <utility>
+
+#include <nlohmann/json.hpp>
+
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
+#include <pthread.h>
+#endif
 
 #include "Commands.h"
 #include "Engine/decode/FormatProbe.h"
@@ -237,6 +249,306 @@ int cmdPlayQueue(const Args& args) {
     if (snap.playback.error) std::printf("error: %s\n", snap.playback.errorDetail.c_str());
     std::printf("device opens: %d for %zu tracks\n", opens.load(), entries.size());
     return snap.playback.error ? 1 : 0;
+}
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+class Spread {
+public:
+    explicit Spread(uint64_t binNs) : binNs_(binNs) {}
+
+    void add(Clock::duration time) noexcept {
+        const auto ns = uint64_t(std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::nanoseconds>(time).count()));
+        ++bins_[std::min<size_t>(ns / binNs_, bins_.size() - 1)];
+        ++count_;
+        longestNs_ = std::max(longestNs_, ns);
+    }
+
+    double msAt(double share) const {
+        const auto wanted = uint64_t(std::ceil(share * double(count_)));
+        uint64_t seen = 0;
+        for (size_t bin = 0; bin < bins_.size() && count_; ++bin) {
+            seen += bins_[bin];
+            if (seen >= wanted && bin + 1 < bins_.size()) return double(std::min((bin + 1) * binNs_, longestNs_)) / 1e6;
+        }
+        return double(longestNs_) / 1e6;
+    }
+
+    nlohmann::json report() const {
+        return {{"count", count_},
+                {"medianMs", msAt(0.5)},
+                {"p99Ms", msAt(0.99)},
+                {"p999Ms", msAt(0.999)},
+                {"longestMs", double(longestNs_) / 1e6}};
+    }
+
+private:
+    uint64_t binNs_;
+    std::array<uint32_t, 10'000> bins_{};
+    uint64_t count_ = 0, longestNs_ = 0;
+};
+
+struct PositionStep {
+    uint64_t call = 0;
+    double seconds = 0, offMs = 0;
+};
+
+struct LateRequest {
+    uint64_t call = 0;
+    double afterMs = 0, periodMs = 0;
+};
+
+struct RenderThread {
+    bool known = false, timeConstraint = false;
+    double computationMs = 0, constraintMs = 0;
+    int priority = 0;
+};
+
+struct Timing {
+    Spread took{1'000}, between{10'000};
+    uint64_t calls = 0, asked = 0, given = 0, shortAtEnd = 0, shortBeforeEnd = 0, steps = 0, late = 0;
+    uint64_t gapsInDeviceTime = 0;
+    double largestShareOfPeriod = 0, longestGapInDeviceTimeMs = 0;
+    std::array<PositionStep, 32> firstSteps{};
+    std::array<LateRequest, 32> firstLate{};
+    Clock::duration longestStretch{};
+    uint64_t framesInLongestStretch = 0;
+    uint32_t rateOfLongestStretch = 0;
+    RenderThread thread;
+};
+
+#ifdef __APPLE__
+RenderThread thisThread() noexcept {
+    RenderThread thread;
+    thread_time_constraint_policy_data_t policy{};
+    mach_msg_type_number_t count = THREAD_TIME_CONSTRAINT_POLICY_COUNT;
+    boolean_t standard = 0;
+    mach_timebase_info_data_t base{};
+    sched_param scheduling{};
+    int scheduler = 0;
+    if (thread_policy_get(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+                          reinterpret_cast<thread_policy_t>(&policy), &count, &standard) != KERN_SUCCESS ||
+        mach_timebase_info(&base) != KERN_SUCCESS || pthread_getschedparam(pthread_self(), &scheduler, &scheduling) != 0)
+        return thread;
+    const double msATick = double(base.numer) / double(base.denom) / 1e6;
+    thread.known = true;
+    thread.timeConstraint = standard == 0;
+    thread.computationMs = double(policy.computation) * msATick;
+    thread.constraintMs = double(policy.constraint) * msATick;
+    thread.priority = scheduling.sched_priority;
+    return thread;
+}
+#else
+RenderThread thisThread() noexcept {
+    return {};
+}
+#endif
+
+class TimedOutput final : public IOutput, private IRenderSource {
+public:
+    TimedOutput(std::unique_ptr<IOutput> inner, Timing& timing, std::atomic<double>& handedSeconds)
+        : inner_(std::move(inner)), timing_(timing), handedSeconds_(handedSeconds) {
+        inner_->setErrorHandler([this](const Error& e) { raiseError(e); });
+        inner_->setRestartHandler([this] { raiseRestart(); });
+    }
+    bool supports(const DeviceFormat& f) override { return inner_->supports(f); }
+    void open(const DeviceFormat& f, IRenderSource* source) override {
+        source_ = source;
+        rate_ = f.sampleRate;
+        fresh_ = true;
+        inner_->open(f, this);
+        open_ = true;
+    }
+    void start() override {
+        fresh_ = true;
+        inner_->start();
+    }
+    void pause() override { inner_->pause(); }
+    void close() override {
+        if (std::exchange(open_, false)) {
+            const OutputStatus status = inner_->status();
+            timing_.gapsInDeviceTime += status.lateCallbacks;
+            timing_.longestGapInDeviceTimeMs = std::max(timing_.longestGapInDeviceTimeMs, status.longestGapMs);
+        }
+        inner_->close();
+    }
+    OutputStatus status() const override { return inner_->status(); }
+    bool gapless() const override { return inner_->gapless(); }
+    IOutput* device() override { return inner_->device(); }
+
+private:
+    size_t render(uint8_t* dst, size_t frames) noexcept override {
+        const auto began = Clock::now();
+        const size_t got = source_->render(dst, frames);
+        const auto ended = Clock::now();
+        Timing& t = timing_;
+        const bool fresh = fresh_.exchange(false);
+        if (!t.calls) t.thread = thisThread();
+        ++t.calls;
+        t.asked += frames;
+        t.given += got;
+        t.took.add(ended - began);
+        if (frames)
+            t.largestShareOfPeriod =
+                std::max(t.largestShareOfPeriod, std::chrono::duration<double>(ended - began).count() * rate_ / double(frames));
+        if (got < frames) ++(source_->renderEnded() ? t.shortAtEnd : t.shortBeforeEnd);
+        if (fresh) {
+            stretchBegan_ = began;
+            stretchFrames_ = 0;
+        } else {
+            t.between.add(began - lastBegan_);
+            const double after = std::chrono::duration<double, std::milli>(began - lastBegan_).count();
+            const double period = double(lastFrames_) * 1000.0 / rate_;
+            if (after > period * 1.5) {
+                if (t.late < t.firstLate.size()) t.firstLate[t.late] = {t.calls, after, period};
+                ++t.late;
+            }
+            if (began - stretchBegan_ > t.longestStretch) {
+                t.longestStretch = began - stretchBegan_;
+                t.framesInLongestStretch = stretchFrames_;
+                t.rateOfLongestStretch = rate_;
+            }
+        }
+        stretchFrames_ += frames;
+        lastBegan_ = began;
+        lastFrames_ = frames;
+        RenderedPoint point;
+        if (source_->renderedPoint(point)) {
+            const double off = point.seconds - last_.seconds - double(got) / rate_;
+            if (!fresh && point.track == last_.track && source_->boundaryInLastRender() == kNoBoundary &&
+                std::abs(off) * rate_ > 0.5) {
+                if (t.steps < t.firstSteps.size()) t.firstSteps[t.steps] = {t.calls, point.seconds, off * 1000.0};
+                ++t.steps;
+            }
+            last_ = point;
+            handedSeconds_.store(point.seconds, std::memory_order_relaxed);
+        }
+        return got;
+    }
+    bool writesSilence() const noexcept override { return source_->writesSilence(); }
+    size_t boundaryInLastRender() const noexcept override { return source_->boundaryInLastRender(); }
+    bool renderEnded() const noexcept override { return source_->renderEnded(); }
+    bool renderedPoint(RenderedPoint& point) const noexcept override { return source_->renderedPoint(point); }
+    StreamTrack streamTrack() const override { return source_->streamTrack(); }
+    std::optional<StreamTrack> nextStreamTrack() const override { return source_->nextStreamTrack(); }
+
+    std::unique_ptr<IOutput> inner_;
+    Timing& timing_;
+    std::atomic<double>& handedSeconds_;
+    IRenderSource* source_ = nullptr;
+    uint32_t rate_ = 1;
+    bool open_ = false;
+    std::atomic<bool> fresh_{true};
+    Clock::time_point lastBegan_, stretchBegan_;
+    uint64_t stretchFrames_ = 0, lastFrames_ = 0;
+    RenderedPoint last_;
+};
+
+} // namespace
+
+int cmdTiming(const Args& args) {
+    const auto files = positional(args);
+    const auto seconds = option(args, "--seconds");
+    if (files.empty() || !seconds) {
+        std::puts("usage: timing <file>... --seconds N [--jumps N] [--out results.json] [play's device options]");
+        return 2;
+    }
+    const Settings s = settingsFromArgs(args);
+    const double limit = std::stod(*seconds);
+    const int jumps = option(args, "--jumps") ? std::stoi(option(args, "--jumps").value()) : 0;
+    Timing timing;
+    std::atomic<double> handedSeconds = 0;
+    Spread shownOff{10'000};
+    server::PlaybackSnapshot seen, open;
+    uint64_t underruns = 0, transitions = 0;
+    {
+        server::LocalServer server(s, {}, [&](const Settings& settings) {
+            return std::make_unique<TimedOutput>(createOutput(settings), timing, handedSeconds);
+        });
+        server::Command queue;
+        queue.kind = server::CommandKind::QueueReplace;
+        for (const auto& file : files) queue.sources.emplace_back(utf8Of(std::filesystem::absolute(pathFromUtf8(file))));
+        server.submit(std::move(queue));
+        server.waitIdle();
+        const auto entries = server.snapshot().queue.entries;
+        const auto started = Clock::now();
+        uint64_t entry = 0;
+        for (int jumped = 0;;) {
+            const auto snap = server.snapshot();
+            seen = snap.playback;
+            const double elapsed = std::chrono::duration<double>(Clock::now() - started).count();
+            if (seen.output) open = seen;
+            underruns = std::max(underruns, seen.underruns);
+            if (snap.queueEntryId != entry) {
+                entry = snap.queueEntryId;
+                ++transitions;
+            }
+            if (seen.state == server::PlaybackState::Playing && seen.source)
+                shownOff.add(std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
+                    std::abs(framesToSeconds(seen.position, seen.source->sampleRate) - handedSeconds.load()))));
+            if (seen.state != server::PlaybackState::Playing && (seen.error || entries.empty() || entry == entries.back().id))
+                break;
+            if (elapsed >= limit) break;
+            if (jumped < jumps && elapsed >= limit * (jumped + 1) / (jumps + 1)) {
+                server::Command jump;
+                jump.kind = server::CommandKind::Seek;
+                jump.frame = seen.total / uint64_t(jumps + 1) * uint64_t(jumps - jumped);
+                server.submit(std::move(jump));
+                ++jumped;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        server.submit(server::Command{});
+        server.waitIdle();
+    }
+    const Timing& t = timing;
+    const double stretch = std::chrono::duration<double>(t.longestStretch).count();
+    nlohmann::json steps = nlohmann::json::array();
+    for (size_t i = 0; i < std::min<uint64_t>(t.steps, t.firstSteps.size()); ++i)
+        steps.push_back({{"call", t.firstSteps[i].call}, {"seconds", t.firstSteps[i].seconds}, {"offMs", t.firstSteps[i].offMs}});
+    nlohmann::json late = nlohmann::json::array();
+    for (size_t i = 0; i < std::min<uint64_t>(t.late, t.firstLate.size()); ++i)
+        late.push_back(
+            {{"call", t.firstLate[i].call}, {"afterMs", t.firstLate[i].afterMs}, {"periodMs", t.firstLate[i].periodMs}});
+    nlohmann::json report{
+        {"files", files.size()},
+        {"tracksStarted", transitions},
+        {"output", open.output ? describe(*open.output) : std::string()},
+        {"mode", open.outputMode},
+        {"detail", open.outputDetail},
+        {"bufferFrames", open.bufferFrames},
+        {"calls", t.calls},
+        {"framesAsked", t.asked},
+        {"framesGiven", t.given},
+        {"shortBeforeEnd", t.shortBeforeEnd},
+        {"shortAtEnd", t.shortAtEnd},
+        {"underruns", underruns},
+        {"tookMs", t.took.report()},
+        {"betweenMs", t.between.report()},
+        {"largestShareOfPeriod", t.largestShareOfPeriod},
+        {"gapsInDeviceTime", t.gapsInDeviceTime},
+        {"longestGapInDeviceTimeMs", t.longestGapInDeviceTimeMs},
+        {"lateRequests", t.late},
+        {"firstLateRequests", late},
+        {"positionSteps", t.steps},
+        {"firstPositionSteps", steps},
+        {"longestStretchSeconds", stretch},
+        {"paceOffPpm", stretch > 0 && t.rateOfLongestStretch
+                           ? (double(t.framesInLongestStretch) / stretch / t.rateOfLongestStretch - 1.0) * 1e6
+                           : 0.0},
+        {"shownOffMs", shownOff.report()},
+        {"error", seen.error ? seen.errorDetail : std::string()},
+    };
+    if (t.thread.known)
+        report["thread"] = {{"timeConstraint", t.thread.timeConstraint},
+                            {"computationMs", t.thread.computationMs},
+                            {"constraintMs", t.thread.constraintMs},
+                            {"priority", t.thread.priority}};
+    std::puts(report.dump(2).c_str());
+    if (auto out = option(args, "--out")) std::ofstream(pathFromUtf8(*out), std::ios::binary) << report.dump(2);
+    return seen.error ? 1 : 0;
 }
 
 int cmdCapture(const Args& args) {
