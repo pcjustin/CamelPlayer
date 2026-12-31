@@ -250,6 +250,7 @@ fn rounds<const N: usize, L: Lanes>(coefficients: &[i32], shift: u32, samples: &
     let rows: [L::Row; N] =
         std::array::from_fn(|back| L::row(std::array::from_fn(|ahead| coefficient(back + ahead))));
     let mut at = LONGEST + coefficients.len();
+    let mut newest: [i32; 4] = std::array::from_fn(|back| samples[at - 4 + back]);
     while at + 4 <= samples.len() {
         let (before, rest) = samples.split_at_mut(at);
         let (Some(before), Some(group)) = (before.last_chunk::<N>(), rest.first_chunk_mut::<4>())
@@ -261,7 +262,7 @@ fn rounds<const N: usize, L: Lanes>(coefficients: &[i32], shift: u32, samples: &
             sums = sums.add(before[N - 1 - back], rows[back]);
         }
         let [sum_a, sum_b, sum_c, sum_d] = sums.lanes();
-        let [w, x, y, z] = [before[N - 4], before[N - 3], before[N - 2], before[N - 1]];
+        let [w, x, y, z] = newest;
         let sum = sum_a.plus(w, c3).plus(x, c2).plus(y, c1).plus(z, c0);
         let a = group[0].wrapping_add(sum.shifted(shift));
         let sum = sum_b
@@ -288,7 +289,8 @@ fn rounds<const N: usize, L: Lanes>(coefficients: &[i32], shift: u32, samples: &
             .plus(b, c1)
             .plus(c, c0);
         let d = group[3].wrapping_add(sum.shifted(shift));
-        *group = [a, b, c, d];
+        newest = [a, b, c, d];
+        *group = newest;
         at += 4;
     }
     for at in at..samples.len() {
