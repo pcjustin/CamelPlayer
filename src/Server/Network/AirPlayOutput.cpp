@@ -692,8 +692,10 @@ private:
 
     // ---- UDP ----
 
-    uint64_t ntpNow() const {
-        const auto now = systemStart_ + (Clock::now() - steadyStart_);
+    uint64_t ntpNow() const { return ntpAt(Clock::now()); }
+
+    uint64_t ntpAt(Clock::time_point time) const {
+        const auto now = systemStart_ + (time - steadyStart_);
         const auto since = std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
         const auto whole = uint64_t(since / 1000000000);
         const auto part = uint64_t(since % 1000000000);
@@ -780,7 +782,7 @@ private:
 
     _Requires_lock_held_(mutex_) void sendSync(Clock::time_point now) {
         const uint32_t head = runRtp_ + uint32_t(framesDue(now));
-        const uint64_t ntp = ntpNow();
+        const uint64_t ntp = ntpAt(now);
         for (auto& target : targets_) {
             const auto packet = syncPacket(std::exchange(target.firstSync, false), head - kSyncLatency, ntp, head);
             platform::sendTo(control_, packet, target.destination.control);
