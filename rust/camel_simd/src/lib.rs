@@ -25,17 +25,31 @@ pub fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i3
     by_width::<[i32; 4], [i64; 4]>(coefficients, shift, narrow, samples);
 }
 
-pub fn adapt(weights: &mut [i16], samples: &[i16], steps: &[i16], input: i32) -> i32 {
-    assert!(weights.len() == samples.len() && weights.len() == steps.len());
+#[inline]
+pub fn adapt<const N: usize>(
+    weights: &mut [i16; N],
+    samples: &[i16; N],
+    steps: &[i16; N],
+    input: i32,
+) -> i32 {
     #[cfg(all(target_arch = "x86_64", not(miri)))]
     if std::arch::is_x86_feature_detected!("avx2") {
         return unsafe { lanes::avx2::adapt(weights, samples, steps, input) };
+    }
+    #[cfg(all(target_arch = "aarch64", not(miri)))]
+    if N.is_multiple_of(lanes::neon::ADAPTED_AT_ONCE) {
+        return lanes::neon::adapt(weights, samples, steps, input);
     }
     by_sign(weights, samples, steps, input)
 }
 
 #[inline(always)]
-fn by_sign(weights: &mut [i16], samples: &[i16], steps: &[i16], input: i32) -> i32 {
+fn by_sign<const N: usize>(
+    weights: &mut [i16; N],
+    samples: &[i16; N],
+    steps: &[i16; N],
+    input: i32,
+) -> i32 {
     match input.signum() {
         1 => adapted(weights, samples, steps, i16::wrapping_add),
         -1 => adapted(weights, samples, steps, i16::wrapping_sub),
@@ -44,10 +58,10 @@ fn by_sign(weights: &mut [i16], samples: &[i16], steps: &[i16], input: i32) -> i
 }
 
 #[inline(always)]
-fn adapted(
-    weights: &mut [i16],
-    samples: &[i16],
-    steps: &[i16],
+fn adapted<const N: usize>(
+    weights: &mut [i16; N],
+    samples: &[i16; N],
+    steps: &[i16; N],
     step: impl Fn(i16, i16) -> i16,
 ) -> i32 {
     let mut sum = 0i32;
@@ -249,20 +263,28 @@ mod tests {
     #[test]
     fn a_filter_step_sums_the_old_weights_and_moves_them_by_the_sign() {
         let mut next = numbers();
-        for length in [16, 32, 256] {
-            let mut taken = || -> Vec<i16> { (0..length).map(|_| next() as i16).collect() };
+        fn checked<const N: usize>(next: &mut impl FnMut() -> u32) {
+            let mut taken = || -> [i16; N] { std::array::from_fn(|_| next() as i16) };
             let (weights, samples, steps) = (taken(), taken(), taken());
             let products = weights.iter().zip(&samples);
             let sum = products.fold(0i32, |sum, (&weight, &sample)| {
                 sum.wrapping_add(i32::from(weight) * i32::from(sample))
             });
             for (input, sign) in [(70_000, 1i16), (0, 0), (-1, -1)] {
-                let mut moved = weights.clone();
+                let mut moved = weights;
                 assert_eq!(adapt(&mut moved, &samples, &steps, input), sum);
                 let wanted = weights.iter().zip(&steps);
                 let wanted = wanted.map(|(&w, &step)| w.wrapping_add(step.wrapping_mul(sign)));
-                assert_eq!(moved, wanted.collect::<Vec<_>>());
+                assert_eq!(moved.to_vec(), wanted.collect::<Vec<_>>());
             }
         }
+        checked::<8>(&mut next);
+        checked::<16>(&mut next);
+        checked::<48>(&mut next);
+        checked::<80>(&mut next);
+        checked::<32>(&mut next);
+        checked::<64>(&mut next);
+        checked::<256>(&mut next);
+        checked::<1280>(&mut next);
     }
 }

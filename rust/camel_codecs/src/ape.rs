@@ -39,7 +39,7 @@ mod tests;
 
 use crate::pcm::number;
 use crate::{Encoding, Error, Input, Result, Source, Stream, StreamInfo};
-use predict::Predictor;
+use predict::{ExtraHigh, Filters, High, Insane, Normal, Predictor};
 use range::{Model, Range, State};
 
 const DAMAGED: Error = Error::Corrupt(c"a damaged APE frame");
@@ -254,24 +254,39 @@ fn seek_table(
         .collect())
 }
 
+enum Predictors {
+    Fast(Vec<Predictor<()>>),
+    Normal(Vec<Predictor<Normal>>),
+    High(Vec<Predictor<High>>),
+    ExtraHigh(Vec<Predictor<ExtraHigh>>),
+    Insane(Vec<Predictor<Insane>>),
+}
+
 struct Decoder {
     old: bool,
     bits: u32,
     model: Model,
     states: Vec<State>,
-    predictors: Vec<Predictor>,
+    predictors: Predictors,
     wide: bool,
 }
 
 impl Decoder {
     fn new(header: &Header) -> Self {
         let channels = header.channels as usize;
+        let version = header.version;
         Self {
-            old: header.version < 3990,
+            old: version < 3990,
             bits: header.bits,
-            model: Model::new(header.version),
+            model: Model::new(version),
             states: vec![State::default(); channels],
-            predictors: vec![Predictor::new(header.version, header.level); channels],
+            predictors: match header.level {
+                Level::Fast => Predictors::Fast(vec![Predictor::new(version); channels]),
+                Level::Normal => Predictors::Normal(vec![Predictor::new(version); channels]),
+                Level::High => Predictors::High(vec![Predictor::new(version); channels]),
+                Level::ExtraHigh => Predictors::ExtraHigh(vec![Predictor::new(version); channels]),
+                Level::Insane => Predictors::Insane(vec![Predictor::new(version); channels]),
+            },
             wide: false,
         }
     }
@@ -291,9 +306,6 @@ impl Decoder {
 
     fn try_frame(&mut self, bytes: &[u8], frames: usize, out: &mut Vec<i32>) -> Result<()> {
         const SPECIAL: u32 = 1 << 31;
-        const SILENCE: u32 = 1;
-        const STEREO_SILENCE: u32 = 3;
-        const PSEUDO_STEREO: u32 = 4;
         out.clear();
         let (&crc, mut rest) = bytes.split_first_chunk().ok_or(DAMAGED)?;
         let crc = u32::from_be_bytes(crc);
@@ -304,57 +316,22 @@ impl Decoder {
             rest = after;
         }
         self.states.fill(State::default());
-        for predictor in &mut self.predictors {
-            predictor.start(self.wide);
-        }
-        let mut range = Range::new(&self.model, rest)?;
-        let old = self.old;
-        let mut next = |state: &mut State| {
-            if old {
-                range.old_value(state)
-            } else {
-                range.value(state)
-            }
+        out.resize(frames * self.states.len(), 0);
+        let coded = Coded {
+            model: &self.model,
+            bytes: rest,
+            old: self.old,
+            wide: self.wide,
+            special,
         };
-        match (self.states.as_mut_slice(), self.predictors.as_mut_slice()) {
-            ([_], [_]) if special & SILENCE != 0 => out.resize(frames, 0),
-            ([state], [predictor]) => {
-                for _ in 0..frames {
-                    out.push(predictor.next(next(state)?, 0));
-                }
-            }
-            ([_, _], [_, _]) if special & STEREO_SILENCE == STEREO_SILENCE => {
-                out.resize(frames * 2, 0);
-            }
-            ([state, _], [predictor, _]) if special & PSEUDO_STEREO != 0 => {
-                for _ in 0..frames {
-                    let sample = predictor.next(next(state)?, 0);
-                    out.extend([sample, sample]);
-                }
-            }
-            ([of_x, of_y], [x, y]) if x.uses_other() => {
-                let mut middle = 0;
-                for _ in 0..frames {
-                    let coded = next(of_y)?;
-                    let side = y.next(coded, middle);
-                    middle = x.next(next(of_x)?, side);
-                    out.extend(unpaired(middle, side));
-                }
-            }
-            (states, predictors) => {
-                let channels = states.len();
-                for _ in 0..frames {
-                    for (state, predictor) in states.iter_mut().zip(predictors.iter_mut()) {
-                        out.push(predictor.next(next(state)?, 0));
-                    }
-                    let first = out.len() - channels;
-                    for &at in pairs(channels) {
-                        let pair = &mut out[first + at..][..2];
-                        pair.copy_from_slice(&unpaired(pair[0], pair[1]));
-                    }
-                }
-            }
-        }
+        let states = self.states.as_mut_slice();
+        match &mut self.predictors {
+            Predictors::Fast(all) => unpack(all, states, &coded, out),
+            Predictors::Normal(all) => unpack(all, states, &coded, out),
+            Predictors::High(all) => unpack(all, states, &coded, out),
+            Predictors::ExtraHigh(all) => unpack(all, states, &coded, out),
+            Predictors::Insane(all) => unpack(all, states, &coded, out),
+        }?;
         let unused = 32 - self.bits;
         for sample in out.iter_mut() {
             *sample = *sample << unused >> unused;
@@ -364,6 +341,79 @@ impl Decoder {
         }
         Ok(())
     }
+}
+
+struct Coded<'a> {
+    model: &'a Model,
+    bytes: &'a [u8],
+    old: bool,
+    wide: bool,
+    special: u32,
+}
+
+#[inline(never)]
+fn unpack<F: Filters>(
+    predictors: &mut [Predictor<F>],
+    states: &mut [State],
+    coded: &Coded,
+    out: &mut [i32],
+) -> Result<()> {
+    const SILENCE: u32 = 1;
+    const STEREO_SILENCE: u32 = 3;
+    const PSEUDO_STEREO: u32 = 4;
+    let (old, special) = (coded.old, coded.special);
+    for predictor in predictors.iter_mut() {
+        predictor.start(coded.wide);
+    }
+    let mut range = Range::new(coded.model, coded.bytes)?;
+    let mut next = |state: &mut State| {
+        if old {
+            range.old_value(state)
+        } else {
+            range.value(state)
+        }
+    };
+    match (states, predictors) {
+        ([_], [_]) if special & SILENCE != 0 => {}
+        ([state], [predictor]) => {
+            for sample in out {
+                *sample = predictor.next(next(state)?, 0);
+            }
+        }
+        ([_, _], [_, _]) if special & STEREO_SILENCE == STEREO_SILENCE => {}
+        ([state, _], [predictor, _]) if special & PSEUDO_STEREO != 0 => {
+            for pair in out.as_chunks_mut().0 {
+                let sample = predictor.next(next(state)?, 0);
+                *pair = [sample, sample];
+            }
+        }
+        ([of_x, of_y], [x, y]) if x.uses_other() => {
+            let mut middle = 0;
+            for pair in out.as_chunks_mut().0 {
+                let coded = next(of_y)?;
+                let side = y.next(coded, middle);
+                middle = x.next(next(of_x)?, side);
+                *pair = unpaired(middle, side);
+            }
+        }
+        (states, predictors) => {
+            let channels = states.len();
+            for frame in out.chunks_exact_mut(channels) {
+                for ((state, predictor), sample) in states
+                    .iter_mut()
+                    .zip(predictors.iter_mut())
+                    .zip(&mut *frame)
+                {
+                    *sample = predictor.next(next(state)?, 0);
+                }
+                for &at in pairs(channels) {
+                    let pair = &mut frame[at..][..2];
+                    pair.copy_from_slice(&unpaired(pair[0], pair[1]));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn pairs(channels: usize) -> &'static [usize] {

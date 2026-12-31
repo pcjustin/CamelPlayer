@@ -136,16 +136,26 @@ impl Made {
     }
 
     fn frame(&self, samples: &[i32]) -> Vec<u8> {
+        match self.level {
+            Level::Fast => self.frame_of::<()>(samples),
+            Level::Normal => self.frame_of::<Normal>(samples),
+            Level::High => self.frame_of::<High>(samples),
+            Level::ExtraHigh => self.frame_of::<ExtraHigh>(samples),
+            Level::Insane => self.frame_of::<Insane>(samples),
+        }
+    }
+
+    fn frame_of<F: Filters>(&self, samples: &[i32]) -> Vec<u8> {
         let model = Model::new(self.version);
         let mut states = vec![State::default(); self.channels];
-        let mut predictors = vec![Predictor::new(self.version, self.level); self.channels];
+        let mut predictors = vec![Predictor::<F>::new(self.version); self.channels];
         predictors.iter_mut().for_each(|one| one.start(self.wide));
         let mut coder = Coder {
             bytes: vec![0],
             low: 0,
             range: 1 << 31,
         };
-        let mut code = |state: &mut State, predictor: &mut Predictor, sample: i32, other| {
+        let mut code = |state: &mut State, predictor: &mut Predictor<F>, sample: i32, other| {
             let coded = sample.wrapping_sub(predictor.clone().next(0, other));
             assert_eq!(predictor.next(coded, other), sample);
             if self.version >= 3990 {

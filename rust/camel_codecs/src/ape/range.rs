@@ -34,6 +34,7 @@
 
 use super::DAMAGED;
 use crate::Result;
+use std::hint::select_unpredictable;
 
 const BOTTOM: u32 = 1 << 23;
 const SYMBOLS: usize = 64;
@@ -149,6 +150,19 @@ impl<'a> Range<'a> {
     }
 
     #[inline(always)]
+    fn normalize_evenly(&mut self) -> Result<()> {
+        if let Some(&byte) = self.bytes.get(self.at) {
+            let one = self.range <= BOTTOM;
+            let buffer = self.buffer << 8 | u32::from(byte);
+            self.range = select_unpredictable(one, self.range << 8, self.range);
+            self.low = select_unpredictable(one, self.low << 8 | buffer >> 1 & 0xFF, self.low);
+            self.buffer = select_unpredictable(one, buffer, self.buffer);
+            self.at += usize::from(one);
+        }
+        self.normalize()
+    }
+
+    #[inline(always)]
     fn symbol(&mut self) -> Result<u32> {
         self.normalize()?;
         self.range >>= 16;
@@ -166,7 +180,7 @@ impl<'a> Range<'a> {
 
     #[inline(always)]
     fn part(&mut self, of: u32) -> Result<u32> {
-        self.normalize()?;
+        self.normalize_evenly()?;
         self.range /= of;
         let value = self.low / self.range;
         if value >= of {

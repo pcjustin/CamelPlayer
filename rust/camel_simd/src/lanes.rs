@@ -73,6 +73,52 @@ pub mod neon {
         }
     }
 
+    pub const ADAPTED_AT_ONCE: usize = 16;
+    const SUMS: usize = 16;
+
+    #[inline(always)]
+    pub fn adapt<const N: usize>(
+        weights: &mut [i16; N],
+        samples: &[i16; N],
+        steps: &[i16; N],
+        input: i32,
+    ) -> i32 {
+        assert!(N.is_multiple_of(ADAPTED_AT_ONCE));
+        let (weights, samples, steps) = (weights.as_mut_ptr(), samples.as_ptr(), steps.as_ptr());
+        unsafe {
+            let sign = vdupq_n_s16(input.signum() as i16);
+            let mut sums = [vdupq_n_s32(0); SUMS];
+            let eight = |sums: &mut [int32x4_t; SUMS], sum: usize, at: usize| {
+                let weight = vld1q_s16(weights.add(at));
+                let sample = vld1q_s16(samples.add(at));
+                let step = vld1q_s16(steps.add(at));
+                sums[sum] = vmlal_s16(sums[sum], vget_low_s16(weight), vget_low_s16(sample));
+                sums[sum + 1] = vmlal_high_s16(sums[sum + 1], weight, sample);
+                vst1q_s16(weights.add(at), vmlaq_s16(weight, step, sign));
+            };
+            let whole = N / (4 * SUMS) * (4 * SUMS);
+            for at in (0..whole).step_by(4 * SUMS) {
+                eight(&mut sums, 0, at);
+                eight(&mut sums, 2, at + 8);
+                eight(&mut sums, 4, at + 16);
+                eight(&mut sums, 6, at + 24);
+                eight(&mut sums, 8, at + 32);
+                eight(&mut sums, 10, at + 40);
+                eight(&mut sums, 12, at + 48);
+                eight(&mut sums, 14, at + 56);
+            }
+            for at in (whole..N).step_by(ADAPTED_AT_ONCE) {
+                eight(&mut sums, 0, at);
+                eight(&mut sums, 2, at + 8);
+            }
+            let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = sums;
+            let add = |a, b| vaddq_s32(a, b);
+            let halves = [add(add(a, b), add(c, d)), add(add(e, f), add(g, h))];
+            let others = [add(add(i, j), add(k, l)), add(add(m, n), add(o, p))];
+            vaddvq_s32(add(add(halves[0], halves[1]), add(others[0], others[1])))
+        }
+    }
+
     #[derive(Clone, Copy)]
     pub struct Narrow4(int32x4_t);
 
@@ -140,7 +186,12 @@ pub mod avx2 {
     }
 
     #[target_feature(enable = "avx2")]
-    pub unsafe fn adapt(weights: &mut [i16], samples: &[i16], steps: &[i16], input: i32) -> i32 {
+    pub unsafe fn adapt<const N: usize>(
+        weights: &mut [i16; N],
+        samples: &[i16; N],
+        steps: &[i16; N],
+        input: i32,
+    ) -> i32 {
         crate::by_sign(weights, samples, steps, input)
     }
 
