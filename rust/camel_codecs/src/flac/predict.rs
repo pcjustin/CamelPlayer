@@ -14,6 +14,10 @@ pub trait Predict {
         from: usize,
         fill: impl FnMut(&mut [i32]) -> Result<()>,
     ) -> Result<()>;
+
+    fn run_filled(&self, samples: &mut [i32], from: usize) -> Result<()> {
+        self.run(samples, from, |_| Ok(()))
+    }
 }
 
 pub struct Fixed(pub usize);
@@ -24,14 +28,14 @@ impl Predict for Fixed {
         &self,
         samples: &mut [i32],
         from: usize,
-        fill: impl FnMut(&mut [i32]) -> Result<()>,
+        mut fill: impl FnMut(&mut [i32]) -> Result<()>,
     ) -> Result<()> {
         match self.0 {
             1 => sum_up::<1>(samples, from, fill),
             2 => sum_up::<2>(samples, from, fill),
             3 => sum_up::<3>(samples, from, fill),
             4 => sum_up::<4>(samples, from, fill),
-            _ => sum_up::<0>(samples, from, fill),
+            _ => fill(&mut samples[from..]),
         }
     }
 }
@@ -63,7 +67,9 @@ fn sum_up<const N: usize>(
     };
     let (groups, tail) = rest.as_chunks_mut::<8>();
     for group in groups {
-        fill(group)?;
+        let (first, second) = group.split_at_mut(4);
+        fill(first)?;
+        fill(second)?;
         add_up(group);
     }
     fill(tail)?;
@@ -95,5 +101,11 @@ impl Predict for Linear {
     ) -> Result<()> {
         self.predictor
             .run(&mut samples[from - self.order - HISTORY..], fill)
+    }
+
+    fn run_filled(&self, samples: &mut [i32], from: usize) -> Result<()> {
+        self.predictor
+            .run_one_by_one(&mut samples[from - self.order - HISTORY..]);
+        Ok(())
     }
 }

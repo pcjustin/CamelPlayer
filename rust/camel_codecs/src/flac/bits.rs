@@ -117,10 +117,18 @@ impl<'a> Bits<'a> {
     }
 
     #[inline(always)]
-    pub fn rice_group<const N: usize>(&mut self, parameter: u32, group: &mut [i32]) -> Result<()> {
-        for values in group.chunks_mut(N) {
+    pub fn rice_group(&mut self, parameter: u32, group: &mut [i32]) -> Result<()> {
+        let four_fit = 4 * (parameter + 3) <= 56;
+        for values in group.chunks_mut(4) {
+            let (first, second) = values.split_at_mut(values.len().min(2));
             self.refill()?;
-            for value in values {
+            for value in first {
+                *value = self.rice_one(parameter)?;
+            }
+            if !four_fit {
+                self.refill()?;
+            }
+            for value in second {
                 *value = self.rice_one(parameter)?;
             }
         }

@@ -337,24 +337,22 @@ fn residual(
         } else {
             None
         };
-        match (plain, 56 / (parameter + 3)) {
-            (Some(0), _) => predict.run(part, from, |group| {
-                group.fill(0);
-                Ok(())
-            })?,
-            (Some(depth), _) => {
-                predict.run(part, from, |group| bits.take_all_signed(depth, group))?;
+        match plain {
+            Some(depth) => {
+                match depth {
+                    0 => part[from..].fill(0),
+                    _ => bits.take_all_signed(depth, &mut part[from..])?,
+                }
+                predict.run_filled(part, from)?;
             }
-            (None, 0..=3) => rice::<2>(bits, parameter, part, from, predict)?,
-            (None, 4..=7) => rice::<4>(bits, parameter, part, from, predict)?,
-            (None, _) => rice::<8>(bits, parameter, part, from, predict)?,
+            None => rice(bits, parameter, part, from, predict)?,
         }
     }
     Ok(())
 }
 
 #[inline(always)]
-fn rice<const N: usize>(
+fn rice(
     bits: &mut Bits,
     parameter: u32,
     part: &mut [i32],
@@ -366,7 +364,7 @@ fn rice<const N: usize>(
         part,
         from,
         #[inline(always)]
-        |group| reader.rice_group::<N>(parameter, group),
+        |group| reader.rice_group(parameter, group),
     );
     *bits = reader;
     done

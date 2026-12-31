@@ -37,12 +37,22 @@ impl Predictor {
         assert!(samples.len() >= LONGEST + self.order);
         #[cfg(all(target_arch = "x86_64", not(miri)))]
         if std::arch::is_x86_feature_detected!("avx2") {
-            return unsafe { lanes::avx2::predict(self, samples, fill) };
+            let mut fill = fill;
+            fill(&mut samples[LONGEST + self.order..])?;
+            return unsafe { lanes::avx2::predict(self, samples, |_| Ok(())) };
         }
         #[cfg(all(target_arch = "aarch64", not(miri)))]
         return by_order::<lanes::neon::Narrow4, lanes::neon::Wide4, E>(self, samples, fill);
         #[cfg(any(miri, not(target_arch = "aarch64")))]
         by_order::<[i32; 4], [i64; 4], E>(self, samples, fill)
+    }
+
+    pub fn run_one_by_one(&self, samples: &mut [i32]) {
+        let coefficients = &self.coefficients[..self.order];
+        for at in LONGEST + self.order..samples.len() {
+            let predicted = sum::<i64>(coefficients, &samples[..at]).shifted(self.shift);
+            samples[at] = samples[at].wrapping_add(predicted);
+        }
     }
 }
 
@@ -247,8 +257,7 @@ fn by_order<N: Lanes<Sum = i32>, W: Lanes<Sum = i64>, E>(
     fill: impl FnMut(&mut [i32]) -> Result<(), E>,
 ) -> Result<(), E> {
     match predictor.order {
-        0..=4 => rounds::<4, N, W, E>(predictor, samples, fill),
-        5..=8 => rounds::<8, N, W, E>(predictor, samples, fill),
+        0..=8 => rounds::<8, N, W, E>(predictor, samples, fill),
         9..=12 => rounds::<12, N, W, E>(predictor, samples, fill),
         13..=16 => rounds::<16, N, W, E>(predictor, samples, fill),
         _ => rounds::<LONGEST, N, W, E>(predictor, samples, fill),
@@ -411,7 +420,8 @@ mod tests {
                 let samples: Vec<i32> = (0..LONGEST + order + length)
                     .map(|_| next() as i32 >> 8)
                     .collect();
-                let (mut wanted, mut got) = (samples.clone(), samples);
+                let (mut wanted, mut got, mut one_by_one) =
+                    (samples.clone(), samples.clone(), samples);
                 match narrow {
                     true => plainly::<i32>(&coefficients, shift, &mut wanted),
                     false => plainly::<i64>(&coefficients, shift, &mut wanted),
@@ -420,6 +430,10 @@ mod tests {
                 predictor.narrow_to = if narrow { i64::MAX } else { -1 };
                 assert_eq!(predictor.run(&mut got, |_| Ok::<(), ()>(())), Ok(()));
                 assert_eq!(got, wanted, "order {order}, narrow {narrow}");
+                if !narrow {
+                    predictor.run_one_by_one(&mut one_by_one);
+                    assert_eq!(one_by_one, wanted, "order {order}, one by one");
+                }
             }
         }
     }
