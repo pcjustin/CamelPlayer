@@ -203,6 +203,11 @@ if(APPLE)
     set_source_files_properties(${info_texts} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/zh-Hant.lproj)
     set(mac_resources ${look_texts} ${icon_fonts} ${info_texts})
     file(GLOB app_swift CONFIGURE_DEPENDS src/MacApp/App/*.swift)
+    file(GLOB_RECURSE headers_swift_reads CONFIGURE_DEPENDS src/*.h)
+    set(headers_changed "${CMAKE_CURRENT_BINARY_DIR}/HeadersChanged.swift")
+    add_custom_command(OUTPUT "${headers_changed}" COMMAND "${CMAKE_COMMAND}" -E touch "${headers_changed}"
+        DEPENDS ${headers_swift_reads} VERBATIM)
+    list(APPEND mac_swift "${headers_changed}")
 
     set(app_icon "${CMAKE_CURRENT_BINARY_DIR}/CamelPlayer.icns")
     add_custom_command(OUTPUT "${app_icon}" COMMAND sh src/MacApp/App/icon.sh assets/camelplayer-logo.jpg "${app_icon}"

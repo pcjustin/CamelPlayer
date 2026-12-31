@@ -69,6 +69,11 @@ private:
             }
             if (opts_.realtime) {
                 auto due = t0 + std::chrono::duration<double>(double(frames) / fmt_.sampleRate);
+                const auto lost = std::chrono::steady_clock::now() - due;
+                if (lost > std::chrono::duration<double>(double(kChunk) / fmt_.sampleRate)) {
+                    t0 += std::chrono::duration_cast<std::chrono::steady_clock::duration>(lost);
+                    due += lost;
+                }
                 std::this_thread::sleep_until(due);
             }
             size_t got = source_->render(buf.data(), kChunk);

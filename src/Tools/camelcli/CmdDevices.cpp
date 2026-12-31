@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -340,6 +341,39 @@ struct RenderThread {
 };
 #endif
 
+struct HandedOver {
+    static constexpr uint64_t kKept = 256;
+    struct Request {
+        std::atomic<int64_t> began{0}, ended{0};
+        std::atomic<double> seconds{0};
+    };
+    std::array<Request, kKept> requests;
+    std::atomic<uint64_t> count{0};
+    std::atomic<double> seconds{0};
+
+    void add(Clock::time_point began, Clock::time_point ended, double at) noexcept {
+        const uint64_t next = count.load(std::memory_order_relaxed);
+        Request& request = requests[next % kKept];
+        request.began.store(began.time_since_epoch().count(), std::memory_order_relaxed);
+        request.ended.store(ended.time_since_epoch().count(), std::memory_order_relaxed);
+        request.seconds.store(at, std::memory_order_relaxed);
+        seconds.store(at, std::memory_order_relaxed);
+        count.store(next + 1, std::memory_order_release);
+    }
+
+    std::optional<double> secondsAt(Clock::time_point time) const noexcept {
+        const int64_t at = time.time_since_epoch().count();
+        const uint64_t kept = std::min(count.load(std::memory_order_acquire), kKept - 1);
+        const uint64_t newest = count.load(std::memory_order_acquire);
+        for (uint64_t back = 1; back <= kept; ++back) {
+            const Request& request = requests[(newest - back) % kKept];
+            if (request.ended.load(std::memory_order_relaxed) < at) break;
+            if (request.began.load(std::memory_order_relaxed) <= at) return request.seconds.load(std::memory_order_relaxed);
+        }
+        return std::nullopt;
+    }
+};
+
 struct Timing {
     Spread took{1'000}, between{10'000};
     uint64_t calls = 0, asked = 0, given = 0, shortAtEnd = 0, shortBeforeEnd = 0, steps = 0, late = 0;
@@ -350,6 +384,7 @@ struct Timing {
     std::array<PaceStep, 32> firstPaceSteps{};
     uint64_t paceSteps = 0;
     double largestPaceStepMs = 0;
+    std::array<uint64_t, 32> firstShortBeforeEnd{};
     Clock::duration longestStretch{};
     uint64_t framesInLongestStretch = 0;
     uint32_t rateOfLongestStretch = 0;
@@ -406,8 +441,8 @@ constexpr auto kSameWake = std::chrono::milliseconds(1);
 
 class TimedOutput final : public IOutput, private IRenderSource {
 public:
-    TimedOutput(std::unique_ptr<IOutput> inner, Timing& timing, std::atomic<double>& handedSeconds)
-        : inner_(std::move(inner)), timing_(timing), handedSeconds_(handedSeconds) {
+    TimedOutput(std::unique_ptr<IOutput> inner, Timing& timing, HandedOver& handed)
+        : inner_(std::move(inner)), timing_(timing), handed_(handed) {
         inner_->setErrorHandler([this](const Error& e) { raiseError(e); });
         inner_->setRestartHandler([this] { raiseRestart(); });
     }
@@ -452,7 +487,11 @@ private:
         if (frames)
             t.largestShareOfPeriod =
                 std::max(t.largestShareOfPeriod, std::chrono::duration<double>(ended - began).count() * rate_ / double(frames));
-        if (got < frames) ++(source_->renderEnded() ? t.shortAtEnd : t.shortBeforeEnd);
+        if (got < frames && source_->renderEnded()) ++t.shortAtEnd;
+        if (got < frames && !source_->renderEnded()) {
+            if (t.shortBeforeEnd < t.firstShortBeforeEnd.size()) t.firstShortBeforeEnd[t.shortBeforeEnd] = t.calls;
+            ++t.shortBeforeEnd;
+        }
         if (fresh) {
             stretchBegan_ = began;
             stretchFrames_ = 0;
@@ -484,7 +523,7 @@ private:
                 ++t.steps;
             }
             last_ = point;
-            handedSeconds_.store(point.seconds, std::memory_order_relaxed);
+            handed_.add(began, ended, point.seconds);
         }
         return got;
     }
@@ -514,7 +553,7 @@ private:
 
     std::unique_ptr<IOutput> inner_;
     Timing& timing_;
-    std::atomic<double>& handedSeconds_;
+    HandedOver& handed_;
     IRenderSource* source_ = nullptr;
     uint32_t rate_ = 1;
     bool open_ = false;
@@ -538,13 +577,14 @@ int cmdTiming(const Args& args) {
     const double limit = std::stod(*seconds);
     const int jumps = option(args, "--jumps") ? std::stoi(option(args, "--jumps").value()) : 0;
     Timing timing;
-    std::atomic<double> handedSeconds = 0;
-    Spread shownOff{10'000};
+    HandedOver handed;
+    Spread shownOff{10'000}, stampedOff{1'000}, stampAge{10'000};
+    uint64_t stampsUnmatched = 0;
     server::PlaybackSnapshot seen, open;
     uint64_t underruns = 0, transitions = 0;
     {
         server::LocalServer server(s, {}, [&](const Settings& settings) {
-            return std::make_unique<TimedOutput>(createOutput(settings), timing, handedSeconds);
+            return std::make_unique<TimedOutput>(createOutput(settings), timing, handed);
         });
         server::Command queue;
         queue.kind = server::CommandKind::QueueReplace;
@@ -566,7 +606,9 @@ int cmdTiming(const Args& args) {
             }
             if (seen.state == server::PlaybackState::Playing && seen.source)
                 shownOff.add(std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
-                    std::abs(framesToSeconds(seen.position, seen.source->sampleRate) - handedSeconds.load()))));
+                    std::abs(framesToSeconds(seen.position, seen.source->sampleRate) - handed.seconds.load()))));
+            const bool stamped = seen.state == server::PlaybackState::Playing && seen.source && seen.positionAt.known();
+            if (stamped) stampAge.add(Clock::now() - seen.positionAt.time);
             if (seen.state != server::PlaybackState::Playing && (seen.error || entries.empty() || entry == entries.back().id))
                 break;
             if (elapsed >= limit) break;
@@ -578,6 +620,12 @@ int cmdTiming(const Args& args) {
                 ++jumped;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            if (!stamped) continue;
+            if (const auto then = handed.secondsAt(seen.positionAt.time))
+                stampedOff.add(std::chrono::duration_cast<Clock::duration>(
+                    std::chrono::duration<double>(std::abs(framesToSeconds(seen.position, seen.source->sampleRate) - *then))));
+            else
+                ++stampsUnmatched;
         }
         server.submit(server::Command{});
         server.waitIdle();
@@ -587,6 +635,9 @@ int cmdTiming(const Args& args) {
     nlohmann::json steps = nlohmann::json::array();
     for (size_t i = 0; i < std::min<uint64_t>(t.steps, t.firstSteps.size()); ++i)
         steps.push_back({{"call", t.firstSteps[i].call}, {"seconds", t.firstSteps[i].seconds}, {"offMs", t.firstSteps[i].offMs}});
+    nlohmann::json shortRequests = nlohmann::json::array();
+    for (size_t i = 0; i < std::min<uint64_t>(t.shortBeforeEnd, t.firstShortBeforeEnd.size()); ++i)
+        shortRequests.push_back(t.firstShortBeforeEnd[i]);
     nlohmann::json late = nlohmann::json::array();
     for (size_t i = 0; i < std::min<uint64_t>(t.late, t.firstLate.size()); ++i)
         late.push_back(
@@ -605,6 +656,7 @@ int cmdTiming(const Args& args) {
         {"framesAsked", t.asked},
         {"framesGiven", t.given},
         {"shortBeforeEnd", t.shortBeforeEnd},
+        {"firstShortBeforeEnd", shortRequests},
         {"shortAtEnd", t.shortAtEnd},
         {"underruns", underruns},
         {"tookMs", t.took.report()},
@@ -624,6 +676,9 @@ int cmdTiming(const Args& args) {
                            ? (double(t.framesInLongestStretch) / stretch / t.rateOfLongestStretch - 1.0) * 1e6
                            : 0.0},
         {"shownOffMs", shownOff.report()},
+        {"stampedOffMs", stampedOff.report()},
+        {"stampsUnmatched", stampsUnmatched},
+        {"stampAgeMs", stampAge.report()},
         {"error", seen.error ? seen.errorDetail : std::string()},
     };
     if (t.thread.known) report["thread"] = t.thread.report();

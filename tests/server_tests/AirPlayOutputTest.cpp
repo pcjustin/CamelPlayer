@@ -335,6 +335,26 @@ TEST_F(AirPlayOutputTest, ASyncPacketComesFirstAndEverySecond) {
     out->close();
 }
 
+TEST_F(AirPlayOutputTest, EverySyncPacketPutsTheStreamOnTheSameLineOfTime) {
+    CountingSource source(kSecond * 8);
+    auto out = output();
+    out->open(kCd, &source);
+    out->start();
+    ASSERT_TRUE(waitFor([&] { return rtsp_.controlPackets().size() >= 6; }));
+    const auto syncs = rtsp_.controlPackets();
+    const auto word = [](const std::string& p, size_t at) {
+        return uint32_t(uint8_t(p[at])) << 24 | uint32_t(uint8_t(p[at + 1])) << 16 | uint32_t(uint8_t(p[at + 2])) << 8 |
+               uint32_t(uint8_t(p[at + 3]));
+    };
+    const auto ntp = [&](const std::string& p) { return uint64_t(word(p, 8)) << 32 | word(p, 12); };
+    for (size_t i = 1; i < syncs.size(); ++i) {
+        const auto frames = double(word(syncs[i], 16) - word(syncs[0], 16));
+        const double seconds = double(ntp(syncs[i]) - ntp(syncs[0])) / 4294967296.0;
+        EXPECT_NEAR(frames, seconds * 44100.0, 1.0) << "sync " << i;
+    }
+    out->close();
+}
+
 TEST_F(AirPlayOutputTest, TimingIsAnsweredWhileTheSessionOpens) {
     rtsp_.timeBeforeSetup();
     CountingSource source(44100);

@@ -6,7 +6,11 @@
 #include <vector>
 #include <iterator>
 
+#include <atomic>
+#include <chrono>
+#include <cstring>
 #include <fstream>
+#include <thread>
 
 #include "Engine/PlaybackEngine.h"
 #include "Engine/SamplePacker.h"
@@ -152,4 +156,31 @@ TEST(ReferenceDecode, AnImpossibleLengthIsAnErrorNotACrash) {
     const auto ref = camel::audio::testaudio::referenceDecode(path);
     EXPECT_FALSE(ref.error.empty());
     std::filesystem::remove(path);
+}
+
+TEST(CaptureRealtime, IsAskedOnlyForTheTimeSinceItStarted) {
+    struct Counting final : IRenderSource {
+        size_t render(uint8_t* dst, size_t frames) noexcept override {
+            std::memset(dst, 0, frames * format.bytesPerFrame());
+            asked += frames;
+            return frames;
+        }
+        DeviceFormat format{48000, 2, SampleType::Int16};
+        std::atomic<uint64_t> asked{0};
+    } source;
+    CaptureOptions options;
+    options.file = testutil::tempDir() / "capture-realtime.raw";
+    options.realtime = true;
+    auto output = createCaptureOutput(options);
+    output->open(source.format, &source);
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    const auto started = std::chrono::steady_clock::now();
+    output->start();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    output->close();
+    const double played = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    const uint64_t oneRequest = output->status().bufferFrames;
+    EXPECT_GT(source.asked, 0U);
+    EXPECT_LE(double(source.asked), played * source.format.sampleRate + double(oneRequest));
+    std::filesystem::remove(options.file);
 }

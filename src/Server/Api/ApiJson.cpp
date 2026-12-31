@@ -334,6 +334,10 @@ json toJson(const PlaybackSnapshot& p) {
     return {{"state", nameOf(p.state, kPlaybackStates)},
             {"path", p.pathUtf8},
             {"position", p.position},
+            {"positionAgeUs", p.positionAt.known() ? json(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                              std::chrono::steady_clock::now() - p.positionAt.time)
+                                                              .count())
+                                                   : json(nullptr)},
             {"total", p.total},
             {"source", optionalJson(p.source)},
             {"format", p.format ? json(formatId(*p.format)) : json(nullptr)},
@@ -370,6 +374,8 @@ PlaybackSnapshot playbackFrom(const json& j) {
     p.state = enumFrom(field(j, "state"), kPlaybackStates, "playback state");
     p.pathUtf8 = value<std::string>(j, "path");
     p.position = value<uint64_t>(j, "position");
+    if (j.contains("positionAgeUs") && j["positionAgeUs"].is_number_integer())
+        p.positionAt.time = std::chrono::steady_clock::now() - std::chrono::microseconds(j["positionAgeUs"].get<int64_t>());
     p.total = value<uint64_t>(j, "total");
     p.source = optional<SourceInfo>(j, "source", sourceFrom);
     p.format = optional<AudioFormat>(j, "format", formatFrom);

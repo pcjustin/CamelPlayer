@@ -12,7 +12,12 @@ namespace camel::audio {
 
 class DeviceTime {
 public:
-    void restart() noexcept { fresh_.store(true, std::memory_order_release); }
+    static constexpr uint32_t kSettlesWithin = 8;
+
+    void restart() noexcept {
+        settling_.store(kSettlesWithin, std::memory_order_relaxed);
+        fresh_.store(true, std::memory_order_release);
+    }
 
     void reset() noexcept {
         gaps_.store(0, std::memory_order_relaxed);
@@ -20,14 +25,20 @@ public:
         restart();
     }
 
-    void took(double sampleTime, size_t frames, uint32_t sampleRate) noexcept {
+    bool tookAsItsTimeRunsOn(double sampleTime, size_t frames, uint32_t sampleRate) noexcept {
         const double off = std::abs(sampleTime - next_);
-        if (!fresh_.exchange(false, std::memory_order_acq_rel) && off >= 1.0) {
+        const bool first = fresh_.exchange(false, std::memory_order_acq_rel);
+        const bool follows = !first && off < 1.0;
+        const uint32_t settling = settling_.load(std::memory_order_relaxed);
+        const bool waits = settling && !follows;
+        settling_.store(waits ? settling - 1 : 0, std::memory_order_relaxed);
+        if (!first && !follows && !waits) {
             gaps_.fetch_add(1, std::memory_order_relaxed);
             const auto us = uint64_t(off * 1e6 / sampleRate);
             if (us > longestUs_.load(std::memory_order_relaxed)) longestUs_.store(us, std::memory_order_relaxed);
         }
         next_ = sampleTime + double(frames);
+        return !waits;
     }
 
     uint64_t gaps() const noexcept { return gaps_.load(std::memory_order_relaxed); }
@@ -36,6 +47,7 @@ public:
 private:
     std::atomic<uint64_t> gaps_{0}, longestUs_{0};
     std::atomic<bool> fresh_{true};
+    std::atomic<uint32_t> settling_{kSettlesWithin};
     double next_ = 0;
 };
 

@@ -152,6 +152,20 @@ TEST_F(EngineStateTest, LoadPublishesMetadataWithoutPlaying) {
     EXPECT_EQ(engine->snapshot().state, PlayState::Playing);
 }
 
+TEST_F(EngineStateTest, ThePositionNamesTheMomentItsFramesWereHandedOver) {
+    open();
+    const auto opened = engine->snapshot();
+    EXPECT_EQ(opened.position, 0u);
+    const auto before = std::chrono::steady_clock::now();
+    EXPECT_LE(opened.positionAt, before);
+    ASSERT_EQ(pull(123), 123u);
+    const auto after = std::chrono::steady_clock::now();
+    const auto snap = engine->snapshot();
+    EXPECT_EQ(snap.position, 123u);
+    EXPECT_GE(snap.positionAt, before);
+    EXPECT_LE(snap.positionAt, after);
+}
+
 TEST_F(EngineStateTest, PauseResumeAndTogglePreservePosition) {
     open();
     ASSERT_EQ(engine->snapshot().state, PlayState::Playing);
