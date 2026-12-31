@@ -353,6 +353,7 @@ impl State {
 #[derive(Default)]
 pub struct Decoder {
     state: Option<State>,
+    subband: Box<[[[f64; 32]; SUBBANDS]; 5]>,
 }
 
 struct Coding {
@@ -491,7 +492,15 @@ impl Decoder {
         let mut pcm: Vec<Vec<f64>> = vec![Vec::with_capacity(h.blocks * 32); c.channels];
         let mut lfe = Vec::new();
         for _ in 0..c.subframes {
-            subframe(&mut b, &h, &c, &mut state, &mut pcm, &mut lfe)?;
+            subframe(
+                &mut b,
+                &h,
+                &c,
+                &mut state,
+                &mut self.subband,
+                &mut pcm,
+                &mut lfe,
+            )?;
         }
         let frames = pcm[0].len();
         if frames != h.blocks * 32 {
@@ -534,6 +543,7 @@ fn subframe(
     h: &Header,
     c: &Coding,
     state: &mut State,
+    subband: &mut [[[f64; 32]; SUBBANDS]; 5],
     pcm: &mut [Vec<f64>],
     lfe_out: &mut Vec<f64>,
 ) -> Result<()> {
@@ -640,8 +650,11 @@ fn subframe(
     }
 
     let samples = subsubframes * 8;
-    let mut subband = [[[0.0f64; 32]; SUBBANDS]; 5];
     for ch in 0..n_ch {
+        let written = c.vq_start[ch].min(SUBBANDS).max(c.subbands[ch]);
+        for band in &mut subband[ch][written..] {
+            band[..samples].fill(0.0);
+        }
         for n in c.vq_start[ch]..c.subbands[ch] {
             let vector = &HIGH_FREQUENCY_VQ[b.take(10)? as usize];
             let scale = scales[ch][n][0] / 16.0;
@@ -760,7 +773,7 @@ fn subframe(
         }
     }
 
-    for (channel, bands) in state.channels.iter_mut().zip(&subband).take(n_ch) {
+    for (channel, bands) in state.channels.iter_mut().zip(subband.iter()).take(n_ch) {
         for (history, band) in channel.history.iter_mut().zip(bands) {
             history.copy_from_slice(&band[samples - HISTORY..samples]);
         }
@@ -780,10 +793,10 @@ fn subframe(
     }
     if h.front_sum {
         let (l, r) = front_pair(h.amode);
-        sum_difference(&mut subband, &mut active, l, r, samples);
+        sum_difference(subband, &mut active, l, r, samples);
     }
     if h.surround_sum && n_ch >= 4 {
-        sum_difference(&mut subband, &mut active, n_ch - 2, n_ch - 1, samples);
+        sum_difference(subband, &mut active, n_ch - 2, n_ch - 1, samples);
     }
     let prototype = if h.perfect { &QMF_PERFECT } else { &QMF_LOSSY };
     for ch in 0..n_ch {
