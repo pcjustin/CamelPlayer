@@ -210,6 +210,8 @@ pub mod avx2 {
         crate::by_width::<Narrow4, Wide4>(coefficients, shift, narrow, samples);
     }
 
+    pub const ADAPTED_AT_ONCE: usize = 16;
+
     #[target_feature(enable = "avx2")]
     pub unsafe fn adapt<const N: usize>(
         weights: &mut [i16; N],
@@ -217,7 +219,28 @@ pub mod avx2 {
         steps: &[i16; N],
         input: i32,
     ) -> i32 {
-        crate::by_sign(weights, samples, steps, input)
+        let sign = _mm256_set1_epi16(input.signum() as i16);
+        let mut sums = _mm256_setzero_si256();
+        let blocks = weights.as_chunks_mut::<ADAPTED_AT_ONCE>().0;
+        let others = samples
+            .as_chunks::<ADAPTED_AT_ONCE>()
+            .0
+            .iter()
+            .zip(steps.as_chunks::<ADAPTED_AT_ONCE>().0);
+        for (weight, (sample, step)) in blocks.iter_mut().zip(others) {
+            let load =
+                |from: &[i16; ADAPTED_AT_ONCE]| unsafe { _mm256_loadu_si256(from.as_ptr().cast()) };
+            let old = load(weight);
+            sums = _mm256_add_epi32(sums, _mm256_madd_epi16(old, load(sample)));
+            let moved = _mm256_add_epi16(old, _mm256_sign_epi16(load(step), sign));
+            unsafe { _mm256_storeu_si256(weight.as_mut_ptr().cast(), moved) };
+        }
+        let halves = _mm_add_epi32(
+            _mm256_castsi256_si128(sums),
+            _mm256_extracti128_si256::<1>(sums),
+        );
+        let lanes = unsafe { transmute::<__m128i, [i32; 4]>(halves) };
+        lanes.into_iter().fold(0, i32::wrapping_add)
     }
 
     #[target_feature(enable = "avx2")]

@@ -33,7 +33,8 @@ pub fn adapt<const N: usize>(
     input: i32,
 ) -> i32 {
     #[cfg(all(target_arch = "x86_64", not(miri)))]
-    if std::arch::is_x86_feature_detected!("avx2") {
+    if N.is_multiple_of(lanes::avx2::ADAPTED_AT_ONCE) && std::arch::is_x86_feature_detected!("avx2")
+    {
         return unsafe { lanes::avx2::adapt(weights, samples, steps, input) };
     }
     #[cfg(all(target_arch = "aarch64", not(miri)))]
