@@ -27,9 +27,13 @@ fn all(packets: &mut AacPackets) -> Vec<Vec<u8>> {
 }
 
 fn starts() -> Vec<usize> {
+    starts_of(ADTS)
+}
+
+fn starts_of(file: &[u8]) -> Vec<usize> {
     let mut at = 0;
     let mut found = Vec::new();
-    while let Some(head) = ADTS.get(at..at + 7) {
+    while let Some(head) = file.get(at..at + 7) {
         found.push(at);
         at +=
             usize::from(head[3] & 3) << 11 | usize::from(head[4]) << 3 | usize::from(head[5] >> 5);
@@ -101,12 +105,28 @@ fn a_file_cut_short_ends_or_fails_without_a_panic() {
 
 #[test]
 fn a_configuration_tells_rate_and_channels() {
-    assert_eq!(read_config(&[0x12, 0x10]), Ok((44_100, 2)));
-    assert_eq!(read_config(&[0x11, 0xB0]), Ok((48_000, 6)));
+    let told = |sample_rate, channels, highs| {
+        Ok(Config {
+            sample_rate,
+            channels,
+            highs,
+        })
+    };
+    assert_eq!(read_config(&[0x12, 0x10]), told(44_100, 2, Highs::Untold));
+    assert_eq!(read_config(&[0x11, 0xB0]), told(48_000, 6, Highs::Untold));
     assert_eq!(
         read_config(&[0x17, 0x80, 0x5D, 0xC0, 0x10]),
-        Ok((48_000, 2))
+        told(48_000, 2, Highs::Untold)
     );
+    assert_eq!(
+        read_config(&[0x2B, 0x92, 0x08, 0x00]),
+        told(22_050, 2, Highs::Told)
+    );
+    assert_eq!(
+        read_config(&[0xEB, 0x8A, 0x08, 0x00]),
+        told(22_050, 1, Highs::ToldWithStereo)
+    );
+    assert!(read_config(&[0x2B, 0x93, 0x88, 0x00]).is_err());
     assert!(read_config(&[0x12, 0x00]).is_err());
     assert!(read_config(&[0x12, 0x14]).is_err());
     assert!(read_config(&[0x16, 0x90]).is_err());
@@ -291,7 +311,11 @@ fn both_containers_sound_the_same() {
 
 #[test]
 fn a_seek_lands_on_the_sample() {
-    for file in TOOLS.into_iter().chain([MOVIE, ADTS]) {
+    for file in TOOLS
+        .into_iter()
+        .chain(HIGH_EFFICIENCY)
+        .chain([MOVIE, ADTS])
+    {
         let mut stream = sound_of(file).unwrap();
         let channels = stream.info().channels as usize;
         let whole = rest_of(&mut *stream);
@@ -325,13 +349,66 @@ fn a_damaged_packet_is_silence_of_its_length() {
 }
 
 #[test]
-fn high_efficiency_is_told_apart() {
-    for file in HIGH_EFFICIENCY {
-        assert_eq!(
-            sound_of(file).err(),
-            Some(Error::Unsupported(c"HE-AAC is not supported"))
-        );
+fn high_efficiency_plays_at_the_full_rate_in_stereo() {
+    for (file, packets) in HIGH_EFFICIENCY.into_iter().zip([218, 44]) {
+        let mut stream = sound_of(file).unwrap();
+        assert_eq!(stream.info().sample_rate, 44_100);
+        assert_eq!(stream.info().channels, 2);
+        let whole = rest_of(&mut *stream);
+        assert_eq!(whole.len(), packets * 2 * PACKET_FRAMES as usize * 2);
+        assert!(stream.damage().is_empty());
     }
+}
+
+fn named_as(kind: [u8; 4]) -> Vec<u8> {
+    const HINTED: [u8; 10] = [5, 0x80, 0x80, 0x80, 5, 0x13, 0x90, 0x56, 0xE5, 0xA0];
+    const PADDING: usize = 6;
+    let mut file = HIGH_EFFICIENCY[0].to_vec();
+    let at = file
+        .windows(HINTED.len())
+        .position(|bytes| bytes == HINTED)
+        .unwrap();
+    file[at + 4] = 4;
+    file[at + 5..][..4].copy_from_slice(&kind);
+    file.copy_within(at + 10..at + 10 + PADDING, at + 9);
+    file[at - 14] -= 1;
+    file[at - 22] -= 1;
+    file
+}
+
+#[test]
+fn a_movie_that_names_high_efficiency_sounds_the_same() {
+    let whole = rest_of(&mut *sound_of(HIGH_EFFICIENCY[0]).unwrap());
+    assert!(rest_of(&mut *sound_of(&named_as([0x2B, 0x92, 0x08, 0x00])).unwrap()) == whole);
+}
+
+#[test]
+fn highs_and_stereo_are_right_soon_after_a_damaged_packet() {
+    const PACKET: usize = 2 * PACKET_FRAMES as usize;
+    const DELAY: usize = 962;
+    const DAMAGED: usize = 20;
+    let file = HIGH_EFFICIENCY[1];
+    let whole = rest_of(&mut *sound_of(file).unwrap());
+    let starts = starts_of(file);
+    let mut broken = file.to_vec();
+    broken[starts[DAMAGED] + 7..starts[DAMAGED + 1]].fill(0);
+    let mut stream = sound_of(&broken).unwrap();
+    let played = rest_of(&mut *stream);
+    let at = |packet: usize| packet * PACKET - DELAY;
+    let of = |packet: usize| 2 * at(packet)..2 * at(packet + 1);
+    assert_eq!(stream.damage(), [at(DAMAGED) as u64]);
+    assert_eq!(played.len(), whole.len());
+    assert!(played[..2 * at(DAMAGED)] == whole[..2 * at(DAMAGED)]);
+    assert!(played[of(DAMAGED)].iter().all(|&x| x == 0.0));
+    let agreement = |packet: usize| {
+        let pairs = whole[of(packet)].iter().zip(&played[of(packet)]);
+        let (level, wrong) = pairs.fold((0.0, 0.0), |(level, wrong), (x, y)| {
+            (level + x * x, wrong + (x - y) * (x - y))
+        });
+        10.0 * (level / wrong).log10()
+    };
+    assert!(agreement(DAMAGED + 2) > 10.0);
+    assert!(agreement(DAMAGED + 3) > 40.0);
 }
 
 #[test]
@@ -343,7 +420,7 @@ fn damage_anywhere_ends_without_a_panic() {
         noise ^= noise << 5;
         noise as usize
     };
-    for file in TOOLS {
+    for file in TOOLS.into_iter().chain(HIGH_EFFICIENCY) {
         for _ in 0..if cfg!(miri) { 1 } else { 200 } {
             let mut broken = file.to_vec();
             for _ in 0..1 + random() % 8 {
@@ -359,6 +436,17 @@ fn damage_anywhere_ends_without_a_panic() {
                 assert!(out.iter().all(|sample| sample.is_finite()));
             }
         }
+    }
+}
+
+#[test]
+fn stereo_kept_over_a_change_of_steps_and_highs_past_their_fill_do_not_panic() {
+    for file in [
+        &include_bytes!("../../fuzz/seeds/aac/high-other-steps")[..],
+        include_bytes!("../../fuzz/seeds/aac/high-past-its-fill"),
+    ] {
+        let mut stream = sound_of(file).unwrap();
+        rest_of(&mut *stream);
     }
 }
 
@@ -401,7 +489,7 @@ fn every_band_joined_turns_intensity_as_each_band_joined_does() {
             })
             .collect();
         let mut decoder = decoder::Decoder::new(44_100, 2);
-        let mut out = vec![0.0; decoder::FRAMES * 2];
+        let mut out = vec![0.0; super::PACKET_FRAMES as usize * 2];
         decoder.read(&packet, 0).unwrap();
         decoder.sound(&mut out).unwrap();
         out

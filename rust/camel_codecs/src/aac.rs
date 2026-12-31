@@ -2,12 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+mod bands;
 mod books;
 mod decoder;
+mod extension;
+mod extension_tables;
 mod filterbank;
+mod highs;
+mod qmf;
+mod stereo;
 mod stream;
 mod tables;
 
+use crate::bits::Bits;
 use crate::mp4::{Packets, Track};
 use crate::probe::{sound_config, Refused};
 use crate::{Error, Input, Result, Source};
@@ -27,12 +34,26 @@ pub struct AacPackets {
     input: Input,
     layout: Layout,
     config: Vec<u8>,
+    told: Config,
+    doubled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Highs {
+    Untold,
+    Told,
+    ToldWithStereo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Config {
     sample_rate: u32,
     channels: u32,
+    highs: Highs,
 }
 
 enum Layout {
-    Movie { packets: Packets, frames: u64 },
+    Movie { packets: Packets, time_scale: u32 },
     Adts(Adts),
 }
 
@@ -55,30 +76,21 @@ impl AacPackets {
                 Refused::Read(error) => error,
                 Refused::Unsupported(_) => Error::Unsupported(c"no AAC-LC configuration"),
             })?;
-        let (sample_rate, channels) = read_config(&config)?;
-        let count = track.packets.count();
-        if count == 0 {
+        let told = read_config(&config)?;
+        if track.packets.count() == 0 {
             return Err(Error::Unsupported(
                 c"a movie without a table of its packets",
             ));
         }
-        let last = u64::from(track.packets.frames_of(count - 1)) * u64::from(sample_rate)
-            / u64::from(track.time_scale);
-        let whole = u64::from(PACKET_FRAMES);
-        let cut = if (1..whole).contains(&last) {
-            whole - last
-        } else {
-            0
-        };
         Ok(Self {
             input,
             layout: Layout::Movie {
-                frames: u64::from(count) * whole - cut,
                 packets: track.packets,
+                time_scale: track.time_scale,
             },
             config,
-            sample_rate,
-            channels,
+            told,
+            doubled: false,
         })
     }
 
@@ -90,14 +102,14 @@ impl AacPackets {
         let rate = third >> 2 & 15;
         let channels = (third & 1) << 2 | fourth >> 6;
         let config = vec![2 << 3 | rate >> 1, (rate & 1) << 7 | channels << 3];
-        let (sample_rate, channels) = read_config(&config)?;
+        let told = read_config(&config)?;
         adts.reach(&mut input, Adts::MEASURED)?;
         Ok(Self {
             input,
             layout: Layout::Adts(adts),
             config,
-            sample_rate,
-            channels,
+            told,
+            doubled: false,
         })
     }
 
@@ -106,19 +118,35 @@ impl AacPackets {
     }
 
     pub fn sample_rate(&self) -> u32 {
-        self.sample_rate
+        self.told.sample_rate << u32::from(self.doubled)
     }
 
     pub fn channels(&self) -> u32 {
-        self.channels
+        self.told.channels
+    }
+
+    fn packet_frames(&self) -> u64 {
+        u64::from(PACKET_FRAMES) << u32::from(self.doubled)
     }
 
     pub fn frames(&self) -> Option<u64> {
+        let whole = self.packet_frames();
         match &self.layout {
-            Layout::Movie { frames, .. } => Some(*frames),
-            Layout::Adts(adts) if adts.ended => {
-                Some(adts.packets.len() as u64 * u64::from(PACKET_FRAMES))
+            Layout::Movie {
+                packets,
+                time_scale,
+            } => {
+                let count = packets.count();
+                let last = u64::from(packets.frames_of(count - 1)) * u64::from(self.sample_rate())
+                    / u64::from(*time_scale);
+                let cut = if (1..whole).contains(&last) {
+                    whole - last
+                } else {
+                    0
+                };
+                Some(u64::from(count) * whole - cut)
             }
+            Layout::Adts(adts) if adts.ended => Some(adts.packets.len() as u64 * whole),
             Layout::Adts(_) => None,
         }
     }
@@ -130,9 +158,9 @@ impl AacPackets {
                 let measured = adts.next - adts.start;
                 let bytes = u128::from(self.input.size() - adts.start);
                 let packets = bytes * adts.packets.len() as u128 / u128::from(measured.max(1));
-                packets as u64 * u64::from(PACKET_FRAMES)
+                packets as u64 * self.packet_frames()
             }
-            (Layout::Movie { frames, .. }, None) => *frames,
+            (Layout::Movie { .. }, None) => 0,
         }
     }
 
@@ -160,29 +188,46 @@ impl AacPackets {
     }
 }
 
-fn read_config(config: &[u8]) -> Result<(u32, u32)> {
-    let mut bits = [0; 8];
-    let known = config.len().min(bits.len());
-    bits[..known].copy_from_slice(&config[..known]);
-    let bits = u64::from_be_bytes(bits);
-    let take = |from: u32, count: u32| (bits << from >> (64 - count)) as u32;
-    let (rate, after) = match take(5, 4) {
-        15 => (take(9, 24), 33),
-        index => (*RATES.get(index as usize).ok_or(DAMAGED_CONFIG)?, 9),
+fn read_config(config: &[u8]) -> Result<Config> {
+    let mut b = Bits {
+        bytes: config,
+        at: 0,
     };
-    let channels = match take(after, 4) {
+    let read_rate = |b: &mut Bits| match b.take(4) {
+        15 => Ok(b.take(24)),
+        index => RATES.get(index as usize).copied().ok_or(DAMAGED_CONFIG),
+    };
+    let highs = match b.take(5) {
+        5 => Highs::Told,
+        29 => Highs::ToldWithStereo,
+        _ => Highs::Untold,
+    };
+    let sample_rate = read_rate(&mut b)?;
+    let channels = match b.take(4) {
         0 => return Err(Error::Unsupported(c"AAC channels told in the stream")),
         channels @ 1..=6 => channels,
         7 => 8,
         _ => return Err(Error::Unsupported(c"AAC of more channels than six")),
     };
-    if rate == 0 {
+    if sample_rate == 0 {
         return Err(DAMAGED_CONFIG);
     }
-    if take(after + 4, 1) == 1 {
+    if highs != Highs::Untold {
+        if read_rate(&mut b)? != sample_rate.saturating_mul(2) {
+            return Err(Error::Unsupported(c"HE-AAC not at twice its core's rate"));
+        }
+        if b.take(5) != 2 {
+            return Err(Error::Unsupported(c"HE-AAC over another core than AAC-LC"));
+        }
+    }
+    if b.take(1) == 1 {
         return Err(Error::Unsupported(c"AAC packets of 960 frames"));
     }
-    Ok((rate, channels))
+    Ok(Config {
+        sample_rate,
+        channels,
+        highs,
+    })
 }
 
 struct Adts {

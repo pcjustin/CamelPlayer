@@ -568,15 +568,20 @@ TEST(LossyDecoderPolicy, AacOfALowRateKeepsItsRateAndChannels) {
 TEST(LossyDecoderPolicy, AacOfEveryRateAndLayoutDecodesAsTheSystemDecodesIt) {
     constexpr double kLeastAgreementDb = 80;
     constexpr double kMostNoiseDifferenceDb = 0.1;
+    constexpr size_t kSystemsSilentEnd = 962;
     const auto floats = [](IDecoder& decoder) {
         std::vector<float> all, chunk(size_t(4096) * decoder.info().channels);
         while (const size_t got = decoder.readFloat(chunk.data(), 4096))
             all.insert(all.end(), chunk.begin(), chunk.begin() + ptrdiff_t(got * decoder.info().channels));
         return all;
     };
-    for (const char* name : {"8000-2", "11025-2", "12000-2", "16000-2", "22050-2", "24000-2", "32000-2", "44100-2", "48000-2",
-                             "64000-2", "88200-2", "96000-2", "48000-1", "48000-3", "48000-5", "48000-6", "noise"}) {
-        const auto file = testutil::fixtureFile(std::string("aac-tools-") + name + ".aac");
+    for (const char* name :
+         {"8000-2", "11025-2", "12000-2", "16000-2", "22050-2", "24000-2", "32000-2", "44100-2", "48000-2", "64000-2", "88200-2",
+          "96000-2", "48000-1", "48000-3", "48000-5", "48000-6", "noise", "he", "he-v2"}) {
+        const bool highs = std::string_view(name).starts_with("he");
+        const auto file =
+            testutil::fixtureFile(highs ? std::string("aac-") + name + (name == std::string_view("he") ? ".m4a" : ".aac")
+                                        : std::string("aac-tools-") + name + ".aac");
         const auto ours = openCamelCodec(file, AudioFormat::Aac, kBits), systems = openSystemAac(file, kBits);
         const uint32_t channels = ours->info().channels;
         ASSERT_EQ(ours->info().sampleRate, systems->info().sampleRate) << name;
@@ -587,9 +592,10 @@ TEST(LossyDecoderPolicy, AacOfEveryRateAndLayoutDecodesAsTheSystemDecodesIt) {
         ASSERT_EQ(got.size(), wanted.size()) << name;
         EXPECT_TRUE(ours->damage().empty()) << name;
         EXPECT_TRUE(systems->damage().empty()) << name;
+        const size_t end = got.size() - (highs ? kSystemsSilentEnd * channels : 0);
         for (uint32_t c = 0; c < channels; c++) {
             double level = 0, systemsLevel = 0, difference = 0;
-            for (size_t i = c; i < got.size(); i += channels) {
+            for (size_t i = c; i < end; i += channels) {
                 level += std::pow(double(got[i]), 2);
                 systemsLevel += std::pow(double(wanted[i]), 2);
                 difference += std::pow(double(got[i]) - double(wanted[i]), 2);

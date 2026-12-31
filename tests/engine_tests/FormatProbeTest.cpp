@@ -87,7 +87,7 @@ void expectUnsupported(const std::string& name, const Bytes& bytes) {
 }
 
 const Bytes kAacLc("\x12\x10", 2); // audio object type 2, 44.1 kHz, stereo
-const Bytes kHeAac("\x2B\x92", 2); // audio object type 5
+const Bytes kHeAac("\x2B\x92\x08\x00", 4);
 
 } // namespace
 
@@ -156,6 +156,7 @@ TEST(FormatProbe, KnowsMonkeysAudioWithAndWithoutATagInFront) {
 TEST(FormatProbe, SeparatesM4aAlacFromAacLc) {
     EXPECT_EQ(probe("alac.m4a", mp4(soundEntry("alac", box("alac", Bytes(28, '\0'))))), AudioFormat::Alac);
     EXPECT_EQ(probe("aac.m4a", mp4(soundEntry("mp4a", esds(0x40, kAacLc)))), AudioFormat::Aac);
+    EXPECT_EQ(probe("he-aac.m4a", mp4(soundEntry("mp4a", esds(0x40, kHeAac)))), AudioFormat::Aac);
     EXPECT_EQ(probe("aac-late-moov.m4a", mp4(soundEntry("mp4a", esds(0x40, kAacLc)), "soun", true)), AudioFormat::Aac);
     EXPECT_EQ(probe("aac-mpeg2.m4a", mp4(soundEntry("mp4a", esds(0x67, kAacLc)))), AudioFormat::Aac);
     EXPECT_EQ(probe("aac-qt1.m4a", mp4(soundEntry("mp4a", box("wave", esds(0x40, kAacLc)), 1))), AudioFormat::Aac);
@@ -163,7 +164,6 @@ TEST(FormatProbe, SeparatesM4aAlacFromAacLc) {
 }
 
 TEST(FormatProbe, RejectsUnsupportedProfilesCodecsAndDamagedContainers) {
-    expectUnsupported("he-aac.m4a", mp4(soundEntry("mp4a", esds(0x40, kHeAac))));
     expectUnsupported("mp3.m4a", mp4(soundEntry("mp4a", esds(0x6B, Bytes(1, '\0')))));
     expectUnsupported("mp3-mpeg2.mp4", mp4(soundEntry("mp4a", esds(0x69, Bytes(1, '\0')))));
     expectUnsupported("vorbis.m4a", mp4(soundEntry("mp4a", esds(0xDD, kAacLc))));
