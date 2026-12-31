@@ -643,8 +643,7 @@ impl Ape {
         self.bytes.clear();
         self.bytes.resize(length, 0);
         self.input.seek(from);
-        self.input.read_ahead(length);
-        self.input.read(&mut self.bytes)?;
+        self.input.read_past_the_buffer(&mut self.bytes)?;
         for word in self.bytes.as_chunks_mut::<4>().0 {
             word.reverse();
         }
@@ -677,12 +676,14 @@ impl Ape {
         let Ahead::Running(_, run) = &mut self.ahead else {
             return;
         };
+        const MOST_FOR_ONE_READ: usize = 2;
         let unread = self.block.len() - self.from + read;
         let due = (run.left as u64 * read as u64).div_ceil(unread as u64) as usize;
+        let most = MOST_FOR_ONE_READ * read / self.info.channels as usize;
         let coded = &self.bytes[self.coded_from..];
         if self
             .decoder
-            .go_on(run, coded, due, &mut self.coming)
+            .go_on(run, coded, due.min(most), &mut self.coming)
             .is_err()
         {
             self.ahead = Ahead::GivenUp;
