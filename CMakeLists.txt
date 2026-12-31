@@ -91,7 +91,7 @@ set_target_properties(camel_audio_engine PROPERTIES IMPORTED_LOCATION "${engine_
 target_link_libraries(camel_audio_engine INTERFACE "${SOXR_LIBRARY}")
 if(WIN32)
     target_link_libraries(camel_audio_engine INTERFACE
-        ws2_32 userenv ntdll bcrypt advapi32 ole32 oleaut32 $<$<CONFIG:Debug>:-NODEFAULTLIB:msvcrt.lib>)
+        ws2_32 userenv ntdll synchronization bcrypt advapi32 ole32 oleaut32 $<$<CONFIG:Debug>:-NODEFAULTLIB:msvcrt.lib>)
 endif()
 add_dependencies(camel_audio_engine rust_engine)
 
