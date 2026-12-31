@@ -20,6 +20,9 @@
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
 #include <pthread.h>
+#else
+#include <windows.h>
+#include <winternl.h>
 #endif
 
 #include "Commands.h"
@@ -300,11 +303,29 @@ struct LateRequest {
     double afterMs = 0, periodMs = 0;
 };
 
+#ifdef __APPLE__
 struct RenderThread {
     bool known = false, timeConstraint = false;
     double computationMs = 0, constraintMs = 0;
     int priority = 0;
+
+    nlohmann::json report() const {
+        return {{"timeConstraint", timeConstraint},
+                {"computationMs", computationMs},
+                {"constraintMs", constraintMs},
+                {"priority", priority}};
+    }
 };
+#else
+struct RenderThread {
+    bool known = false;
+    int priority = 0, basePriority = 0, relativePriority = 0;
+
+    nlohmann::json report() const {
+        return {{"priority", priority}, {"basePriority", basePriority}, {"relativePriority", relativePriority}};
+    }
+};
+#endif
 
 struct Timing {
     Spread took{1'000}, between{10'000};
@@ -341,10 +362,29 @@ RenderThread thisThread() noexcept {
     return thread;
 }
 #else
+struct ThreadBasicInformation {
+    NTSTATUS exitStatus;
+    void* teb;
+    HANDLE process, thread;
+    ULONG_PTR affinity;
+    LONG priority, basePriority;
+};
+
 RenderThread thisThread() noexcept {
-    return {};
+    constexpr auto kThreadBasicInformation = THREADINFOCLASS(0);
+    RenderThread thread;
+    ThreadBasicInformation info{};
+    if (!NT_SUCCESS(NtQueryInformationThread(GetCurrentThread(), kThreadBasicInformation, &info, sizeof info, nullptr)))
+        return thread;
+    thread.known = true;
+    thread.priority = info.priority;
+    thread.basePriority = info.basePriority;
+    thread.relativePriority = GetThreadPriority(GetCurrentThread());
+    return thread;
 }
 #endif
+
+constexpr uint64_t kCallsBeforeTheDeviceRuns = 16;
 
 class TimedOutput final : public IOutput, private IRenderSource {
 public:
@@ -385,7 +425,7 @@ private:
         const auto ended = Clock::now();
         Timing& t = timing_;
         const bool fresh = fresh_.exchange(false);
-        if (!t.calls) t.thread = thisThread();
+        if (t.calls == kCallsBeforeTheDeviceRuns) t.thread = thisThread();
         ++t.calls;
         t.asked += frames;
         t.given += got;
@@ -541,11 +581,7 @@ int cmdTiming(const Args& args) {
         {"shownOffMs", shownOff.report()},
         {"error", seen.error ? seen.errorDetail : std::string()},
     };
-    if (t.thread.known)
-        report["thread"] = {{"timeConstraint", t.thread.timeConstraint},
-                            {"computationMs", t.thread.computationMs},
-                            {"constraintMs", t.thread.constraintMs},
-                            {"priority", t.thread.priority}};
+    if (t.thread.known) report["thread"] = t.thread.report();
     std::puts(report.dump(2).c_str());
     if (auto out = option(args, "--out")) std::ofstream(pathFromUtf8(*out), std::ios::binary) << report.dump(2);
     return seen.error ? 1 : 0;
