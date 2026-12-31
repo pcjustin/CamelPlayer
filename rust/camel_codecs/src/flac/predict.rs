@@ -2,42 +2,98 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::Result;
+use camel_simd::Predictor;
+
 pub const HISTORY: usize = camel_simd::LONGEST;
 
-pub fn fixed(order: usize, samples: &mut [i32]) {
-    let (first, rest) = samples[HISTORY..].split_at_mut(order);
-    match order {
-        1 => sum_up::<1>(first, rest),
-        2 => sum_up::<2>(first, rest),
-        3 => sum_up::<3>(first, rest),
-        4 => sum_up::<4>(first, rest),
-        _ => {}
+pub trait Predict {
+    fn run(
+        &self,
+        samples: &mut [i32],
+        from: usize,
+        fill: impl FnMut(&mut [i32]) -> Result<()>,
+    ) -> Result<()>;
+}
+
+pub struct Fixed(pub usize);
+
+impl Predict for Fixed {
+    #[inline(always)]
+    fn run(
+        &self,
+        samples: &mut [i32],
+        from: usize,
+        fill: impl FnMut(&mut [i32]) -> Result<()>,
+    ) -> Result<()> {
+        match self.0 {
+            1 => sum_up::<1>(samples, from, fill),
+            2 => sum_up::<2>(samples, from, fill),
+            3 => sum_up::<3>(samples, from, fill),
+            4 => sum_up::<4>(samples, from, fill),
+            _ => sum_up::<0>(samples, from, fill),
+        }
     }
 }
 
-fn sum_up<const N: usize>(first: &[i32], rest: &mut [i32]) {
+#[inline(always)]
+fn sum_up<const N: usize>(
+    samples: &mut [i32],
+    from: usize,
+    mut fill: impl FnMut(&mut [i32]) -> Result<()>,
+) -> Result<()> {
+    let (first, rest) = samples[from - N..].split_at_mut(N);
     let mut row: [i32; N] = std::array::from_fn(|at| first[at]);
-    let last: [i32; N] = std::array::from_fn(|level| {
+    let mut last: [i32; N] = std::array::from_fn(|level| {
         let last = row[N - 1];
         for at in (level + 1..N).rev() {
             row[at] = row[at].wrapping_sub(row[at - 1]);
         }
         last
     });
-    let mut last = last;
-    for sample in rest {
-        let mut value = *sample;
-        for sum in last.iter_mut().rev() {
-            *sum = sum.wrapping_add(value);
-            value = *sum;
+    let mut add_up = |group: &mut [i32]| {
+        for sample in group {
+            let mut value = *sample;
+            for sum in last.iter_mut().rev() {
+                *sum = sum.wrapping_add(value);
+                value = *sum;
+            }
+            *sample = value;
         }
-        *sample = value;
+    };
+    let (groups, tail) = rest.as_chunks_mut::<8>();
+    for group in groups {
+        fill(group)?;
+        add_up(group);
+    }
+    fill(tail)?;
+    add_up(tail);
+    Ok(())
+}
+
+pub struct Linear {
+    predictor: Predictor,
+    order: usize,
+}
+
+impl Linear {
+    pub fn new(coefficients: &[i32], shift: u32, depth: u32) -> Self {
+        Self {
+            predictor: Predictor::new(coefficients, shift, depth),
+            order: coefficients.len(),
+        }
     }
 }
 
-pub fn linear(coefficients: &[i32], shift: u32, depth: u32, samples: &mut [i32]) {
-    let residuals = &samples[HISTORY + coefficients.len()..];
-    let largest = residuals.iter().fold(0, |bits, &r| bits | (r ^ r >> 31)) as u64;
-    let narrow = (largest + 1 + (1 << (depth - 1))) << shift <= i32::MAX as u64;
-    camel_simd::predict(coefficients, shift, narrow, samples);
+impl Predict for Linear {
+    #[inline(always)]
+    fn run(
+        &self,
+        samples: &mut [i32],
+        from: usize,
+        fill: impl FnMut(&mut [i32]) -> Result<()>,
+    ) -> Result<()> {
+        self.predictor
+            .run(&mut samples[from - self.order - HISTORY..], fill)
+    }
 }

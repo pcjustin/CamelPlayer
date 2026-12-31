@@ -5,6 +5,7 @@
 use super::ENDS_EARLY;
 use crate::{Error, Result};
 
+#[derive(Clone, Copy)]
 pub struct Bits<'a> {
     bytes: &'a [u8],
     next: usize,
@@ -115,31 +116,14 @@ impl<'a> Bits<'a> {
         }
     }
 
-    pub fn rice(&mut self, parameter: u32, out: &mut [i32]) -> Result<()> {
-        match 56 / (parameter + 3) {
-            0..=2 => self.rice_by::<2>(parameter, out),
-            3 => self.rice_by::<3>(parameter, out),
-            4 => self.rice_by::<4>(parameter, out),
-            5 => self.rice_by::<5>(parameter, out),
-            6 | 7 => self.rice_by::<6>(parameter, out),
-            _ => self.rice_by::<8>(parameter, out),
-        }
-    }
-
-    fn rice_by<const N: usize>(&mut self, parameter: u32, out: &mut [i32]) -> Result<()> {
-        let mut bits = Bits { ..*self };
-        let (groups, rest) = out.as_chunks_mut::<N>();
-        for group in groups {
-            bits.refill()?;
-            for value in group {
-                *value = bits.rice_one(parameter)?;
+    #[inline(always)]
+    pub fn rice_group<const N: usize>(&mut self, parameter: u32, group: &mut [i32]) -> Result<()> {
+        for values in group.chunks_mut(N) {
+            self.refill()?;
+            for value in values {
+                *value = self.rice_one(parameter)?;
             }
         }
-        for value in rest {
-            bits.refill()?;
-            *value = bits.rice_one(parameter)?;
-        }
-        *self = bits;
         Ok(())
     }
 

@@ -8,21 +8,42 @@ use lanes::{Lanes, Sum};
 
 pub const LONGEST: usize = 32;
 
-pub fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i32]) {
-    assert!(coefficients.len() <= LONGEST && samples.len() >= LONGEST + coefficients.len());
-    #[cfg(all(target_arch = "x86_64", not(miri)))]
-    if std::arch::is_x86_feature_detected!("avx2") {
-        return unsafe { lanes::avx2::predict(coefficients, shift, narrow, samples) };
+pub struct Predictor {
+    coefficients: [i32; LONGEST + 4],
+    order: usize,
+    shift: u32,
+    narrow_to: i64,
+}
+
+impl Predictor {
+    pub fn new(coefficients: &[i32], shift: u32, depth: u32) -> Self {
+        assert!(coefficients.len() <= LONGEST);
+        let mut padded = [0; LONGEST + 4];
+        padded[..coefficients.len()].copy_from_slice(coefficients);
+        Self {
+            coefficients: padded,
+            order: coefficients.len(),
+            shift,
+            narrow_to: (i64::from(i32::MAX) >> shift) - 1 - (1 << (depth - 1)),
+        }
     }
-    #[cfg(all(target_arch = "aarch64", not(miri)))]
-    return by_width::<lanes::neon::Narrow4, lanes::neon::Wide4>(
-        coefficients,
-        shift,
-        narrow,
-        samples,
-    );
-    #[cfg(any(miri, not(target_arch = "aarch64")))]
-    by_width::<[i32; 4], [i64; 4]>(coefficients, shift, narrow, samples);
+
+    #[inline]
+    pub fn run<E>(
+        &self,
+        samples: &mut [i32],
+        fill: impl FnMut(&mut [i32]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        assert!(samples.len() >= LONGEST + self.order);
+        #[cfg(all(target_arch = "x86_64", not(miri)))]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            return unsafe { lanes::avx2::predict(self, samples, fill) };
+        }
+        #[cfg(all(target_arch = "aarch64", not(miri)))]
+        return by_order::<lanes::neon::Narrow4, lanes::neon::Wide4, E>(self, samples, fill);
+        #[cfg(any(miri, not(target_arch = "aarch64")))]
+        by_order::<[i32; 4], [i64; 4], E>(self, samples, fill)
+    }
 }
 
 #[inline]
@@ -220,83 +241,118 @@ fn in_fours<const BIG: bool>(
 }
 
 #[inline(always)]
-fn by_width<N: Lanes<Sum = i32>, W: Lanes<Sum = i64>>(
-    c: &[i32],
-    shift: u32,
-    narrow: bool,
+fn by_order<N: Lanes<Sum = i32>, W: Lanes<Sum = i64>, E>(
+    predictor: &Predictor,
     samples: &mut [i32],
-) {
-    match narrow {
-        true => by_order::<N>(c, shift, samples),
-        false => by_order::<W>(c, shift, samples),
+    fill: impl FnMut(&mut [i32]) -> Result<(), E>,
+) -> Result<(), E> {
+    match predictor.order {
+        0..=4 => rounds::<4, N, W, E>(predictor, samples, fill),
+        5..=8 => rounds::<8, N, W, E>(predictor, samples, fill),
+        9..=12 => rounds::<12, N, W, E>(predictor, samples, fill),
+        13..=16 => rounds::<16, N, W, E>(predictor, samples, fill),
+        _ => rounds::<LONGEST, N, W, E>(predictor, samples, fill),
     }
 }
 
 #[inline(always)]
-fn by_order<L: Lanes>(coefficients: &[i32], shift: u32, samples: &mut [i32]) {
-    match coefficients.len() {
-        0..=4 => rounds::<4, L>(coefficients, shift, samples),
-        5..=8 => rounds::<8, L>(coefficients, shift, samples),
-        9..=12 => rounds::<12, L>(coefficients, shift, samples),
-        13..=16 => rounds::<16, L>(coefficients, shift, samples),
-        _ => rounds::<LONGEST, L>(coefficients, shift, samples),
-    }
+fn rows<const N: usize, L: Lanes>(predictor: &Predictor) -> [L::Row; N] {
+    std::array::from_fn(|back| {
+        L::row(std::array::from_fn(|ahead| {
+            predictor.coefficients[back + ahead]
+        }))
+    })
 }
 
 #[inline(always)]
-fn rounds<const N: usize, L: Lanes>(coefficients: &[i32], shift: u32, samples: &mut [i32]) {
-    let coefficient = |at: usize| coefficients.get(at).copied().unwrap_or(0);
-    let [c0, c1, c2, c3, c4, c5, c6] = std::array::from_fn(coefficient);
-    let rows: [L::Row; N] =
-        std::array::from_fn(|back| L::row(std::array::from_fn(|ahead| coefficient(back + ahead))));
-    let mut at = LONGEST + coefficients.len();
+fn largest(residuals: &[i32]) -> i64 {
+    residuals
+        .iter()
+        .fold(0, |bits, &r| bits | (r ^ r >> 31))
+        .into()
+}
+
+#[inline(always)]
+fn rounds<const N: usize, A: Lanes<Sum = i32>, W: Lanes<Sum = i64>, E>(
+    predictor: &Predictor,
+    samples: &mut [i32],
+    mut fill: impl FnMut(&mut [i32]) -> Result<(), E>,
+) -> Result<(), E> {
+    let shift = predictor.shift;
+    let near: [i32; 7] = std::array::from_fn(|at| predictor.coefficients[at]);
+    let narrow_rows = rows::<N, A>(predictor);
+    let wide_rows = rows::<N, W>(predictor);
+    let mut at = LONGEST + predictor.order;
     let mut newest: [i32; 4] = std::array::from_fn(|back| samples[at - 4 + back]);
     while at + 4 <= samples.len() {
         let (before, rest) = samples.split_at_mut(at);
         let (Some(before), Some(group)) = (before.last_chunk::<N>(), rest.first_chunk_mut::<4>())
         else {
-            return;
+            break;
         };
-        let mut sums = L::none();
-        for back in (4..N).rev() {
-            sums = sums.add(before[N - 1 - back], rows[back]);
-        }
-        let [sum_a, sum_b, sum_c, sum_d] = sums.lanes();
-        let [w, x, y, z] = newest;
-        let sum = sum_a.plus(w, c3).plus(x, c2).plus(y, c1).plus(z, c0);
-        let a = group[0].wrapping_add(sum.shifted(shift));
-        let sum = sum_b
-            .plus(w, c4)
-            .plus(x, c3)
-            .plus(y, c2)
-            .plus(z, c1)
-            .plus(a, c0);
-        let b = group[1].wrapping_add(sum.shifted(shift));
-        let sum = sum_c
-            .plus(w, c5)
-            .plus(x, c4)
-            .plus(y, c3)
-            .plus(z, c2)
-            .plus(a, c1)
-            .plus(b, c0);
-        let c = group[2].wrapping_add(sum.shifted(shift));
-        let sum = sum_d
-            .plus(w, c6)
-            .plus(x, c5)
-            .plus(y, c4)
-            .plus(z, c3)
-            .plus(a, c2)
-            .plus(b, c1)
-            .plus(c, c0);
-        let d = group[3].wrapping_add(sum.shifted(shift));
-        newest = [a, b, c, d];
+        fill(group)?;
+        newest = if largest(group) <= predictor.narrow_to {
+            round::<N, A>(&narrow_rows, near, shift, before, newest, *group)
+        } else {
+            round::<N, W>(&wide_rows, near, shift, before, newest, *group)
+        };
         *group = newest;
         at += 4;
     }
+    fill(&mut samples[at..])?;
+    let coefficients = &predictor.coefficients[..predictor.order];
     for at in at..samples.len() {
-        samples[at] =
-            samples[at].wrapping_add(sum::<L::Sum>(coefficients, &samples[..at]).shifted(shift));
+        let predicted = if largest(&samples[at..=at]) <= predictor.narrow_to {
+            sum::<i32>(coefficients, &samples[..at]).shifted(shift)
+        } else {
+            sum::<i64>(coefficients, &samples[..at]).shifted(shift)
+        };
+        samples[at] = samples[at].wrapping_add(predicted);
     }
+    Ok(())
+}
+
+#[inline(always)]
+fn round<const N: usize, L: Lanes>(
+    rows: &[L::Row; N],
+    [c0, c1, c2, c3, c4, c5, c6]: [i32; 7],
+    shift: u32,
+    before: &[i32; N],
+    [w, x, y, z]: [i32; 4],
+    group: [i32; 4],
+) -> [i32; 4] {
+    let mut sums = L::none();
+    for back in (4..N).rev() {
+        sums = sums.add(before[N - 1 - back], rows[back]);
+    }
+    let [sum_a, sum_b, sum_c, sum_d] = sums.lanes();
+    let sum = sum_a.plus(w, c3).plus(x, c2).plus(y, c1).plus(z, c0);
+    let a = group[0].wrapping_add(sum.shifted(shift));
+    let sum = sum_b
+        .plus(w, c4)
+        .plus(x, c3)
+        .plus(y, c2)
+        .plus(z, c1)
+        .plus(a, c0);
+    let b = group[1].wrapping_add(sum.shifted(shift));
+    let sum = sum_c
+        .plus(w, c5)
+        .plus(x, c4)
+        .plus(y, c3)
+        .plus(z, c2)
+        .plus(a, c1)
+        .plus(b, c0);
+    let c = group[2].wrapping_add(sum.shifted(shift));
+    let sum = sum_d
+        .plus(w, c6)
+        .plus(x, c5)
+        .plus(y, c4)
+        .plus(z, c3)
+        .plus(a, c2)
+        .plus(b, c1)
+        .plus(c, c0);
+    let d = group[3].wrapping_add(sum.shifted(shift));
+    [a, b, c, d]
 }
 
 fn sum<S: Sum>(coefficients: &[i32], before: &[i32]) -> S {
@@ -360,7 +416,9 @@ mod tests {
                     true => plainly::<i32>(&coefficients, shift, &mut wanted),
                     false => plainly::<i64>(&coefficients, shift, &mut wanted),
                 }
-                predict(&coefficients, shift, narrow, &mut got);
+                let mut predictor = Predictor::new(&coefficients, shift, 1);
+                predictor.narrow_to = if narrow { i64::MAX } else { -1 };
+                assert_eq!(predictor.run(&mut got, |_| Ok::<(), ()>(())), Ok(()));
                 assert_eq!(got, wanted, "order {order}, narrow {narrow}");
             }
         }

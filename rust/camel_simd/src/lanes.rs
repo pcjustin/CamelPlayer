@@ -254,8 +254,12 @@ pub mod avx2 {
     }
 
     #[target_feature(enable = "avx2")]
-    pub unsafe fn predict(coefficients: &[i32], shift: u32, narrow: bool, samples: &mut [i32]) {
-        crate::by_width::<Narrow4, Wide4>(coefficients, shift, narrow, samples);
+    pub unsafe fn predict<E>(
+        predictor: &crate::Predictor,
+        samples: &mut [i32],
+        fill: impl FnMut(&mut [i32]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        crate::by_order::<Narrow4, Wide4, E>(predictor, samples, fill)
     }
 
     pub const ADAPTED_AT_ONCE: usize = 16;
