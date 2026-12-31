@@ -228,7 +228,6 @@ impl Decoder {
         };
         let common = b.take(1) == 1;
         let mut joined = [false; BANDS];
-        let mut chosen = false;
         let mut shared = None;
         if common {
             let layout = read_layout(b, &self.rate)?;
@@ -236,13 +235,12 @@ impl Decoder {
             layout.each_band(|index, _, _, _| {
                 joined[index] = mask > 1 || mask == 1 && b.take(1) == 1;
             });
-            chosen = mask == 1;
             shared = Some(layout);
         }
         read_channel(b, &self.rate, left, shared)?;
         read_channel(b, &self.rate, right, shared)?;
         if common {
-            join(&self.rate, left, right, &joined, chosen);
+            join(&self.rate, left, right, &joined);
         }
         noise(&self.rate, left, |_| at, number);
         let left_books = left.books;
@@ -701,13 +699,7 @@ fn escaped(b: &mut Cache) -> Result<usize> {
     Ok((1 << bits) + rest as usize)
 }
 
-fn join(
-    rate: &Rate,
-    left: &mut Channel,
-    right: &mut Channel,
-    joined: &[bool; BANDS],
-    chosen: bool,
-) {
+fn join(rate: &Rate, left: &mut Channel, right: &mut Channel, joined: &[bool; BANDS]) {
     let layout = left.layout;
     let places = rate.places(&layout);
     layout.each_band(|index, band, first, length| {
@@ -720,7 +712,7 @@ fn join(
         }
         let from = first * SHORT;
         let quieter = (-0.25 * right.scales[index] as f32).exp2();
-        let level = if (joined && chosen) == (book == IN_PHASE) {
+        let level = if joined == (book == IN_PHASE) {
             -quieter
         } else {
             quieter
