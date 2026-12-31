@@ -223,11 +223,11 @@ impl<const COLUMNS: usize> Transform<COLUMNS> {
         let (rows, _) = pairs.as_chunks_mut::<COLUMNS>();
         for (row, out) in rows.iter_mut().enumerate().take(8) {
             let back = 7 - row;
-            for n in 0..COLUMNS {
+            for (n, pair) in out.iter_mut().enumerate() {
                 let m = COLUMNS - 1 - n;
                 let x = (from.re[row][n], from.im[row][n]);
                 let y = (from.re[back][m], from.im[back][m]);
-                out[n] = [
+                *pair = [
                     times(x, (twist.re[row][n], twist.im[row][n])).0,
                     -times(y, (twist.re[back][m], twist.im[back][m])).1,
                 ];
