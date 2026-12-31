@@ -274,6 +274,19 @@ TEST(HQPlayerOutputTest, TheNextTrackJoinsThePlaylistAndPlaysWithoutAGap) {
     EXPECT_EQ(output.error(), kNoError);
 }
 
+TEST(HQPlayerOutputTest, AShortFirstTrackPlaysThoughHQPlayerIsSlowToStart) {
+    testutil::FakeHQPlayer fake;
+    fake.plays = true;
+    fake.startTakes = 1500ms;
+    CountingSource source(k16.bytesPerFrame(), 30000, 20000);
+    OutputRun output(fake, source, k16);
+    output->start();
+    ASSERT_TRUE(eventually([&] { return fake.received().size() == 2; }));
+    EXPECT_EQ(fake.added().size(), 2U);
+    EXPECT_EQ(count(fake.commands(), "PlaylistClear"), 2U);
+    EXPECT_EQ(output.error(), kNoError);
+}
+
 TEST(HQPlayerOutputTest, APauseFromHQPlayersOwnWindowIsAnotherSource) {
     testutil::FakeHQPlayer fake;
     fake.plays = true;
