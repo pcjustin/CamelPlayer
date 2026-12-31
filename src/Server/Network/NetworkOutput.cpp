@@ -214,6 +214,7 @@ struct Body {
 
     uint64_t soundEnd() const { return retainedFrom + retained.size(); }
     uint64_t produced() const { return soundEnd() + silence + tail.size(); }
+    bool withoutSound() const { return !framesWritten && !complete; }
 };
 
 class NetworkOutput final : public audio::IOutput {
@@ -255,6 +256,7 @@ public:
             ++generation_;
             bodies_.clear();
             carry_.clear();
+            sourceEnded_ = false;
             framesRendered_ = 0;
             framesFinished_ = 0;
             highestMs_ = 0;
@@ -657,16 +659,19 @@ private:
         }
     }
 
+    _Requires_lock_held_(mutex_) std::optional<StreamTrack> nextTrack() const {
+        return sourceEnded_ && carry_.empty() ? std::nullopt : source_->nextStreamTrack();
+    }
+
     // Tells the player what follows once that track has data: a player opens the URL at once, and one that finds nothing
     // to read gives up on it and reopens it at the change, with a gap (the DMP-A6 does).
     void announceNext() {
         std::unique_lock lock(mutex_);
         if (closing_ || released_ || !gapless() || !started_ || !source_) return;
-        const auto next = source_->nextStreamTrack();
+        const auto next = nextTrack();
         // A next track the Engine took back, or put another in place of, goes with its body. The Engine can do so only
         // before rendering any of it, and the player hears of a body only once it has data, so it never heard of this one.
-        if (bodies_.size() > 1 && !bodies_.back().framesWritten && !bodies_.back().complete &&
-            (!next || next->sequence != bodies_.back().track.sequence)) {
+        if (bodies_.size() > 1 && bodies_.back().withoutSound() && (!next || next->sequence != bodies_.back().track.sequence)) {
             bodies_.pop_back();
             queuedNext_ = 0;
         }
@@ -677,12 +682,14 @@ private:
             lock.lock();
             if (closing_ || released_ || !source_) return;
             // Taken back or replaced meanwhile: the next pass sees what is queued now.
-            const auto still = source_->nextStreamTrack();
+            const auto still = nextTrack();
             if (!still || still->sequence != track.sequence) return;
             queuedNext_ = track.sequence;
             bodies_.push_back(makeBody(track, details));
         }
-        if (bodies_.size() < 2 || !bodies_.front().complete || bodies_[1].id == announcedBody_ || !mayRender()) return;
+        if (bodies_.size() < 2 || !bodies_.front().complete || bodies_[1].withoutSound() || bodies_[1].id == announcedBody_ ||
+            !mayRender())
+            return;
         announcedBody_ = bodies_[1].id;
         const std::string uri = bodies_[1].uri, didl = bodies_[1].didl;
         lock.unlock();
@@ -695,7 +702,7 @@ private:
         {
             std::scoped_lock lock(mutex_);
             if (closing_ || released_ || !started_ || !playing_ || !link_->stopped() || bodies_.size() < 2 ||
-                !bodies_.front().complete)
+                !bodies_.front().complete || bodies_[1].withoutSound())
                 return;
             if (!link_->played() && Clock::now() - askedToPlay_ < options_.startLimit) return;
             framesFinished_ += bodies_.front().framesWritten;
@@ -725,7 +732,8 @@ private:
                 while (!closing_)
                     if (moved_.wait_until(lock, due) == std::cv_status::timeout) break;
                 if (closing_) return;
-                sent = !bodies_.empty() && std::ranges::all_of(bodies_, &Body::complete);
+                sent = !bodies_.empty() && bodies_.front().complete &&
+                       std::ranges::all_of(bodies_, [](const Body& body) { return body.complete || body.withoutSound(); });
             }
             followChangeOfTrack();
             announceNext();
@@ -962,6 +970,7 @@ private:
         }
         std::scoped_lock lock(mutex_);
         Body* body = producing();
+        sourceEnded_ = ended;
         framesRendered_ += frames;
         if (!body) {
             carry_.assign(rendered_.begin(), rendered_.begin() + std::ptrdiff_t(frames * bytesPerFrame));
@@ -976,7 +985,7 @@ private:
         } else if (frames) {
             write(*body, rendered_.data(), frames);
         }
-        if (ended && !frames) {
+        if (ended && !frames && (body == &bodies_.front() || !body->withoutSound())) {
             finish(*body);
             body->rendered = true;
         }
@@ -1086,6 +1095,7 @@ private:
     _Guarded_by_(mutex_) IRenderSource* source_ = nullptr;
     _Guarded_by_(mutex_) std::deque<Body> bodies_;
     _Guarded_by_(mutex_) std::vector<uint8_t> carry_; // frames past a boundary, for the track that has no body yet
+    _Guarded_by_(mutex_) bool sourceEnded_ = false;
     _Guarded_by_(mutex_) uint32_t generation_ = 0;
     _Guarded_by_(mutex_) uint32_t nextId_ = 0;
     _Guarded_by_(mutex_) uint64_t queuedNext_ = 0;
