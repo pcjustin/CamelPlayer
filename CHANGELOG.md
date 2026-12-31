@@ -17,6 +17,7 @@ Changed in 0.7.1:
 Fixed in 0.7.1:
 
 - **Hidden duplicates:** autoplay no longer plays a copy hidden in Library health.
+- **Short first track:** a very short track is no longer skipped when a network player or HQPlayer is slow to start it.
 
 ## 0.7.0
 

@@ -697,6 +697,7 @@ private:
             if (closing_ || released_ || !started_ || !playing_ || !link_->stopped() || bodies_.size() < 2 ||
                 !bodies_.front().complete)
                 return;
+            if (!link_->played() && Clock::now() - askedToPlay_ < options_.startLimit) return;
             framesFinished_ += bodies_.front().framesWritten;
             bodies_.pop_front();
             highestMs_ = 0;
