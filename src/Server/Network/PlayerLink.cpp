@@ -157,7 +157,7 @@ std::vector<PlayerEvent> PlayerFollower::observe(const PlayerObservation& observ
         events.push_back({PlayerEventKind::TakenOver});
         return events;
     }
-    if (observation.track && now >= settledAt_) {
+    if (observation.track && (now >= settledAt_ || *observation.track == expected_.next)) {
         followTrack(*observation.track, now, events);
         if (ended_) return events;
     }

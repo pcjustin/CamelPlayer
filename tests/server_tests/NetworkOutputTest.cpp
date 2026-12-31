@@ -85,11 +85,13 @@ public:
     bool renderEnded() const noexcept override { return at_.load() == first_ + second_.load(); }
     audio::StreamTrack streamTrack() const override { return {L"first.flac", told_, 0, 1}; }
     std::optional<audio::StreamTrack> nextStreamTrack() const override {
+        if (const uint64_t never = neverRendered_.load()) return audio::StreamTrack{L"second.flac", never, 0, 2};
         const uint64_t second = second_.load();
         if (!second || !queued_) return std::nullopt;
         return audio::StreamTrack{L"second.flac", second, 0, 2};
     }
     void queueSecond() { queued_ = true; }
+    void queueSecondTooLateToRender(uint64_t frames) { neverRendered_ = frames; }
     // As the Engine taking back the queued track before any of it was rendered.
     void withdrawSecond() {
         queued_ = false;
@@ -111,6 +113,7 @@ private:
     std::atomic<uint64_t> at_ = 0;
     size_t boundary_ = kNoBoundary;
     std::atomic<bool> queued_ = false;
+    std::atomic<uint64_t> neverRendered_ = 0;
 };
 
 TrackDetails sampleDetails(const std::filesystem::path& file) {
@@ -1199,6 +1202,40 @@ TEST(NetworkOutputTest, TheEndOfTheLastTrackIsNotAStopOfItsOwn) {
     ASSERT_TRUE(waitFor([&] { return renderer.state() == "STOPPED"; }));
     std::this_thread::sleep_for(6s); // past the time a player is given to start
     EXPECT_EQ(raised, kNoError);
+}
+
+TEST(NetworkOutputTest, ANextTrackQueuedAsTheStreamEndsIsNotSentAsSilence) {
+    for (const bool beforeTheEnd : {true, false}) {
+        SCOPED_TRACE(beforeTheEnd);
+        FakeRenderer renderer(RendererKind::UpnpAv);
+        renderer.limitFetch(k16.bytesPerFrame() * 44100ULL);
+        CountingSource source(k16.bytesPerFrame(), 44100);
+        if (beforeTheEnd) source.queueSecondTooLateToRender(44100);
+        OutputRun output(renderer, source, k16);
+        output->start();
+        ASSERT_TRUE(waitFor([&] { return source.renderEnded(); }));
+        source.queueSecondTooLateToRender(44100);
+        ASSERT_TRUE(waitFor([&] { return renderer.state() == "STOPPED" && output->status().heldFrames == 0; }));
+        std::this_thread::sleep_for(500ms);
+        EXPECT_EQ(renderer.received().size(), 1U);
+        EXPECT_EQ(std::ranges::count(renderer.actions(), std::string("SetNextAVTransportURI")), 0);
+    }
+}
+
+TEST(NetworkOutputTest, TwoShortTracksArePlayedOnceEach) {
+    for (const auto kind : {RendererKind::UpnpAv, RendererKind::OpenHome}) {
+        SCOPED_TRACE(int(kind));
+        FakeRenderer renderer(kind);
+        renderer.limitFetch(k16.bytesPerFrame() * 44100ULL);
+        CountingSource source(k16.bytesPerFrame(), 30000, 36150);
+        source.queueSecond();
+        OutputRun output(renderer, source, k16);
+        output->start();
+        ASSERT_TRUE(waitFor([&] { return renderer.played().size() >= 2; }));
+        std::this_thread::sleep_for(500ms);
+        EXPECT_EQ(renderer.played().size(), 2U);
+        EXPECT_EQ(output->status().heldFrames, 0U);
+    }
 }
 
 TEST(NetworkOutputTest, ANextTrackQueuedTooLateIsNotAStopOfItsOwn) {

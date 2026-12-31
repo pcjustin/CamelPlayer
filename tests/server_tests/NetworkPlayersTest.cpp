@@ -618,6 +618,17 @@ TEST(PlayerFollowerTest, ThePositionRightAfterANewTrackIsNotASeek) {
     EXPECT_TRUE(follower.observe(seen, 200ms).empty());
 }
 
+TEST(PlayerFollowerTest, FollowsTheNextTrackWhileThePlayerSettles) {
+    PlayerFollower follower;
+    follower.expectLoaded({"a", "", ""}, 0ms);
+    follower.expectNext("b");
+    PlayerObservation seen;
+    seen.track = "played before";
+    EXPECT_TRUE(follower.observe(seen, 100ms).empty());
+    seen.track = "b";
+    EXPECT_EQ(follower.observe(seen, 1000ms), (std::vector<PlayerEvent>{{PlayerEventKind::NextTrack}}));
+}
+
 TEST(PlayerFollowerTest, MovesThroughNextAndPrevious) {
     PlayerFollower follower;
     follower.expect({"a", "b", "z"});
