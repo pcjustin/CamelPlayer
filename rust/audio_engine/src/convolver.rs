@@ -5,7 +5,8 @@
 //! Convolution with an impulse response (docs/Plan.md §5.9), in 64-bit float and without latency.
 //!
 //! The first HEAD_TAPS taps are convolved directly. The rest are split into levels of uniformly partitioned
-//! overlap-save FFT convolution whose blocks grow by GROWTH up to MAX_BLOCK. A level of block B starts at tap B, so the
+//! overlap-save FFT convolution whose blocks grow by GROWTH up to MAX_BLOCK, or up to LONG_RESPONSE_MAX_BLOCK for a
+//! response of LONG_RESPONSE_TAPS taps or more. A level of block B starts at tap B, so the
 //! input blocks it needs are complete when its output block begins, and every output sample lines up with its input
 //! sample. An `ImpulseResponse` holds the partition spectra and is shared; a `Convolver` holds one stream's state.
 
@@ -17,6 +18,8 @@ use crate::fft::{Complex, RealFft, Spectrum};
 const HEAD_TAPS: usize = 128;
 const GROWTH: usize = 8;
 const MAX_BLOCK: usize = 16_384;
+const LONG_RESPONSE_TAPS: usize = 400_000;
+const LONG_RESPONSE_MAX_BLOCK: usize = 65_536;
 // The response summary for headroom: this many log-spaced frequencies, and each path's strongest peaks.
 const SUMMARY_POINTS: usize = 4_096;
 const SUMMARY_PEAKS: usize = 32;
@@ -28,12 +31,16 @@ struct Layout {
     head: usize,
     growth: usize,
     max_block: usize,
+    long_response_taps: usize,
+    long_response_max_block: usize,
 }
 
 const LAYOUT: Layout = Layout {
     head: HEAD_TAPS,
     growth: GROWTH,
     max_block: MAX_BLOCK,
+    long_response_taps: LONG_RESPONSE_TAPS,
+    long_response_max_block: LONG_RESPONSE_MAX_BLOCK,
 };
 
 // Taps [block, block + parts * block) in `parts` partitions of `block` taps.
@@ -44,10 +51,15 @@ struct Level {
 }
 
 fn levels(taps: usize, layout: Layout) -> Vec<Level> {
+    let max_block = if taps >= layout.long_response_taps {
+        layout.long_response_max_block
+    } else {
+        layout.max_block
+    };
     let mut levels = Vec::new();
     let mut block = layout.head;
     while block < taps {
-        let next = (block * layout.growth).min(layout.max_block);
+        let next = (block * layout.growth).min(max_block);
         let end = if next > block { next.min(taps) } else { taps };
         levels.push(Level {
             block,
@@ -456,7 +468,10 @@ impl Convolver {
 
 #[cfg(test)]
 mod tests {
-    use super::{Convolver, ImpulseResponse, Layout};
+    use super::{
+        levels, Convolver, ImpulseResponse, Layout, LAYOUT, LONG_RESPONSE_MAX_BLOCK,
+        LONG_RESPONSE_TAPS, MAX_BLOCK,
+    };
     use std::sync::Arc;
 
     fn noise(n: usize, seed: u64) -> Vec<f64> {
@@ -510,6 +525,8 @@ mod tests {
         head: 4,
         growth: 2,
         max_block: 32,
+        long_response_taps: 500,
+        long_response_max_block: 128,
     };
 
     #[test]
@@ -523,6 +540,31 @@ mod tests {
             assert_close(&l, &direct(&left, &h));
             assert_close(&r, &direct(&right, &h));
         }
+    }
+
+    #[test]
+    fn only_a_long_response_gets_the_larger_blocks() {
+        let largest_block = |taps| levels(taps, LAYOUT).last().unwrap().block;
+        assert_eq!(largest_block(LONG_RESPONSE_TAPS - 1), MAX_BLOCK);
+        assert_eq!(largest_block(LONG_RESPONSE_TAPS), LONG_RESPONSE_MAX_BLOCK);
+        assert_eq!(levels(257, SMALL).last().unwrap().block, 32);
+        assert_eq!(levels(1_000, SMALL).last().unwrap().block, 128);
+    }
+
+    #[test]
+    fn a_long_response_comes_back_from_two_impulses() {
+        let h = noise(LONG_RESPONSE_TAPS, 5);
+        let second_at = 70_001;
+        let mut left = vec![0.0; LONG_RESPONSE_TAPS + 80_000];
+        left[0] = 1.0;
+        left[second_at] = -0.5;
+        let tap = |n: Option<usize>| n.and_then(|n| h.get(n)).copied().unwrap_or(0.0);
+        let want: Vec<f64> = (0..left.len())
+            .map(|n| tap(Some(n)) - 0.5 * tap(n.checked_sub(second_at)))
+            .collect();
+        let ir = ImpulseResponse::new(&h, 1, 768_000).unwrap();
+        let (l, _) = run(ir, &left, &left);
+        assert_close(&l, &want);
     }
 
     #[test]
