@@ -24,6 +24,7 @@
 #include "OutputBridge/GuidText.h"
 #include "Common/util/Log.h"
 #include "Common/platform/win/WideText.h"
+#include "OutputBridge/LostTime.h"
 #include "OutputBridge/Mmcss.h"
 #include "OutputBridge/OutputChoices.h"
 #include "OutputBridge/PaceCheck.h"
@@ -153,7 +154,9 @@ public:
 
     OutputStatus status() const override {
         std::lock_guard lock(statusMutex_);
-        return status_;
+        OutputStatus status = status_;
+        lost_.report(status);
+        return status;
     }
 
 private:
@@ -244,6 +247,7 @@ private:
                                  ", " + (cfg_.deviceId.empty() ? "Windows default: " : "") + friendlyName(dev.get());
                 status_.adjustments = std::move(adjustments);
             }
+            lost_.reset(fmt_.sampleRate, double(period) / 10000.0);
             opened.set_value();
         } catch (const Error&) {
             opened.set_exception(std::current_exception());
@@ -269,7 +273,10 @@ private:
             const size_t got = source_->render(p, frames);
             if (got < frames) memset(p + got * bpf, 0, size_t(frames - got) * bpf);
             hr = render->ReleaseBuffer(frames, 0);
-            if (SUCCEEDED(hr)) pace.took(frames, PaceCheck::Clock::now());
+            if (FAILED(hr)) return hr;
+            const auto now = PaceCheck::Clock::now();
+            pace.took(frames, now);
+            lost_.took(frames, now);
             return hr;
         };
         HRESULT err = S_OK;
@@ -279,6 +286,7 @@ private:
                 if (want) {
                     if (!primed) { // exclusive mode requires a full buffer before Start
                         pace.restart(PaceCheck::Clock::now());
+                        lost_.restart();
                         err = fill(bufferFrames);
                         primed = true;
                     }
@@ -378,6 +386,7 @@ private:
     Applied applied_;
     mutable std::mutex statusMutex_;
     OutputStatus status_;
+    LostTime lost_;
     std::mutex capsMutex_;
     std::map<std::tuple<uint32_t, uint32_t, int>, bool> caps_;
 };

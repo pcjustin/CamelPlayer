@@ -20,6 +20,7 @@
 #include "Common/platform/win/WideText.h"
 #include "Common/util/Log.h"
 #include "OutputBridge/GuidText.h"
+#include "OutputBridge/LostTime.h"
 #include "OutputBridge/Mmcss.h"
 #include "OutputBridge/OutputChoices.h"
 #include "OutputBridge/PaceCheck.h"
@@ -386,7 +387,9 @@ public:
 
     OutputStatus status() const override {
         std::lock_guard lock(statusMutex_);
-        return status_;
+        OutputStatus status = status_;
+        lost_.report(status);
+        return status;
     }
 
 private:
@@ -447,6 +450,7 @@ private:
     bool applied_ = false, threadDone_ = false;
     mutable std::mutex statusMutex_;
     OutputStatus status_;
+    LostTime lost_;
     std::string nativeDsdNote_;   // KS thread, before setStatus
     std::string mmcssAdjustment_; // KS thread, before setStatus
     std::mutex capsMutex_;
@@ -592,6 +596,9 @@ void KsOutput::runWaveRt(HANDLE pin, bool notify, std::promise<void>& opened) {
     setStatus(notify ? "KS · WaveRT event" : "KS · WaveRT polling", size / blk,
               detailLength < 0 || size_t(detailLength) >= sizeof detail ? "buffer status unavailable" : detail,
               std::move(adjustments));
+    const double bufferMs = size * 1000.0 / (fmt_.sampleRate * blk);
+    const DWORD sleepMs = std::max<DWORD>(1, DWORD(bufferMs / 4));
+    lost_.reset(fmt_.sampleRate, notify ? bufferMs / 2 : double(sleepMs));
     opened.set_value();
 
     auto readPos = [&](ULONG& out) -> bool {
@@ -615,11 +622,12 @@ void KsOutput::runWaveRt(HANDLE pin, bool notify, std::promise<void>& opened) {
             done += chunk;
         }
         if (rb.CallMemoryBarrier) MemoryBarrier();
-        pace.took(n / blk, PaceCheck::Clock::now());
+        const auto now = PaceCheck::Clock::now();
+        pace.took(n / blk, now);
+        lost_.took(n / blk, now);
     };
 
     DWORD err = 0;
-    const DWORD sleepMs = std::max<DWORD>(1, DWORD(size * 1000.0 / (fmt_.sampleRate * blk) / 4));
     bool runningState = false;
     ULONG wr = 0;
     while (!quit_ && !pace.fast()) {
@@ -636,6 +644,7 @@ void KsOutput::runWaveRt(HANDLE pin, bool notify, std::promise<void>& opened) {
             // (Re)start: fill everything except one frame, then run from the start of the buffer.
             setState(pin, KSSTATE_STOP);
             pace.restart(PaceCheck::Clock::now());
+            lost_.restart();
             fill(0, size - blk);
             wr = size - blk;
             setState(pin, KSSTATE_ACQUIRE);
@@ -696,6 +705,7 @@ void KsOutput::runStandard(HANDLE pin, std::promise<void>& opened) {
         snprintf(detail, sizeof detail, "%d packets × %lu frames (%.1f ms)", n, pktFrames, pktFrames * 1000.0 / fmt_.sampleRate);
     setStatus("KS · standard streaming", pktFrames * n,
               detailLength < 0 || size_t(detailLength) >= sizeof detail ? "streaming buffer status unavailable" : detail);
+    lost_.reset(fmt_.sampleRate, pktFrames * 1000.0 / fmt_.sampleRate);
     opened.set_value();
 
     PaceCheck pace(fmt_.sampleRate, uint64_t(pktFrames) * n);
@@ -712,8 +722,10 @@ void KsOutput::runStandard(HANDLE pin, std::promise<void>& opened) {
         hdr[i].Data = bufs[i].data();
         ResetEvent(ov[i].hEvent);
         if (DeviceIoControl(pin, IOCTL_KS_WRITE_STREAM, nullptr, 0, &hdr[i], sizeof hdr[i], nullptr, &ov[i]) ||
-            GetLastError() == ERROR_IO_PENDING)
+            GetLastError() == ERROR_IO_PENDING) {
+            lost_.took(pktFrames, LostTime::Clock::now());
             return true;
+        }
         const DWORD error = GetLastError();
         SetEvent(ov[i].hEvent); // nothing is pending on it
         SetLastError(error);
@@ -749,6 +761,7 @@ void KsOutput::runStandard(HANDLE pin, std::promise<void>& opened) {
             setState(pin, KSSTATE_ACQUIRE);
             setState(pin, KSSTATE_PAUSE);
             pace.restart(PaceCheck::Clock::now());
+            lost_.restart();
             for (int i = 0; i < n && !err; i++)
                 if (!submit(i)) err = GetLastError();
             if (err || !setState(pin, KSSTATE_RUN)) {
