@@ -769,10 +769,12 @@ impl Converter {
             self.quantize_bits
         };
         let full = f64::from(1u32 << (bits - 1));
+        let muted = dsp.muted();
         let mut integers = std::mem::take(&mut self.scratch.words);
         integers.clear();
         for &v in floats.iter() {
-            let q = (v * full + self.dither.next()).round();
+            let dither = if muted { 0.0 } else { self.dither.next() };
+            let q = (v * full + dither).round();
             integers.push(if q.is_nan() {
                 0
             } else {
@@ -1184,6 +1186,24 @@ pub(crate) mod tests {
         assert_eq!(out.len(), 4);
         assert!(out.iter().all(|v| v.is_finite()), "{out:?}");
         assert_eq!(out[0], 0.0);
+    }
+
+    #[test]
+    fn a_muted_stream_is_digital_silence() {
+        for (format, bits) in [(SAMPLE_S16_LE, 16), (SAMPLE_S24_LE, 24)] {
+            let mut c = converter(source(48_000, 2, bits, false), format, 48_000, true);
+            let mut dsp = Dsp::new(48_000, 2);
+            dsp.set(crate::dsp::Settings {
+                order: crate::dsp::DEFAULT_ORDER,
+                volume_db: f64::NEG_INFINITY,
+                ..Default::default()
+            });
+            let frames = 2_000;
+            c.convert(&vec![1 << (bits - 2); frames * 2], frames, &mut dsp)
+                .unwrap();
+            assert_eq!(c.pending().len(), frames * 2 * bits as usize / 8);
+            assert!(c.pending().iter().all(|&b| b == 0), "at {bits} bits");
+        }
     }
 
     #[test]
