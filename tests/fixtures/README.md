@@ -32,6 +32,30 @@ Encoded audio the tests read, so that neither the build nor the tests need FFmpe
 | `aac-tools-noise.aac` | The same, 24 packets with noise substitution as well, 44.1 kHz stereo | 10,654 | `5c97a7dc5f7e8cc84145b5b024ebdde2650845edbf616efa3eb846bc0b27c746` |
 | `aac-he.m4a` | HE-AAC, 27 kbit/s, M4A, 10 s of quiet tones, 44.1 kHz stereo with a 22.05 kHz core, whose iTunSMPB tag counts at the core's rate; written by macOS 27.2's `afconvert` | 36,870 | `7448a8ac437bdd16ac82580ebc31f76086a2a8db7535898a65df523a3182eeac` |
 | `aac-he-v2.aac` | HE-AAC v2, 32 kbit/s, ADTS, the first 44 packets of quiet tones, 44.1 kHz stereo with a 22.05 kHz mono core; written by macOS 27.2's `afconvert` | 4,379 | `91ee8139e1e8a6ea174fc5b3553a5d6ab568619ce87ee97884873637158dd0a2` |
+| `aac-he-v2.m4a` | HE-AAC v2, M4A, 0.6 s of tones, 48 kHz stereo with a 24 kHz mono core; written by macOS 27.2's `afconvert` | 7,147 | `2c0eeaad4c375f84ee0d761733be5d04e445b5f8d42ccd71df849e5878dca5bd` |
+| `aac-he-core-rate.f32` | FFmpeg 8.1's decode of `aac-he.m4a` told to have its highs at the core's rate: 2,048 frames from frame 22,050 of CamelPlayer's decode on, 32-bit little-endian float, interleaved | 16,384 | `5215d7429e933eeb5650a1f62fee8445b5a36cd1c11998fb8217ae2114cf671d` |
+| `aac-he-v2-core-rate.f32` | The same of `aac-he-v2.m4a`, from frame 6,000 on | 16,384 | `9e6cc112b010230040c84113473edc8c72567f29037678ba7ee197231031c8a2` |
+| `aac-eight.m4a` | AAC-LC, M4A, 0.25 s of eight tones, eight channels at 48 kHz under channel configuration 7; written by FFmpeg 8.1 | 7,104 | `c0190ff9a3e71b35b83541bd2960431b92cec4dc959dda7258f8bf14b99ff22f` |
+| `aac-eight-top.m4a` | The same packets with the bass element before the third pair, under channel configuration 14 | 7,104 | `2fcb88a753d35c295f492f3345442c9eee8549da4b603bb7e98d5e03b8e76634` |
+| `aac-tools-8000-2.f32` | macOS 27.2's AudioToolbox's decode of `aac-tools-8000-2.aac`: 32-bit little-endian float, interleaved | 65,536 | `d69b0dad8ef353f9b378be1a8f61807204a0f7c389933a8670141cfdb57717a9` |
+| `aac-tools-11025-2.f32` | The same of `aac-tools-11025-2.aac` | 65,536 | `c9d7486fb46fb62471d714790ed46f05124a1644bf412e5867851938381044fc` |
+| `aac-tools-12000-2.f32` | The same of `aac-tools-12000-2.aac` | 65,536 | `1cafb1907944cc14ddcbc3b246b023fdcca4be873e2409610b38b9d752b0d48d` |
+| `aac-tools-16000-2.f32` | The same of `aac-tools-16000-2.aac` | 65,536 | `39366b9740dcce688bbe223fb6b80a8a4aae48ec93c791b1bb6a90119e35e192` |
+| `aac-tools-22050-2.f32` | The same of `aac-tools-22050-2.aac` | 65,536 | `1020127b3baeb2cb30dd1f4b9f0a657dc58059e0ece24c3dd609679ea7c8782c` |
+| `aac-tools-24000-2.f32` | The same of `aac-tools-24000-2.aac` | 65,536 | `b301558d3102621254476c1a19eb4f20627be120ca25e41fd03938c7046012cb` |
+| `aac-tools-32000-2.f32` | The same of `aac-tools-32000-2.aac` | 65,536 | `8691f5e325fe48dde6689c31dcbd5834ecea814c25b15f675b37aebf9c4bb540` |
+| `aac-tools-44100-2.f32` | The same of `aac-tools-44100-2.aac` | 65,536 | `867bfed1d9d63831df951fcba9100f3d98e0b29b6ee58add16b2470a68fda828` |
+| `aac-tools-48000-2.f32` | The same of `aac-tools-48000-2.aac` | 65,536 | `38f81c89cd726ffb5860c533be2b31be96597d29b7d661e12fdd0a8e9abc2936` |
+| `aac-tools-64000-2.f32` | The same of `aac-tools-64000-2.aac` | 65,536 | `fe69c6560444771a2c2f53d43251e172a6405cbf6b4adaaeb4c2860378b01492` |
+| `aac-tools-88200-2.f32` | The same of `aac-tools-88200-2.aac` | 65,536 | `6a5b73ed9fa0ca599cbb571c8c2e65551ebe9f2c5cac08c40dd50b3fce82bfb5` |
+| `aac-tools-96000-2.f32` | The same of `aac-tools-96000-2.aac` | 65,536 | `57a0dafeee33590c4386bb8065103c11d06999251cf0702fec9cf785964fe4bd` |
+| `aac-tools-48000-1.f32` | The same of `aac-tools-48000-1.aac` | 32,768 | `a134d429190479255beaa7eab2025a28bd3d25d377e4780e719f8196e28d36b4` |
+| `aac-tools-48000-3.f32` | The same of `aac-tools-48000-3.aac` | 98,304 | `e1c5ad342d62d49d76c35cb4c04bf739273c9f10f9fd84858947da312152ce74` |
+| `aac-tools-48000-5.f32` | The same of `aac-tools-48000-5.aac` | 163,840 | `7d752037028ac9584482d860e107fd8033efbf2a9e541c2527f4c48404610c7b` |
+| `aac-tools-48000-6.f32` | The same of `aac-tools-48000-6.aac` | 196,608 | `eebaad3e9fd384350f693d7d834103c8978393eb92fb83dfe0d28d85df8f5ce5` |
+| `aac-tools-noise.f32` | The same of `aac-tools-noise.aac` | 196,608 | `b9a03024263e3b0d2f6e429c018bf1a8cec5e55be51ff25d6b191da0263be8e0` |
+| `aac-he.f32` | The same of `aac-he.m4a`, its first second | 352,800 | `b7a8f78e9adb30503b680153387494dbbc2d8e16d85b49870ee6ec7713e4d3ff` |
+| `aac-he-v2.f32` | The same of `aac-he-v2.aac`, its first second | 352,800 | `584a52e341807b8177cd393a6083b421aa78bc05ed32fbe413583e6fe604a85f` |
 | `alac-16-44.1k.m4a` | ALAC, 0.5 s of the test signal, 16-bit, 44.1 kHz stereo | 83,850 | `1e7cbcf6f39ec05cbc7df46225a35d37b4aaacddf614be3aaaf38cba3b633345` |
 | `alac-24-96k.m4a` | ALAC, 0.25 s of the test signal, 24-bit, 96 kHz stereo | 138,393 | `c9451b62358cd4c7eec83d64b9d481cc9dd06d8feecfae0b240419121649389e` |
 | `alac-24-192k.m4a` | ALAC, 0.25 s of the test signal, 24-bit, 192 kHz stereo | 275,472 | `bd733b6f2171045acbfa4dc9b38eb83fd2132bb18dfa9ec1e33dbb8e9440db8a` |
@@ -53,5 +77,7 @@ Encoded audio the tests read, so that neither the build nor the tests need FFmpe
 `dts-cd.f32` is FFmpeg's decode as the DTS tests stored it, compared with the decoder at -100 dBFS. The files `dts-51-lfe` and `dts-stereo` come from oxideav-dts (MIT, `third_party/licenses/adapted/oxideav-dts.txt`). `aac-22k-mono.f32` was stored from the decoder CamelPlayer used before it was removed. `aac-six.m4a`, `aac-22k-mono.m4a` and `aac-fragmented.m4a` were written by FFmpeg 9.1's own encoder and muxer. The MP3 files' signals came from FFmpeg 8.1's `aevalsrc` on the Mac, and the decodes against which CamelPlayer's MP3 decoder is checked from the mpg123 command. The tests' ADPCM files are written by libsndfile while they run, and their FLAC, WAV, AIFF and MP3 files by libFLAC, CamelPlayer's own writers and LAME.
 
 The `aac-tools` files were written by a generator of random packets that is not kept, as no encoder at hand uses all of these tools; they need not be made again. Intensity stereo never comes with mid-side stereo in every band there, as AudioToolbox and Media Foundation decode that differently.
+
+The `.f32` files beside the `aac-tools` files, `aac-he.f32` and `aac-he-v2.f32` are what macOS's own AAC decoder gave for the packets CamelPlayer's reader handed it, stored on 2027-01-02 before that path left the program; it cannot be run again from this repository.
 
 To write them again, restore the generator from commit `5c308e3`, where it is `tests/fixtures/generator` with its own `vcpkg.json` and `build.cmd`; its `vcpkg install` was never run. AAC and ALAC files depend on the encoder's version, so new ones can differ from the hashes above. Update this list with them.

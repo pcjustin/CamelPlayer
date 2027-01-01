@@ -15,7 +15,6 @@ std::optional<AudioFormat> formatByContent(const std::filesystem::path& path);
 // Raw DSD: SourceInfo counts byte frames (DSD rate / 8) and reports 1 bit per sample; read() returns one byte
 // per channel per frame, oldest sample in the MSB.
 std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits);
-std::unique_ptr<IDecoder> openSystemAac(const std::filesystem::path& path, uint32_t lossyBits);
 // The length the library knows for an MP3 (IDecoder.h, rememberLibraryLength).
 struct LibraryLength {
     uint64_t frames = 0;

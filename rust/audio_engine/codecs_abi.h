@@ -62,20 +62,6 @@ int32_t codec_seek(CodecStream* stream, uint64_t frame, const char** why);
 int32_t codec_damage(CodecStream* stream, uint64_t* out, size_t capacity, size_t* count);
 int32_t codec_impulse(const CodecSource* source, CodecInfo* info, double* out, size_t samples, size_t* got, const char** why);
 
-typedef struct CodecPackets CodecPackets;
-typedef struct CodecPacketsInfo {
-    uint32_t struct_size;
-    uint32_t sample_rate;
-    uint32_t channels;
-    uint32_t config_size;
-    uint8_t config[64];
-    uint64_t total_frames;
-    uint64_t estimated_frames;
-} CodecPacketsInfo;
-int32_t codec_packets_open(const CodecSource* source, CodecPackets** packets, CodecPacketsInfo* info, const char** why);
-void codec_packets_close(CodecPackets* packets);
-int32_t codec_packets_read(CodecPackets* packets, uint32_t packet, uint8_t* out, size_t capacity, size_t* got, const char** why);
-
 #ifdef __cplusplus
 }
 #endif
