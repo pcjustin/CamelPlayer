@@ -4,18 +4,30 @@
 
 #include <gtest/gtest.h>
 
+#include <windows.h>
+
+#include <dbghelp.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <numbers>
 #include <optional>
+#include <shared_mutex>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "Engine/PlaybackEngine.h"
@@ -390,3 +402,395 @@ TEST(StalledOutputHardware, DISABLED_ThePolledChordPlaysOnAtItsPace) {
     EXPECT_NEAR(playedMs, passedMs, 50) << output->status().detail;
     output->close();
 }
+
+namespace {
+
+struct Entry {
+    const wchar_t* module;
+    const char* function;
+};
+
+struct Watched {
+    const char* name;
+    std::array<Entry, 4> entries;
+};
+
+const std::array watchedCalls{
+    Watched{"memory",
+            {Entry{L"ntdll.dll", "RtlAllocateHeap"}, Entry{L"ntdll.dll", "RtlReAllocateHeap"}, Entry{L"ntdll.dll", "RtlFreeHeap"},
+             Entry{L"ntdll.dll", "NtAllocateVirtualMemory"}}},
+    Watched{"locks",
+            {Entry{L"msvcp140.dll", "_Mtx_lock"}, Entry{L"ntdll.dll", "RtlEnterCriticalSection"},
+             Entry{L"ntdll.dll", "RtlAcquireSRWLockShared"}, Entry{L"ntdll.dll", "NtWaitForAlertByThreadId"}}},
+    Watched{"files and sleeps",
+            {Entry{L"ntdll.dll", "NtReadFile"}, Entry{L"ntdll.dll", "NtCreateFile"}, Entry{L"ntdll.dll", "NtOpenFile"},
+             Entry{L"ntdll.dll", "NtDelayExecution"}}},
+};
+
+struct Hit {
+    size_t which = 0;
+    bool rendering = false, commanded = false;
+    size_t depth = 0;
+    std::array<DWORD64, 16> stack{};
+};
+
+class ThreadWatch {
+public:
+    explicit ThreadWatch(const Watched& calls) : calls_(calls) {
+        hits_ = 0;
+        for (size_t i = 0; i < at_.size(); ++i) {
+            const auto module = GetModuleHandleW(calls.entries[i].module);
+            at_[i] = module ? reinterpret_cast<DWORD64>(GetProcAddress(module, calls.entries[i].function)) : 0;
+        }
+        static const bool handled = AddVectoredExceptionHandler(1, &onException) != nullptr;
+        exclusiveLock_ = importOf("AcquireSRWLockExclusive");
+        if (exclusiveLock_) replaceImport(&lockExclusive);
+        ready_ = handled && exclusiveLock_ && std::ranges::all_of(at_, [](DWORD64 address) { return address != 0; });
+        on_ = ready_;
+    }
+    ~ThreadWatch() { stop(); }
+    ThreadWatch(const ThreadWatch&) = delete;
+    ThreadWatch& operator=(const ThreadWatch&) = delete;
+
+    bool ready() const { return ready_; }
+
+    static void follow() {
+        if (!on_ || thread_ == GetCurrentThreadId()) return;
+        thread_ = GetCurrentThreadId();
+        ++followed;
+        RaiseException(kArm, 0, 0, nullptr);
+    }
+
+    static void leave() {
+        if (const DWORD thread = thread_.exchange(0)) clearBreakpoints(thread);
+    }
+
+    void stop() {
+        on_ = false;
+        leave();
+        if (exclusiveLock_) replaceImport(exclusiveLockWas_);
+        exclusiveLock_ = nullptr;
+    }
+
+    struct Calls {
+        std::map<std::string, size_t> ours, others;
+    };
+
+    Calls calls() const {
+        Calls found;
+        for (size_t i = 0; i < std::min<size_t>(hits_, record_.size()); ++i) {
+            const auto& hit = record_[i];
+            std::string text = hit.which < 4 ? calls_.entries[hit.which].function : "AcquireSRWLockExclusive";
+            text += hit.rendering ? " in render" : hit.commanded ? " at a start or a pause" : " while playing";
+            for (size_t frame = 0; frame < hit.depth; ++frame) text += "\n      " + nameOf(hit.stack[frame]);
+            const bool ours = hit.rendering || (!hit.commanded && callerIsThisProgram(hit));
+            ++(ours ? found.ours : found.others)[text];
+        }
+        if (hits_ > record_.size()) found.ours["more calls than there is room for"] = hits_ - record_.size();
+        return found;
+    }
+
+    static inline std::atomic<bool> rendering{false}, commanded{false};
+    static inline std::atomic<size_t> followed{0};
+
+private:
+    static void note(size_t which, CONTEXT context) noexcept {
+        const size_t at = hits_.fetch_add(1);
+        if (at >= record_.size()) return;
+        auto& hit = record_[at];
+        hit.which = which;
+        hit.rendering = rendering;
+        hit.commanded = commanded;
+        hit.depth = 0;
+        while (hit.depth < hit.stack.size() && context.Rip) {
+            hit.stack[hit.depth++] = context.Rip;
+            DWORD64 base = 0, frame = 0;
+            void* handlerData = nullptr;
+            if (const auto function = RtlLookupFunctionEntry(context.Rip, &base, nullptr)) {
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, function, &context, &handlerData, &frame, nullptr);
+            } else {
+                context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
+                context.Rsp += sizeof(DWORD64);
+            }
+        }
+    }
+
+    static LONG CALLBACK onException(EXCEPTION_POINTERS* exception) {
+        auto& context = *exception->ContextRecord;
+        if (exception->ExceptionRecord->ExceptionCode == kArm) {
+            setBreakpoints(context, at_);
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
+        if (exception->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(context.Dr6 & 0xf))
+            return EXCEPTION_CONTINUE_SEARCH;
+        const auto which = size_t(std::countr_zero(unsigned(context.Dr6 & 0xf)));
+        if (GetCurrentThreadId() != thread_) {
+            setBreakpoints(context, {});
+        } else if (!noting_.exchange(true)) {
+            note(which, context);
+            noting_ = false;
+        }
+        context.Dr6 = 0;
+        constexpr DWORD kResumePastBreakpoint = 1u << 16;
+        context.EFlags |= kResumePastBreakpoint;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+
+    static void WINAPI lockExclusive(SRWLOCK* lock) {
+        if (GetCurrentThreadId() == thread_ && !noting_.exchange(true)) {
+            CONTEXT here;
+            RtlCaptureContext(&here);
+            note(4, here);
+            noting_ = false;
+        }
+        exclusiveLockWas_(lock);
+    }
+
+    using LockExclusive = void(WINAPI*)(SRWLOCK*);
+
+    static LockExclusive* importOf(const char* function) {
+        const auto base = reinterpret_cast<std::byte*>(GetModuleHandleW(nullptr));
+        ULONG size = 0;
+        const auto* import = static_cast<const IMAGE_IMPORT_DESCRIPTOR*>(
+            ImageDirectoryEntryToData(base, TRUE, IMAGE_DIRECTORY_ENTRY_IMPORT, &size));
+        for (; import && import->Name; ++import) {
+            const auto* name = reinterpret_cast<const IMAGE_THUNK_DATA*>(base + import->OriginalFirstThunk);
+            auto* slot = reinterpret_cast<IMAGE_THUNK_DATA*>(base + import->FirstThunk);
+            for (; name->u1.AddressOfData; ++name, ++slot) {
+                if (IMAGE_SNAP_BY_ORDINAL(name->u1.Ordinal)) continue;
+                const auto* imported = reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(base + name->u1.AddressOfData);
+                if (std::string_view(imported->Name) == function) return reinterpret_cast<LockExclusive*>(&slot->u1.Function);
+            }
+        }
+        return nullptr;
+    }
+
+    void replaceImport(LockExclusive with) {
+        DWORD was = 0;
+        VirtualProtect(static_cast<void*>(exclusiveLock_), sizeof *exclusiveLock_, PAGE_READWRITE, &was);
+        const auto before = std::exchange(*exclusiveLock_, with);
+        if (with == &lockExclusive) exclusiveLockWas_ = before;
+        VirtualProtect(static_cast<void*>(exclusiveLock_), sizeof *exclusiveLock_, was, &was);
+    }
+
+    static void setBreakpoints(CONTEXT& context, const std::array<DWORD64, 4>& at) {
+        context.ContextFlags |= CONTEXT_DEBUG_REGISTERS;
+        context.Dr0 = at[0];
+        context.Dr1 = at[1];
+        context.Dr2 = at[2];
+        context.Dr3 = at[3];
+        context.Dr6 = 0;
+        constexpr DWORD64 kAllFourOnExecution = 0b0101'0101;
+        context.Dr7 = at[0] ? kAllFourOnExecution : 0;
+    }
+
+    static void clearBreakpoints(DWORD id) {
+        const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, id);
+        if (!thread) return;
+        if (SuspendThread(thread) != DWORD(-1)) {
+            CONTEXT context{};
+            context.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+            if (GetThreadContext(thread, &context)) {
+                setBreakpoints(context, {});
+                SetThreadContext(thread, &context);
+            }
+            ResumeThread(thread);
+        }
+        CloseHandle(thread);
+    }
+
+    static HMODULE moduleOf(DWORD64 address) {
+        HMODULE module = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<const wchar_t*>(address), &module);
+        return module;
+    }
+
+    static bool callerIsThisProgram(const Hit& hit) {
+        for (size_t frame = 0; frame < hit.depth; ++frame) {
+            const HMODULE module = moduleOf(hit.stack[frame]);
+            if (module == GetModuleHandleW(nullptr)) return true;
+            const bool runtime = std::ranges::any_of(std::array{L"ntdll.dll", L"kernelbase.dll", L"kernel32.dll", L"ucrtbase.dll",
+                                                                L"msvcp140.dll", L"vcruntime140.dll", L"vcruntime140_1.dll"},
+                                                     [&](const wchar_t* name) { return module == GetModuleHandleW(name); });
+            if (!runtime) return false;
+        }
+        return false;
+    }
+
+    static std::string nameOf(DWORD64 address) {
+        [[maybe_unused]] static const bool loaded = [] {
+            SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+            return SymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
+        }();
+        std::array<wchar_t, MAX_PATH> path{};
+        GetModuleFileNameW(moduleOf(address), path.data(), DWORD(path.size()));
+        std::string name = std::filesystem::path(path.data()).filename().string();
+        alignas(SYMBOL_INFO) std::array<char, sizeof(SYMBOL_INFO) + 512> buffer{};
+        auto* symbol = reinterpret_cast<SYMBOL_INFO*>(buffer.data());
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = 511;
+        DWORD64 offset = 0;
+        if (SymFromAddr(GetCurrentProcess(), address, &offset, symbol)) name += std::string("!") + symbol->Name;
+        return name;
+    }
+
+    static inline std::array<Hit, 8192> record_{};
+    static inline std::atomic<size_t> hits_{0};
+    static inline std::atomic<DWORD> thread_{0};
+    static inline std::atomic<bool> on_{false}, noting_{false};
+    static inline std::array<DWORD64, 4> at_{};
+    static constexpr DWORD kArm = 0xE0000390;
+    static inline LockExclusive exclusiveLockWas_ = nullptr;
+
+    const Watched& calls_;
+    LockExclusive* exclusiveLock_ = nullptr;
+    bool ready_ = false;
+};
+
+size_t callsOf(const std::map<std::string, size_t>& calls, const std::string& function) {
+    size_t count = 0;
+    for (const auto& [call, times] : calls)
+        if (call.starts_with(function)) count += times;
+    return count;
+}
+
+class WatchedOutput final : public IOutput, IRenderSource {
+public:
+    explicit WatchedOutput(const Settings& settings) : output_(createOutput(settings)) {
+        output_->setErrorHandler([this](const Error& error) { raiseError(error); });
+        output_->setRestartHandler([this] { raiseRestart(); });
+    }
+
+    bool supports(const DeviceFormat& format) override { return output_->supports(format); }
+    void open(const DeviceFormat& format, IRenderSource* source) override {
+        source_ = source;
+        closing_ = false;
+        output_->open(format, this);
+    }
+    void start() override {
+        ThreadWatch::commanded = true;
+        output_->start();
+        ThreadWatch::commanded = false;
+    }
+    void pause() override {
+        ThreadWatch::commanded = true;
+        output_->pause();
+        ThreadWatch::commanded = false;
+    }
+    void close() override {
+        closing_ = true;
+        ThreadWatch::leave();
+        output_->close();
+    }
+    OutputStatus status() const override { return output_->status(); }
+    bool gapless() const override { return output_->gapless(); }
+    IOutput* device() override { return output_->device(); }
+
+private:
+    size_t render(uint8_t* to, size_t frames) noexcept override {
+        if (!closing_) ThreadWatch::follow();
+        ThreadWatch::rendering = true;
+        const size_t rendered = source_->render(to, frames);
+        ThreadWatch::rendering = false;
+        return rendered;
+    }
+    bool writesSilence() const noexcept override { return source_->writesSilence(); }
+    size_t boundaryInLastRender() const noexcept override { return source_->boundaryInLastRender(); }
+    bool renderEnded() const noexcept override { return source_->renderEnded(); }
+    bool renderedPoint(RenderedPoint& point) const noexcept override { return source_->renderedPoint(point); }
+    StreamTrack streamTrack() const override { return source_->streamTrack(); }
+    std::optional<StreamTrack> nextStreamTrack() const override { return source_->nextStreamTrack(); }
+
+    std::unique_ptr<IOutput> output_;
+    std::atomic<bool> closing_{false};
+    IRenderSource* source_ = nullptr;
+};
+
+std::filesystem::path silentFile(const char* name, double seconds) {
+    const auto path = testutil::tempDir() / name;
+    constexpr uint32_t kRate = 44100;
+    testaudio::writeFlacSamples(path, std::vector<int32_t>(size_t(kRate * seconds) * 2), kRate, 16, 2);
+    return path;
+}
+
+} // namespace
+
+TEST(DeviceThread, TheWatchSeesAnAllocationALockAFileReadAndASleep) {
+    const auto file = testutil::testFile("24-96k");
+    for (const auto& watched : watchedCalls) {
+        ThreadWatch watch(watched);
+        EXPECT_TRUE(watch.ready());
+        std::thread([&] {
+            static std::mutex mutex;
+            static std::shared_mutex shared;
+            ThreadWatch::follow();
+            std::vector<char> bytes(size_t(GetTickCount64() % 7) + 4000);
+            {
+                const std::lock_guard lock(mutex);
+            }
+            {
+                const std::lock_guard lock(shared);
+            }
+            {
+                const std::shared_lock lock(shared);
+            }
+            std::ifstream(file, std::ios::binary).read(bytes.data(), 100);
+            Sleep(1);
+        }).join();
+        watch.stop();
+        const auto calls = watch.calls().ours;
+        const std::string name = watched.name;
+        if (name == "memory") {
+            EXPECT_GE(callsOf(calls, "RtlAllocateHeap"), 1U);
+            EXPECT_GE(callsOf(calls, "RtlFreeHeap"), 1U);
+        } else if (name == "locks") {
+            EXPECT_GE(callsOf(calls, "_Mtx_lock"), 1U);
+            EXPECT_GE(callsOf(calls, "AcquireSRWLockExclusive"), 1U);
+            EXPECT_GE(callsOf(calls, "RtlAcquireSRWLockShared"), 1U);
+        } else {
+            EXPECT_GE(callsOf(calls, "NtCreateFile"), 1U);
+            EXPECT_GE(callsOf(calls, "NtReadFile"), 1U);
+            EXPECT_GE(callsOf(calls, "NtDelayExecution"), 1U);
+        }
+    }
+}
+
+class DeviceThreadHardware : public ::testing::TestWithParam<HeldRoute> {};
+
+TEST_P(DeviceThreadHardware, DISABLED_NeitherAllocatesLocksNorReads) {
+    const auto& route = GetParam();
+    Settings settings;
+    if (!selectDevice(settings, route.backend, route.device)) GTEST_SKIP() << route.device << " is not connected";
+    route.choose(settings);
+    const auto first = silentFile("device-thread-a.flac", 3.0), second = silentFile("device-thread-b.flac", 1.5);
+    for (const auto& watched : watchedCalls) {
+        ThreadWatch watch(watched);
+        ASSERT_TRUE(watch.ready());
+        PlaybackEngine engine(settings, [](const Settings& s) { return std::make_unique<WatchedOutput>(s); });
+        engine.openAndPlay(first);
+        ASSERT_TRUE(engine.waitForState(PlayState::Playing, 5s)) << engine.snapshot().errorDetail;
+        std::this_thread::sleep_for(600ms);
+        engine.seek(3 * 44100 / 2);
+        EXPECT_TRUE(engine.queueNext(second));
+        std::this_thread::sleep_for(1900ms);
+        EXPECT_EQ(engine.snapshot().file, second);
+        engine.pause();
+        std::this_thread::sleep_for(2600ms);
+        engine.play();
+        std::this_thread::sleep_for(600ms);
+        watch.stop();
+        const auto snap = engine.snapshot();
+        EXPECT_FALSE(snap.error) << snap.errorDetail;
+        EXPECT_GE(ThreadWatch::followed.exchange(0), 1U);
+        const auto calls = watch.calls();
+        for (const auto& [call, times] : calls.ours) ADD_FAILURE() << watched.name << ": " << times << " x " << call;
+        for (const auto& [call, times] : calls.others) std::printf("%s: %zu x %s\n", watched.name, times, call.c_str());
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Routes, DeviceThreadHardware, ::testing::ValuesIn(heldRoutes),
+                         [](const ::testing::TestParamInfo<HeldRoute>& route) { return std::string(route.param.name); });
+INSTANTIATE_TEST_SUITE_P(Asio, DeviceThreadHardware,
+                         ::testing::Values(HeldRoute{"ChordAsio", "Chord", Backend::Asio, [](Settings&) {}}),
+                         [](const ::testing::TestParamInfo<HeldRoute>& route) { return std::string(route.param.name); });
