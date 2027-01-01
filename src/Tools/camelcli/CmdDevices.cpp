@@ -605,6 +605,7 @@ int cmdTiming(const Args& args) {
     server::PlaybackSnapshot seen, open;
     uint64_t underruns = 0, transitions = 0, positionWentBack = 0, position = 0;
     Clock::duration positionStoodStill{};
+    bool positionMoved = false;
     auto positionMovedAt = Clock::now();
     nlohmann::json positionsBack = nlohmann::json::array();
     {
@@ -632,8 +633,9 @@ int cmdTiming(const Args& args) {
                 ++transitions;
             }
             if (seen.state == server::PlaybackState::Playing && seen.position == position) {
-                positionStoodStill = std::max(positionStoodStill, Clock::now() - positionMovedAt);
+                if (positionMoved) positionStoodStill = std::max(positionStoodStill, Clock::now() - positionMovedAt);
             } else {
+                positionMoved = positionMoved || seen.state == server::PlaybackState::Playing;
                 if (seen.state == server::PlaybackState::Playing && seen.position < position) {
                     if (++positionWentBack <= 8)
                         positionsBack.push_back({{"seconds", elapsed}, {"from", position}, {"to", seen.position}});
@@ -645,7 +647,7 @@ int cmdTiming(const Args& args) {
                 shownOff.add(std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
                     std::abs(framesToSeconds(seen.position, seen.source->sampleRate) - handed.seconds.load()))));
             const bool stamped = seen.state == server::PlaybackState::Playing && seen.source && seen.positionAt.known();
-            if (stamped) stampAge.add(Clock::now() - seen.positionAt.time);
+            if (stamped && positionMoved) stampAge.add(Clock::now() - seen.positionAt.time);
             const bool advanced =
                 stamped && pacedEntry == entry && seen.position > pacedPosition && seen.positionAt.time > pacedAt;
             if (advanced && paced) {
