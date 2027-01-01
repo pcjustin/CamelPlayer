@@ -703,42 +703,38 @@ fn a_configuration_tells_where_its_channels_are_heard() {
 }
 
 #[test]
-fn seven_and_one_with_back_speakers_is_heard_as_its_encoder_laid_it_out() {
+fn seven_and_one_with_back_or_top_speakers_is_heard_as_its_encoder_laid_it_out() {
     const EIGHT: usize = 8;
-    const TONES: [f64; EIGHT] = [440.0, 554.0, 659.0, 60.0, 880.0, 1108.0, 1318.0, 1760.0];
-    let mut movie = include_bytes!("../../../../tests/fixtures/aac-eight.m4a").to_vec();
-    let at = movie
-        .windows(2)
-        .position(|here| here == [0x11, 0xB8])
-        .unwrap();
-    movie[at + 1] = 0xE0;
-    let mut stream = sound_of(&movie).unwrap();
-    assert_eq!(
-        (stream.info().channels, stream.info().channel_mask),
-        (8, 0x63F)
-    );
-    let sound = rest_of(&mut *stream);
-    let strength = |channel: usize, tone: f64| {
-        let turned = sound
-            .as_chunks::<EIGHT>()
-            .0
-            .iter()
-            .enumerate()
-            .map(|(n, frame)| {
-                let angle = std::f64::consts::TAU * tone * n as f64 / 48_000.0;
+    const BACK: [f64; EIGHT] = [440.0, 554.0, 659.0, 60.0, 880.0, 1108.0, 1318.0, 1760.0];
+    const TOP: [f64; EIGHT] = [440.0, 554.0, 659.0, 60.0, 1318.0, 1760.0, 880.0, 1108.0];
+    let mut back = include_bytes!("../../../../tests/fixtures/aac-eight.m4a").to_vec();
+    let at = back.windows(2).position(|here| here == [0x11, 0xB8]);
+    back[at.unwrap() + 1] = 0xE0;
+    let top: &[u8] = include_bytes!("../../../../tests/fixtures/aac-eight-top.m4a");
+    for (movie, mask, tones) in [(&back[..], 0x63F, BACK), (top, 0x503F, TOP)] {
+        let mut stream = sound_of(movie).unwrap();
+        assert_eq!(stream.info().channels, 8);
+        assert_eq!(stream.info().channel_mask, mask);
+        let sound = rest_of(&mut *stream);
+        assert!(stream.damage().is_empty());
+        let strength = |channel: usize, tone: f64| {
+            let frames = sound.as_chunks::<EIGHT>().0.iter().enumerate();
+            let turned = frames.map(|(n, frame)| {
+                let (im, re) = (std::f64::consts::TAU * tone * n as f64 / 48_000.0).sin_cos();
                 (
-                    f64::from(frame[channel]) * angle.cos(),
-                    f64::from(frame[channel]) * angle.sin(),
+                    f64::from(frame[channel]) * re,
+                    f64::from(frame[channel]) * im,
                 )
             });
-        let (re, im) = turned.fold((0.0, 0.0), |sum, x| (sum.0 + x.0, sum.1 + x.1));
-        re * re + im * im
-    };
-    for (channel, tone) in TONES.iter().enumerate() {
-        let strongest = TONES
-            .iter()
-            .max_by(|&&a, &&b| strength(channel, a).total_cmp(&strength(channel, b)));
-        assert_eq!(strongest, Some(tone), "channel {channel}");
+            let (re, im) = turned.fold((0.0, 0.0), |sum, x| (sum.0 + x.0, sum.1 + x.1));
+            re * re + im * im
+        };
+        for (channel, tone) in tones.iter().enumerate() {
+            let strongest = tones
+                .iter()
+                .max_by(|&&a, &&b| strength(channel, a).total_cmp(&strength(channel, b)));
+            assert_eq!(strongest, Some(tone), "channel {channel}");
+        }
     }
 }
 
