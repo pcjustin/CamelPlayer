@@ -224,6 +224,9 @@ public:
         nextPacket_ = endPacket_ = runPacket_ = 0;
         pendingFrames_ = 0;
         ended_ = closing_ = false;
+        latestFrames_ = 0;
+        timesWentOn_ = 0;
+        packetsSentAgain_ = 0;
         history_.clear();
         notices_.push_back({source->streamTrack(), rtpNext_});
         sender_ = std::thread([this] { sendLoop(); });
@@ -237,6 +240,7 @@ public:
         if (!history_.empty()) runPacket_ = std::clamp(runPacket_, history_.front().number, endPacket_);
         nextPacket_ = runPacket_;
         runStart_ = nextSync_ = Clock::now();
+        caughtUp_ = false;
         runRtp_ = rtpNext_;
         for (auto& target : targets_) target.firstSync = target.firstPacket = true;
         running_ = true;
@@ -270,6 +274,11 @@ public:
             opened_ = false;
             source_ = nullptr;
             notices_.clear();
+            if (rendered_)
+                log::info("AirPlay %s: %.1f s sent, a packet at most %.0f ms late, went on from now %u time(s), %llu packet(s) "
+                          "sent again",
+                          names_.c_str(), double(rendered_) / kSampleRate, double(latestFrames_) * 1000 / kSampleRate,
+                          timesWentOn_, static_cast<unsigned long long>(packetsSentAgain_));
         }
         flush();
         closeAt_ = Clock::now() + options_.closeSessionAfter;
@@ -735,6 +744,7 @@ private:
                     answers.push_back(
                         resendPacket(packet.sequence, packetFor(*asking, rtpPacket(packet.sequence, packet.rtpTime, ssrc_, false,
                                                                                    packet.frame(asking->channels)))));
+            packetsSentAgain_ += answers.size();
         }
         for (const auto& packet : answers) platform::sendTo(control_, packet, from);
     }
@@ -794,7 +804,15 @@ private:
     _Requires_lock_held_(mutex_) void goOnFromNow(Clock::time_point now) {
         const uint64_t sent = (nextPacket_ - runPacket_) * kFramesPerPacket;
         const uint64_t due = framesDue(now);
-        if (ended_ || due < sent + kPrefillFrames + kMaxBehindFrames) return;
+        if (ended_) return;
+        if (due <= sent)
+            caughtUp_ = true;
+        else if (caughtUp_)
+            latestFrames_ = std::max(latestFrames_, due - sent);
+        if (due < sent + kPrefillFrames + kMaxBehindFrames) return;
+        ++timesWentOn_;
+        log::warn("AirPlay %s: the stream fell %.1f s behind its time and goes on from now", names_.c_str(),
+                  double(due - sent) / kSampleRate);
         runStart_ += std::chrono::microseconds((due - sent - kPrefillFrames) * 1000000 / kSampleRate);
     }
 
@@ -909,6 +927,10 @@ private:
     _Guarded_by_(mutex_) uint64_t runPacket_ = 0;
     _Guarded_by_(mutex_) Clock::time_point runStart_;
     _Guarded_by_(mutex_) Clock::time_point nextSync_;
+    _Guarded_by_(mutex_) bool caughtUp_ = false;
+    _Guarded_by_(mutex_) uint64_t latestFrames_ = 0;
+    _Guarded_by_(mutex_) uint32_t timesWentOn_ = 0;
+    _Guarded_by_(mutex_) uint64_t packetsSentAgain_ = 0;
     _Guarded_by_(mutex_) std::deque<Packet> history_;
     _Guarded_by_(mutex_) std::deque<TrackNotice> notices_;
 
