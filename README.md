@@ -160,11 +160,11 @@ The [user guide](guide/UserGuide.md#on-a-mac) has the rest of what differs on th
 | DTS-CD WAV | Played and downmixed only when conversion is allowed. |
 | ALAC | |
 | APE | Monkey's Audio, every compression level, 16- and 24-bit, made with version 3.93 or later. |
-| AAC-LC, HE-AAC | Decoded to 24-bit PCM with encoder delay and padding trimmed. HE-AAC plays at its full rate, v2 in stereo. The sound of an MP4 video plays as a track. |
+| AAC-LC, HE-AAC | Decoded to 24-bit PCM with encoder delay and padding trimmed. HE-AAC plays at its full rate, or at its core's rate when the file says so, v2 in stereo. Up to eight channels, also in a layout the file itself describes. AAC Main, SSR and LTP, coupled channels and packets of 960 frames are refused with a message. The sound of an MP4 video plays as a track. |
 | MP3 | Decoded to 24-bit PCM with encoder delay and padding trimmed. A file without a Xing or Info header is listed with an estimate until it first plays to its end. MP3 inside an MP4 file is not supported. |
 | DSF, DSDIFF | Raw DSD; DST-compressed DSDIFF is not supported. |
 
-CamelPlayer decodes every format itself (`rust/camel_codecs`). Only AAC with an uncommon channel layout or an uncommon form of HE-AAC is handed to the system (Media Foundation on Windows, AudioToolbox on the Mac).
+CamelPlayer decodes every format itself (`rust/camel_codecs`); nothing is handed to a decoder of the system.
 
 Files are recognized by their content, not their extension. Mono files are copied to both channels bit for bit, and only stereo output is produced; a surround file plays only when downmixing is allowed (ITU-R BS.775).
 

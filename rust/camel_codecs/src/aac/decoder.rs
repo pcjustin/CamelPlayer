@@ -26,16 +26,16 @@ use super::books::{
 use super::extension::Extension;
 use super::filterbank::{Overlap, Room, Sequence, Window, LONG, SHORT};
 use super::highs::Highs;
-use super::qmf::{Slots, Synthesis, Workspace, BANDS as SLOT_BANDS};
+use super::qmf::{Slots, Synthesis, Workspace, BANDS as SLOT_BANDS, LOW_BANDS};
 use super::stereo::{Picture, Stage};
 use super::tables::{LONG_BANDS, RATES_FROM, SHORT_BANDS, TNS_BANDS};
+use super::{NamedElement, Speakers, BASS, COUPLED, PAIR, SINGLE};
 use crate::bits::{Bits, Cache};
 use crate::{Error, Result};
 use std::f64::consts::PI;
 use std::ops::Range;
 
 const DAMAGED: Error = Error::Corrupt(c"a damaged AAC packet");
-const COUPLED: Error = Error::Unsupported(c"AAC with coupled channels");
 
 const NOISE_FROM: i32 = 90;
 const NOISE_FIRST_BITS: u32 = 9;
@@ -177,6 +177,8 @@ struct Second {
 
 struct Extras {
     rate: u32,
+    at_the_cores_rate: bool,
+    lower_bands: Box<[Slots; SLOT_BANDS]>,
     extensions: Vec<Option<Extension>>,
     voices: Vec<Voice>,
     second: Option<Box<Second>>,
@@ -187,6 +189,8 @@ struct Extras {
 pub struct Decoder {
     rate: Rate,
     channels: Vec<Channel>,
+    places: Vec<usize>,
+    named: Vec<NamedElement>,
     extended: bool,
     extras: Option<Extras>,
     number: u32,
@@ -195,10 +199,12 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    pub fn new(sample_rate: u32, channels: u32) -> Self {
+    pub fn new(sample_rate: u32, speakers: &Speakers) -> Self {
         Self {
             rate: Rate::new(sample_rate),
-            channels: (0..channels).map(|_| Channel::NEW).collect(),
+            channels: (0..speakers.channels()).map(|_| Channel::NEW).collect(),
+            places: speakers.places.clone(),
+            named: speakers.named.clone(),
             extended: false,
             extras: None,
             number: 0,
@@ -224,6 +230,8 @@ impl Decoder {
         let count = self.channels.len();
         self.extras = Some(Extras {
             rate: 2 * sample_rate,
+            at_the_cores_rate: false,
+            lower_bands: Box::new([Slots::ZERO; SLOT_BANDS]),
             extensions: (0..count).map(|_| None).collect(),
             voices: (0..count).map(|_| Voice::NEW).collect(),
             second: None,
@@ -234,6 +242,12 @@ impl Decoder {
 
     pub fn stay_plain(&mut self) {
         self.extras = None;
+    }
+
+    pub fn keep_the_cores_rate(&mut self) {
+        if let Some(extras) = &mut self.extras {
+            extras.at_the_cores_rate = true;
+        }
     }
 
     pub fn widen(&mut self) {
@@ -293,12 +307,13 @@ impl Decoder {
         extensions.flatten().for_each(Extension::forget);
     }
 
-    pub fn read(&mut self, packet: &[u8], number: u32) -> Result<()> {
+    pub fn read_from(&mut self, packet: &[u8], bit: usize, number: u32) -> Result<usize> {
         let mut b = Cache::new(&Bits {
             bytes: packet,
-            at: 0,
+            at: bit,
         });
         let mut filled = 0;
+        let mut heard = 0_u32;
         let mut last = 0..0;
         self.extended = false;
         self.number = number;
@@ -311,16 +326,16 @@ impl Decoder {
         }
         loop {
             match b.take(3) {
-                kind @ (0 | 3) => {
-                    b.take(4);
-                    self.single(&mut b, filled, number)?;
-                    last = filled..filled + usize::from(kind == 0);
+                kind @ (SINGLE | BASS) => {
+                    let at = self.channel_of(kind, b.take(4), filled, &mut heard)?;
+                    self.single(&mut b, at, number)?;
+                    last = at..at + usize::from(kind == SINGLE);
                     filled += 1;
                 }
-                1 => {
-                    b.take(4);
-                    self.pair(&mut b, filled, number)?;
-                    last = filled..filled + 2;
+                PAIR => {
+                    let at = self.channel_of(PAIR, b.take(4), filled, &mut heard)?;
+                    self.pair(&mut b, at, number)?;
+                    last = at..at + 2;
                     filled += 2;
                 }
                 2 => return Err(COUPLED),
@@ -336,7 +351,21 @@ impl Decoder {
         if b.past_end() || filled != self.channels.len() {
             return Err(DAMAGED);
         }
-        Ok(())
+        Ok(b.position().next_multiple_of(8))
+    }
+
+    fn channel_of(&self, kind: u32, tag: u32, filled: usize, heard: &mut u32) -> Result<usize> {
+        if self.named.is_empty() {
+            return Ok(filled);
+        }
+        let named = self.named.iter();
+        let at = named
+            .filter(|named| named.kind == kind && named.tag == tag)
+            .map(|named| named.first_channel)
+            .find(|&at| *heard & 1 << at == 0)
+            .ok_or(DAMAGED)?;
+        *heard |= 1 << at;
+        Ok(at)
     }
 
     fn fill(&mut self, b: &mut Cache, last: Range<usize>) -> Result<()> {
@@ -420,10 +449,10 @@ impl Decoder {
 
     pub fn sound(&mut self, out: &mut [f32]) -> Result<()> {
         let count = self.channels.len();
-        let order = order(count);
         let mut finite = true;
         let Self {
             channels,
+            places,
             room,
             waves,
             extras,
@@ -439,7 +468,7 @@ impl Decoder {
         if let Some(extras) = extras {
             for (at, channel) in channels.iter_mut().enumerate() {
                 sound(channel, &mut waves[0]);
-                extras.sound(&waves[0], at, *number, count, out);
+                extras.sound(&waves[0], at, *number, places[at], out);
             }
             finite &= out.iter().fold(true, |all, x| all & x.is_finite());
         } else if let [left, right] = &mut channels[..] {
@@ -450,7 +479,7 @@ impl Decoder {
                 *frame = [*x, *y];
             }
         } else {
-            for (channel, &place) in channels.iter_mut().zip(order) {
+            for (channel, &place) in channels.iter_mut().zip(&*places) {
                 sound(channel, &mut waves[0]);
                 for (frame, x) in out.chunks_exact_mut(count).zip(&waves[0]) {
                     frame[place] = *x;
@@ -466,7 +495,14 @@ impl Decoder {
 }
 
 impl Extras {
-    fn sound(&mut self, wave: &[f32; LONG], at: usize, number: u32, count: usize, out: &mut [f32]) {
+    fn sound(
+        &mut self,
+        wave: &[f32; LONG],
+        at: usize,
+        number: u32,
+        heard_at: usize,
+        out: &mut [f32],
+    ) {
         let pair = at
             .checked_sub(1)
             .and_then(|first| self.extensions[first].as_ref());
@@ -474,6 +510,21 @@ impl Extras {
         let (extension, place) = match &self.extensions[at] {
             Some(extension) => (Some(extension), 0),
             None => (pair, 1),
+        };
+        let at_the_cores_rate = self.at_the_cores_rate;
+        let lower_bands = &mut *self.lower_bands;
+        let mut sounded = |synthesis: &mut Synthesis,
+                           bands: &[Slots; SLOT_BANDS],
+                           out: &mut Wide,
+                           room: &mut Workspace| {
+            if !at_the_cores_rate {
+                return synthesis.run(bands, out, room);
+            }
+            lower_bands[..LOW_BANDS].copy_from_slice(&bands[..LOW_BANDS]);
+            synthesis.run(lower_bands, out, room);
+            for n in 0..LONG {
+                out[n] = out[2 * n];
+            }
         };
         let Voice { highs, synthesis } = &mut self.voices[at];
         let room = &mut *self.room;
@@ -488,35 +539,24 @@ impl Extras {
                 &mut highs.all,
                 &mut second.bands,
             );
-            synthesis.run(&highs.all, one, room);
-            second.synthesis.run(&second.bands, two, room);
+            sounded(synthesis, &highs.all, one, room);
+            sounded(&mut second.synthesis, &second.bands, two, room);
             for ((frame, x), y) in out.as_chunks_mut::<2>().0.iter_mut().zip(one).zip(two) {
                 *frame = [*x, *y];
             }
             return;
         }
-        synthesis.run(&highs.all, one, room);
+        sounded(synthesis, &highs.all, one, room);
+        let count = self.voices.len();
         if count == 2 {
             for (frame, x) in out.as_chunks_mut::<2>().0.iter_mut().zip(one) {
-                frame[at] = *x;
+                frame[heard_at] = *x;
             }
             return;
         }
-        let place = if count == 1 { 0 } else { order(count)[at] };
         for (frame, x) in out.chunks_exact_mut(count).zip(one) {
-            frame[place] = *x;
+            frame[heard_at] = *x;
         }
-    }
-}
-
-fn order(channels: usize) -> &'static [usize] {
-    match channels {
-        3 => &[2, 0, 1],
-        4 => &[2, 0, 1, 3],
-        5 => &[2, 0, 1, 3, 4],
-        6 => &[2, 0, 1, 4, 5, 3],
-        8 => &[2, 6, 7, 0, 1, 4, 5, 3],
-        _ => &[0, 1],
     }
 }
 
