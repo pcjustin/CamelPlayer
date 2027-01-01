@@ -7,7 +7,7 @@ $root = Split-Path $PSScriptRoot
 $listName = 'msbuild/platform-remaining.json'
 
 $sharedFolders = 'src/Common', 'src/Engine', 'src/OutputBridge', 'src/Server', 'src/Tools'
-$windowsOnlyFiles = '^src/Common/platform/(.+/)?(win|mac)/|^src/OutputBridge/mac/|^src/Engine/decode/win/|' +
+$windowsOnlyFiles = '^src/Common/platform/(.+/)?(win|mac)/|^src/OutputBridge/mac/|' +
     '^src/OutputBridge/((AsioCallbacks|AsioOutput|KsOutput|WasapiOutput)\.(cpp|h)|DeviceWatcher\.cpp|' +
     '(AsioAbi|Mmcss|WaveFormat|GuidText|CallbackTiming)\.h)$'
 
