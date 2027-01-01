@@ -349,7 +349,7 @@ TEST_P(HeldOutputHardware, DISABLED_CountsTheTimeTheDeviceHadNothing) {
     EXPECT_EQ(steady.lateCallbacks, 0U) << steady.mode << ", " << steady.detail;
 
     source.holdMs = int64_t(150 + steady.bufferFrames * 1000.0 / format->sampleRate);
-    std::this_thread::sleep_for(2500ms);
+    std::this_thread::sleep_for(4500ms);
     const auto held = output->status();
     EXPECT_EQ(held.lateCallbacks, 1U) << held.mode << ", " << held.detail;
     EXPECT_GE(held.longestGapMs, 50) << "a driver may hold some of its own";

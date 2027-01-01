@@ -29,6 +29,14 @@ public:
             for (int i = 0; i < burst_; ++i) lost.took(kPeriod, now_ + i * 100us);
     }
     void holds(std::chrono::milliseconds time) { now_ += time; }
+    void takesAhead(uint64_t periods) { lost.took(periods * kPeriod, now_); }
+    void usesUp(uint64_t periods, std::chrono::milliseconds time) {
+        const auto wait = time / periods;
+        for (uint64_t i = 0; i < periods; ++i) {
+            plays(wait - 10ms);
+            holds(10ms);
+        }
+    }
     OutputStatus status() const {
         OutputStatus status;
         lost.report(status);
@@ -94,6 +102,48 @@ TEST(LostTime, EveryLossCountsAndTheLongestIsKept) {
     EXPECT_NEAR(device.status().longestGapMs, 80.0, 1.0);
     EXPECT_EQ(device.status().periodMs, 10.0);
     EXPECT_EQ(device.status().detail, ", late callbacks 3 (longest gap 80.0 ms)");
+}
+
+TEST(LostTime, AHoldIsOneLossThoughTheDriverThenTakesAheadAndUsesItUp) {
+    for (auto before = 2000ms; before < 2600ms; before += 30ms) {
+        SCOPED_TRACE(testing::Message() << "held after " << before.count() << " ms");
+        Device device;
+        device.plays(before);
+        device.holds(160ms);
+        device.takesAhead(13);
+        device.usesUp(13, 1300ms);
+        device.plays(3s);
+        EXPECT_EQ(device.status().lateCallbacks, 1U);
+        EXPECT_NEAR(device.status().longestGapMs, 160.0, 5.0);
+    }
+}
+
+TEST(LostTime, APauseWhileTheDriverStillUsesItUpKeepsTheLoss) {
+    Device device;
+    device.plays(3s);
+    device.holds(160ms);
+    device.takesAhead(13);
+    device.usesUp(13, 1300ms);
+    device.lost.restart();
+    EXPECT_EQ(device.status().lateCallbacks, 1U);
+    device.plays(3s);
+    EXPECT_EQ(device.status().lateCallbacks, 1U);
+}
+
+TEST(LostTime, ADeviceThatGoesOnLosingGoesOnBeingCounted) {
+    Device device;
+    device.plays(2s);
+    for (int i = 0; i < 40; ++i) {
+        device.plays(150ms);
+        device.holds(100ms);
+    }
+    const auto early = device.status().lateCallbacks;
+    for (int i = 0; i < 40; ++i) {
+        device.plays(150ms);
+        device.holds(100ms);
+    }
+    EXPECT_GE(early, 3U);
+    EXPECT_GE(device.status().lateCallbacks, early + 3);
 }
 
 TEST(LostTime, APauseLosesNoneAndKeepsTheCount) {
