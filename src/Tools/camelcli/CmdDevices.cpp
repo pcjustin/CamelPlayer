@@ -30,6 +30,8 @@
 #include "OutputBridge/CaptureOutput.h"
 #include "Tools/testaudio/TestAudio.h"
 #include "Server/Playback/LocalServer.h"
+#include "Server/Playback/Outputs.h"
+#include "Common/util/Log.h"
 #include "Common/platform/Console.h"
 #include "Common/platform/Paths.h"
 #include "Common/platform/Threads.h"
@@ -551,15 +553,41 @@ private:
     RenderedPoint last_;
 };
 
+void playTo(server::LocalServer& server, const std::string& player, const VolumeSettings& volume) {
+    for (int tries = 0; tries < 150; ++tries) {
+        server::Command refresh;
+        refresh.kind = server::CommandKind::RefreshDevices;
+        server.submit(std::move(refresh));
+        server.waitIdle();
+        const auto snap = server.snapshot();
+        for (const auto& found : snap.devices.network) {
+            if (found.id != player && found.name != player) continue;
+            Settings chosen = server::nativeSettings(snap.settings);
+            server::selectOutput(chosen, Backend::Network, found.id, snap.devices);
+            chosen.volume = volume;
+            server::Command apply;
+            apply.kind = server::CommandKind::ApplySettings;
+            apply.settings = server::settingsDto(chosen);
+            server.submit(std::move(apply));
+            server.waitIdle();
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    throw std::runtime_error("the network player was not found");
+}
+
 } // namespace
 
 int cmdTiming(const Args& args) {
     const auto files = positional(args);
     const auto seconds = option(args, "--seconds");
     if (files.empty() || !seconds) {
-        std::puts("usage: timing <file>... --seconds N [--jumps N] [--out results.json] [play's device options]");
+        std::puts("usage: timing <file>... --seconds N [--jumps N] [--out results.json] [--player name|udn] [--log dir] "
+                  "[play's device options]");
         return 2;
     }
+    if (const auto directory = option(args, "--log")) log::init(pathFromUtf8(*directory), "timing");
     const Settings s = settingsFromArgs(args);
     const double limit = std::stod(*seconds);
     const int jumps = option(args, "--jumps") ? std::stoi(option(args, "--jumps").value()) : 0;
@@ -568,11 +596,14 @@ int cmdTiming(const Args& args) {
     Spread shownOff{10'000}, stampedOff{1'000}, stampAge{10'000};
     uint64_t stampsUnmatched = 0;
     server::PlaybackSnapshot seen, open;
-    uint64_t underruns = 0, transitions = 0;
+    uint64_t underruns = 0, transitions = 0, positionWentBack = 0, position = 0;
+    Clock::duration positionStoodStill{};
+    auto positionMovedAt = Clock::now();
     {
         server::LocalServer server(s, {}, [&](const Settings& settings) {
             return std::make_unique<TimedOutput>(createOutput(settings), timing, handed);
         });
+        if (const auto player = option(args, "--player")) playTo(server, *player, s.volume);
         server::Command queue;
         queue.kind = server::CommandKind::QueueReplace;
         for (const auto& file : files) queue.sources.emplace_back(utf8Of(std::filesystem::absolute(pathFromUtf8(file))));
@@ -590,6 +621,13 @@ int cmdTiming(const Args& args) {
             if (snap.queueEntryId != entry) {
                 entry = snap.queueEntryId;
                 ++transitions;
+            }
+            if (seen.state == server::PlaybackState::Playing && seen.position == position) {
+                positionStoodStill = std::max(positionStoodStill, Clock::now() - positionMovedAt);
+            } else {
+                if (seen.state == server::PlaybackState::Playing && seen.position < position) ++positionWentBack;
+                position = seen.position;
+                positionMovedAt = Clock::now();
             }
             if (seen.state == server::PlaybackState::Playing && seen.source)
                 shownOff.add(std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
@@ -638,6 +676,7 @@ int cmdTiming(const Args& args) {
         {"output", open.output ? describe(*open.output) : std::string()},
         {"mode", open.outputMode},
         {"detail", open.outputDetail},
+        {"bitPerfect", open.bitPerfect()},
         {"bufferFrames", open.bufferFrames},
         {"calls", t.calls},
         {"framesAsked", t.asked},
@@ -666,6 +705,8 @@ int cmdTiming(const Args& args) {
         {"stampedOffMs", stampedOff.report()},
         {"stampsUnmatched", stampsUnmatched},
         {"stampAgeMs", stampAge.report()},
+        {"positionWentBack", positionWentBack},
+        {"positionStoodStillMs", std::chrono::duration<double, std::milli>(positionStoodStill).count()},
         {"error", seen.error ? seen.errorDetail : std::string()},
     };
     if (t.thread.known) report["thread"] = t.thread.report();
