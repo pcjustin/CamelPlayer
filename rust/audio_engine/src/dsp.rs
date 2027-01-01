@@ -545,6 +545,10 @@ impl Dsp {
             || self.mono_target > 0.0
     }
 
+    pub(crate) fn muted(&self) -> bool {
+        self.ramp_left == 0 && self.gain == 0.0
+    }
+
     /// Forgets the stream: filter state, tails and fades. The next frame starts a new stream.
     pub(crate) fn reset(&mut self) {
         self.eq.reset();

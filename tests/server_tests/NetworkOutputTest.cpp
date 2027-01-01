@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <mutex>
@@ -22,6 +23,8 @@
 
 #include "Common/TrackPart.h"
 #include "Common/platform/Paths.h"
+#include "Common/util/Log.h"
+#include "Common/util/ScopeExit.h"
 #include "FakeRenderer.h"
 #include "Server/Network/NetworkOutput.h"
 #include "Server/Playback/LocalServer.h"
@@ -1857,6 +1860,68 @@ TEST(NetworkOutputTest, APlayerThatFetchedItsTrackAgainIsKeptFull) {
         << output->status().heldFrames / 44100 << " s held after it fetched again";
     player.join();
     EXPECT_EQ(fetched.reply.substr(0, 12), "HTTP/1.1 200");
+}
+
+namespace {
+
+class HeldSource final : public audio::IRenderSource {
+public:
+    explicit HeldSource(CountingSource& sound) : sound_(sound) {}
+    size_t render(uint8_t* destination, size_t frames) noexcept override { return held ? 0 : sound_.render(destination, frames); }
+    size_t boundaryInLastRender() const noexcept override { return sound_.boundaryInLastRender(); }
+    bool renderEnded() const noexcept override { return sound_.renderEnded(); }
+    audio::StreamTrack streamTrack() const override { return sound_.streamTrack(); }
+    std::optional<audio::StreamTrack> nextStreamTrack() const override { return sound_.nextStreamTrack(); }
+
+    std::atomic<bool> held = false;
+
+private:
+    CountingSource& sound_;
+};
+
+} // namespace
+
+TEST(NetworkOutputTest, AStreamThatCannotStayAheadOfThePlayerIsToldInTheLog) {
+    const auto directory = testutil::tempDir() / "stream-lead-log";
+    std::filesystem::remove_all(directory);
+    log::init(directory, "lead");
+    const ScopeExit restoreLog([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
+    auto script = std::make_shared<Script>();
+    NetworkOutputOptions options;
+    options.ahead = 2000ms;
+    auto output = createStreamOutput(std::make_unique<ScriptedPlayer>(script), sampleDetails, {}, options);
+    CountingSource sound(k16.bytesPerFrame(), 44100ULL * 120);
+    HeldSource source(sound);
+    output->open(k16, &source);
+    output->start();
+    const auto started = std::chrono::steady_clock::now();
+    std::atomic<bool> done = false;
+    std::thread player([&] {
+        while (!done) {
+            const auto playing = std::chrono::steady_clock::now() - started - 500ms;
+            script->positionMs =
+                uint64_t(std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::milliseconds>(playing).count()));
+            std::this_thread::sleep_for(100ms);
+        }
+    });
+    std::this_thread::sleep_until(started + 1500ms);
+    source.held = true;
+    std::this_thread::sleep_until(started + 4000ms);
+    source.held = false;
+    std::this_thread::sleep_until(started + 5000ms);
+    done = true;
+    player.join();
+    output->close();
+    size_t barelyAhead = 0, summaries = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        std::ifstream lines(entry.path());
+        for (std::string line; std::getline(lines, line);) {
+            if (line.find("the stream is only") != std::string::npos) ++barelyAhead;
+            if (line.find("under a second ahead 1 time(s)") != std::string::npos) ++summaries;
+        }
+    }
+    EXPECT_EQ(barelyAhead, 1U);
+    EXPECT_EQ(summaries, 1U);
 }
 
 TEST(NetworkOutputTest, AControlCharacterInATagIsLeftOutOfTheDidlLite) {

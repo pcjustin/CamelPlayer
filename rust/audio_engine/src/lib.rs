@@ -3867,7 +3867,7 @@ mod tests {
             volume_db: f64::NEG_INFINITY,
             ..flat
         };
-        close(play_with(&muted, 0.0, 4), vec![0; 8]);
+        assert_eq!(play_with(&muted, 0.0, 4), vec![0; 8]);
         // A loud volume and an unusable gain are refused.
         let loud = CamelDspV1 {
             volume_db: 3.0,

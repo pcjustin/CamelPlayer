@@ -47,6 +47,7 @@ constexpr auto kAcceptAgain = milliseconds(10);
 constexpr uint64_t kNearStartMs = 2000, kNearEndMs = 3000, kClockSlackMs = 2000, kReportAgeMs = 1500;
 constexpr int64_t kSlowStartMs = 3000;
 constexpr auto kChangeSettles = milliseconds(3000);
+constexpr uint64_t kBarelyAheadMs = 1000;
 
 void putLe(std::string& out, uint64_t value, int bytes) {
     for (int i = 0; i < bytes; ++i) out.push_back(char((value >> (8 * i)) & 0xFF));
@@ -274,6 +275,9 @@ public:
             followedChange_ = false;
             filled_ = keepsFull_;
             refetched_.reset();
+            leadFollowed_ = false;
+            barelyAhead_ = false;
+            timesBarelyAhead_ = 0;
             closing_ = false;
             bodies_.push_back(makeBody(first, details));
         }
@@ -345,6 +349,11 @@ public:
         bool stop = false;
         {
             std::scoped_lock lock(mutex_);
+            if (leadFollowed_)
+                log::info("network player %s: %.1f s sent, never under %.1f s ahead of what the player had played, under a "
+                          "second ahead %u time(s)",
+                          player_->name().c_str(), double(framesRendered_) / format_.sampleRate,
+                          double(leastAheadFrames_) / format_.sampleRate, timesBarelyAhead_);
             source_ = nullptr;
             served_.clear();
             stop = link_ && started_ && !released_;
@@ -930,6 +939,7 @@ private:
         if (!source_ || ((!started_ || !playing_) && !loading_)) return false;
         const auto now = Clock::now();
         const uint64_t played = allPlayed();
+        followLead(played);
         // A player whose position stands still may want more in its buffer before it goes on (a Linkplay module does);
         // once it plays it goes back to the usual lead, unless it fetched its track again (the KECES did when the stream
         // stood still after the 30 s it took).
@@ -937,6 +947,20 @@ private:
         auto ahead = bodies_.size() > 1 ? options_.nextTrackLead : waiting ? options_.aheadBeforePlay : options_.ahead;
         if (filled_) ahead = std::max(ahead, options_.aheadBeforePlay);
         return framesRendered_ < played + uint64_t(ahead.count()) * format_.sampleRate / 1000;
+    }
+
+    _Requires_lock_held_(mutex_) void followLead(uint64_t played) {
+        if (!started_ || !playing_ || sourceEnded_ || released_ || !played) return;
+        const uint64_t lead = framesRendered_ - std::min(framesRendered_, played);
+        if (!leadFollowed_ && lead * 2 < uint64_t(options_.ahead.count()) * format_.sampleRate / 1000) return;
+        leastAheadFrames_ = std::exchange(leadFollowed_, true) ? std::min(leastAheadFrames_, lead) : lead;
+        if (lead >= uint64_t{format_.sampleRate} * kBarelyAheadMs / 1000) {
+            barelyAhead_ = false;
+        } else if (!std::exchange(barelyAhead_, true)) {
+            ++timesBarelyAhead_;
+            log::warn("network player %s: the stream is only %.1f s ahead of what the player has played", player_->name().c_str(),
+                      double(lead) / format_.sampleRate);
+        }
     }
 
     // The source outlives the renderers: `close` joins them before it clears the source.
@@ -1118,6 +1142,10 @@ private:
     _Guarded_by_(mutex_) bool filled_ = false;               // kept `aheadBeforePlay` ahead while it plays
     _Guarded_by_(mutex_) bool keepsFull_ = false;            // it fetched a track again: every stream from then on is kept full
     _Guarded_by_(mutex_) std::optional<uint32_t> refetched_; // the track the player fetched again from its start
+    _Guarded_by_(mutex_) bool leadFollowed_ = false;
+    _Guarded_by_(mutex_) bool barelyAhead_ = false;
+    _Guarded_by_(mutex_) uint32_t timesBarelyAhead_ = 0;
+    _Guarded_by_(mutex_) uint64_t leastAheadFrames_ = 0;
     _Guarded_by_(mutex_) mutable uint64_t lastReported_ = 0;
     _Guarded_by_(mutex_) mutable uint64_t clockMs_ = 0;
     _Guarded_by_(mutex_) mutable Clock::time_point clockAt_;
