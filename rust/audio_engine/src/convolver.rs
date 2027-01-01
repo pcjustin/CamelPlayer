@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use crate::dsd2pcm::Ring;
-use crate::fft::{Complex, RealFft};
+use crate::fft::{Complex, RealFft, Spectrum};
 
 const HEAD_TAPS: usize = 128;
 const GROWTH: usize = 8;
@@ -69,7 +69,7 @@ struct Path {
     // The first taps, newest-first order reversed for a dot product with the oldest-first history.
     head: Vec<f64>,
     // Partition spectra by level, then part.
-    parts: Vec<Vec<Vec<Complex>>>,
+    parts: Vec<Vec<Spectrum>>,
 }
 
 /// The complex response of each path at a set of frequencies, for the chain's headroom.
@@ -162,8 +162,10 @@ impl ImpulseResponse {
                                         *slot = tap;
                                     }
                                 }
-                                let mut bins = vec![Complex::ZERO; b + 1];
-                                level.fft.forward(&padded, &mut bins, &mut scratch);
+                                let mut bins = Spectrum::zeros(b + 1);
+                                level
+                                    .fft
+                                    .forward_unordered(&padded, &mut bins, &mut scratch);
                                 bins
                             })
                             .collect()
@@ -209,14 +211,16 @@ fn summarize(routes: &[(usize, usize, Vec<f64>)], taps: usize, rate: u32) -> Sum
     let fft = RealFft::new(n);
     let mut padded = vec![0.0; n];
     let mut scratch = vec![Complex::ZERO; n / 2];
+    let mut unordered = Spectrum::zeros(n / 2 + 1);
     let spectra: Vec<Vec<Complex>> = routes
         .iter()
         .map(|(_, _, h)| {
             padded.fill(0.0);
             padded[..taps].copy_from_slice(&h[..taps]);
-            let mut bins = vec![Complex::ZERO; n / 2 + 1];
-            fft.forward(&padded, &mut bins, &mut scratch);
-            bins
+            fft.forward_unordered(&padded, &mut unordered, &mut scratch);
+            (0..=n / 2)
+                .map(|k| unordered.bin(fft.position_of_bin(k)))
+                .collect()
         })
         .collect();
     let nyquist = rate / 2.0;
@@ -258,15 +262,30 @@ fn summarize(routes: &[(usize, usize, Vec<f64>)], taps: usize, rate: u32) -> Sum
     }
 }
 
+const DOT_LANES: usize = 8;
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let mut sums = [0.0; DOT_LANES];
+    let (a_blocks, a_rest) = a.as_chunks::<DOT_LANES>();
+    let (b_blocks, b_rest) = b.as_chunks::<DOT_LANES>();
+    let rest: f64 = a_rest.iter().zip(b_rest).map(|(x, y)| x * y).sum();
+    for (x, y) in a_blocks.iter().zip(b_blocks) {
+        for ((sum, x), y) in sums.iter_mut().zip(x).zip(y) {
+            *sum += x * y;
+        }
+    }
+    sums.iter().sum::<f64>() + rest
+}
+
 struct LevelState {
     // Per input channel: the previous input block, then the one being filled.
     windows: Vec<Vec<f64>>,
     // Per input channel: the spectra of the latest input blocks, block k at k % ring.
-    spectra: Vec<Vec<Vec<Complex>>>,
+    spectra: Vec<Vec<Spectrum>>,
     ring: usize,
     // Per output channel: this level's part of the current output block.
     out: Vec<Vec<f64>>,
-    acc: Vec<Complex>,
+    acc: Spectrum,
     time: Vec<f64>,
     scratch: Vec<Complex>,
 }
@@ -294,10 +313,10 @@ impl Convolver {
                 let ring = 1 + level.parts;
                 LevelState {
                     windows: vec![vec![0.0; 2 * b]; inputs],
-                    spectra: vec![vec![vec![Complex::ZERO; b + 1]; ring]; inputs],
+                    spectra: vec![vec![Spectrum::zeros(b + 1); ring]; inputs],
                     ring,
                     out: vec![vec![0.0; b]; outputs],
-                    acc: vec![Complex::ZERO; b + 1],
+                    acc: Spectrum::zeros(b + 1),
                     time: vec![0.0; 2 * b],
                     scratch: vec![Complex::ZERO; b],
                 }
@@ -341,7 +360,7 @@ impl Convolver {
         if m > 0 {
             let slot = ((m - 1) % state.ring as u64) as usize;
             for c in 0..self.inputs {
-                level.fft.forward(
+                level.fft.forward_unordered(
                     &state.windows[c],
                     &mut state.spectra[c][slot],
                     &mut state.scratch,
@@ -350,7 +369,7 @@ impl Convolver {
             }
         }
         for o in 0..self.outputs {
-            state.acc.fill(Complex::ZERO);
+            state.acc.clear();
             let mut any = false;
             for path in ir.paths.iter().filter(|p| p.output == o) {
                 for (p, part) in path.parts[l].iter().enumerate() {
@@ -359,16 +378,14 @@ impl Convolver {
                         break;
                     };
                     let x = &state.spectra[path.input][(q % state.ring as u64) as usize];
-                    for ((a, &h), &v) in state.acc.iter_mut().zip(part).zip(x) {
-                        *a += h * v;
-                    }
+                    state.acc.add_product(part, x);
                     any = true;
                 }
             }
             if any {
                 level
                     .fft
-                    .inverse(&state.acc, &mut state.time, &mut state.scratch);
+                    .inverse_unordered(&state.acc, &mut state.time, &mut state.scratch);
                 state.out[o].copy_from_slice(&state.time[b..]);
             } else {
                 state.out[o].fill(0.0);
@@ -378,45 +395,61 @@ impl Convolver {
 
     /// Convolves interleaved frames of `channels` in place; channels the response does not reach pass unchanged.
     pub(crate) fn process(&mut self, samples: &mut [f64], channels: usize) {
-        let mut input = [0.0; 2];
-        for frame in samples.chunks_exact_mut(channels) {
-            for l in 0..self.levels.len() {
-                let b = self.ir.levels[l].block as u64;
-                if self.frame.is_multiple_of(b) {
-                    self.begin_block(l, self.frame / b);
+        let head = self.ir.layout.head;
+        let mut rest = samples;
+        while rest.len() >= channels {
+            let at = (self.frame % head as u64) as usize;
+            if at == 0 {
+                for l in 0..self.levels.len() {
+                    let b = self.ir.levels[l].block as u64;
+                    if self.frame.is_multiple_of(b) {
+                        self.begin_block(l, self.frame / b);
+                    }
                 }
             }
+            let count = (head - at).min(rest.len() / channels);
+            let (span, later) = rest.split_at_mut(count * channels);
+            self.process_span_within_blocks(span, channels);
+            self.frame += count as u64;
+            rest = later;
+        }
+    }
+
+    fn process_span_within_blocks(&mut self, span: &mut [f64], channels: usize) {
+        let ir = &*self.ir;
+        for (level, state) in ir.levels.iter().zip(&mut self.levels) {
+            let at = level.block + (self.frame % level.block as u64) as usize;
+            for (c, window) in state.windows.iter_mut().enumerate() {
+                let frames = span.chunks_exact(channels);
+                for (slot, frame) in window[at..].iter_mut().zip(frames) {
+                    *slot = frame.get(c).copied().unwrap_or(0.0);
+                }
+            }
+        }
+        let mut input = [0.0; 2];
+        for frame in span.chunks_exact_mut(channels) {
             for (c, x) in input.iter_mut().enumerate().take(self.inputs) {
                 *x = frame.get(c).copied().unwrap_or(0.0);
             }
             for (c, h) in self.history.iter_mut().enumerate() {
                 h.push(input[c]);
             }
-            for (l, state) in self.levels.iter_mut().enumerate() {
-                let b = self.ir.levels[l].block;
-                let i = (self.frame % b as u64) as usize;
-                for (c, w) in state.windows.iter_mut().enumerate() {
-                    w[b + i] = input[c];
-                }
-            }
             for (o, out) in frame.iter_mut().enumerate().take(self.outputs) {
                 let mut y = 0.0;
-                for path in self.ir.paths.iter().filter(|p| p.output == o) {
-                    let recent = self.history[path.input].window();
-                    y += path
-                        .head
-                        .iter()
-                        .zip(recent)
-                        .map(|(h, x)| h * x)
-                        .sum::<f64>();
-                }
-                for (l, state) in self.levels.iter().enumerate() {
-                    let b = self.ir.levels[l].block as u64;
-                    y += state.out[o][(self.frame % b) as usize];
+                for path in ir.paths.iter().filter(|p| p.output == o) {
+                    y += dot(&path.head, self.history[path.input].window());
                 }
                 *out = y;
             }
-            self.frame += 1;
+        }
+        for (level, state) in ir.levels.iter().zip(&self.levels) {
+            let at = (self.frame % level.block as u64) as usize;
+            for (o, block) in state.out.iter().enumerate().take(channels) {
+                let frames = span.chunks_exact_mut(channels);
+                for (frame, y) in frames.zip(&block[at..]) {
+                    frame[o] += y;
+                }
+            }
         }
     }
 }
