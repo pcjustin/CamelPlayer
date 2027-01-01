@@ -560,10 +560,12 @@ void playTo(server::LocalServer& server, const std::string& player, const Volume
         server.submit(std::move(refresh));
         server.waitIdle();
         const auto snap = server.snapshot();
-        for (const auto& found : snap.devices.network) {
-            if (found.id != player && found.name != player) continue;
+        for (const Backend backend : {Backend::Network, Backend::AirPlay}) {
+            const auto& players = backend == Backend::Network ? snap.devices.network : snap.devices.airplay;
+            const auto found = std::ranges::find_if(players, [&](const auto& p) { return p.id == player || p.name == player; });
+            if (found == players.end()) continue;
             Settings chosen = server::nativeSettings(snap.settings);
-            server::selectOutput(chosen, Backend::Network, found.id, snap.devices);
+            server::selectOutput(chosen, backend, found->id, snap.devices);
             chosen.volume = volume;
             server::Command apply;
             apply.kind = server::CommandKind::ApplySettings;
@@ -574,7 +576,7 @@ void playTo(server::LocalServer& server, const std::string& player, const Volume
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    throw std::runtime_error("the network player was not found");
+    throw std::runtime_error("the player was not found");
 }
 
 } // namespace
@@ -583,7 +585,7 @@ int cmdTiming(const Args& args) {
     const auto files = positional(args);
     const auto seconds = option(args, "--seconds");
     if (files.empty() || !seconds) {
-        std::puts("usage: timing <file>... --seconds N [--jumps N] [--out results.json] [--player name|udn] [--log dir] "
+        std::puts("usage: timing <file>... --seconds N [--jumps N] [--out results.json] [--player name|id] [--log dir] "
                   "[play's device options]");
         return 2;
     }
@@ -593,12 +595,16 @@ int cmdTiming(const Args& args) {
     const int jumps = option(args, "--jumps") ? std::stoi(option(args, "--jumps").value()) : 0;
     Timing timing;
     HandedOver handed;
-    Spread shownOff{10'000}, stampedOff{1'000}, stampAge{10'000};
+    Spread shownOff{10'000}, stampedOff{1'000}, stampAge{10'000}, paceOff{10'000};
+    uint64_t pacedEntry = 0, pacedPosition = 0;
+    Clock::time_point pacedAt;
+    bool paced = false;
     uint64_t stampsUnmatched = 0;
     server::PlaybackSnapshot seen, open;
     uint64_t underruns = 0, transitions = 0, positionWentBack = 0, position = 0;
     Clock::duration positionStoodStill{};
     auto positionMovedAt = Clock::now();
+    nlohmann::json positionsBack = nlohmann::json::array();
     {
         server::LocalServer server(s, {}, [&](const Settings& settings) {
             return std::make_unique<TimedOutput>(createOutput(settings), timing, handed);
@@ -625,7 +631,10 @@ int cmdTiming(const Args& args) {
             if (seen.state == server::PlaybackState::Playing && seen.position == position) {
                 positionStoodStill = std::max(positionStoodStill, Clock::now() - positionMovedAt);
             } else {
-                if (seen.state == server::PlaybackState::Playing && seen.position < position) ++positionWentBack;
+                if (seen.state == server::PlaybackState::Playing && seen.position < position) {
+                    if (++positionWentBack <= 8)
+                        positionsBack.push_back({{"seconds", elapsed}, {"from", position}, {"to", seen.position}});
+                }
                 position = seen.position;
                 positionMovedAt = Clock::now();
             }
@@ -634,6 +643,18 @@ int cmdTiming(const Args& args) {
                     std::abs(framesToSeconds(seen.position, seen.source->sampleRate) - handed.seconds.load()))));
             const bool stamped = seen.state == server::PlaybackState::Playing && seen.source && seen.positionAt.known();
             if (stamped) stampAge.add(Clock::now() - seen.positionAt.time);
+            const bool advanced =
+                stamped && pacedEntry == entry && seen.position > pacedPosition && seen.positionAt.time > pacedAt;
+            if (advanced && paced)
+                paceOff.add(std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
+                    std::abs(framesToSeconds(seen.position - pacedPosition, seen.source->sampleRate) -
+                             std::chrono::duration<double>(seen.positionAt.time - pacedAt).count()))));
+            if (stamped && (advanced || seen.position != pacedPosition || pacedEntry != entry)) {
+                paced = advanced;
+                pacedEntry = entry;
+                pacedPosition = seen.position;
+                pacedAt = seen.positionAt.time;
+            }
             if (seen.state != server::PlaybackState::Playing && (seen.error || entries.empty() || entry == entries.back().id))
                 break;
             if (elapsed >= limit) break;
@@ -704,8 +725,10 @@ int cmdTiming(const Args& args) {
         {"shownOffMs", shownOff.report()},
         {"stampedOffMs", stampedOff.report()},
         {"stampsUnmatched", stampsUnmatched},
+        {"positionPaceOffMs", paceOff.report()},
         {"stampAgeMs", stampAge.report()},
         {"positionWentBack", positionWentBack},
+        {"firstPositionsBack", positionsBack},
         {"positionStoodStillMs", std::chrono::duration<double, std::milli>(positionStoodStill).count()},
         {"error", seen.error ? seen.errorDetail : std::string()},
     };

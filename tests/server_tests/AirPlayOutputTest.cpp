@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -17,6 +18,8 @@
 #include <thread>
 
 #include "Common/platform/Paths.h"
+#include "Common/util/Log.h"
+#include "Common/util/ScopeExit.h"
 #include "FakeAirPlayReceiver.h"
 #include "Server/Network/AirPlayFinder.h"
 #include "Server/Network/AirPlayOutput.h"
@@ -57,6 +60,7 @@ public:
 
     size_t render(uint8_t* destination, size_t frames) noexcept override {
         boundary_ = kNoBoundary;
+        if (held) return 0;
         const uint64_t at = at_.load();
         const size_t n = size_t(std::min<uint64_t>(frames, first_ + second_ - at));
         for (size_t i = 0; i < n * 4; ++i) destination[i] = byteAt(at * 4 + i);
@@ -72,6 +76,8 @@ public:
         return audio::StreamTrack{L"second.flac", second_, 0, 2};
     }
     uint64_t rendered() const { return at_.load(); }
+
+    std::atomic<bool> held = false;
 
     static uint8_t byteAt(uint64_t at) { return uint8_t(at * 7 >> 3); }
 
@@ -653,6 +659,38 @@ TEST_F(AirPlayOutputTest, AMissedPacketIsSentAgainFromHistory) {
     EXPECT_EQ(uint16_t(uint8_t(found[2]) << 8 | uint8_t(found[3])), wanted.sequence);
     EXPECT_EQ(found.substr(16), wanted.alac);
     out->close();
+}
+
+TEST_F(AirPlayOutputTest, AStreamThatFallsBehindAndAPacketSentAgainAreToldInTheLog) {
+    const auto directory = testutil::tempDir() / "airplay-late-log";
+    std::filesystem::remove_all(directory);
+    log::init(directory, "late");
+    const ScopeExit restoreLog([] { log::init(testutil::tempDir() / "log-after-tests", "test"); });
+    CountingSource source(kSecond * 60);
+    auto out = output();
+    out->open(kCd, &source);
+    out->start();
+    ASSERT_TRUE(packets(40));
+    source.held = true;
+    std::this_thread::sleep_for(1600ms);
+    source.held = false;
+    const size_t before = rtsp_.packetCount();
+    ASSERT_TRUE(packets(before + 40));
+    rtsp_.askResend(rtsp_.packets()[before + 5].sequence, 1);
+    ASSERT_TRUE(waitFor([&] {
+        return std::ranges::any_of(rtsp_.controlPackets(), [](const std::string& packet) { return uint8_t(packet[1]) == 0xD6; });
+    }));
+    out->close();
+    size_t wentOn = 0, summaries = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        std::ifstream lines(entry.path());
+        for (std::string line; std::getline(lines, line);) {
+            if (line.find("behind its time and goes on from now") != std::string::npos) ++wentOn;
+            if (line.find("went on from now 1 time(s), 1 packet(s) sent again") != std::string::npos) ++summaries;
+        }
+    }
+    EXPECT_EQ(wentOn, 1U);
+    EXPECT_EQ(summaries, 1U);
 }
 
 #if defined(_WIN32)

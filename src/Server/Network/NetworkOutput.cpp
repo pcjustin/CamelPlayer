@@ -12,6 +12,8 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "Common/platform/Paths.h"
@@ -370,7 +372,7 @@ public:
         OutputStatus status;
         status.mode = player_->mode();
         status.detail = player_->detail();
-        status.heldFrames = held();
+        std::tie(status.heldFrames, status.renderedFrames) = heldOfRendered();
         status.waitingForPlayer = waitingForPlayer();
         if (options_.gapless && !gapless_) status.adjustments.emplace_back(audio::kNotGapless);
         return status;
@@ -547,12 +549,13 @@ private:
         return framesFinished_ + (backAtStart() ? bodies_.front().framesWritten : 0) + playedFrames();
     }
 
-    uint64_t held() const {
+    std::pair<uint64_t, uint64_t> heldOfRendered() const {
         std::scoped_lock lock(mutex_);
-        if (!source_ || !started_) return 0;
-        if (link_ && link_->stopped() && bodies_.size() <= 1 && !bodies_.empty() && bodies_.front().complete) return 0;
+        if (!source_ || !started_) return {0, framesRendered_};
+        if (link_ && link_->stopped() && bodies_.size() <= 1 && !bodies_.empty() && bodies_.front().complete)
+            return {0, framesRendered_};
         const uint64_t played = allPlayed();
-        return framesRendered_ > played ? framesRendered_ - played : 0;
+        return {framesRendered_ > played ? framesRendered_ - played : 0, framesRendered_};
     }
 
     void followChangeOfTrack() {
