@@ -5,8 +5,7 @@
 //! Convolution with an impulse response (docs/Plan.md §5.9), in 64-bit float and without latency.
 //!
 //! The first HEAD_TAPS taps are convolved directly. The rest are split into levels of uniformly partitioned
-//! overlap-save FFT convolution whose blocks grow by GROWTH up to MAX_BLOCK, or up to LONG_RESPONSE_MAX_BLOCK for a
-//! response of LONG_RESPONSE_TAPS taps or more. A level of block B starts at tap B, so the
+//! overlap-save FFT convolution whose blocks grow by GROWTH. A level of block B starts at tap B, so the
 //! input blocks it needs are complete when its output block begins, and every output sample lines up with its input
 //! sample. An `ImpulseResponse` holds the partition spectra and is shared; a `Convolver` holds one stream's state.
 
