@@ -5,12 +5,15 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -272,3 +275,92 @@ TEST(AsioResponseHardware, DISABLED_SeekChangeAndPauseOnTheChordInHighResolution
 }
 
 INSTANTIATE_TEST_SUITE_P(M0_21, HardwarePlayback, ::testing::Values(0, 1, 2, 3, 4), hardwareCaseName);
+
+namespace {
+
+class SilenceHeldOnce final : public IRenderSource {
+public:
+    std::atomic<int64_t> holdMs{0};
+
+    size_t render(uint8_t*, size_t) noexcept override {
+        if (const int64_t held = holdMs.exchange(0)) std::this_thread::sleep_for(std::chrono::milliseconds(held));
+        return 0;
+    }
+};
+
+struct HeldRoute {
+    const char* name;
+    const char* device;
+    Backend backend;
+    void (*choose)(Settings&);
+};
+
+void polled(Settings& s) {
+    s.wasapi.eventDriven = false;
+}
+void shared(Settings& s) {
+    s.wasapi.shared = true;
+}
+void sharedPolled(Settings& s) {
+    shared(s);
+    polled(s);
+}
+
+const std::array heldRoutes{
+    HeldRoute{"CirrusExclusiveEvent", "Cirrus", Backend::Wasapi, [](Settings&) {}},
+    HeldRoute{"CirrusExclusivePolling", "Cirrus", Backend::Wasapi, polled},
+    HeldRoute{"CirrusSharedEvent", "Cirrus", Backend::Wasapi, shared},
+    HeldRoute{"CirrusSharedPolling", "Cirrus", Backend::Wasapi, sharedPolled},
+    HeldRoute{"CirrusWaveRtEvent", "Cirrus", Backend::Ks, [](Settings& s) { s.ks.mode = KsMode::WaveRtEvent; }},
+    HeldRoute{"CirrusWaveRtPolling", "Cirrus", Backend::Ks, [](Settings& s) { s.ks.mode = KsMode::WaveRtPoll; }},
+    HeldRoute{"ChordExclusiveEvent", "Chord", Backend::Wasapi, [](Settings&) {}},
+    HeldRoute{"ChordExclusivePolling", "Chord", Backend::Wasapi, polled},
+    HeldRoute{"ChordSharedEvent", "Chord", Backend::Wasapi, shared},
+    HeldRoute{"ChordSharedPolling", "Chord", Backend::Wasapi, sharedPolled},
+    HeldRoute{"ChordStandard", "Chord", Backend::Ks, [](Settings& s) { s.ks.mode = KsMode::Standard; }},
+};
+
+std::optional<DeviceFormat> takenBy(IOutput& output) {
+    for (const uint32_t rate : {44100U, 48000U})
+        for (const SampleType type : {SampleType::Int16, SampleType::Int32, SampleType::Float32})
+            if (const DeviceFormat format{.sampleRate = rate, .channels = 2, .type = type}; output.supports(format))
+                return format;
+    return std::nullopt;
+}
+
+} // namespace
+
+class HeldOutputHardware : public ::testing::TestWithParam<HeldRoute> {};
+
+TEST_P(HeldOutputHardware, DISABLED_CountsTheTimeTheDeviceHadNothing) {
+    Settings settings;
+    if (!selectDevice(settings, GetParam().backend, GetParam().device)) GTEST_SKIP() << GetParam().device << " is not connected";
+    GetParam().choose(settings);
+    SilenceHeldOnce source;
+    const auto output = createOutput(settings);
+    const auto format = takenBy(*output);
+    ASSERT_TRUE(format);
+    output->open(*format, &source);
+    output->start();
+    std::this_thread::sleep_for(1500ms);
+    const auto steady = output->status();
+    EXPECT_EQ(steady.lateCallbacks, 0U) << steady.mode << ", " << steady.detail;
+
+    source.holdMs = int64_t(150 + steady.bufferFrames * 1000.0 / format->sampleRate);
+    std::this_thread::sleep_for(2500ms);
+    const auto held = output->status();
+    EXPECT_EQ(held.lateCallbacks, 1U) << held.mode << ", " << held.detail;
+    EXPECT_GE(held.longestGapMs, 50) << "a driver may hold some of its own";
+    EXPECT_LE(held.longestGapMs, 190);
+    RecordProperty("longestGapMs", std::to_string(held.longestGapMs));
+
+    output->pause();
+    std::this_thread::sleep_for(500ms);
+    output->start();
+    std::this_thread::sleep_for(2500ms);
+    EXPECT_EQ(output->status().lateCallbacks, 1U) << "a pause is no gap";
+    output->close();
+}
+
+INSTANTIATE_TEST_SUITE_P(Routes, HeldOutputHardware, ::testing::ValuesIn(heldRoutes),
+                         [](const ::testing::TestParamInfo<HeldRoute>& route) { return std::string(route.param.name); });
