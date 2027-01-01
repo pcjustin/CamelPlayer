@@ -241,7 +241,7 @@ sh build.sh -Test          # Build and run ordinary tests, Swift ones included
 sh build.sh -Sanitizers    # The checks every release needs
 ```
 
-The app is written to `build/macos-release/CamelPlayer/CamelPlayer.app` and the package to `dist/CamelPlayer-<version>-macos-arm64.dmg`, with its checksum beside it. The package is signed with a certificate named CamelPlayer, or the one `CAMEL_SIGN_IDENTITY` names; without one it is signed ad hoc, for use on that Mac alone. `-Sanitizers` runs the suite under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer and then the fuzzing, which needs Homebrew's LLVM, the nightly Rust toolchain and `cargo-fuzz`.
+The app is written to `build/macos-release/CamelPlayer/CamelPlayer.app` and the package to `dist/CamelPlayer-<version>-macos-arm64.dmg`, with its checksum beside it. The package is signed with a certificate named CamelPlayer, or the one `CAMEL_SIGN_IDENTITY` names; without one it is signed ad hoc, for use on that Mac alone. `-Test` also runs the Engine's rendering under Homebrew LLVM's RealtimeSanitizer (`brew install llvm`), which ends the test when the thread that feeds the device allocates memory, takes a lock or reads a file. `-Sanitizers` runs the suite under AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer and then the fuzzing, which needs Homebrew's LLVM, the nightly Rust toolchain and `cargo-fuzz`.
 
 The Rust Engine is written to `build/cargo/release/camel_audio_engine.lib`, on a Mac `libcamel_audio_engine.a`. Its C ABI and the decoders' (`rust/camel_codecs`) are exported by that library. Every CMake program depends on it, so building any of them picks up a change to the Rust code.
 

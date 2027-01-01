@@ -34,6 +34,12 @@ bridge_tests() {
     DYLD_INSERT_LIBRARIES=$runtime "$(xcrun -f xctest)" "build/$1/BridgeTests/BridgeTests.xctest"
 }
 
+real_time_tests() {
+    DYLD_INSERT_LIBRARIES=$(/opt/homebrew/opt/llvm/bin/clang -print-file-name=libclang_rt.rtsan_osx_dynamic.dylib) \
+        RTSAN_OPTIONS=suppressions=tests/mac_tests/RealTimeThread.supp \
+        "build/$1/tests/tests" --gtest_brief=1 --gtest_also_run_disabled_tests --gtest_filter='RealTimeThread.*'
+}
+
 cpp_tests() {
     mkdir -p build/logs
     parts= failed=
@@ -105,6 +111,7 @@ if [ "$test" = 1 ]; then
     cargo clippy --locked --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
     cargo test --locked --manifest-path rust/Cargo.toml --workspace
     cpp_tests "$preset"
+    real_time_tests "$preset"
     bridge_tests "$preset" ""
 fi
 if [ "$configuration" = Release ] && [ "$package" = 1 ]; then sh src/MacApp/package.sh; fi
