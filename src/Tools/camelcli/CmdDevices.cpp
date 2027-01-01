@@ -98,7 +98,7 @@ Settings settingsFromArgs(const Args& args) {
         s.ks.sampleType = t;
     }
     if (auto v = option(args, "--rate"))
-        s.wasapi.fixedRate = s.asio.fixedRate = s.ks.fixedRate = s.coreaudio.fixedRate = std::stoul(*v);
+        s.wasapi.fixedRate = s.asio.fixedRate = s.ks.fixedRate = s.coreaudio.fixedRate = s.network.fixedRate = std::stoul(*v);
     if (auto v = option(args, "--poll-buffer")) s.wasapi.pollBufferMs = std::stod(*v);
     if (auto v = option(args, "--mmcss")) {
         const MmcssTask t = *v == "playback" ? MmcssTask::Playback : *v == "disabled" ? MmcssTask::Disabled : MmcssTask::ProAudio;
@@ -553,20 +553,20 @@ private:
     RenderedPoint last_;
 };
 
-void playTo(server::LocalServer& server, const std::string& player, const VolumeSettings& volume) {
+void playTo(server::LocalServer& server, Backend backend, const std::string& player, const Settings& wanted) {
     for (int tries = 0; tries < 150; ++tries) {
         server::Command refresh;
         refresh.kind = server::CommandKind::RefreshDevices;
         server.submit(std::move(refresh));
         server.waitIdle();
         const auto snap = server.snapshot();
-        for (const Backend backend : {Backend::Network, Backend::AirPlay}) {
-            const auto& players = backend == Backend::Network ? snap.devices.network : snap.devices.airplay;
-            const auto found = std::ranges::find_if(players, [&](const auto& p) { return p.id == player || p.name == player; });
-            if (found == players.end()) continue;
+        const auto& players = backend == Backend::Network ? snap.devices.network : snap.devices.airplay;
+        const auto found = std::ranges::find_if(players, [&](const auto& p) { return p.id == player || p.name == player; });
+        if (found != players.end()) {
             Settings chosen = server::nativeSettings(snap.settings);
             server::selectOutput(chosen, backend, found->id, snap.devices);
-            chosen.volume = volume;
+            chosen.volume = wanted.volume;
+            chosen.network.fixedRate = wanted.network.fixedRate;
             server::Command apply;
             apply.kind = server::CommandKind::ApplySettings;
             apply.settings = server::settingsDto(chosen);
@@ -585,7 +585,8 @@ int cmdTiming(const Args& args) {
     const auto files = positional(args);
     const auto seconds = option(args, "--seconds");
     if (files.empty() || !seconds) {
-        std::puts("usage: timing <file>... --seconds N [--jumps N] [--out results.json] [--player name|id] [--log dir] "
+        std::puts("usage: timing <file>... --seconds N [--jumps N] [--out results.json] [--player name|id] [--airplay name|id] "
+                  "[--log dir] "
                   "[play's device options]");
         return 2;
     }
@@ -599,6 +600,7 @@ int cmdTiming(const Args& args) {
     uint64_t pacedEntry = 0, pacedPosition = 0;
     Clock::time_point pacedAt;
     bool paced = false;
+    double paceMostOff = 0, paceMostOffAt = 0;
     uint64_t stampsUnmatched = 0;
     server::PlaybackSnapshot seen, open;
     uint64_t underruns = 0, transitions = 0, positionWentBack = 0, position = 0;
@@ -609,7 +611,8 @@ int cmdTiming(const Args& args) {
         server::LocalServer server(s, {}, [&](const Settings& settings) {
             return std::make_unique<TimedOutput>(createOutput(settings), timing, handed);
         });
-        if (const auto player = option(args, "--player")) playTo(server, *player, s.volume);
+        if (const auto player = option(args, "--player")) playTo(server, Backend::Network, *player, s);
+        if (const auto receiver = option(args, "--airplay")) playTo(server, Backend::AirPlay, *receiver, s);
         server::Command queue;
         queue.kind = server::CommandKind::QueueReplace;
         for (const auto& file : files) queue.sources.emplace_back(utf8Of(std::filesystem::absolute(pathFromUtf8(file))));
@@ -645,10 +648,15 @@ int cmdTiming(const Args& args) {
             if (stamped) stampAge.add(Clock::now() - seen.positionAt.time);
             const bool advanced =
                 stamped && pacedEntry == entry && seen.position > pacedPosition && seen.positionAt.time > pacedAt;
-            if (advanced && paced)
-                paceOff.add(std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
-                    std::abs(framesToSeconds(seen.position - pacedPosition, seen.source->sampleRate) -
-                             std::chrono::duration<double>(seen.positionAt.time - pacedAt).count()))));
+            if (advanced && paced) {
+                const double off = std::abs(framesToSeconds(seen.position - pacedPosition, seen.source->sampleRate) -
+                                            std::chrono::duration<double>(seen.positionAt.time - pacedAt).count());
+                paceOff.add(std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(off)));
+                if (off > paceMostOff) {
+                    paceMostOff = off;
+                    paceMostOffAt = elapsed;
+                }
+            }
             if (stamped && (advanced || seen.position != pacedPosition || pacedEntry != entry)) {
                 paced = advanced;
                 pacedEntry = entry;
@@ -726,6 +734,7 @@ int cmdTiming(const Args& args) {
         {"stampedOffMs", stampedOff.report()},
         {"stampsUnmatched", stampsUnmatched},
         {"positionPaceOffMs", paceOff.report()},
+        {"positionPaceMostOffAtSeconds", paceMostOffAt},
         {"stampAgeMs", stampAge.report()},
         {"positionWentBack", positionWentBack},
         {"firstPositionsBack", positionsBack},
