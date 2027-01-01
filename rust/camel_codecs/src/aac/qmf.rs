@@ -36,6 +36,9 @@ const PARTS: usize = 4;
 const GROUP: usize = PARTS * LANES;
 
 const WINDOW: usize = 640;
+const NARROW_WINDOW: usize = WINDOW / 2;
+const NARROW_TURN: usize = 2 * LOW_BANDS;
+const NARROW_KEPT: usize = NARROW_WINDOW - LOW_BANDS;
 const PAST: usize = 9;
 
 type Lanes = [f32; LANES];
@@ -124,6 +127,7 @@ struct Shared {
     analysis_after: [(usize, Mix); LOW_BANDS],
     synthesis_before: [(usize, Mix); BANDS],
     synthesis_after: [Mix; BANDS],
+    narrow_turns: [[Point; LOW_BANDS]; NARROW_TURN],
 }
 
 static SHARED: LazyLock<Shared> = LazyLock::new(|| {
@@ -164,6 +168,12 @@ static SHARED: LazyLock<Shared> = LazyLock::new(|| {
         synthesis_after: std::array::from_fn(|n| {
             let (re, im) = turn(n as f64 / 256.0);
             [[im, re], [-re, im]]
+        }),
+        narrow_turns: std::array::from_fn(|n| {
+            std::array::from_fn(|k| {
+                let (re, im) = turn(-half(k) * (2.0 * n as f64 - 127.5) / 128.0);
+                (re / BANDS as f32, im / BANDS as f32)
+            })
         }),
     }
 });
@@ -345,6 +355,39 @@ impl Synthesis {
     }
 }
 
+pub struct NarrowSynthesis {
+    kept: [f32; NARROW_KEPT],
+}
+
+impl NarrowSynthesis {
+    pub const NEW: Self = Self {
+        kept: [0.0; NARROW_KEPT],
+    };
+
+    pub fn run(&mut self, bands: &[Slots; BANDS], out: &mut [f32; LONG]) {
+        let shared = &*SHARED;
+        let mut sound = [0.0; LONG + NARROW_KEPT];
+        sound[..NARROW_KEPT].copy_from_slice(&self.kept);
+        for slot in 0..SLOTS {
+            let at = HISTORY + slot;
+            let turned: [f32; NARROW_TURN] = std::array::from_fn(|n| {
+                let turns = bands.iter().zip(&shared.narrow_turns[n]);
+                turns.fold(0.0, |sum, (band, (re, im))| {
+                    fma(band.re[at], *re, fma(-band.im[at], *im, sum))
+                })
+            });
+            let window = shared.window.iter().step_by(2);
+            let sound = sound[slot * LOW_BANDS..].iter_mut();
+            for (n, (sound, by)) in sound.zip(window).enumerate() {
+                *sound = fma(turned[n % NARROW_TURN], *by, *sound);
+            }
+        }
+        let (now, later) = sound.split_at(LONG);
+        out.copy_from_slice(now);
+        self.kept.copy_from_slice(later);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,5 +485,37 @@ mod tests {
             .unwrap();
         assert!(least < 1e-5, "{delay} {least}");
         assert_eq!(delay, 962);
+    }
+
+    #[test]
+    fn a_wave_comes_back_at_its_own_rate() {
+        let wave = wave(4 * LONG);
+        let (mut analysis, mut synthesis) = (Analysis::NEW, NarrowSynthesis::NEW);
+        let mut bands = [Slots::ZERO; BANDS];
+        let mut out = Vec::new();
+        for part in wave.as_chunks::<LONG>().0 {
+            for band in &mut bands {
+                band.re.copy_within(SLOTS.., 0);
+                band.im.copy_within(SLOTS.., 0);
+            }
+            analysis.run(part, bands.first_chunk_mut().unwrap(), &mut {
+                Workspace::EMPTY
+            });
+            let mut sound = [0.0; LONG];
+            synthesis.run(&bands, &mut sound);
+            out.extend(sound);
+        }
+        let error_at = |delay: usize| {
+            (LONG..3 * LONG)
+                .map(|n| (out[n + delay] - wave[n]).powi(2))
+                .sum::<f32>()
+        };
+        let power: f32 = wave[LONG..3 * LONG].iter().map(|x| x * x).sum();
+        let (delay, least) = (0..1000)
+            .map(|delay| (delay, error_at(delay) / power))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        assert!(least < 1e-5, "{delay} {least}");
+        assert_eq!(delay, 481);
     }
 }

@@ -110,6 +110,7 @@ fn a_configuration_tells_rate_and_channels() {
             sample_rate,
             speakers: Speakers::usual(channels).unwrap(),
             highs,
+            highs_at_the_cores_rate: false,
         })
     };
     assert_eq!(read_config(&[0x12, 0x10]), told(44_100, 2, Highs::Untold));
@@ -126,7 +127,23 @@ fn a_configuration_tells_rate_and_channels() {
         read_config(&[0xEB, 0x8A, 0x08, 0x00]),
         told(22_050, 1, Highs::ToldWithStereo)
     );
-    assert!(read_config(&[0x2B, 0x93, 0x88, 0x00]).is_err());
+    let at_the_cores_rate = |config: &[u8]| {
+        let told = read_config(config).unwrap();
+        (told.highs, told.sample_rate, told.highs_at_the_cores_rate)
+    };
+    assert_eq!(
+        at_the_cores_rate(&[0x2B, 0x93, 0x88, 0x00]),
+        (Highs::Told, 22_050, true)
+    );
+    assert_eq!(
+        at_the_cores_rate(&[0x13, 0x10, 0x56, 0xE5, 0xB0]),
+        (Highs::Told, 24_000, true)
+    );
+    assert_eq!(
+        at_the_cores_rate(&[0x13, 0x10, 0x56, 0xE5, 0x98]),
+        (Highs::Untold, 24_000, false)
+    );
+    assert!(read_config(&[0x2B, 0x92, 0x88, 0x00]).is_err());
     assert!(read_config(&[0x12, 0x00]).is_err());
     assert!(read_config(&[0x12, 0x14]).is_err());
     assert!(read_config(&[0x16, 0x90]).is_err());
@@ -749,4 +766,54 @@ fn what_is_not_decoded_is_refused_at_opening() {
         }
         assert!(matches!(refused(&other), Some(Error::Unsupported(_))));
     }
+}
+
+#[test]
+fn highs_at_the_cores_rate_sound_as_another_decoder_has_them() {
+    const LEAST_AGREEMENT_DB: f64 = 100.0;
+    let told_after = |file: &[u8], twice: &[u8], once: &[u8]| {
+        let at = file.windows(twice.len()).position(|here| here == twice);
+        let mut file = file.to_vec();
+        file[at.unwrap()..][..once.len()].copy_from_slice(once);
+        file
+    };
+    let with_highs: &[u8] = HIGH_EFFICIENCY[0];
+    let with_stereo: &[u8] = include_bytes!("../../../../tests/fixtures/aac-he-v2.m4a");
+    let named = named_as([0x2B, 0x93, 0x88, 0x00]);
+    let highs = told_after(with_highs, &[0x56, 0xE5, 0xA0], &[0x56, 0xE5, 0xB8]);
+    let stereo = told_after(with_stereo, &[0x56, 0xE5, 0x9D], &[0x56, 0xE5, 0xB5]);
+    let highs_heard: &[u8] = include_bytes!("../../../../tests/fixtures/aac-he-core-rate.f32");
+    let stereo_heard: &[u8] = include_bytes!("../../../../tests/fixtures/aac-he-v2-core-rate.f32");
+    for (file, twice, heard, from) in [
+        (&highs, with_highs, highs_heard, 22_050),
+        (&named, with_highs, highs_heard, 22_050),
+        (&stereo, with_stereo, stereo_heard, 6_000),
+    ] {
+        let at_twice = sound_of(twice).unwrap();
+        let mut stream = sound_of(file).unwrap();
+        assert_eq!(2 * stream.info().sample_rate, at_twice.info().sample_rate);
+        assert_eq!(stream.info().frames.map(|n| 2 * n), at_twice.info().frames);
+        assert_eq!(stream.info().channels, 2);
+        let whole = rest_of(&mut *stream);
+        assert!(stream.damage().is_empty());
+        assert_eq!(Some(whole.len() as u64 / 2), stream.info().frames);
+        let heard = heard
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|bytes| f32::from_le_bytes(*bytes));
+        let (level, wrong) =
+            heard
+                .zip(&whole[2 * from..])
+                .fold((0.0, 0.0), |(level, wrong), (x, y)| {
+                    let (x, y) = (f64::from(x), f64::from(*y));
+                    (level + x * x, wrong + (x - y) * (x - y))
+                });
+        assert!(10.0 * (level / wrong).log10() > LEAST_AGREEMENT_DB);
+        for frame in [whole.len() / 2 - 1, 0, 1, 1023, 1024, from, from + 777] {
+            stream.seek(frame as u64).unwrap();
+            assert!(rest_of(&mut *stream) == whole[2 * frame..], "{frame}");
+        }
+    }
+    assert!(rest_of(&mut *sound_of(&named).unwrap()) == rest_of(&mut *sound_of(&highs).unwrap()));
 }

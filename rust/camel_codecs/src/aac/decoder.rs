@@ -26,7 +26,7 @@ use super::books::{
 use super::extension::Extension;
 use super::filterbank::{Overlap, Room, Sequence, Window, LONG, SHORT};
 use super::highs::Highs;
-use super::qmf::{Slots, Synthesis, Workspace, BANDS as SLOT_BANDS};
+use super::qmf::{NarrowSynthesis, Slots, Synthesis, Workspace, BANDS as SLOT_BANDS};
 use super::stereo::{Picture, Stage};
 use super::tables::{LONG_BANDS, RATES_FROM, SHORT_BANDS, TNS_BANDS};
 use super::{NamedElement, Speakers, BASS, COUPLED, PAIR, SINGLE};
@@ -160,12 +160,14 @@ type Wide = [f32; 2 * LONG];
 struct Voice {
     highs: Highs,
     synthesis: Synthesis,
+    narrow: NarrowSynthesis,
 }
 
 impl Voice {
     const NEW: Self = Self {
         highs: Highs::NEW,
         synthesis: Synthesis::NEW,
+        narrow: NarrowSynthesis::NEW,
     };
 }
 
@@ -173,10 +175,12 @@ struct Second {
     stage: Stage,
     bands: [Slots; SLOT_BANDS],
     synthesis: Synthesis,
+    narrow: NarrowSynthesis,
 }
 
 struct Extras {
     rate: u32,
+    at_the_cores_rate: bool,
     extensions: Vec<Option<Extension>>,
     voices: Vec<Voice>,
     second: Option<Box<Second>>,
@@ -220,6 +224,7 @@ impl Decoder {
             if let Some(second) = &mut extras.second {
                 second.stage = Stage::new();
                 second.synthesis = Synthesis::NEW;
+                second.narrow = NarrowSynthesis::NEW;
             }
         }
     }
@@ -228,6 +233,7 @@ impl Decoder {
         let count = self.channels.len();
         self.extras = Some(Extras {
             rate: 2 * sample_rate,
+            at_the_cores_rate: false,
             extensions: (0..count).map(|_| None).collect(),
             voices: (0..count).map(|_| Voice::NEW).collect(),
             second: None,
@@ -240,12 +246,19 @@ impl Decoder {
         self.extras = None;
     }
 
+    pub fn keep_the_cores_rate(&mut self) {
+        if let Some(extras) = &mut self.extras {
+            extras.at_the_cores_rate = true;
+        }
+    }
+
     pub fn widen(&mut self) {
         if let Some(extras) = &mut self.extras {
             extras.second = Some(Box::new(Second {
                 stage: Stage::new(),
                 bands: [Slots::ZERO; SLOT_BANDS],
                 synthesis: Synthesis::NEW,
+                narrow: NarrowSynthesis::NEW,
             }));
         }
     }
@@ -501,7 +514,22 @@ impl Extras {
             Some(extension) => (Some(extension), 0),
             None => (pair, 1),
         };
-        let Voice { highs, synthesis } = &mut self.voices[at];
+        let narrowly = self.at_the_cores_rate;
+        let sounded = |wide: &mut Synthesis,
+                       narrow: &mut NarrowSynthesis,
+                       bands: &[Slots; SLOT_BANDS],
+                       out: &mut Wide,
+                       room: &mut Workspace| {
+            match out.first_chunk_mut() {
+                Some(half) if narrowly => narrow.run(bands, half),
+                _ => wide.run(bands, out, room),
+            }
+        };
+        let Voice {
+            highs,
+            synthesis,
+            narrow,
+        } = &mut self.voices[at];
         let room = &mut *self.room;
         highs.run(wave, extension, place, number, room);
         let [one, two] = &mut *self.waves;
@@ -514,14 +542,20 @@ impl Extras {
                 &mut highs.all,
                 &mut second.bands,
             );
-            synthesis.run(&highs.all, one, room);
-            second.synthesis.run(&second.bands, two, room);
+            sounded(synthesis, narrow, &highs.all, one, room);
+            sounded(
+                &mut second.synthesis,
+                &mut second.narrow,
+                &second.bands,
+                two,
+                room,
+            );
             for ((frame, x), y) in out.as_chunks_mut::<2>().0.iter_mut().zip(one).zip(two) {
                 *frame = [*x, *y];
             }
             return;
         }
-        synthesis.run(&highs.all, one, room);
+        sounded(synthesis, narrow, &highs.all, one, room);
         let count = self.voices.len();
         if count == 2 {
             for (frame, x) in out.as_chunks_mut::<2>().0.iter_mut().zip(one) {

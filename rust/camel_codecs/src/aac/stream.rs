@@ -78,6 +78,7 @@ impl Aac {
         let mut packet = vec![0; LARGEST_PACKET];
         let mut decoder = Decoder::new(packets.sample_rate(), packets.speakers());
         let mut channels = packets.channels();
+        let mut delay = 0;
         let mut reader = PacketReader::default();
         let mut refusal = None;
         for number in 0..REFUSED_BY_PACKETS {
@@ -96,7 +97,13 @@ impl Aac {
         match find_highs(&mut packets, &mut decoder, &mut packet, &mut reader)? {
             Highs::Untold => decoder.stay_plain(),
             found => {
-                packets.doubled = true;
+                if packets.highs_at_the_cores_rate() {
+                    decoder.keep_the_cores_rate();
+                    delay = HIGHS_DELAY / 2;
+                } else {
+                    packets.doubled = true;
+                    delay = HIGHS_DELAY;
+                }
                 if found == Highs::ToldWithStereo {
                     decoder.widen();
                     channels = 2;
@@ -114,7 +121,7 @@ impl Aac {
             md5: None,
         };
         Ok(Self {
-            delay: if packets.doubled { HIGHS_DELAY } else { 0 },
+            delay,
             packets,
             info,
             decoder,

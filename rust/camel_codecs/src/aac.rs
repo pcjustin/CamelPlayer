@@ -29,6 +29,9 @@ const RATES: [u32; 13] = [
 ];
 const MOST_CHANNELS: usize = 8;
 const ADTS_LOW_COMPLEXITY: u8 = 1;
+const HIGHS_TOLD_AFTER: u32 = 0x2B7;
+const HIGHS_KIND: u32 = 5;
+const HIGHS_TOLD_AFTER_BITS: usize = 11 + 5 + 1 + 4;
 const PROGRAM: u32 = 5;
 const LARGEST_PROGRAM: usize = 64;
 const COUPLED: Error = Error::Unsupported(c"AAC with coupled channels");
@@ -56,6 +59,7 @@ struct Config {
     sample_rate: u32,
     speakers: Speakers,
     highs: Highs,
+    highs_at_the_cores_rate: bool,
 }
 
 pub const SINGLE: u32 = 0;
@@ -153,6 +157,8 @@ impl Speakers {
             heard_from.push(if nth == 0 { 0x8 } else { 0 });
         }
         b.take(4 * data);
+        b.at = b.at.next_multiple_of(8);
+        b.at += 8 * (1 + b.peek(8) as usize);
         let channels = heard_from.len();
         if channels == 0 {
             return Err(DAMAGED_CONFIG);
@@ -237,6 +243,7 @@ impl AacPackets {
                 sample_rate: *RATES.get(usize::from(rate)).ok_or(DAMAGED_CONFIG)?,
                 speakers: adts.speakers_told_first(&mut input)?,
                 highs: Highs::Untold,
+                highs_at_the_cores_rate: false,
             },
             _ => read_config(&config)?,
         };
@@ -264,6 +271,10 @@ impl AacPackets {
 
     pub fn speakers(&self) -> &Speakers {
         &self.told.speakers
+    }
+
+    pub fn highs_at_the_cores_rate(&self) -> bool {
+        self.told.highs_at_the_cores_rate
     }
 
     fn packet_frames(&self) -> u64 {
@@ -368,7 +379,7 @@ fn read_config(config: &[u8]) -> Result<Config> {
         15 => Ok(b.take(24)),
         index => RATES.get(index as usize).copied().ok_or(DAMAGED_CONFIG),
     };
-    let highs = match b.take(5) {
+    let mut highs = match b.take(5) {
         5 => Highs::Told,
         29 => Highs::ToldWithStereo,
         _ => Highs::Untold,
@@ -378,9 +389,14 @@ fn read_config(config: &[u8]) -> Result<Config> {
     if sample_rate == 0 {
         return Err(DAMAGED_CONFIG);
     }
+    let mut highs_at_the_cores_rate = false;
     if highs != Highs::Untold {
-        if read_rate(&mut b)? != sample_rate.saturating_mul(2) {
-            return Err(Error::Unsupported(c"HE-AAC not at twice its core's rate"));
+        let highs_rate = read_rate(&mut b)?;
+        highs_at_the_cores_rate = highs_rate == sample_rate;
+        if !highs_at_the_cores_rate && highs_rate != sample_rate.saturating_mul(2) {
+            return Err(Error::Unsupported(
+                c"HE-AAC at neither its core's rate nor twice it",
+            ));
         }
         if b.take(5) != 2 {
             return Err(Error::Unsupported(c"HE-AAC over another core than AAC-LC"));
@@ -398,10 +414,20 @@ fn read_config(config: &[u8]) -> Result<Config> {
         13 => return Err(TOO_MANY_CHANNELS),
         usual => Speakers::usual(usual).ok_or(DAMAGED_CONFIG)?,
     };
+    let told_after = highs == Highs::Untold
+        && b.at + HIGHS_TOLD_AFTER_BITS <= 8 * config.len()
+        && b.take(11) == HIGHS_TOLD_AFTER
+        && b.take(5) == HIGHS_KIND
+        && b.take(1) == 1;
+    if told_after && read_rate(&mut b)? == sample_rate {
+        highs = Highs::Told;
+        highs_at_the_cores_rate = true;
+    }
     Ok(Config {
         sample_rate,
         speakers,
         highs,
+        highs_at_the_cores_rate,
     })
 }
 
