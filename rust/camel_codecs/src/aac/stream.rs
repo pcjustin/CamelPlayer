@@ -14,7 +14,8 @@ const HIGHS_WARM_UP: u32 = 3;
 const STEREO_WARM_UP: u32 = 12;
 const PACKETS_TO_SETTLE: [u32; 4] = [16, 64, 256, 1024];
 const PACKETS_WITH_A_HEADER: u32 = 64;
-const WAVE_MASKS: [u32; 9] = [0, 0x4, 0x3, 0x7, 0x107, 0x37, 0x3F, 0, 0xFF];
+const CHECK_BITS: usize = 16;
+const REFUSED_BY_PACKETS: u32 = 2;
 
 pub fn open(source: Box<dyn Source>) -> Result<Box<dyn Stream>> {
     Ok(Box::new(Aac::open(source)?))
@@ -31,15 +32,68 @@ struct Aac {
     taken: usize,
     next: u32,
     damaged: Vec<u32>,
+    reader: PacketReader,
+}
+
+#[derive(Default)]
+struct PacketReader {
+    last: Option<(u32, usize)>,
+}
+
+impl PacketReader {
+    fn read(
+        &mut self,
+        packets: &mut AacPackets,
+        decoder: &mut Decoder,
+        packet: &mut [u8],
+        number: u32,
+    ) -> Result<bool> {
+        let size = packets.read(number, packet)?;
+        if size == 0 {
+            return Ok(false);
+        }
+        let place = packets.place_in_its_frame(number);
+        let follows = place.packets_before > 0
+            && self
+                .last
+                .is_some_and(|(before, _)| before.checked_add(1) == Some(number));
+        let (mut bit, first) = match self.last.take() {
+            Some((_, bit)) if follows => (bit, number),
+            _ => (0, number - place.packets_before),
+        };
+        for number in first..=number {
+            bit = decoder.read_from(&packet[..size], bit, number)?;
+            if place.checked {
+                bit += CHECK_BITS;
+            }
+        }
+        self.last = Some((number, bit));
+        Ok(true)
+    }
 }
 
 impl Aac {
     fn open(source: Box<dyn Source>) -> Result<Self> {
         let mut packets = AacPackets::open(source)?;
         let mut packet = vec![0; LARGEST_PACKET];
-        let mut decoder = Decoder::new(packets.sample_rate(), packets.channels());
+        let mut decoder = Decoder::new(packets.sample_rate(), packets.speakers());
         let mut channels = packets.channels();
-        match find_highs(&mut packets, &mut decoder, &mut packet)? {
+        let mut reader = PacketReader::default();
+        let mut refusal = None;
+        for number in 0..REFUSED_BY_PACKETS {
+            match reader.read(&mut packets, &mut decoder, &mut packet, number) {
+                Err(error @ Error::Unsupported(_)) => refusal = Some(error),
+                Ok(false) => break,
+                _ => {
+                    refusal = None;
+                    break;
+                }
+            }
+        }
+        if let Some(error) = refusal {
+            return Err(error);
+        }
+        match find_highs(&mut packets, &mut decoder, &mut packet, &mut reader)? {
             Highs::Untold => decoder.stay_plain(),
             found => {
                 packets.doubled = true;
@@ -56,11 +110,7 @@ impl Aac {
             bits_per_sample: 0,
             encoding: Encoding::Float,
             frames: packets.frames(),
-            channel_mask: if channels > 2 {
-                WAVE_MASKS[channels as usize]
-            } else {
-                0
-            },
+            channel_mask: packets.speakers().mask,
             md5: None,
         };
         Ok(Self {
@@ -74,17 +124,17 @@ impl Aac {
             taken: whole,
             next: 0,
             damaged: Vec::new(),
+            reader,
         })
     }
 
     fn read_packet(&mut self, number: u32) -> Result<bool> {
-        match self.packets.read(number, &mut self.packet)? {
-            0 => Ok(false),
-            size => self
-                .decoder
-                .read(&self.packet[..size], number)
-                .map(|()| true),
-        }
+        self.reader.read(
+            &mut self.packets,
+            &mut self.decoder,
+            &mut self.packet,
+            number,
+        )
     }
 
     fn decode(&mut self) -> Result<bool> {
@@ -157,7 +207,12 @@ fn stops(error: Error) -> bool {
     matches!(error, Error::Io | Error::Cancelled) || error == ENDS_EARLY
 }
 
-fn find_highs(packets: &mut AacPackets, decoder: &mut Decoder, packet: &mut [u8]) -> Result<Highs> {
+fn find_highs(
+    packets: &mut AacPackets,
+    decoder: &mut Decoder,
+    packet: &mut [u8],
+    reader: &mut PacketReader,
+) -> Result<Highs> {
     let mut found = packets.told.highs;
     if found == Highs::Untold && packets.sample_rate() > HIGHEST_EXTENDED_RATE {
         return Ok(found);
@@ -165,12 +220,8 @@ fn find_highs(packets: &mut AacPackets, decoder: &mut Decoder, packet: &mut [u8]
     let mono = packets.channels() == 1;
     decoder.extend(packets.sample_rate());
     for number in 0..OPENING_PACKETS {
-        match packets.read(number, packet) {
-            Ok(0) => break,
-            Ok(size) => {
-                let _ = decoder.read(&packet[..size], number);
-            }
-            Err(_) => continue,
+        if let Ok(false) = reader.read(packets, decoder, packet, number) {
+            break;
         }
         if decoder.extended() && found == Highs::Untold {
             found = Highs::Told;

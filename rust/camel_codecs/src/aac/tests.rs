@@ -108,7 +108,7 @@ fn a_configuration_tells_rate_and_channels() {
     let told = |sample_rate, channels, highs| {
         Ok(Config {
             sample_rate,
-            channels,
+            speakers: Speakers::usual(channels).unwrap(),
             highs,
         })
     };
@@ -309,6 +309,58 @@ fn both_containers_sound_the_same() {
     assert!(movie.damage().is_empty());
 }
 
+fn with_frames_joined(file: &[u8], together: usize, checked: bool) -> Vec<u8> {
+    let starts = starts_of(file);
+    let ends = starts.iter().copied().skip(1).chain([file.len()]);
+    let frames: Vec<&[u8]> = starts.iter().zip(ends).map(|(&a, b)| &file[a..b]).collect();
+    let mut out = Vec::new();
+    for group in frames.chunks(together) {
+        let more = group.len() - 1;
+        let mut body = Vec::new();
+        if checked {
+            body.extend(vec![0; 2 * more + 2]);
+        }
+        for frame in group {
+            body.extend(&frame[ADTS_HEADER..]);
+            if checked && more > 0 {
+                body.extend([0xAB, 0xCD]);
+            }
+        }
+        let length = ADTS_HEADER + body.len();
+        let mut head = group[0][..ADTS_HEADER].to_vec();
+        head[1] = head[1] & 0xFE | u8::from(!checked);
+        head[3] = head[3] & 0xFC | (length >> 11) as u8;
+        head[4] = (length >> 3) as u8;
+        head[5] = head[5] & 0x1F | ((length & 7) << 5) as u8;
+        head[6] = head[6] & 0xFC | more as u8;
+        out.extend(head);
+        out.extend(body);
+    }
+    out
+}
+
+#[test]
+fn adts_frames_of_several_packets_sound_as_one_packet_a_frame_does() {
+    for file in [ADTS, TOOLS[2], HIGH_EFFICIENCY[1]] {
+        let whole = rest_of(&mut *sound_of(file).unwrap());
+        for (together, checked) in [(2, false), (3, false), (4, false), (1, true), (4, true)] {
+            let joined = with_frames_joined(file, together, checked);
+            let mut stream = sound_of(&joined).unwrap();
+            let channels = stream.info().channels as usize;
+            assert!(rest_of(&mut *stream) == whole, "{together} {checked}");
+            assert!(stream.damage().is_empty());
+            let frames = whole.len() / channels;
+            for frame in [frames - 1, 0, 1024, 3 * 1024 + 5, frames / 2, frames / 3] {
+                stream.seek(frame as u64).unwrap();
+                assert!(
+                    rest_of(&mut *stream) == whole[frame * channels..],
+                    "{together} {checked} {frame}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_seek_lands_on_the_sample() {
     for file in TOOLS
@@ -488,9 +540,9 @@ fn every_band_joined_turns_intensity_as_each_band_joined_does() {
                 value << (8 - byte.len())
             })
             .collect();
-        let mut decoder = decoder::Decoder::new(44_100, 2);
+        let mut decoder = decoder::Decoder::new(44_100, &Speakers::usual(2).unwrap());
         let mut out = vec![0.0; super::PACKET_FRAMES as usize * 2];
-        decoder.read(&packet, 0).unwrap();
+        decoder.read_from(&packet, 0, 0).unwrap();
         decoder.sound(&mut out).unwrap();
         out
     };
@@ -515,5 +567,186 @@ fn the_codes_read_after_one_refill_fit_its_bits() {
             "book {}",
             n + 1
         );
+    }
+}
+
+fn packed(fields: &[(u32, u32)]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut count = 0;
+    for &(value, width) in fields {
+        for bit in (0..width).rev() {
+            if count % 8 == 0 {
+                bytes.push(0);
+            }
+            *bytes.last_mut().unwrap() |= ((value >> bit & 1) as u8) << (7 - count % 8);
+            count += 1;
+        }
+    }
+    bytes
+}
+
+type Elements<'a> = &'a [(bool, u32)];
+
+fn program(front: Elements, side: Elements, back: Elements, bass: &[u32]) -> Vec<u8> {
+    let counts = [front, side, back].map(|group| (group.len() as u32, 4));
+    let mut fields = vec![(PROGRAM, 3), (0, 4), (1, 2), (3, 4)];
+    fields.extend(counts);
+    fields.extend([(bass.len() as u32, 2), (0, 3), (0, 4), (0, 3)]);
+    for &(pair, tag) in front.iter().chain(side).chain(back) {
+        fields.extend([(u32::from(pair), 1), (tag, 4)]);
+    }
+    fields.extend(bass.iter().map(|&tag| (tag, 4)));
+    let mut bytes = packed(&fields);
+    bytes.push(0);
+    bytes
+}
+
+fn with_channels_told_in_the_stream(file: &[u8], program: &[u8]) -> Vec<u8> {
+    let starts = starts_of(file);
+    let ends = starts.iter().copied().skip(1).chain([file.len()]);
+    let mut out = Vec::new();
+    for (nth, (&start, end)) in starts.iter().zip(ends).enumerate() {
+        let told: &[u8] = if nth == 0 { program } else { &[] };
+        let length = end - start + told.len();
+        let mut head = file[start..start + ADTS_HEADER].to_vec();
+        head[2] &= 0xFE;
+        head[3] = head[3] & 0x3C | (length >> 11) as u8;
+        head[4] = (length >> 3) as u8;
+        head[5] = head[5] & 0x1F | ((length & 7) << 5) as u8;
+        out.extend(head);
+        out.extend(told);
+        out.extend(&file[start + ADTS_HEADER..end]);
+    }
+    out
+}
+
+#[test]
+fn channels_told_in_the_stream_sound_where_they_are_told() {
+    const SIX: usize = 6;
+    let usual = rest_of(&mut *sound_of(TOOLS[2]).unwrap());
+    let heard = |program: &[u8]| {
+        let mut stream = sound_of(&with_channels_told_in_the_stream(TOOLS[2], program)).unwrap();
+        assert_eq!(stream.info().channels, SIX as u32);
+        let sound = rest_of(&mut *stream);
+        assert!(stream.damage().is_empty());
+        (stream.info().channel_mask, sound)
+    };
+    let as_usual = program(&[(false, 0), (true, 1)], &[], &[(true, 2)], &[3]);
+    assert!(heard(&as_usual) == (0x3F, usual.clone()));
+    let at_the_sides = program(&[(false, 0), (true, 1)], &[(true, 2)], &[], &[3]);
+    assert!(heard(&at_the_sides) == (0x60F, usual.clone()));
+    let pairs_changed = program(&[(false, 0), (true, 2)], &[], &[(true, 1)], &[3]);
+    let changed: Vec<f32> = usual
+        .as_chunks::<SIX>()
+        .0
+        .iter()
+        .flat_map(|&[fl, fr, fc, bass, bl, br]| [bl, br, fc, bass, fl, fr])
+        .collect();
+    assert!(heard(&pairs_changed) == (0x3F, changed));
+    let unknown = program(&[(true, 1)], &[(false, 0)], &[(true, 2)], &[3]);
+    let as_named: Vec<f32> = usual
+        .as_chunks::<SIX>()
+        .0
+        .iter()
+        .flat_map(|&[fl, fr, fc, bass, bl, br]| [fl, fr, fc, bl, br, bass])
+        .collect();
+    assert!(heard(&unknown) == (0, as_named));
+}
+
+#[test]
+fn a_configuration_tells_where_its_channels_are_heard() {
+    let told = |config: &[u8]| {
+        let speakers = read_config(config).unwrap().speakers;
+        (speakers.places, speakers.mask)
+    };
+    assert_eq!(told(&[0x11, 0xD8]), (vec![2, 0, 1, 4, 5, 6, 3], 0x13F));
+    assert_eq!(told(&[0x11, 0xE0]), (vec![2, 0, 1, 6, 7, 4, 5, 3], 0x63F));
+    assert_eq!(told(&[0x11, 0xF0]), (vec![2, 0, 1, 4, 5, 3, 6, 7], 0x503F));
+    let quad = [0x11, 0x80, 0x04, 0xC4, 0x04, 0x00, 0x21, 0x10, 0x0D];
+    assert_eq!(told(&quad), (vec![0, 1, 2, 3], 0x33));
+    let with_bass = [0x11, 0x80, 0x04, 0xC4, 0x01, 0x00, 0x20, 0x00, 0x0D];
+    assert_eq!(told(&with_bass), (vec![0, 1, 2], 0xB));
+    let seven = [
+        0x11, 0x80, 0x04, 0xC8, 0x48, 0x00, 0x20, 0x00, 0xC4, 0x40, 0x0D,
+    ];
+    assert_eq!(told(&seven), ((0..7).collect(), 0));
+    assert_eq!(read_config(&[0x11, 0xE8]), Err(TOO_MANY_CHANNELS));
+    assert_eq!(read_config(&[0x11, 0xC0]), Err(DAMAGED_CONFIG));
+    let fields = [(2, 5), (3, 4), (0, 4 + 3), (0, 4), (1, 2), (3, 4)];
+    let coupled = [
+        (1, 4),
+        (0, 4 + 4 + 2 + 3),
+        (1, 4),
+        (0, 3),
+        (1, 1),
+        (0, 4 + 1 + 4),
+    ];
+    let config = packed(&[fields.as_slice(), &coupled].concat());
+    assert_eq!(read_config(&config), Err(COUPLED));
+}
+
+#[test]
+fn seven_and_one_with_back_speakers_is_heard_as_its_encoder_laid_it_out() {
+    const EIGHT: usize = 8;
+    const TONES: [f64; EIGHT] = [440.0, 554.0, 659.0, 60.0, 880.0, 1108.0, 1318.0, 1760.0];
+    let mut movie = include_bytes!("../../../../tests/fixtures/aac-eight.m4a").to_vec();
+    let at = movie
+        .windows(2)
+        .position(|here| here == [0x11, 0xB8])
+        .unwrap();
+    movie[at + 1] = 0xE0;
+    let mut stream = sound_of(&movie).unwrap();
+    assert_eq!(
+        (stream.info().channels, stream.info().channel_mask),
+        (8, 0x63F)
+    );
+    let sound = rest_of(&mut *stream);
+    let strength = |channel: usize, tone: f64| {
+        let turned = sound
+            .as_chunks::<EIGHT>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(n, frame)| {
+                let angle = std::f64::consts::TAU * tone * n as f64 / 48_000.0;
+                (
+                    f64::from(frame[channel]) * angle.cos(),
+                    f64::from(frame[channel]) * angle.sin(),
+                )
+            });
+        let (re, im) = turned.fold((0.0, 0.0), |sum, x| (sum.0 + x.0, sum.1 + x.1));
+        re * re + im * im
+    };
+    for (channel, tone) in TONES.iter().enumerate() {
+        let strongest = TONES
+            .iter()
+            .max_by(|&&a, &&b| strength(channel, a).total_cmp(&strength(channel, b)));
+        assert_eq!(strongest, Some(tone), "channel {channel}");
+    }
+}
+
+fn with_first_bits(file: &[u8], frames: usize, bits: u8) -> Vec<u8> {
+    let mut changed = file.to_vec();
+    for &start in starts_of(file).iter().take(frames) {
+        changed[start + ADTS_HEADER] = changed[start + ADTS_HEADER] & 0x1F | bits << 5;
+    }
+    changed
+}
+
+#[test]
+fn what_is_not_decoded_is_refused_at_opening() {
+    const COUPLING: u8 = 2;
+    let refused = |file: &[u8]| sound_of(file).err();
+    let every = with_first_bits(ADTS, usize::MAX, COUPLING);
+    assert_eq!(refused(&every), Some(COUPLED));
+    let mut once = sound_of(&with_first_bits(ADTS, 1, COUPLING)).unwrap();
+    rest_of(&mut *once);
+    assert_eq!(once.damage().len(), 1);
+    for kind in [0, 2, 3] {
+        let mut other = ADTS.to_vec();
+        for start in starts_of(ADTS) {
+            other[start + 2] = other[start + 2] & 0x3F | kind << 6;
+        }
+        assert!(matches!(refused(&other), Some(Error::Unsupported(_))));
     }
 }
