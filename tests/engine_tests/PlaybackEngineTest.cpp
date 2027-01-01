@@ -1392,6 +1392,53 @@ TEST_F(EngineStateTest, AStalledSourceLogsItsUnderrunsAtMostOnceASecond) {
     EXPECT_LE(lines, size_t(seconds.count()) + 1);
 }
 
+TEST_F(EngineStateTest, AStalledSourcePlaysOnForAsLongAsTheDecoderIsAhead) {
+    const auto file = testutil::testFile("16-44.1k");
+    const auto info = openDecoder(file)->info();
+    const auto original = decoderOpener();
+    const ScopeExit restore([&] { setDecoderOpenerForTest(original); });
+    auto stalled = std::make_shared<std::atomic<bool>>(false);
+    const ScopeExit release([&] {
+        stalled->store(false);
+        engine.reset();
+    });
+    class Source final : public IDecoder {
+    public:
+        Source(SourceInfo info, std::shared_ptr<std::atomic<bool>> stalled) : info_(info), stalled_(std::move(stalled)) {
+            info_.totalFrames = uint64_t(info_.sampleRate) * 600;
+        }
+        const SourceInfo& info() const override { return info_; }
+        size_t read(int32_t* dst, size_t frames) override {
+            while (stalled_->load()) std::this_thread::sleep_for(5ms);
+            const auto count = size_t(std::min<uint64_t>(frames, info_.totalFrames - position_));
+            std::fill_n(dst, count * info_.channels, 0);
+            position_ += count;
+            return count;
+        }
+        void seek(uint64_t frame) override { position_ = frame; }
+
+    private:
+        SourceInfo info_;
+        std::shared_ptr<std::atomic<bool>> stalled_;
+        uint64_t position_ = 0;
+    };
+    setDecoderOpenerForTest([=](const std::filesystem::path&, AudioFormat) { return std::make_unique<Source>(info, stalled); });
+    engine->openAndPlay(file);
+    engine->waitIdle();
+    ASSERT_EQ(engine->snapshot().state, PlayState::Playing);
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (!engine->snapshot().ahead && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(1ms);
+    ASSERT_TRUE(engine->snapshot().ahead);
+    stalled->store(true);
+    const size_t request = 4096;
+    size_t played = 0;
+    for (size_t got = request; got == request;) played += got = pull(request);
+    const double seconds = double(played) / info.sampleRate;
+    RecordProperty("secondsPlayedOn", std::to_string(seconds));
+    EXPECT_GE(seconds, double(timing(settings).predecodeSeconds));
+    EXPECT_LT(seconds, double(timing(settings).predecodeSeconds) + 0.5);
+}
+
 TEST_F(EngineStateTest, DiscardPreloadsWithdrawsAnAlreadyDecodedSuccessor) {
     open();
     ASSERT_TRUE(engine->queueNext(testutil::generatedFile({"withdraw-next", 96000, 24, 2, 0.3})));
