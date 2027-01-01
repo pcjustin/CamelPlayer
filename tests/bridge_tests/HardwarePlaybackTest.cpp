@@ -281,9 +281,11 @@ namespace {
 class SilenceHeldOnce final : public IRenderSource {
 public:
     std::atomic<int64_t> holdMs{0};
+    std::atomic<uint64_t> taken{0};
 
-    size_t render(uint8_t*, size_t) noexcept override {
+    size_t render(uint8_t*, size_t frames) noexcept override {
         if (const int64_t held = holdMs.exchange(0)) std::this_thread::sleep_for(std::chrono::milliseconds(held));
+        taken += frames;
         return 0;
     }
 };
@@ -347,7 +349,7 @@ TEST_P(HeldOutputHardware, DISABLED_CountsTheTimeTheDeviceHadNothing) {
     EXPECT_EQ(steady.lateCallbacks, 0U) << steady.mode << ", " << steady.detail;
 
     source.holdMs = int64_t(150 + steady.bufferFrames * 1000.0 / format->sampleRate);
-    std::this_thread::sleep_for(2500ms);
+    std::this_thread::sleep_for(4500ms);
     const auto held = output->status();
     EXPECT_EQ(held.lateCallbacks, 1U) << held.mode << ", " << held.detail;
     EXPECT_GE(held.longestGapMs, 50) << "a driver may hold some of its own";
@@ -364,3 +366,27 @@ TEST_P(HeldOutputHardware, DISABLED_CountsTheTimeTheDeviceHadNothing) {
 
 INSTANTIATE_TEST_SUITE_P(Routes, HeldOutputHardware, ::testing::ValuesIn(heldRoutes),
                          [](const ::testing::TestParamInfo<HeldRoute>& route) { return std::string(route.param.name); });
+
+TEST(StalledOutputHardware, DISABLED_ThePolledChordPlaysOnAtItsPace) {
+    Settings settings;
+    if (!selectDevice(settings, Backend::Wasapi, "Chord")) GTEST_SKIP() << "the Chord is not connected";
+    polled(settings);
+    SilenceHeldOnce source;
+    const auto output = createOutput(settings);
+    const auto format = takenBy(*output);
+    ASSERT_TRUE(format);
+    output->open(*format, &source);
+    output->start();
+    std::this_thread::sleep_for(8s);
+    source.holdMs = int64_t(150 + output->status().bufferFrames * 1000.0 / format->sampleRate);
+    std::this_thread::sleep_for(2500ms);
+
+    const auto from = std::chrono::steady_clock::now();
+    const uint64_t takenBefore = source.taken;
+    std::this_thread::sleep_for(3s);
+    const double passedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    const double playedMs = double(source.taken - takenBefore) * 1000.0 / format->sampleRate;
+    RecordProperty("lostMs", std::to_string(passedMs - playedMs));
+    EXPECT_NEAR(playedMs, passedMs, 50) << output->status().detail;
+    output->close();
+}

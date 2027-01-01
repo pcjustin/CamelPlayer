@@ -279,6 +279,14 @@ private:
             lost_.took(frames, now);
             return hr;
         };
+        auto fillWhatIsGrantedOf = [&](UINT32 room) -> HRESULT {
+            HRESULT hr = fill(room);
+            while (hr == AUDCLNT_E_BUFFER_TOO_LARGE && room > 1) {
+                room /= 2;
+                hr = fill(room);
+            }
+            return hr;
+        };
         HRESULT err = S_OK;
         while (!quit_ && !pace.fast()) {
             bool want = running_;
@@ -330,7 +338,7 @@ private:
                 err = client->GetCurrentPadding(&pad);
                 if (FAILED(err)) break;
                 if (bufferFrames > pad) {
-                    err = fill(bufferFrames - pad);
+                    err = fillWhatIsGrantedOf(bufferFrames - pad);
                     // Just after the device changed format, the Chord DAVE can report room that GetBuffer does not
                     // grant yet; the next wakes ask again, for about a second.
                     if (err == AUDCLNT_E_BUFFER_TOO_LARGE && ++tooLarge < 200) {

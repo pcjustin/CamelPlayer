@@ -20,19 +20,22 @@ public:
     using Clock = std::chrono::steady_clock;
     static constexpr double kLeastMs = 5;
     static constexpr auto kWindow = std::chrono::milliseconds(500);
+    static constexpr int kMostWindowsOfOneLoss = 5;
 
     void reset(uint32_t sampleRate, double periodMs) noexcept {
+        restart();
         rate_ = sampleRate;
         periodMs_.store(periodMs, std::memory_order_relaxed);
         losses_.store(0, std::memory_order_relaxed);
         longestMs_.store(0, std::memory_order_relaxed);
-        restart();
     }
 
     void restart() noexcept {
+        if (windowsFallen_ > 1) count(*usual_ - lastLeadMs_);
         began_.reset();
         usual_.reset();
-        settled_ = fell_ = false;
+        settled_ = false;
+        windowsFallen_ = 0;
     }
 
     void took(uint64_t frames, Clock::time_point now) noexcept {
@@ -65,22 +68,24 @@ private:
         highestLeadMs_ = std::numeric_limits<double>::lowest();
     }
 
+    void count(double lostMs) noexcept {
+        if (lostMs > longestMs_.load(std::memory_order_relaxed)) longestMs_.store(lostMs, std::memory_order_relaxed);
+        losses_.fetch_add(1, std::memory_order_relaxed);
+    }
+
     void closeWindow() noexcept {
         if (!settled_) {
             settled_ = true;
             return;
         }
         const double lostMs = usual_.value_or(highestLeadMs_) - highestLeadMs_;
-        const bool falls = lostMs > kLeastMs;
-        if (falls && !fell_) {
-            fell_ = true;
-            return;
+        if (lostMs > kLeastMs) {
+            const bool stillFalls = !windowsFallen_ || lastLeadMs_ - highestLeadMs_ > kLeastMs;
+            lastLeadMs_ = highestLeadMs_;
+            if (++windowsFallen_ < kMostWindowsOfOneLoss && stillFalls) return;
+            count(lostMs);
         }
-        if (falls) {
-            if (lostMs > longestMs_.load(std::memory_order_relaxed)) longestMs_.store(lostMs, std::memory_order_relaxed);
-            losses_.fetch_add(1, std::memory_order_relaxed);
-        }
-        fell_ = false;
+        windowsFallen_ = 0;
         usual_ = highestLeadMs_;
     }
 
@@ -90,9 +95,10 @@ private:
     uint64_t frames_ = 0;
     std::optional<Clock::time_point> began_;
     Clock::time_point windowBegan_;
-    double highestLeadMs_ = 0;
+    double highestLeadMs_ = 0, lastLeadMs_ = 0;
     std::optional<double> usual_;
-    bool settled_ = false, fell_ = false;
+    bool settled_ = false;
+    int windowsFallen_ = 0;
 };
 
 } // namespace camel::audio
