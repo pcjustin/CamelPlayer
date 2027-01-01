@@ -289,6 +289,7 @@ public:
         std::scoped_lock lock(mutex_);
         status.mode = "AirPlay · " + names_;
         status.heldFrames = rendered_ - std::min(rendered_, heard(Clock::now()));
+        status.renderedFrames = rendered_;
         return status;
     }
 

@@ -1005,8 +1005,8 @@ private:
     // Frames handed to the device minus what its buffer still holds; refined once drivers report latency.
     void reportAudible() {
         uint64_t buffered = 0;
-        const int64_t asked = std::chrono::steady_clock::now().time_since_epoch().count();
         const OutputStatus status = outputStatus(); // drivers add measurements once the stream runs
+        const int64_t answered = std::chrono::steady_clock::now().time_since_epoch().count();
         logLateCallbacks(status);
         bool waitingChanged = false;
         {
@@ -1018,11 +1018,10 @@ private:
         if (waitingChanged) publish();
         const uint64_t consumed = consumed_.load(std::memory_order_relaxed);
         held_.store(status.heldFrames, std::memory_order_relaxed);
-        const uint64_t rendered = renderedFrames_.load(std::memory_order_relaxed);
         {
             std::lock_guard lock(snapMutex_);
-            heard_.store(rendered - std::min(status.heldFrames, rendered), std::memory_order_relaxed);
-            heardAt_.store(asked, std::memory_order_relaxed);
+            heard_.store(status.renderedFrames - std::min(status.heldFrames, status.renderedFrames), std::memory_order_relaxed);
+            heardAt_.store(answered, std::memory_order_relaxed);
         }
         rust_->reportAudible(toOutput(base_) + consumed - std::min(buffered, consumed));
     }

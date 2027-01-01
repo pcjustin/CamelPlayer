@@ -36,6 +36,8 @@ struct OutputProbe {
     std::optional<uint32_t> onlyRate;
     std::atomic<uint32_t> bufferFrames{256};
     std::atomic<uint64_t> heldFrames{0}; // rendered frames not played yet, as a network player holds them
+    std::atomic<uint64_t> renderedFrames{0};
+    std::atomic<int64_t> playsByTheClockSince{0};
 };
 
 class ManualOutput final : public IOutput {
@@ -68,6 +70,11 @@ public:
         if (probe_.statusFails) throw std::runtime_error("injected status failure");
         OutputStatus status{"Manual test output", probe_.bufferFrames, "No hardware"};
         status.heldFrames = probe_.heldFrames;
+        status.renderedFrames = probe_.renderedFrames;
+        if (const int64_t since = probe_.playsByTheClockSince) {
+            std::this_thread::sleep_for(30ms);
+            status.renderedFrames = uint64_t(std::chrono::steady_clock::now().time_since_epoch().count() - since) / 100'000;
+        }
         return status;
     }
     void fail(ErrorCode code) { raiseError(Error(code, "injected asynchronous failure")); }
@@ -233,6 +240,59 @@ TEST_F(EngineStateTest, QueuedFileFollowsWithoutReopeningTheDevice) {
 
 // A network player still plays the track being left after the next one has been sent to it: that track shows where it
 // is heard, counted in its own frames on a stream resampled from 96 to 48 kHz.
+TEST(EngineNetworkPlayer, ThePositionCountsFromWhatTheOutputHadTakenWhenItSaidWhatItHolds) {
+    OutputProbe probe;
+    Settings settings;
+    settings.backend = Backend::Network;
+    PlaybackEngine engine(settings, [&](const Settings&) { return std::make_unique<ManualOutput>(probe); });
+    engine.openAndPlay(testutil::testFile("24-96k"));
+    engine.waitIdle();
+    size_t pulled = 0;
+    {
+        std::lock_guard lock(probe.renderMutex);
+        std::vector<uint8_t> buffer(size_t(4096) * probe.format.bytesPerFrame());
+        const auto deadline = std::chrono::steady_clock::now() + 5s;
+        while (pulled < 50000 && std::chrono::steady_clock::now() < deadline) {
+            const size_t got = probe.source->render(buffer.data(), std::min<size_t>(4096, 50000 - pulled));
+            if (!got) std::this_thread::sleep_for(1ms);
+            pulled += got;
+        }
+    }
+    ASSERT_EQ(pulled, 50000u);
+    probe.heldFrames = 10000;
+    probe.renderedFrames = 40000;
+    uint64_t position = 0;
+    for (int i = 0; i < 100 && position == 0; ++i) {
+        engine.waitIdle();
+        position = engine.snapshot().position;
+        std::this_thread::sleep_for(10ms);
+    }
+    EXPECT_EQ(position, 30000u);
+}
+
+TEST(EngineNetworkPlayer, ThePositionsMomentIsWhenTheOutputAnswered) {
+    OutputProbe probe;
+    Settings settings;
+    settings.backend = Backend::Network;
+    PlaybackEngine engine(settings, [&](const Settings&) { return std::make_unique<ManualOutput>(probe); });
+    engine.openAndPlay(testutil::testFile("24-96k"));
+    engine.waitIdle();
+    const int64_t since = std::chrono::steady_clock::now().time_since_epoch().count();
+    probe.playsByTheClockSince = since;
+    double worst = 0;
+    size_t checked = 0;
+    for (int i = 0; i < 40; ++i) {
+        std::this_thread::sleep_for(25ms);
+        const auto snap = engine.snapshot();
+        const int64_t at = snap.positionAt.time_since_epoch().count();
+        if (snap.position == 0 || at <= since) continue;
+        worst = std::max(worst, std::abs(double(snap.position) - double(at - since) / 100'000));
+        ++checked;
+    }
+    EXPECT_GT(checked, 10U);
+    EXPECT_LE(worst, 10.0) << "frames, at ten a millisecond";
+}
+
 TEST(EngineNetworkPlayer, TheTrackBeingLeftShowsItsOwnPositionOnAResampledStream) {
     OutputProbe probe;
     probe.onlyRate = 48000;
@@ -260,6 +320,7 @@ TEST(EngineNetworkPlayer, TheTrackBeingLeftShowsItsOwnPositionOnAResampledStream
         }
     }
     ASSERT_EQ(pulled, 97000u);
+    probe.renderedFrames = 97000;
     probe.heldFrames = 97000 - 72000;
     uint64_t position = 0;
     for (int i = 0; i < 100; ++i) {
