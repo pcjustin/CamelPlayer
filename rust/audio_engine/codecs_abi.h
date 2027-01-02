@@ -33,6 +33,7 @@ enum {
     CODEC_APE = 10
 };
 enum { CODEC_INTEGER = 0, CODEC_FLOAT = 1, CODEC_RAW_DSD = 2 };
+enum { CODEC_MP3_XING_FRAMES = 0, CODEC_MP3_VBRI_SAMPLES = 1, CODEC_MP3_HEADERLESS_SAMPLES = 2 };
 
 typedef struct CodecStream CodecStream;
 typedef struct CodecSource {
@@ -52,6 +53,13 @@ typedef struct CodecInfo {
     uint8_t md5[16];
     uint64_t estimated_frames;
 } CodecInfo;
+typedef struct CodecTrim {
+    uint64_t priming;
+    uint64_t frames;
+    uint64_t padding;
+    uint32_t has_padding;
+    uint32_t found;
+} CodecTrim;
 
 int32_t codec_probe(const CodecSource* source, uint32_t* format, char* why, size_t why_size);
 int32_t codec_open(const CodecSource* source, uint32_t format, CodecStream** stream, CodecInfo* info, const char** why);
@@ -61,6 +69,9 @@ int32_t codec_read_float(CodecStream* stream, float* out, size_t frames, size_t*
 int32_t codec_seek(CodecStream* stream, uint64_t frame, const char** why);
 int32_t codec_damage(CodecStream* stream, uint64_t* out, size_t capacity, size_t* count);
 int32_t codec_impulse(const CodecSource* source, CodecInfo* info, double* out, size_t samples, size_t* got, const char** why);
+int32_t codec_mp3_length(const CodecSource* source, uint32_t which, uint64_t* count);
+int32_t codec_mp4_trim(const CodecSource* source, uint32_t sample_rate, CodecTrim* trim);
+int32_t codec_flac_info(const CodecSource* source, CodecInfo* info, uint32_t* found);
 
 #ifdef __cplusplus
 }

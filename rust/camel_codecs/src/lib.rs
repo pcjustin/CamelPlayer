@@ -12,6 +12,7 @@ mod bits;
 mod dsd;
 pub mod dts;
 mod flac;
+pub mod headers;
 mod input;
 pub mod mp3;
 mod mp4;
