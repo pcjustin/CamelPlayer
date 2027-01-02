@@ -2,7 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+mod ape;
+mod chunks;
 mod flac;
+mod id3v1;
+mod id3v2;
+mod inflate;
+mod mp4;
+mod text;
 mod vorbis;
 
 use std::collections::BTreeMap;
@@ -75,11 +82,36 @@ impl Section {
     }
 }
 
+struct Part {
+    empty: bool,
+    properties: Properties,
+    section: Section,
+    picture: bool,
+    pictures: Vec<Picture>,
+}
+
 impl FileTags {
     fn keep(&mut self, section: Section) {
         if !section.tags.is_empty() {
             self.sections.push(section);
         }
+    }
+
+    fn of(parts: impl IntoIterator<Item = Part>) -> Self {
+        let mut tags = Self::default();
+        let mut chosen = false;
+        for part in parts {
+            tags.picture |= part.picture;
+            if !chosen && !part.empty {
+                tags.properties = part.properties;
+                chosen = true;
+            }
+            if tags.pictures.is_empty() {
+                tags.pictures = part.pictures;
+            }
+            tags.keep(part.section);
+        }
+        tags
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -153,6 +185,40 @@ fn bytes(input: &mut Input, offset: u64, length: u64) -> Result<Option<Vec<u8>>>
     Ok((got == length).then_some(out))
 }
 
+fn available(input: &mut Input, offset: u64, length: u64) -> Result<Option<Vec<u8>>> {
+    let left = input.size().saturating_sub(offset);
+    bytes(input, offset, length.min(left))
+}
+
+fn id3v1_at_the_end(input: &mut Input) -> Result<Option<Part>> {
+    let Some(start) = input.size().checked_sub(id3v1::LENGTH) else {
+        return Ok(None);
+    };
+    Ok(bytes(input, start, id3v1::LENGTH)?.and_then(|block| id3v1::read(&block)))
+}
+
+fn ending(input: &mut Input, first: Option<id3v2::Tag>, pictures: bool) -> Result<FileTags> {
+    let last = id3v1_at_the_end(input)?;
+    let end = input.size() - if last.is_some() { id3v1::LENGTH } else { 0 };
+    let middle = ape::ending_at(input, end)?;
+    let mut tags = FileTags::of(
+        [
+            first.as_ref().map(|tag| tag.part(pictures)),
+            middle.map(|tag| tag.part(pictures)),
+            last,
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    tags.timed_lyrics = first.map(|tag| tag.timed_lyrics()).unwrap_or_default();
+    Ok(tags)
+}
+
+fn mpeg(input: &mut Input, pictures: bool) -> Result<Option<FileTags>> {
+    let first = id3v2::read(input, 0)?;
+    ending(input, first, pictures).map(Some)
+}
+
 fn be32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
@@ -167,10 +233,26 @@ fn utf8(bytes: &[u8]) -> String {
         .unwrap_or_default()
 }
 
+fn utf8_until_nul(bytes: &[u8]) -> String {
+    let mut text = utf8(bytes);
+    text.truncate(text.find('\0').unwrap_or(text.len()));
+    text
+}
+
 pub fn read(source: Box<dyn Source>, format: Format, pictures: bool) -> Result<Option<FileTags>> {
     let mut input = Input::new(source);
     match format {
         Format::Flac => flac::read(&mut input, pictures),
-        _ => Ok(Some(FileTags::default())),
+        Format::Mp3 => mpeg(&mut input, pictures),
+        Format::Ape => ending(&mut input, None, pictures).map(Some),
+        Format::Wav | Format::Dts | Format::Adpcm => chunks::wave(&mut input, pictures),
+        Format::Aiff => chunks::aiff(&mut input, pictures),
+        Format::Alac => mp4::read(&mut input, pictures),
+        Format::Aac | Format::Dsd => match bytes(&mut input, 0, 8)?.as_deref() {
+            Some([_, _, _, _, b'f', b't', b'y', b'p']) => mp4::read(&mut input, pictures),
+            Some([b'D', b'S', b'D', b' ', ..]) => chunks::dsf(&mut input, pictures),
+            _ if format == Format::Dsd => chunks::dsdiff(&mut input, pictures),
+            _ => Ok(Some(FileTags::default())),
+        },
     }
 }

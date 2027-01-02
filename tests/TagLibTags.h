@@ -279,8 +279,11 @@ inline std::optional<camel::server::FileTags> read(const std::filesystem::path& 
     if (auto* flac = dynamic_cast<TagLib::FLAC::File*>(file.get()); flac && flac->hasXiphComment()) {
         auto* comments = flac->xiphComment();
         out.picture = out.picture || !comments->pictureList().isEmpty() || comments->contains("COVERART");
-        for (const auto* picture : comments->pictureList())
-            out.pictures.push_back({uint8_t(picture->type()), {picture->data().begin(), picture->data().end()}});
+        for (const auto* picture : comments->pictureList()) {
+            const auto bytes = picture->data();
+            const auto type = pictureType(TagLib::FLAC::Picture::typeToString(picture->type()));
+            out.pictures.push_back({type, {bytes.begin(), bytes.end()}});
+        }
         const auto& fields = comments->fieldListMap();
         if (const auto coverArt = fields.find("COVERART"); coverArt != fields.end())
             for (const auto& encoded : coverArt->second) {

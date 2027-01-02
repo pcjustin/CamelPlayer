@@ -60,7 +60,7 @@ pub(super) fn picture(block: &[u8]) -> Option<Picture> {
     let data = sizes.checked_add(20)?;
     let bytes = block.get(data..data.checked_add(length)?)?;
     Some(Picture {
-        kind: Some(u8::try_from(kind).unwrap_or(0)),
+        kind: u8::try_from(kind).ok().filter(|&kind| kind <= 20),
         bytes: bytes.to_vec(),
     })
 }
@@ -92,18 +92,31 @@ pub(super) fn read(block: &[u8]) -> Comments {
         let Some(separator) = entry.iter().position(|&byte| byte == b'=') else {
             continue;
         };
-        if separator == 0 {
+        if separator == 0
+            || !entry[..separator]
+                .iter()
+                .all(|byte| (0x20..0x7E).contains(byte))
+        {
             continue;
         }
-        let key = utf8(&entry[..separator]).to_uppercase();
+        let key = utf8(&entry[..separator]).to_ascii_uppercase();
         let value = &entry[separator + 1..];
-        if key == "METADATA_BLOCK_PICTURE" {
-            if let Some(found) = base64(value).as_deref().and_then(picture) {
-                comments.pictures.push(found);
-                continue;
+        match key.as_str() {
+            _ if value.is_empty() => {}
+            "METADATA_BLOCK_PICTURE" => {
+                comments
+                    .pictures
+                    .extend(base64(value).as_deref().and_then(picture));
             }
+            "COVERART" => {
+                let bytes = base64(value).filter(|bytes| !bytes.is_empty());
+                comments.pictures.extend(bytes.map(|bytes| Picture {
+                    kind: Some(0),
+                    bytes,
+                }));
+            }
+            _ => comments.fields.entry(key).or_default().push(utf8(value)),
         }
-        comments.fields.entry(key).or_default().push(utf8(value));
     }
     comments
 }

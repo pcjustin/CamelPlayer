@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use super::{bytes, vorbis, FileTags};
+use super::{bytes, id3v1_at_the_end, id3v2, vorbis, FileTags, Part};
 use crate::{Input, Result};
 
 const STREAM_INFO: u8 = 0;
@@ -12,15 +12,17 @@ const COMMENTS: u8 = 4;
 const PICTURE: u8 = 6;
 
 pub(super) fn read(input: &mut Input, pictures: bool) -> Result<Option<FileTags>> {
+    let first = id3v2::read(input, 0)?;
     input.skip_id3_tags()?;
     let mut at = input.position();
     if bytes(input, at, 4)?.as_deref() != Some(b"fLaC") {
         return Ok(None);
     }
     at += 4;
-    let mut tags = FileTags::default();
+    let mut found = Vec::new();
+    let mut picture = false;
     let mut comments = None;
-    let mut first = true;
+    let mut first_block = true;
     loop {
         let Some(header) = bytes(input, at, 4)? else {
             return Ok(None);
@@ -28,10 +30,10 @@ pub(super) fn read(input: &mut Input, pictures: bool) -> Result<Option<FileTags>
         let kind = header[0] & 0x7F;
         let length = u64::from(u32::from_be_bytes([0, header[1], header[2], header[3]]));
         at += 4;
-        if first && kind != STREAM_INFO {
+        if first_block && kind != STREAM_INFO {
             return Ok(None);
         }
-        first = false;
+        first_block = false;
         if length == 0 && kind != PADDING && kind != SEEK_TABLE {
             return Ok(None);
         }
@@ -44,14 +46,12 @@ pub(super) fn read(input: &mut Input, pictures: bool) -> Result<Option<FileTags>
             };
             comments = Some(vorbis::read(&block));
         } else if kind == PICTURE {
-            let Some(block) = bytes(input, at, length)? else {
-                return Ok(None);
-            };
-            if let Some(picture) = vorbis::picture(&block) {
-                tags.picture = true;
-                if pictures {
-                    tags.pictures.push(picture);
-                }
+            picture = true;
+            if pictures {
+                let Some(block) = bytes(input, at, length)? else {
+                    return Ok(None);
+                };
+                found.extend(vorbis::picture(&block));
             }
         }
         at += length;
@@ -59,13 +59,24 @@ pub(super) fn read(input: &mut Input, pictures: bool) -> Result<Option<FileTags>
             break;
         }
     }
+    let mut parts = Vec::new();
     if let Some(comments) = comments {
-        tags.keep(vorbis::section(&comments));
-        tags.picture = tags.picture || !comments.pictures.is_empty();
+        picture |= !comments.pictures.is_empty();
         if pictures {
-            tags.pictures.extend(comments.pictures);
+            found.extend(comments.pictures.iter().cloned());
         }
-        tags.properties = comments.fields;
+        parts.push(Part {
+            empty: comments.fields.is_empty(),
+            section: vorbis::section(&comments),
+            properties: comments.fields,
+            picture: false,
+            pictures: Vec::new(),
+        });
     }
+    parts.extend(first.map(|tag| tag.part(false)));
+    parts.extend(id3v1_at_the_end(input)?);
+    let mut tags = FileTags::of(parts);
+    tags.picture |= picture;
+    tags.pictures = found;
     Ok(Some(tags))
 }
