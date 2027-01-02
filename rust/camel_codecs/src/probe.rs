@@ -178,11 +178,11 @@ fn dts_in_wave(file: &mut File) -> Result<bool> {
     }))
 }
 
-fn frame_sync(header: &[u8; 4]) -> bool {
+pub(crate) fn frame_sync(header: &[u8; 4]) -> bool {
     header[0] == 0xFF && header[1] & 0xE0 == 0xE0
 }
 
-fn mpeg_frame_length(header: &[u8; 4]) -> Option<usize> {
+pub(crate) fn mpeg_frame_length(header: &[u8; 4]) -> Option<usize> {
     const BITRATES: [[[usize; 15]; 3]; 2] = [
         [
             [

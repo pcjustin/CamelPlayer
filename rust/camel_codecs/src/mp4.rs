@@ -605,7 +605,7 @@ impl Track {
     }
 }
 
-fn time_scale(input: &mut Input, within: Span, kind: &[u8; 4]) -> Result<Option<u32>> {
+pub fn time_scale(input: &mut Input, within: Span, kind: &[u8; 4]) -> Result<Option<u32>> {
     let Some(header) = find_box(input, within, kind)? else {
         return Ok(None);
     };

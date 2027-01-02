@@ -7,7 +7,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::{mem, ptr, slice};
 
 use camel_codecs::{
-    open, probe, Encoding, Error, Format, Impulse, Refused, Result, Source, Stream, StreamInfo,
+    headers, open, probe, Encoding, Error, Format, Impulse, Refused, Result, Source, Stream,
+    StreamInfo,
 };
 
 const CODEC_OK: i32 = 0;
@@ -39,6 +40,15 @@ pub struct CodecInfo {
     has_md5: u32,
     md5: [u8; 16],
     estimated_frames: u64,
+}
+
+#[repr(C)]
+pub struct CodecTrim {
+    priming: u64,
+    frames: u64,
+    padding: u64,
+    has_padding: u32,
+    found: u32,
 }
 
 pub struct CodecStream {
@@ -339,6 +349,92 @@ pub unsafe extern "C" fn codec_impulse(
         read.unwrap_or(Err((CODEC_E_PANIC, c"the reader failed"))),
         why,
     )
+}
+
+unsafe fn read_header<T>(
+    source: *const CodecSource,
+    read: impl FnOnce(Box<dyn Source>) -> Result<T>,
+    keep: impl FnOnce(T),
+) -> i32 {
+    let Some(source) = source.as_ref() else {
+        return CODEC_E_ARG;
+    };
+    let source = Box::new(CallerSource(*source));
+    match catch_unwind(AssertUnwindSafe(|| read(source))) {
+        Ok(Ok(found)) => {
+            keep(found);
+            CODEC_OK
+        }
+        Ok(Err(error)) => describe(error).0,
+        Err(_) => CODEC_E_PANIC,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn codec_mp3_length(
+    source: *const CodecSource,
+    which: u32,
+    count: *mut u64,
+) -> i32 {
+    if count.is_null() || which > 2 {
+        return CODEC_E_ARG;
+    }
+    *count = 0;
+    read_header(
+        source,
+        |source| match which {
+            0 => headers::xing_frames(source).map(u64::from),
+            1 => headers::vbri_samples(source),
+            _ => headers::headerless_samples(source),
+        },
+        |found| *count = found,
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn codec_mp4_trim(
+    source: *const CodecSource,
+    sample_rate: u32,
+    trim: *mut CodecTrim,
+) -> i32 {
+    if trim.is_null() {
+        return CODEC_E_ARG;
+    }
+    (*trim).found = 0;
+    read_header(
+        source,
+        |source| headers::mp4_encoder_trim(source, sample_rate),
+        |found| {
+            if let Some(found) = found {
+                *trim = CodecTrim {
+                    priming: found.priming,
+                    frames: found.frames,
+                    padding: found.padding.unwrap_or(0),
+                    has_padding: found.padding.is_some().into(),
+                    found: 1,
+                };
+            }
+        },
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn codec_flac_info(
+    source: *const CodecSource,
+    info: *mut CodecInfo,
+    found: *mut u32,
+) -> i32 {
+    if info.is_null() || found.is_null() || (*info).struct_size < mem::size_of::<CodecInfo>() as u32
+    {
+        return CODEC_E_ARG;
+    }
+    *found = 0;
+    read_header(source, headers::flac_stream_info, |read| {
+        if let Some(read) = read {
+            describe_stream(&read, 0, info);
+            *found = 1;
+        }
+    })
 }
 
 #[cfg(test)]

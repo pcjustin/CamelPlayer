@@ -4,7 +4,7 @@
 
 #![no_main]
 
-use camel_codecs::{Result, Source, probe};
+use camel_codecs::{Result, Source, headers, probe};
 use libfuzzer_sys::fuzz_target;
 use sancov_bounds as _;
 
@@ -25,4 +25,10 @@ impl Source for Bytes {
 
 fuzz_target!(|data: &[u8]| {
     let _ = probe(Box::new(Bytes(data.to_vec())));
+    let source = || Box::new(Bytes(data.to_vec()));
+    let _ = headers::xing_frames(source());
+    let _ = headers::vbri_samples(source());
+    let _ = headers::headerless_samples(source());
+    let _ = headers::mp4_encoder_trim(source(), 44_100);
+    let _ = headers::flac_stream_info(source());
 });
