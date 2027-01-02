@@ -12,6 +12,7 @@ Changed in 0.7.1:
 - **Autoplay follows what you played:** when the queue ends, autoplay now picks library tracks like the last ones you queued, by genre, artist, the artists on the same albums or with the same composers, and year, and favors those you play often or marked as favorites. Where nothing fits, it picks at random as before. **Autoplay picks**, on each output's page in Settings, brings random tracks back.
 
 - **AAC decoder of its own:** CamelPlayer now decodes AAC itself, AAC-LC and HE-AAC versions 1 and 2, the same on Windows and the Mac, in place of the system's decoder. Playing, seeking and starting a track take less of the computer than before. An MP4 file whose header names HE-AAC itself, rather than its AAC-LC core, plays now too.
+- **Tag reader of its own:** CamelPlayer now reads the tags, covers and lyrics in your files itself, in place of TagLib, and a first scan of the library is a little faster. In File details, the bitrate is now the file's real average, so AAC, ALAC and some MP3 files show another figure than before.
 
 Fixed in 0.7.1:
 
