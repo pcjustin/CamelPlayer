@@ -19,6 +19,7 @@ Fixed in 0.7.1:
 - **Short first track:** a very short track is no longer skipped when a network player or HQPlayer is slow to start it.
 - **Silence before the next track:** on a network player, a track queued in the moment the last one ends no longer starts with silence, or plays as silence.
 - **Very short tracks played twice:** when a network player changes track within the first three seconds, the second track no longer plays again from its start.
+- **The Mac's sample rate put back:** exclusive mode no longer leaves the device at the last track's rate. The rate it had before comes back when playback stops, a pause gives the device back, or CamelPlayer quits.
 
 ## 0.7.0
 
