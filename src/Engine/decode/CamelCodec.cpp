@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -154,9 +157,29 @@ std::optional<AudioFormat> formatByContent(const std::filesystem::path& path) {
     return std::nullopt;
 }
 
-std::optional<std::vector<uint8_t>> tagBytes(const std::filesystem::path& path, AudioFormat format, bool pictures) {
-    platform::FileHandle file(platform::pathOfAnyLength(path), platform::OpenFor::Reading);
-    const CodecSource source = codecSource(file, path);
+namespace {
+
+struct GuardedFile {
+    const platform::FileHandle& file;
+    const std::function<bool(size_t)>& allowed;
+};
+
+int64_t readGuarded(void* context, uint64_t offset, uint8_t* out, size_t len) {
+    const auto& guarded = *static_cast<const GuardedFile*>(context);
+    if (guarded.allowed && !guarded.allowed(len)) return CODEC_E_IO;
+    const auto got = guarded.file.readAt(offset, out, len);
+    return got ? int64_t(*got) : CODEC_E_IO;
+}
+
+int64_t readMemory(void* context, uint64_t offset, uint8_t* out, size_t len) {
+    const auto& file = *static_cast<const std::span<const uint8_t>*>(context);
+    if (offset >= file.size()) return 0;
+    const auto count = std::min<uint64_t>(len, file.size() - offset);
+    std::memcpy(out, file.data() + offset, size_t(count));
+    return int64_t(count);
+}
+
+std::optional<std::vector<uint8_t>> tagBytes(const CodecSource& source, AudioFormat format, bool pictures) {
     CodecTags* found = nullptr;
     checkCodec(codec_tags(&source, codecOf(format), pictures ? 1 : 0, &found), "the tags could not be read");
     if (!found) return std::nullopt;
@@ -164,6 +187,19 @@ std::optional<std::vector<uint8_t>> tagBytes(const std::filesystem::path& path, 
     size_t size = 0;
     const uint8_t* bytes = codec_tags_bytes(found, &size);
     return std::vector<uint8_t>(bytes, bytes + size);
+}
+
+} // namespace
+
+std::optional<std::vector<uint8_t>> tagBytes(const std::filesystem::path& path, AudioFormat format, bool pictures,
+                                             const std::function<bool(size_t)>& allowed) {
+    platform::FileHandle file(platform::pathOfAnyLength(path), platform::OpenFor::Reading);
+    GuardedFile guarded{file, allowed};
+    return tagBytes(CodecSource{&guarded, codecSource(file, path).size, &readGuarded}, format, pictures);
+}
+
+std::optional<std::vector<uint8_t>> tagBytes(std::span<const uint8_t> file, AudioFormat format, bool pictures) {
+    return tagBytes(CodecSource{&file, file.size(), &readMemory}, format, pictures);
 }
 
 std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits) {

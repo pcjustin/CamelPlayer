@@ -6,8 +6,10 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -37,10 +39,18 @@ struct FileTags {
     bool picture = false;
     std::vector<EmbeddedPicture> pictures;
     std::vector<TimedLyrics> timedLyrics;
-    uint32_t bitrateKbps = 0;
+    uint64_t audioBytes = 0;
     bool operator==(const FileTags&) const = default;
 };
 
-std::optional<FileTags> readFileTags(const std::filesystem::path& path, audio::AudioFormat format, bool pictures);
+inline const std::vector<std::string>& tagValues(const TagProperties& tags, const std::string& name) {
+    static const std::vector<std::string> none;
+    const auto found = tags.find(name);
+    return found == tags.end() ? none : found->second;
+}
+
+std::optional<FileTags> readFileTags(const std::filesystem::path& path, audio::AudioFormat format, bool pictures,
+                                     const std::function<bool(size_t)>& allowed = {});
+std::optional<FileTags> readFileTags(std::span<const uint8_t> file, audio::AudioFormat format, bool pictures);
 
 } // namespace camel::server

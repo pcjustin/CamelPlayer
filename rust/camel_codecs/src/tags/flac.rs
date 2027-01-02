@@ -74,8 +74,11 @@ pub(super) fn read(input: &mut Input, pictures: bool) -> Result<Option<FileTags>
         });
     }
     parts.extend(first.map(|tag| tag.part(false)));
-    parts.extend(id3v1_at_the_end(input)?);
+    let last = id3v1_at_the_end(input)?;
+    let audio_bytes = (input.size() - at).saturating_sub(if last.is_some() { 128 } else { 0 });
+    parts.extend(last);
     let mut tags = FileTags::of(parts);
+    tags.audio_bytes = audio_bytes;
     tags.picture |= picture;
     tags.pictures = found;
     Ok(Some(tags))

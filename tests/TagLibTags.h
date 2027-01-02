@@ -12,6 +12,7 @@
 #include <taglib/dsdiffdiintag.h>
 #include <taglib/dsdifffile.h>
 #include <taglib/dsffile.h>
+#include <taglib/fileref.h>
 #include <taglib/flacfile.h>
 #include <taglib/flacpicture.h>
 #include <taglib/id3v1tag.h>
@@ -299,8 +300,13 @@ inline std::optional<camel::server::FileTags> read(const std::filesystem::path& 
                 for (const auto& text : sylt->synchedText()) lyrics.lines.emplace_back(text.time, utf8(text.text));
                 out.timedLyrics.push_back(std::move(lyrics));
             }
-    if (const auto* audio = file->audioProperties()) out.bitrateKbps = uint32_t(std::max(0, audio->bitrate()));
     return out;
+}
+
+inline uint32_t bitrateKbps(const std::filesystem::path& path) {
+    const TagLib::FileRef ref(path.c_str(), true);
+    const auto* audio = ref.isNull() ? nullptr : ref.audioProperties();
+    return audio ? uint32_t(std::max(0, audio->bitrate())) : 0;
 }
 
 } // namespace taglibtags

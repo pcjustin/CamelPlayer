@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 
 use super::text::{latin1, until_nul};
-use super::{be32, bytes, id3v2, le32, utf8_until_nul, FileTags, Part, Properties, Section};
+use super::{
+    available, be32, bytes, id3v2, le32, utf8_until_nul, FileTags, Part, Properties, Section,
+};
 use crate::{Input, Result};
 
 const MOST_CHUNKS: usize = 1024;
@@ -179,6 +181,8 @@ fn edited_master(input: &mut Input, within: &Chunk) -> Result<Part> {
 
 fn with_id3(
     input: &mut Input,
+    found: &[Chunk],
+    sound: &[&[u8; 4]],
     id3: Option<&Chunk>,
     other: Option<Part>,
     pictures: bool,
@@ -194,6 +198,8 @@ fn with_id3(
     );
     tags.sections.reverse();
     tags.timed_lyrics = id3.map(|tag| tag.timed_lyrics()).unwrap_or_default();
+    let sounding = found.iter().find(|chunk| sound.contains(&&chunk.id));
+    tags.audio_bytes = sounding.map_or(0, |chunk| chunk.size);
     Ok(Some(tags))
 }
 
@@ -206,12 +212,14 @@ pub(super) fn wave(input: &mut Input, pictures: bool) -> Result<Option<FileTags>
             break;
         }
     }
-    with_id3(input, found.iter().find(holds_id3), list, pictures)
+    let id3 = found.iter().find(holds_id3);
+    with_id3(input, &found, &[b"data"], id3, list, pictures)
 }
 
 pub(super) fn aiff(input: &mut Input, pictures: bool) -> Result<Option<FileTags>> {
     let found = chunks(input, 12, Sizes::Big)?;
-    with_id3(input, found.iter().find(holds_id3), None, pictures)
+    let id3 = found.iter().find(holds_id3);
+    with_id3(input, &found, &[b"SSND"], id3, None, pictures)
 }
 
 fn every_chunk_fits(input: &mut Input, mut at: u64, end: u64, inside: bool) -> Result<bool> {
@@ -253,11 +261,12 @@ pub(super) fn dsdiff(input: &mut Input, pictures: bool) -> Result<Option<FileTag
         Some(chunk) => Some(edited_master(input, chunk)?),
         None => None,
     };
-    with_id3(input, found.iter().rfind(holds_id3), master, pictures)
+    let id3 = found.iter().rfind(holds_id3);
+    with_id3(input, &found, &[b"DSD ", b"DST "], id3, master, pictures)
 }
 
 pub(super) fn dsf(input: &mut Input, pictures: bool) -> Result<Option<FileTags>> {
-    let Some(header) = bytes(input, 0, 40)? else {
+    let Some(header) = available(input, 0, 92)?.filter(|header| header.len() >= 40) else {
         return Ok(None);
     };
     let number = |at: usize| header[at..at + 8].try_into().map_or(0, u64::from_le_bytes);
@@ -273,5 +282,8 @@ pub(super) fn dsf(input: &mut Input, pictures: bool) -> Result<Option<FileTags>>
     };
     let mut tags = FileTags::of(id3.as_ref().map(|tag| tag.part(pictures)));
     tags.timed_lyrics = id3.map(|tag| tag.timed_lyrics()).unwrap_or_default();
+    if header.get(80..84) == Some(b"data") && header.len() == 92 {
+        tags.audio_bytes = number(84).saturating_sub(12).min(input.size() - 92);
+    }
     Ok(Some(tags))
 }

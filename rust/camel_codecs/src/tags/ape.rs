@@ -117,7 +117,7 @@ impl Tag {
     }
 }
 
-pub(super) fn ending_at(input: &mut Input, end: u64) -> Result<Option<Tag>> {
+pub(super) fn ending_at(input: &mut Input, end: u64) -> Result<Option<(Tag, u64)>> {
     let Some(start) = end.checked_sub(FOOTER) else {
         return Ok(None);
     };
@@ -135,5 +135,7 @@ pub(super) fn ending_at(input: &mut Input, end: u64) -> Result<Option<Tag>> {
     else {
         return Ok(None);
     };
-    Ok(bytes(input, start - items, items)?.map(|items| Tag::parse(&items, count)))
+    let headed = le32(&footer, 20).is_some_and(|flags| flags & 0x8000_0000 != 0);
+    let first = (start - items).saturating_sub(if headed { FOOTER } else { 0 });
+    Ok(bytes(input, start - items, items)?.map(|items| (Tag::parse(&items, count), first)))
 }

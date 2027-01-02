@@ -6,13 +6,17 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "Common/AudioFormat.h"
 
 namespace camel::audio {
 
-std::optional<std::vector<uint8_t>> tagBytes(const std::filesystem::path& path, AudioFormat format, bool pictures);
+std::optional<std::vector<uint8_t>> tagBytes(const std::filesystem::path& path, AudioFormat format, bool pictures,
+                                             const std::function<bool(size_t)>& allowed = {});
+std::optional<std::vector<uint8_t>> tagBytes(std::span<const uint8_t> file, AudioFormat format, bool pictures);
 
 } // namespace camel::audio

@@ -50,7 +50,7 @@ pub struct FileTags {
     pub picture: bool,
     pub pictures: Vec<Picture>,
     pub timed_lyrics: Vec<TimedLyrics>,
-    pub bitrate_kbps: u32,
+    pub audio_bytes: u64,
 }
 
 fn left_out(name: &str) -> bool {
@@ -159,7 +159,7 @@ impl FileTags {
                 bytes(&mut out, line.as_bytes());
             }
         }
-        count(&mut out, self.bitrate_kbps as usize);
+        out.extend_from_slice(&self.audio_bytes.to_le_bytes());
         out
     }
 }
@@ -199,18 +199,22 @@ fn id3v1_at_the_end(input: &mut Input) -> Result<Option<Part>> {
 
 fn ending(input: &mut Input, first: Option<id3v2::Tag>, pictures: bool) -> Result<FileTags> {
     let last = id3v1_at_the_end(input)?;
-    let end = input.size() - if last.is_some() { id3v1::LENGTH } else { 0 };
+    let mut end = input.size() - if last.is_some() { id3v1::LENGTH } else { 0 };
     let middle = ape::ending_at(input, end)?;
+    if let Some((_, start)) = &middle {
+        end = *start;
+    }
     let mut tags = FileTags::of(
         [
             first.as_ref().map(|tag| tag.part(pictures)),
-            middle.map(|tag| tag.part(pictures)),
+            middle.map(|(tag, _)| tag.part(pictures)),
             last,
         ]
         .into_iter()
         .flatten(),
     );
     tags.timed_lyrics = first.map(|tag| tag.timed_lyrics()).unwrap_or_default();
+    tags.audio_bytes = end.saturating_sub(id3v2::length(input, 0)?.unwrap_or(0));
     Ok(tags)
 }
 

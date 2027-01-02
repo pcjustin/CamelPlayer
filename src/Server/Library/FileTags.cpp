@@ -46,10 +46,7 @@ private:
     size_t at_ = 0;
 };
 
-} // namespace
-
-std::optional<FileTags> readFileTags(const std::filesystem::path& path, audio::AudioFormat format, bool pictures) {
-    const auto bytes = audio::tagBytes(path, format, pictures);
+std::optional<FileTags> tagsOf(const std::optional<std::vector<uint8_t>>& bytes) {
     if (!bytes) return std::nullopt;
     Fields fields(*bytes);
     FileTags tags;
@@ -82,8 +79,20 @@ std::optional<FileTags> readFileTags(const std::filesystem::path& path, audio::A
             line = fields.text();
         }
     }
-    tags.bitrateKbps = fields.number();
+    tags.audioBytes = fields.number();
+    tags.audioBytes |= uint64_t(fields.number()) << 32;
     return tags;
+}
+
+} // namespace
+
+std::optional<FileTags> readFileTags(const std::filesystem::path& path, audio::AudioFormat format, bool pictures,
+                                     const std::function<bool(size_t)>& allowed) {
+    return tagsOf(audio::tagBytes(path, format, pictures, allowed));
+}
+
+std::optional<FileTags> readFileTags(std::span<const uint8_t> file, audio::AudioFormat format, bool pictures) {
+    return tagsOf(audio::tagBytes(file, format, pictures));
 }
 
 } // namespace camel::server

@@ -279,9 +279,7 @@ fn children(input: &mut Input, mut at: u64, end: u64) -> Result<(Vec<Found>, boo
     Ok((found, true))
 }
 
-fn list(input: &mut Input) -> Result<Option<Option<Found>>> {
-    let size = input.size();
-    let (top, _) = children(input, 0, size)?;
+fn list(input: &mut Input, top: Vec<Found>) -> Result<Option<Option<Found>>> {
     let Some(movie) = top.into_iter().find(|found| &found.kind == b"moov") else {
         return Ok(Some(None));
     };
@@ -314,9 +312,18 @@ fn list(input: &mut Input) -> Result<Option<Option<Found>>> {
 }
 
 pub(super) fn read(input: &mut Input, pictures: bool) -> Result<Option<FileTags>> {
-    let list = match list(input)? {
+    let size = input.size();
+    let (top, _) = children(input, 0, size)?;
+    let sounding = top.iter().filter(|found| &found.kind == b"mdat");
+    let audio_bytes = sounding.map(|found| found.end - found.start).sum();
+    let list = match list(input, top)? {
         None => return Ok(None),
-        Some(None) => return Ok(Some(FileTags::default())),
+        Some(None) => {
+            return Ok(Some(FileTags {
+                audio_bytes,
+                ..FileTags::default()
+            }))
+        }
         Some(Some(list)) => list,
     };
     let (entries, whole) = children(input, list.start, list.end)?;
@@ -362,11 +369,13 @@ pub(super) fn read(input: &mut Input, pictures: bool) -> Result<Option<FileTags>
             properties.insert(key.to_ascii_uppercase(), values);
         }
     }
-    Ok(Some(FileTags::of([Part {
+    let mut tags = FileTags::of([Part {
         empty: false,
         properties,
         section,
         picture,
         pictures: found,
-    }])))
+    }]);
+    tags.audio_bytes = audio_bytes;
+    Ok(Some(tags))
 }
