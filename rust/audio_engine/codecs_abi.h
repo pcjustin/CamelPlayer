@@ -36,6 +36,7 @@ enum { CODEC_INTEGER = 0, CODEC_FLOAT = 1, CODEC_RAW_DSD = 2 };
 enum { CODEC_MP3_XING_FRAMES = 0, CODEC_MP3_VBRI_SAMPLES = 1, CODEC_MP3_HEADERLESS_SAMPLES = 2 };
 
 typedef struct CodecStream CodecStream;
+typedef struct CodecTags CodecTags;
 typedef struct CodecSource {
     void* context;
     uint64_t size;
@@ -72,6 +73,9 @@ int32_t codec_impulse(const CodecSource* source, CodecInfo* info, double* out, s
 int32_t codec_mp3_length(const CodecSource* source, uint32_t which, uint64_t* count);
 int32_t codec_mp4_trim(const CodecSource* source, uint32_t sample_rate, CodecTrim* trim);
 int32_t codec_flac_info(const CodecSource* source, CodecInfo* info, uint32_t* found);
+int32_t codec_tags(const CodecSource* source, uint32_t format, uint32_t pictures, CodecTags** found);
+const uint8_t* codec_tags_bytes(const CodecTags* tags, size_t* size);
+void codec_tags_free(CodecTags* tags);
 
 #ifdef __cplusplus
 }

@@ -18,6 +18,7 @@ pub mod mp3;
 mod mp4;
 mod pcm;
 mod probe;
+pub mod tags;
 mod trim;
 
 use std::ffi::CStr;

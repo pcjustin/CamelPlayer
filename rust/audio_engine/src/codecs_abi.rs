@@ -7,7 +7,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::{mem, ptr, slice};
 
 use camel_codecs::{
-    headers, open, probe, Encoding, Error, Format, Impulse, Refused, Result, Source, Stream,
+    headers, open, probe, tags, Encoding, Error, Format, Impulse, Refused, Result, Source, Stream,
     StreamInfo,
 };
 
@@ -55,6 +55,8 @@ pub struct CodecStream {
     stream: Option<Box<dyn Stream>>,
     channels: usize,
 }
+
+pub struct CodecTags(Vec<u8>);
 
 struct CallerSource(CodecSource);
 
@@ -367,6 +369,46 @@ unsafe fn read_header<T>(
         }
         Ok(Err(error)) => describe(error).0,
         Err(_) => CODEC_E_PANIC,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn codec_tags(
+    source: *const CodecSource,
+    format: u32,
+    pictures: u32,
+    found: *mut *mut CodecTags,
+) -> i32 {
+    let Some(format) = format_of(format).filter(|_| !found.is_null()) else {
+        return CODEC_E_ARG;
+    };
+    *found = ptr::null_mut();
+    read_header(
+        source,
+        |source| tags::read(source, format, pictures != 0),
+        |read| {
+            if let Some(read) = read {
+                *found = Box::into_raw(Box::new(CodecTags(read.to_bytes())));
+            }
+        },
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn codec_tags_bytes(tags: *const CodecTags, size: *mut usize) -> *const u8 {
+    match tags.as_ref() {
+        Some(tags) if !size.is_null() => {
+            *size = tags.0.len();
+            tags.0.as_ptr()
+        }
+        _ => ptr::null(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn codec_tags_free(tags: *mut CodecTags) {
+    if !tags.is_null() {
+        drop(Box::from_raw(tags));
     }
 }
 

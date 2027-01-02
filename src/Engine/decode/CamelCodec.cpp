@@ -14,6 +14,7 @@
 #include "Engine/decode/CodecSource.h"
 #include "Engine/decode/FormatProbe.h"
 #include "Engine/decode/Quantize.h"
+#include "Engine/decode/TagBytes.h"
 
 namespace camel::audio {
 namespace {
@@ -151,6 +152,18 @@ std::optional<AudioFormat> formatByContent(const std::filesystem::path& path) {
     for (const AudioFormat format : kAllFormats)
         if (codecOf(format) == found) return format;
     return std::nullopt;
+}
+
+std::optional<std::vector<uint8_t>> tagBytes(const std::filesystem::path& path, AudioFormat format, bool pictures) {
+    platform::FileHandle file(platform::pathOfAnyLength(path), platform::OpenFor::Reading);
+    const CodecSource source = codecSource(file, path);
+    CodecTags* found = nullptr;
+    checkCodec(codec_tags(&source, codecOf(format), pictures ? 1 : 0, &found), "the tags could not be read");
+    if (!found) return std::nullopt;
+    const std::unique_ptr<CodecTags, void (*)(CodecTags*)> held(found, &codec_tags_free);
+    size_t size = 0;
+    const uint8_t* bytes = codec_tags_bytes(found, &size);
+    return std::vector<uint8_t>(bytes, bytes + size);
 }
 
 std::unique_ptr<IDecoder> openCamelCodec(const std::filesystem::path& path, AudioFormat format, uint32_t lossyBits) {

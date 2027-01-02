@@ -5,12 +5,14 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "Common/AudioFormat.h"
 #include "Server/Api/ServerApi.h"
 
 namespace camel::server {
@@ -38,5 +40,7 @@ struct FileTags {
     uint32_t bitrateKbps = 0;
     bool operator==(const FileTags&) const = default;
 };
+
+std::optional<FileTags> readFileTags(const std::filesystem::path& path, audio::AudioFormat format, bool pictures);
 
 } // namespace camel::server
