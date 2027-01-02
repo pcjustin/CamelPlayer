@@ -12,6 +12,9 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <memory>
+#include <optional>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -339,6 +342,118 @@ TEST(CoreAudioHardware, DISABLED_HoldingTheDefaultOutputDoesNotChangeIt) {
 
 namespace {
 
+template <class F> bool eventually(F done, std::chrono::milliseconds limit = 5s) {
+    for (const auto end = std::chrono::steady_clock::now() + limit; !done(); std::this_thread::sleep_for(10ms))
+        if (std::chrono::steady_clock::now() >= end) return false;
+    return true;
+}
+
+class KeptRate {
+public:
+    explicit KeptRate(std::string uid) : uid_(std::move(uid)), rate_(seen(uid_).nominalRate) {}
+    ~KeptRate() { change(rate_); }
+    KeptRate(const KeptRate&) = delete;
+    KeptRate& operator=(const KeptRate&) = delete;
+    bool change(double to) const {
+        const AudioObjectPropertyAddress a{kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
+                                           kAudioObjectPropertyElementMain};
+        AudioObjectSetPropertyData(deviceOf(uid_), &a, 0, nullptr, sizeof to, &to);
+        return eventually([&] { return seen(uid_).nominalRate == to; });
+    }
+
+private:
+    std::string uid_;
+    double rate_;
+};
+
+class SilentSource final : public IRenderSource {
+public:
+    size_t render(uint8_t*, size_t) noexcept override { return 0; }
+};
+
+class CoreAudioHardwareRate : public ::testing::TestWithParam<bool> {
+protected:
+    void SetUp() override {
+        uid = findDevice(GetParam());
+        if (uid.empty()) GTEST_SKIP() << (GetParam() ? "the DAVE is not connected" : "no built-in output");
+        kept.emplace(uid);
+        ASSERT_TRUE(kept->change(96000));
+        before = seen(uid).virtualFormat;
+    }
+    void play(IOutput& output, uint32_t rate) {
+        output.open({rate, 2, GetParam() ? SampleType::Int24In32 : SampleType::Float32}, &silence);
+        output.start();
+        EXPECT_EQ(seen(uid).nominalRate, rate);
+    }
+    std::unique_ptr<IOutput> output() const { return createCoreAudioOutput(settingsFor(uid).coreaudio); }
+
+    SilentSource silence;
+    std::string uid;
+    std::optional<KeptRate> kept;
+    AudioStreamBasicDescription before{};
+};
+
+} // namespace
+
+TEST_P(CoreAudioHardwareRate, DISABLED_ComesBackOnceTheOutputIsGone) {
+    auto playing = output();
+    play(*playing, 44100);
+    playing.reset();
+    const Seen after = seen(uid);
+    EXPECT_EQ(after.nominalRate, 96000);
+    EXPECT_EQ(after.virtualFormat.mFormatFlags, before.mFormatFlags);
+    EXPECT_EQ(after.virtualFormat.mBitsPerChannel, before.mBitsPerChannel);
+    EXPECT_EQ(after.hogOwner, -1);
+}
+
+TEST_P(CoreAudioHardwareRate, DISABLED_ComesBackAfterAStopButNotBetweenTwoTracks) {
+    auto playing = output();
+    play(*playing, 44100);
+    playing->close();
+    std::this_thread::sleep_for(300ms);
+    EXPECT_EQ(seen(uid).nominalRate, 44100);
+    play(*playing, 48000);
+    std::this_thread::sleep_for(1500ms);
+    EXPECT_EQ(seen(uid).nominalRate, 48000);
+    playing->close();
+    EXPECT_TRUE(eventually([&] { return seen(uid).nominalRate == 96000; }));
+}
+
+TEST_P(CoreAudioHardwareRate, DISABLED_ComesBackWhenAnotherOutputPlaysOnTheDevice) {
+    auto first = output(), second = output();
+    play(*first, 44100);
+    first->close();
+    play(*second, 48000);
+    first.reset();
+    EXPECT_EQ(seen(uid).nominalRate, 48000);
+    second.reset();
+    EXPECT_EQ(seen(uid).nominalRate, 96000);
+}
+
+TEST_P(CoreAudioHardwareRate, DISABLED_ComesBackAfterATrackTheDeviceCannotPlay) {
+    auto playing = output();
+    play(*playing, 44100);
+    playing->close();
+    EXPECT_THROW(playing->open({12345, 2, SampleType::Float32}, &silence), Error);
+    playing.reset();
+    EXPECT_EQ(seen(uid).nominalRate, 96000);
+}
+
+TEST_P(CoreAudioHardwareRate, DISABLED_ChangedElsewhereAfterwardsIsLeftAlone) {
+    auto playing = output();
+    play(*playing, 44100);
+    playing->close();
+    ASSERT_TRUE(kept->change(48000));
+    playing.reset();
+    std::this_thread::sleep_for(1500ms);
+    EXPECT_EQ(seen(uid).nominalRate, 48000);
+}
+
+INSTANTIATE_TEST_SUITE_P(Mac, CoreAudioHardwareRate, ::testing::Bool(),
+                         [](const ::testing::TestParamInfo<bool>& info) { return std::string(info.param ? "Dave" : "BuiltIn"); });
+
+namespace {
+
 class KeptVolume {
 public:
     explicit KeptVolume(const std::string& uid) : device_(deviceOf(uid)), level(scalar()), muted_(value<UInt32>(kMute)) {}
@@ -375,12 +490,6 @@ public:
 private:
     UInt32 muted_;
 };
-
-template <class F> bool eventually(F done, std::chrono::milliseconds limit = 5s) {
-    for (const auto end = std::chrono::steady_clock::now() + limit; !done(); std::this_thread::sleep_for(10ms))
-        if (std::chrono::steady_clock::now() >= end) return false;
-    return true;
-}
 
 } // namespace
 

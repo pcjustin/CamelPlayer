@@ -19,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <vector>
 
 #include "Common/util/Log.h"
 #include "OutputBridge/DeviceTime.h"
@@ -196,6 +197,60 @@ pid_t hogOwner(AudioObjectID device) {
 
 std::mutex hogMutex;
 
+struct BorrowedFormat {
+    AudioObjectID device;
+    AudioStreamID stream;
+    AudioStreamBasicDescription before;
+    double playedRate;
+    uint64_t opening;
+};
+
+std::vector<BorrowedFormat>& borrowedFormats() {
+    static auto* const formats = new std::vector<BorrowedFormat>;
+    return *formats;
+}
+
+uint64_t borrowFormat(AudioObjectID device, AudioStreamID stream, double rate) {
+    static uint64_t openings = 0;
+    auto& formats = borrowedFormats();
+    auto borrowed = std::ranges::find(formats, device, &BorrowedFormat::device);
+    if (borrowed == formats.end()) {
+        const auto before = get<AudioStreamBasicDescription>(stream, address(kAudioStreamPropertyPhysicalFormat));
+        if (!before) return 0;
+        borrowed = formats.insert(formats.end(), {device, stream, *before, rate, 0});
+    }
+    borrowed->playedRate = rate;
+    return borrowed->opening = ++openings;
+}
+
+void giveFormatBack(uint64_t opening) {
+    std::lock_guard lock(hogMutex);
+    auto& formats = borrowedFormats();
+    const auto found = std::ranges::find(formats, opening, &BorrowedFormat::opening);
+    if (found == formats.end()) return;
+    const BorrowedFormat borrowed = *found;
+    formats.erase(found);
+    const bool changedElsewhere =
+        get<Float64>(borrowed.device, address(kAudioDevicePropertyNominalSampleRate)) != borrowed.playedRate;
+    if (changedElsewhere || hogOwner(borrowed.device) != -1) return;
+    const auto isBack = [&] {
+        const auto now = get<AudioStreamBasicDescription>(borrowed.stream, address(kAudioStreamPropertyPhysicalFormat));
+        return now && sameFormat(*now, borrowed.before);
+    };
+    if (isBack()) return;
+    set(borrowed.stream, address(kAudioStreamPropertyPhysicalFormat), borrowed.before);
+    if (waitFor(isBack, 100))
+        log::info("coreaudio: device back at %s", describe(borrowed.before).c_str());
+    else
+        log::warn("coreaudio: device did not go back to %s", describe(borrowed.before).c_str());
+}
+
+void giveFormatBackUnlessReopened(uint64_t opening) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+      giveFormatBack(opening);
+    });
+}
+
 class Listener final : public DeviceWatcher {
 public:
     Listener(AudioObjectID object, std::initializer_list<AudioObjectPropertySelector> selectors, std::function<void()> onChange,
@@ -231,7 +286,10 @@ private:
 class CoreAudioOutput final : public IOutput {
 public:
     explicit CoreAudioOutput(CoreAudioSettings s) : cfg_(std::move(s)) {}
-    ~CoreAudioOutput() override { close(); }
+    ~CoreAudioOutput() override {
+        close();
+        giveFormatBack(opening_);
+    }
 
     bool supports(const DeviceFormat& f) override {
         const AudioObjectID device = findDevice(cfg_.deviceId);
@@ -328,6 +386,7 @@ public:
                 heldDefault.returned();
             }
             hogged_ = false;
+            giveFormatBackUnlessReopened(opening_);
         }
     }
 
@@ -371,6 +430,7 @@ private:
                 throw Error(ErrorCode::DeviceInUse, "CoreAudio hog mode refused: " + std::to_string(status));
             }
             hogged_ = true;
+            if (exclusiveFormat(stream, fmt_)) opening_ = borrowFormat(device_, stream, fmt_.sampleRate);
         }
         const auto target = exclusiveFormat(stream, fmt_);
         if (!target) throw Error(ErrorCode::FormatNotSupported, "CoreAudio device does not take " + audio::describe(fmt_));
@@ -434,6 +494,7 @@ private:
     AudioStreamID stream_ = kAudioObjectUnknown;
     AudioDeviceIOProcID proc_ = nullptr;
     bool hogged_ = false;
+    uint64_t opening_ = 0;
     std::optional<AudioStreamBasicDescription> nonMixable_;
     std::atomic<bool> raised_{false};
     DeviceTime deviceTime_;
