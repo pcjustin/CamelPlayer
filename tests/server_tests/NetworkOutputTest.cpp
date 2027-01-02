@@ -701,6 +701,25 @@ TEST(NetworkOutputTest, APlayerThatWaitedBeforePlayingGoesBackToTheUsualLead) {
     EXPECT_LT(held, 8.0) << "seconds rendered past what it played, long after it began to";
 }
 
+TEST(NetworkOutputTest, APlayingPlayerWhoseReportComesLateIsNotFilledAsOneThatWaits) {
+    auto script = std::make_shared<Script>();
+    NetworkOutputOptions options;
+    options.aheadBeforePlay = 20000ms;
+    auto output = createStreamOutput(std::make_unique<ScriptedPlayer>(script), sampleDetails, {}, options);
+    CountingSource source(k16.bytesPerFrame(), 44100ULL * 120);
+    output->open(k16, &source);
+    output->start();
+    const auto started = std::chrono::steady_clock::now();
+    for (const auto& [at, positionMs] : {std::pair{500ms, 1000}, std::pair{1500ms, 2000}, std::pair{3800ms, 4000}}) {
+        std::this_thread::sleep_until(started + at);
+        script->positionMs = uint64_t(positionMs);
+    }
+    std::this_thread::sleep_for(200ms);
+    const uint64_t rendered = source.rendered();
+    output->close();
+    EXPECT_LT(rendered, 44100ULL * 12) << "rendered past the usual lead of a player at 4 s";
+}
+
 // A player whose RelTime now and then comes a second late, as the DMP-A6's did, still plays on: the position played is
 // not pulled back to the late report.
 TEST(NetworkOutputTest, APositionReportedLateIsNotPulledBack) {
@@ -1849,8 +1868,13 @@ TEST(NetworkOutputTest, APlayerThatFetchedItsTrackAgainIsKeptFull) {
     OutputRun output(renderer, source, k16, options);
     output->start();
     ASSERT_TRUE(waitFor([&] { return std::ranges::count(output.events(), PlayerEvent{PlayerEventKind::Playing}) > 0; }));
-    std::this_thread::sleep_for(3500ms);
-    EXPECT_LT(output->status().heldFrames, 44100ULL * 8) << "the usual lead before it fetched again";
+    ASSERT_TRUE(waitFor(
+        [&] {
+            const auto status = output->status();
+            return status.renderedFrames >= status.heldFrames + 44100ULL * 4 && status.heldFrames < 44100ULL * 8;
+        },
+        15s))
+        << "the usual lead before it fetched again";
     const auto url = renderer.currentUri();
     const std::string again = "GET " + url.substr(url.find('/', url.find("//") + 2)) + " HTTP/1.1\r\nHost: player\r\n\r\n";
     // The player reads what it fetched again as fast as it is sent, as it fills its buffer.

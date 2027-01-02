@@ -45,6 +45,7 @@ constexpr size_t kDsfMetadata = 128;
 constexpr uint8_t kDsfSilence = 0x96; // the DSD idle pattern 0x69, least significant bit first
 constexpr size_t kWavHeader = 44;
 constexpr auto kPatience = milliseconds(1500);
+constexpr auto kPatienceOncePlaying = milliseconds(3000);
 constexpr auto kAcceptAgain = milliseconds(10);
 constexpr uint64_t kNearStartMs = 2000, kNearEndMs = 3000, kClockSlackMs = 2000, kReportAgeMs = 1500;
 constexpr int64_t kSlowStartMs = 3000;
@@ -946,7 +947,8 @@ private:
         // A player whose position stands still may want more in its buffer before it goes on (a Linkplay module does);
         // once it plays it goes back to the usual lead, unless it fetched its track again (the KECES did when the stream
         // stood still after the 30 s it took).
-        const bool waiting = playingSince_ != Clock::time_point{} && now - std::max(playingSince_, lastAdvance_) > kPatience;
+        const auto patience = reportsPosition_ ? kPatienceOncePlaying : kPatience;
+        const bool waiting = playingSince_ != Clock::time_point{} && now - std::max(playingSince_, lastAdvance_) > patience;
         auto ahead = bodies_.size() > 1 ? options_.nextTrackLead : waiting ? options_.aheadBeforePlay : options_.ahead;
         if (filled_) ahead = std::max(ahead, options_.aheadBeforePlay);
         return framesRendered_ < played + uint64_t(ahead.count()) * format_.sampleRate / 1000;
