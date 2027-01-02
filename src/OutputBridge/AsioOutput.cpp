@@ -23,10 +23,12 @@
 #include "Common/util/Log.h"
 #include "OutputBridge/AsioAbi.h"
 #include "OutputBridge/AsioCallbacks.h"
+#include "OutputBridge/AsioDriverLoader.h"
 #include "OutputBridge/AsioLayout.h"
 #include "OutputBridge/CallbackTiming.h"
 #include "OutputBridge/Mmcss.h"
 #include "OutputBridge/OutputChoices.h"
+#include "OutputBridge/RateCheck.h"
 
 namespace camel::audio {
 namespace {
@@ -75,9 +77,12 @@ const char* asioTypeName(asio::SampleType t) {
     }
 }
 
+constexpr int kOpeningsAgain = 2;
+std::atomic<int> openingsAtAnotherRate{0};
+
 class AsioOutput final : public IOutput, asio::CallbackTarget {
 public:
-    explicit AsioOutput(AsioSettings s) : cfg_(std::move(s)) {
+    AsioOutput(AsioSettings s, AsioDriverLoader loadDriver) : cfg_(std::move(s)), loadDriver_(std::move(loadDriver)) {
         thread_ = std::thread([this] { staMain(); });
         std::unique_lock lock(qMutex_);
         qCv_.wait(lock, [&] { return hwnd_ != nullptr || staFailed_; });
@@ -127,6 +132,7 @@ public:
         invoke([&] {
             if (buffersCreated_ && !started_) {
                 timing_.restart(periodMs_); // a pause stops the callbacks
+                rateCheck_.restart(fmt_.sampleRate);
                 // Some drivers accept a rate in canSampleRate/setSampleRate that they cannot run (Chord ASIO at 1411.2 kHz).
                 if (drv_->start() != asio::kOk)
                     throw Error(ErrorCode::DriverError,
@@ -193,6 +199,7 @@ public:
     void onBufferSwitch(long index) noexcept override {
         joinMmcss();
         timing_.tick();
+        const auto asked = RateCheck::Clock::now();
         IRenderSource* src = source_.load(std::memory_order_acquire);
         const size_t frames = bufferFrames_;
         const uint32_t bps = bytesPerSample(fmt_.type);
@@ -201,6 +208,7 @@ public:
         splitStereo(interleaved_.data(), frames, bps, dsdMode_ && *driverType_ == asio::sample::kDsdInt8Lsb1,
                     static_cast<uint8_t*>(buffers_[0].buffers[index]), static_cast<uint8_t*>(buffers_[1].buffers[index]));
         if (outputReady_) drv_->outputReady();
+        if (const auto rate = rateCheck_.took(frames, asked, RateCheck::Clock::now())) onRateMeasured(*rate);
         if (dsdMode_ && callbacks_ < kTimedCallbacks) {
             ++callbacks_;
             if (callbacks_ == 1) {
@@ -226,6 +234,25 @@ public:
         const HANDLE task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &index);
         if (task) AvSetMmThreadPriority(task, AVRT_PRIORITY_HIGH);
         mmcss_.store(task ? Mmcss::Joined : Mmcss::Refused, std::memory_order_relaxed);
+    }
+
+    void onRateMeasured(uint32_t rate) noexcept {
+        if (rate == fmt_.sampleRate) {
+            openingsAtAnotherRate = 0;
+            return;
+        }
+        char detail[96];
+        const int length = snprintf(detail, sizeof detail, "the ASIO driver runs at %g kHz though it was set to %g kHz",
+                                    rate / 1000.0, fmt_.sampleRate / 1000.0);
+        if (length < 0 || size_t(length) >= sizeof detail) strcpy_s(detail, "the ASIO driver runs at another sample rate");
+        if (openingsAtAnotherRate.fetch_add(1) < kOpeningsAgain) {
+            log::warn("asio: %s; opening it again", detail);
+            raiseRestart();
+        } else {
+            openingsAtAnotherRate = 0;
+            log::warn("asio: %s", detail);
+            raiseError(Error(ErrorCode::DriverError, detail));
+        }
     }
 
     long onMessage(long selector, long value) noexcept override {
@@ -300,17 +327,7 @@ private:
 
     void load() {
         if (drv_) return;
-        CLSID clsid{};
-        const std::string id = asioDriverToLoad(listAsioDrivers(), cfg_.driverClsid);
-        if (FAILED(CLSIDFromString(toWide(id).c_str(), &clsid))) throw Error(ErrorCode::DeviceNotFound, "bad ASIO driver id");
-        asio::Driver* d = nullptr;
-        HRESULT hr = CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, clsid, reinterpret_cast<void**>(&d));
-        if (FAILED(hr) || !d) {
-            char msg[96];
-            const int length = snprintf(msg, sizeof msg, "cannot load ASIO driver (0x%08lX)", (unsigned long)hr);
-            if (length < 0 || size_t(length) >= sizeof msg) strcpy_s(msg, "cannot load ASIO driver");
-            throw Error(ErrorCode::DriverError, msg);
-        }
+        asio::Driver* d = loadDriver_(cfg_.driverClsid);
         if (!d->init(hwnd_)) {
             char err[128] = {};
             d->getErrorMessage(err);
@@ -444,6 +461,7 @@ private:
     }
 
     AsioSettings cfg_;
+    AsioDriverLoader loadDriver_;
     std::thread thread_;
     DWORD threadId_ = 0;
     HWND hwnd_ = nullptr;
@@ -470,6 +488,7 @@ private:
     std::atomic<uint64_t> callbackPeriodUs_{0};
     double periodMs_ = 0;
     CallbackTiming timing_;
+    RateCheck rateCheck_;
     enum class Mmcss : uint8_t { Unknown, Joined, DriverOwn, Refused };
     std::atomic<DWORD> mmcssThread_{0};
     std::atomic<Mmcss> mmcss_{Mmcss::Unknown};
@@ -480,10 +499,29 @@ private:
     OutputStatus status_;
 };
 
+asio::Driver* loadInstalledDriver(const std::string& savedClsid) {
+    CLSID clsid{};
+    const std::string id = asioDriverToLoad(listAsioDrivers(), savedClsid);
+    if (FAILED(CLSIDFromString(toWide(id).c_str(), &clsid))) throw Error(ErrorCode::DeviceNotFound, "bad ASIO driver id");
+    asio::Driver* driver = nullptr;
+    const HRESULT hr = CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, clsid, reinterpret_cast<void**>(&driver));
+    if (FAILED(hr) || !driver) {
+        char msg[96];
+        const int length = snprintf(msg, sizeof msg, "cannot load ASIO driver (0x%08lX)", (unsigned long)hr);
+        if (length < 0 || size_t(length) >= sizeof msg) strcpy_s(msg, "cannot load ASIO driver");
+        throw Error(ErrorCode::DriverError, msg);
+    }
+    return driver;
+}
+
 } // namespace
 
 std::unique_ptr<IOutput> createAsioOutput(const AsioSettings& s) {
-    return std::make_unique<AsioOutput>(s);
+    return createAsioOutput(s, loadInstalledDriver);
+}
+
+std::unique_ptr<IOutput> createAsioOutput(const AsioSettings& s, AsioDriverLoader loadDriver) {
+    return std::make_unique<AsioOutput>(s, std::move(loadDriver));
 }
 
 bool showAsioControlPanel(IOutput* out) {
