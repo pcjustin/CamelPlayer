@@ -12,19 +12,8 @@
 #include <iterator>
 #include <optional>
 #include <utility>
-#include <taglib/flacfile.h>
-#include <taglib/flacpicture.h>
-#include <taglib/xiphcomment.h>
-#include <taglib/wavfile.h>
-#include <taglib/aifffile.h>
-#include <taglib/apefile.h>
-#include <taglib/mp4file.h>
-#include <taglib/mpegfile.h>
-#include <taglib/dsffile.h>
-#include <taglib/dsdifffile.h>
 #include "Engine/decode/FormatProbe.h"
-#include <taglib/tfilestream.h>
-#include <taglib/tvariant.h>
+#include "Server/Library/FileTags.h"
 
 #include "Common/platform/Paths.h"
 #include "Common/platform/TextEncoding.h"
@@ -64,20 +53,6 @@ std::optional<ArtworkCandidate> folderImageFile(const std::filesystem::path& fol
     return candidate;
 }
 
-class ImageStream : public TagLib::FileStream {
-public:
-    ImageStream(const std::filesystem::path& path, CancellationToken token)
-        : FileStream(path.c_str(), true), token_(std::move(token)) {}
-    TagLib::ByteVector readBlock(size_t length) override {
-        if (token_.cancelled() || length > budget_) throw std::runtime_error("artwork metadata read limit");
-        budget_ -= length;
-        return FileStream::readBlock(length);
-    }
-
-private:
-    size_t budget_ = 64ull << 20;
-    CancellationToken token_;
-};
 // The cover (see rankOf), or with `artist` the picture of the lead artist or the artist (ID3 APIC and FLAC PICTURE types
 // 7 and 8), the lead artist first.
 class EmbeddedProvider final : public IArtworkProvider {
@@ -88,63 +63,22 @@ public:
     std::vector<ArtworkCandidate> find(const ArtworkQuery& query, const CancellationToken& token) override {
         const auto& path = query.firstTrack;
         if (path.empty() || token.cancelled()) return {};
-        ImageStream stream(path, token);
-        std::unique_ptr<TagLib::File> file;
-        switch (audio::probeFormat(path)) {
-        case audio::AudioFormat::Flac:
-            file = std::make_unique<TagLib::FLAC::File>(&stream, false);
-            break;
-        case audio::AudioFormat::Wav:
-        case audio::AudioFormat::Dts:
-        case audio::AudioFormat::Adpcm:
-            file = std::make_unique<TagLib::RIFF::WAV::File>(&stream, false);
-            break;
-        case audio::AudioFormat::Aiff:
-            file = std::make_unique<TagLib::RIFF::AIFF::File>(&stream, false);
-            break;
-        case audio::AudioFormat::Alac:
-        case audio::AudioFormat::Aac:
-            file = std::make_unique<TagLib::MP4::File>(&stream, false);
-            break;
-        case audio::AudioFormat::Mp3:
-            file = std::make_unique<TagLib::MPEG::File>(&stream, false);
-            break;
-        case audio::AudioFormat::Ape:
-            file = std::make_unique<TagLib::APE::File>(&stream, false);
-            break;
-        case audio::AudioFormat::Dsd: {
-            const auto header = stream.readBlock(4);
-            stream.seek(0);
-            if (header == TagLib::ByteVector("DSD ", 4))
-                file = std::make_unique<TagLib::DSF::File>(&stream, false);
-            else
-                file = std::make_unique<TagLib::DSDIFF::File>(&stream, false);
-            break;
-        }
-        }
-        if (!file || !file->isValid()) return {};
+        size_t budget = size_t{64} << 20;
+        const auto tags = readFileTags(path, audio::probeFormat(path), true, [&](size_t length) {
+            if (token.cancelled() || length > budget) return false;
+            budget -= length;
+            return true;
+        });
+        if (!tags) return {};
         std::optional<ArtworkCandidate> best;
         int bestRank = INT_MAX;
-        const auto consider = [&](const TagLib::String& type, const TagLib::ByteVector& bytes) {
-            const auto rank = rankOf(type);
-            if (!rank || *rank >= bestRank || bytes.isEmpty() || bytes.size() > kMaxArtworkBytes) return;
+        for (const auto& picture : tags->pictures) {
+            const auto rank = rankOf(picture.type);
+            if (!rank || *rank >= bestRank || picture.bytes.empty() || picture.bytes.size() > kMaxArtworkBytes) continue;
             best.emplace();
             best->source = id();
-            best->bytes.assign(bytes.begin(), bytes.end());
+            best->bytes.assign(picture.bytes.begin(), picture.bytes.end());
             bestRank = *rank;
-        };
-        for (const auto& picture : file->complexProperties("PICTURE"))
-            consider(picture.value("pictureType").toString(), picture.value("data").toByteVector());
-        // Some taggers keep a FLAC's pictures in its Vorbis comments: METADATA_BLOCK_PICTURE, or the older COVERART,
-        // which has no type.
-        if (auto* flac = dynamic_cast<TagLib::FLAC::File*>(file.get()); flac && flac->hasXiphComment()) {
-            auto* comments = flac->xiphComment();
-            for (const auto* picture : comments->pictureList())
-                consider(TagLib::FLAC::Picture::typeToString(picture->type()), picture->data());
-            const auto& fields = comments->fieldListMap();
-            if (const auto coverArt = fields.find("COVERART"); coverArt != fields.end())
-                for (const auto& encoded : coverArt->second)
-                    consider({}, TagLib::ByteVector::fromBase64(encoded.data(TagLib::String::Latin1)));
         }
         if (!best) return {};
         return {std::move(*best)};
@@ -153,17 +87,17 @@ public:
 private:
     // Lower wins; nothing for a picture of another kind. An album's cover is its front cover or a picture of no type, then
     // one of type Other, as some taggers mark every cover, then any other kind but a file icon, 32 pixels square.
-    std::optional<int> rankOf(const TagLib::String& type) const {
-        if (artist_) return type == "Lead Artist" ? std::optional(0) : type == "Artist" ? std::optional(1) : std::nullopt;
-        if (type.isEmpty()) return 0;
-        using Picture = TagLib::FLAC::Picture; // the picture types of ID3 and FLAC are one list
-        switch (Picture::typeFromString(type)) {
-        case Picture::FrontCover:
+    std::optional<int> rankOf(std::optional<uint8_t> type) const {
+        enum : uint8_t { Other = 0, FileIcon = 1, OtherFileIcon = 2, FrontCover = 3, LeadArtist = 7, Artist = 8 };
+        if (artist_) return type == LeadArtist ? std::optional(0) : type == Artist ? std::optional(1) : std::nullopt;
+        if (!type) return 0;
+        switch (*type) {
+        case FrontCover:
             return 0;
-        case Picture::Other:
+        case Other:
             return 1;
-        case Picture::FileIcon:
-        case Picture::OtherFileIcon:
+        case FileIcon:
+        case OtherFileIcon:
             return std::nullopt;
         default:
             return 2;

@@ -15,6 +15,7 @@
     "soxr",
     "libebur128",
     "taglib",
+    "zlib",
     "libwebp",
     "opencc",
     "icu",

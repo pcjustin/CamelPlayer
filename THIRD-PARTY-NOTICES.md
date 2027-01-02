@@ -34,8 +34,8 @@ Built through vcpkg (`vcpkg.json`, triplet `x64-windows-static-md`). "Linked" li
 | libsoxr | `soxr` | 0.1.3#9 | LGPL-2.1-or-later | linked | [Notice](third_party/licenses/native/soxr.txt) |
 | libebur128 | `libebur128` | 1.2.6#3 | MIT | linked | [Notice](third_party/licenses/native/libebur128.txt) |
 | SQLite (with FTS5) | `sqlite3` | 3.53.4#2 | Public domain (SQLite blessing) | linked | [Notice](third_party/licenses/native/sqlite3.txt) |
-| TagLib | `taglib` | 2.3.1 | LGPL-2.1-only OR MPL-1.1 | linked | [Notice](third_party/licenses/native/taglib.txt) |
-| UTF8-CPP | `utfcpp` | 4.2.1 | BSL-1.0 | linked | [Notice](third_party/licenses/native/utfcpp.txt) |
+| TagLib | `taglib` | 2.3.1 | LGPL-2.1-only OR MPL-1.1 | tests only | [Notice](third_party/licenses/native/taglib.txt) |
+| UTF8-CPP | `utfcpp` | 4.2.1 | BSL-1.0 | tests only | [Notice](third_party/licenses/native/utfcpp.txt) |
 | libwebp | `libwebp` | 1.6.0#3 | BSD-3-Clause | linked | [Notice](third_party/licenses/native/libwebp.txt) |
 | OpenCC | `opencc` | 1.4.1 | Apache-2.0 | linked | [Notice](third_party/licenses/native/opencc.txt) |
 | ICU (collation, with the Chinese data alone) | `icu` | 78.3#2 | Unicode-3.0 | linked | [Notice](third_party/licenses/native/icu.txt) |
@@ -108,7 +108,7 @@ Discord Rich Presence is off until the user switches it on (Settings › Connect
 
 ## Source access and relinking
 
-The LGPL libraries (libsoxr, TagLib) are linked statically into CamelPlayer.exe. Because CamelPlayer's complete source and build scripts are public, anyone can rebuild CamelPlayer against a modified version of any of them:
+The LGPL library libsoxr is linked statically into CamelPlayer.exe. Because CamelPlayer's complete source and build scripts are public, anyone can rebuild CamelPlayer against a modified version of it:
 
 1. Get CamelPlayer's source at the release tag and `CamelPlayer-<version>-win-x64-third-party-source.zip` from the same release.
 2. Install Visual Studio 2026 with the C++ desktop workload and the Rust toolchain recorded in `third_party/licenses/rust-runtime/toolchain.txt`.

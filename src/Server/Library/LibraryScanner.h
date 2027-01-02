@@ -14,11 +14,8 @@
 #include "Common/AudioFormat.h"
 #include "Common/AudioTypes.h"
 #include "Server/Artwork/ArtworkProvider.h"
+#include "Server/Library/FileTags.h"
 #include "Server/Library/LibraryStore.h"
-
-namespace TagLib {
-class PropertyMap;
-}
 
 namespace camel::server {
 
@@ -31,7 +28,7 @@ struct LibraryStream {
 };
 LibraryStream readLibraryStream(const std::filesystem::path& path);
 // A ReplayGain tag's value as the library reads it.
-std::optional<double> libraryGain(const TagLib::PropertyMap& tags, const char* name);
+std::optional<double> libraryGain(const TagProperties& tags, const char* name);
 
 std::filesystem::path canonicalLibraryPath(const std::filesystem::path& path);
 // The library's key for `path` from its spelling alone: canonicalLibraryPath's result for a path the library gave out,

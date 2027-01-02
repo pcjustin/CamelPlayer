@@ -224,7 +224,7 @@ enum class LibraryScanStart : uint8_t { Started, Running, Offline };
 // A text tag of a file as its tag format holds it (Library/FileDetails.h).
 struct FileTag {
     std::string key;   // as the format names it: TPE1, TXXX:MusicBrainz Album Id, ©ART, IART
-    std::string field; // TagLib's property name, such as ARTIST; empty when it has none
+    std::string field; // the property name, such as ARTIST; empty when it has none
     std::vector<std::string> values;
     std::optional<std::string> library; // what the library shows for the field, when that is not what this tag reads
     bool operator==(const FileTag&) const = default;

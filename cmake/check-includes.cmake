@@ -4,7 +4,7 @@
 
 cmake_minimum_required(VERSION 3.29)
 cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH root)
-set(libraries "^(codecs_abi|concurrencysal|dts_abi|ebur128|sqlite3|stddef|stdint|zlib|(taglib|unicode|webp)/.+)\\.h$")
+set(libraries "^(codecs_abi|concurrencysal|dts_abi|ebur128|sqlite3|stddef|stdint|zlib|(unicode|webp)/.+)\\.h$")
 set(platform_files "/(mac|win)/|^OutputBridge/((AsioCallbacks|AsioOutput|KsOutput|WasapiOutput)\\.(cpp|h)|DeviceWatcher\\.cpp|(AsioAbi|CallbackTiming|GuidText|Mmcss|WaveFormat)\\.h)$")
 
 set(below "")

@@ -233,7 +233,7 @@
                        "name":  "taglib",
                        "version":  "2.3.1",
                        "license":  "LGPL-2.1-only OR MPL-1.1",
-                       "role":  "runtime or verification",
+                       "role":  "test",
                        "port_source":  "git+https://github.com/microsoft/vcpkg@83224e7f88cca8b768fd66f3f99b040867f7dad4",
                        "sources":  [
                                        {
@@ -252,7 +252,7 @@
                        "name":  "utfcpp",
                        "version":  "4.2.1",
                        "license":  "BSL-1.0",
-                       "role":  "runtime or verification",
+                       "role":  "test",
                        "port_source":  "git+https://github.com/microsoft/vcpkg@c1ef638c33ab0b9d609c564ac63417499f8a3e5d",
                        "sources":  [
                                        {

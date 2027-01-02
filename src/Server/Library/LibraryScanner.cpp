@@ -28,19 +28,6 @@
 #include <unordered_set>
 #include <utility>
 
-#include <taglib/aifffile.h>
-#include <taglib/apefile.h>
-#include <taglib/dsdifffile.h>
-#include <taglib/dsffile.h>
-#include <taglib/flacfile.h>
-#include <taglib/mp4file.h>
-#include <taglib/mpegfile.h>
-#include <taglib/tpropertymap.h>
-#include <taglib/tfilestream.h>
-#include <taglib/wavfile.h>
-#include <taglib/tbytevectorstream.h>
-#include <taglib/xiphcomment.h>
-
 #include "Common/AudioTypes.h"
 #include "Server/Library/CueSheet.h"
 #include "Server/Library/DiskTurns.h"
@@ -214,15 +201,15 @@ std::string kind(const Path& path) {
 struct Metadata {
     std::string format;
     audio::SourceInfo info;
-    TagLib::PropertyMap tags;
+    TagProperties tags;
     bool cover = false;
     bool lengthEstimated = false;
     std::string cueSheet;
 };
 
-std::string cueTag(const TagLib::PropertyMap& tags) {
-    const auto values = tags.value("CUESHEET");
-    return values.isEmpty() ? std::string{} : values.front().to8Bit(true);
+std::string cueTag(const TagProperties& tags) {
+    const auto& values = tagValues(tags, "CUESHEET");
+    return values.empty() ? std::string{} : values.front();
 }
 
 Metadata metadata(const Path& path, int64_t fileSize) {
@@ -233,11 +220,10 @@ Metadata metadata(const Path& path, int64_t fileSize) {
     char signature[4]{};
     input.read(signature, sizeof(signature));
     if (memcmp(signature, "fLaC", 4) == 0) {
-        // Skip artwork payloads and let TagLib parse only STREAMINFO and Vorbis comments in memory.
+        // Skip artwork payloads.
         const auto size = uint64_t(fileSize);
         uint64_t position = 4;
-        TagLib::ByteVector blocks("fLaC", 4);
-        int lastHeader = 4; // ByteVector indexes by int
+        std::vector<uint8_t> blocks{'f', 'L', 'a', 'C'};
         bool last = false, cover = false;
         std::vector<uint8_t> cueBlock;
         do {
@@ -251,13 +237,12 @@ Metadata metadata(const Path& path, int64_t fileSize) {
                 throw audio::Error(audio::ErrorCode::UnsupportedStream, "invalid FLAC metadata block");
             last = (uint8_t(header[0]) & 0x80) != 0;
             if (type == 0 || type == 4) {
-                lastHeader = int(blocks.size());
                 header[0] = char(type);
-                blocks.append(TagLib::ByteVector(header, 4));
-                std::string data(length, '\0');
-                input.read(data.data(), length);
+                blocks.insert(blocks.end(), header, header + sizeof(header));
+                const auto start = blocks.size();
+                blocks.resize(start + length);
+                input.read(reinterpret_cast<char*>(blocks.data() + start), length);
                 if (!input) throw audio::Error(audio::ErrorCode::UnsupportedStream, "truncated FLAC metadata");
-                blocks.append(TagLib::ByteVector(data.data(), length));
             } else if (type == 5) {
                 cueBlock.resize(length);
                 input.read(reinterpret_cast<char*>(cueBlock.data()), length);
@@ -267,72 +252,35 @@ Metadata metadata(const Path& path, int64_t fileSize) {
             }
             position += length;
         } while (!last);
-        blocks[lastHeader] = char(uint8_t(blocks[lastHeader]) | 0x80);
-        TagLib::ByteVectorStream stream(blocks);
-        TagLib::FLAC::File file(&stream);
-        const auto* properties = file.audioProperties();
-        if (!file.isValid() || !properties) throw audio::Error(audio::ErrorCode::UnsupportedStream, "invalid FLAC metadata");
-        const auto bits = properties->bitsPerSample();
-        if ((bits != 16 && bits != 24) || properties->sampleRate() <= 0 || properties->channels() <= 0)
-            throw audio::Error(audio::ErrorCode::UnsupportedStream, "unsupported FLAC bit depth");
+        static constexpr size_t kPadding = 128;
+        blocks.insert(blocks.end(), {0x81, 0, 0, uint8_t(kPadding)});
+        blocks.resize(blocks.size() + kPadding);
+        auto tags = readFileTags(std::span<const uint8_t>(blocks), audio::AudioFormat::Flac, false);
+        if (!tags) throw audio::Error(audio::ErrorCode::UnsupportedStream, "invalid FLAC metadata");
+        const uint8_t* info = blocks.data() + 8;
+        const uint32_t bits = ((uint32_t(info[12] & 1U) << 4) | (uint32_t(info[13]) >> 4)) + 1;
         Metadata out;
         out.format = "flac";
-        out.info.sampleRate = properties->sampleRate();
-        out.info.channels = properties->channels();
+        out.info.sampleRate = (uint32_t(info[10]) << 12) | (uint32_t(info[11]) << 4) | (uint32_t(info[12]) >> 4);
+        out.info.channels = ((uint32_t(info[12]) >> 1) & 7U) + 1;
         out.info.bitsPerSample = bits;
-        out.info.totalFrames = properties->sampleFrames();
-        out.tags = file.properties();
-        // A picture may be kept in the Vorbis comments rather than in a PICTURE block, as the artwork provider reads it.
-        auto* comments = file.xiphComment();
-        out.cover = cover || (comments && (!comments->pictureList().isEmpty() || comments->contains("COVERART")));
+        out.info.totalFrames = (uint64_t(info[13] & 0x0fU) << 32) | (uint64_t(info[14]) << 24) | (uint64_t(info[15]) << 16) |
+                               (uint64_t(info[16]) << 8) | info[17];
+        if ((bits != 16 && bits != 24) || !out.info.sampleRate)
+            throw audio::Error(audio::ErrorCode::UnsupportedStream, "unsupported FLAC bit depth");
+        out.tags = std::move(tags->properties);
+        out.cover = cover || tags->picture;
         out.cueSheet = cueTag(out.tags);
         if (out.cueSheet.empty()) out.cueSheet = cueTextOfFlacBlock(cueBlock);
         return out;
     }
     const auto read = readLibraryStream(path);
-    const auto format = read.format;
-    Metadata out{audio::formatId(format), read.info, {}, false, read.lengthEstimated, {}};
-    char header[8]{};
-    std::ifstream(path, std::ios::binary).read(header, sizeof(header));
-    TagLib::FileStream stream(path.c_str(), true);
-    std::unique_ptr<TagLib::File> file;
-    switch (format) {
-    case audio::AudioFormat::Flac:
-        file = std::make_unique<TagLib::FLAC::File>(&stream);
-        break;
-    case audio::AudioFormat::Wav:
-    case audio::AudioFormat::Dts:
-    case audio::AudioFormat::Adpcm:
-        file = std::make_unique<TagLib::RIFF::WAV::File>(&stream);
-        break;
-    case audio::AudioFormat::Aiff:
-        file = std::make_unique<TagLib::RIFF::AIFF::File>(&stream);
-        break;
-    case audio::AudioFormat::Alac:
-        file = std::make_unique<TagLib::MP4::File>(&stream);
-        break;
-    case audio::AudioFormat::Mp3:
-        file = std::make_unique<TagLib::MPEG::File>(&stream);
-        break;
-    case audio::AudioFormat::Ape:
-        file = std::make_unique<TagLib::APE::File>(&stream);
-        break;
-    case audio::AudioFormat::Aac:
-        if (memcmp(header + 4, "ftyp", 4) == 0) file = std::make_unique<TagLib::MP4::File>(&stream);
-        break;
-    case audio::AudioFormat::Dsd:
-        if (memcmp(header, "DSD ", 4) == 0)
-            file = std::make_unique<TagLib::DSF::File>(&stream);
-        else
-            file = std::make_unique<TagLib::DSDIFF::File>(&stream);
-        break;
-    }
-    if (file) {
-        if (!file->isValid()) throw std::runtime_error("TagLib could not read metadata");
-        out.tags = file->properties();
-        out.cover = file->complexPropertyKeys().contains("PICTURE");
-        out.cueSheet = cueTag(out.tags);
-    }
+    Metadata out{audio::formatId(read.format), read.info, {}, false, read.lengthEstimated, {}};
+    auto tags = readFileTags(path, read.format, false);
+    if (!tags) throw std::runtime_error("the tags could not be read");
+    out.tags = std::move(tags->properties);
+    out.cover = tags->picture;
+    out.cueSheet = cueTag(out.tags);
     return out;
 }
 
@@ -350,8 +298,8 @@ std::string trimmedTag(std::string text) {
 }
 
 std::string tag(const Metadata& m, const char* name) {
-    const auto values = m.tags.value(name);
-    return values.isEmpty() ? std::string{} : trimmedTag(values.front().to8Bit(true));
+    const auto& values = tagValues(m.tags, name);
+    return values.empty() ? std::string{} : trimmedTag(values.front());
 }
 
 int number(const Metadata& m, const char* name, bool total = false) {
@@ -450,11 +398,11 @@ void writeMetadata(sqlite::Database& db, int64_t file, const Metadata& m, std::s
     auto credit = db.prepare("INSERT INTO track_tags(track_id,field,position,value,sort_source) VALUES(?,?,?,?,?)");
     for (const auto* field : {"ARTIST", "COMPOSER", "GENRE"}) {
         int64_t position = 0;
-        const auto sorts = m.tags.value((std::string(field) + "SORT").c_str());
+        const auto& sorts = tagValues(m.tags, std::string(field) + "SORT");
         auto sort = sorts.begin();
-        for (const auto& item : m.tags.value(field)) {
-            const auto text = trimmedTag(item.to8Bit(true));
-            const auto source = sort == sorts.end() ? std::string{} : trimmedTag((sort++)->to8Bit(true));
+        for (const auto& item : tagValues(m.tags, field)) {
+            const auto text = trimmedTag(item);
+            const auto source = sort == sorts.end() ? std::string{} : trimmedTag(*sort++);
             if (text.empty()) continue;
             // Artists and composers keep their tags; the names they credit are derived from all tags together.
             if (std::string_view(field) != "GENRE") {
@@ -894,19 +842,17 @@ Cut cutOf(const CueSheet& sheet, size_t sheetFile, const Path& path, Metadata wh
         cut.whole = std::move(whole);
         return cut;
     }
-    const auto set = [](TagLib::PropertyMap& tags, const std::string& name, const std::string& text) {
-        tags.replace(name.c_str(), TagLib::StringList(TagLib::String(text, TagLib::String::UTF8)));
-    };
-    TagLib::PropertyMap album = whole.tags;
+    const auto set = [](TagProperties& tags, const std::string& name, const std::string& text) { tags[name] = {text}; };
+    TagProperties album = whole.tags;
     for (const auto& [from, to] : {std::pair{"REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_ALBUM_GAIN"},
                                    std::pair{"REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_PEAK"}})
-        if (const auto own = album.value(from); album.value(to).isEmpty() && !own.isEmpty()) album.replace(to, own);
+        if (const auto own = tagValues(album, from); tagValues(album, to).empty() && !own.empty()) album[to] = own;
     for (const auto* own : {"TITLE", "TITLESORT", "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "LYRICS", "CUESHEET",
                             "REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK"})
         album.erase(own);
     for (const auto& [name, text] : sheet.tags) {
         set(album, name, text);
-        album.erase(TagLib::String(name + "SORT"));
+        album.erase(name + "SORT");
     }
     const auto total = std::ranges::count_if(sheet.tracks, [](const CueTrack& t) { return t.audio; });
     for (const auto& [track, first, end] : parts) {
@@ -1312,10 +1258,10 @@ LibraryStream readLibraryStream(const Path& path) {
     return stream;
 }
 
-std::optional<double> libraryGain(const TagLib::PropertyMap& tags, const char* name) {
-    const auto values = tags.value(name);
-    if (values.isEmpty()) return std::nullopt;
-    const auto value = trimmedTag(values.front().to8Bit(true));
+std::optional<double> libraryGain(const TagProperties& tags, const char* name) {
+    const auto& values = tagValues(tags, name);
+    if (values.empty()) return std::nullopt;
+    const auto value = trimmedTag(values.front());
     char* end = nullptr;
     const double parsed = std::strtod(value.c_str(), &end);
     return end != value.c_str() && std::isfinite(parsed) ? std::optional(parsed) : std::nullopt;

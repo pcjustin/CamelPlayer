@@ -4,22 +4,15 @@
 
 #include "Server/Library/Lyrics.h"
 
-#include <taglib/aifffile.h>
-#include <taglib/dsdifffile.h>
-#include <taglib/dsffile.h>
-#include <taglib/fileref.h>
-#include <taglib/id3v2tag.h>
-#include <taglib/mpegfile.h>
-#include <taglib/synchronizedlyricsframe.h>
-#include <taglib/tpropertymap.h>
-#include <taglib/wavfile.h>
-
 #include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <vector>
 
+#include "Engine/decode/FormatProbe.h"
+#include "Server/Library/FileTags.h"
 #include "Server/Library/LegacyText.h"
 
 namespace camel::server {
@@ -76,23 +69,14 @@ std::string readText(const std::filesystem::path& file) {
     return utf8FromText({std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
 }
 
-TagLib::ID3v2::Tag* id3Of(TagLib::File* file) {
-    if (auto* mpeg = dynamic_cast<TagLib::MPEG::File*>(file)) return mpeg->ID3v2Tag();
-    if (auto* wav = dynamic_cast<TagLib::RIFF::WAV::File*>(file)) return wav->ID3v2Tag();
-    if (auto* aiff = dynamic_cast<TagLib::RIFF::AIFF::File*>(file)) return aiff->tag();
-    if (auto* dsf = dynamic_cast<TagLib::DSF::File*>(file)) return dsf->tag();
-    if (auto* dff = dynamic_cast<TagLib::DSDIFF::File*>(file)) return dff->ID3v2Tag();
-    return nullptr;
-}
-
 // Synced lyrics in an ID3 SYLT frame, when timed in milliseconds.
-Lyrics synchronizedFrame(const TagLib::ID3v2::SynchronizedLyricsFrame& frame) {
+Lyrics synchronizedFrame(const TimedLyrics& frame) {
     Lyrics lyrics;
-    if (frame.timestampFormat() != TagLib::ID3v2::SynchronizedLyricsFrame::AbsoluteMilliseconds) return lyrics;
+    if (!frame.inMilliseconds) return lyrics;
     lyrics.synced = true;
-    for (const auto& text : frame.synchedText()) {
-        std::string line(trimmed(text.text.to8Bit(true)));
-        if (!line.empty()) lyrics.lines.push_back({text.time, std::move(line)});
+    for (const auto& [time, text] : frame.lines) {
+        std::string line(trimmed(text));
+        if (!line.empty()) lyrics.lines.push_back({time, std::move(line)});
     }
     std::ranges::stable_sort(lyrics.lines, {}, [](const LyricLine& l) { return *l.ms; });
     return lyrics;
@@ -100,16 +84,16 @@ Lyrics synchronizedFrame(const TagLib::ID3v2::SynchronizedLyricsFrame& frame) {
 
 std::vector<Lyrics> embedded(const std::filesystem::path& file) {
     std::vector<Lyrics> found;
-    TagLib::FileRef ref(file.c_str(), false);
-    if (ref.isNull()) return found;
-    const auto properties = ref.file()->properties();
+    std::optional<FileTags> tags;
+    try {
+        tags = readFileTags(file, audio::probeFormat(file), false);
+    } catch (const std::exception&) {
+        return found;
+    }
+    if (!tags) return found;
     for (const char* key : {"LYRICS", "UNSYNCEDLYRICS"})
-        if (const auto values = properties.find(key); values != properties.end())
-            for (const auto& value : values->second) add(found, parseLrc(value.to8Bit(true)));
-    if (auto* id3 = id3Of(ref.file()); id3 && id3->frameListMap().contains("SYLT"))
-        for (auto* frame : id3->frameListMap()["SYLT"])
-            if (const auto* sylt = dynamic_cast<TagLib::ID3v2::SynchronizedLyricsFrame*>(frame))
-                add(found, synchronizedFrame(*sylt));
+        for (const auto& value : tagValues(tags->properties, key)) add(found, parseLrc(value));
+    for (const auto& frame : tags->timedLyrics) add(found, synchronizedFrame(frame));
     return found;
 }
 
@@ -155,7 +139,7 @@ Lyrics parseLrc(std::string_view text) {
     }
     if (!anyStamp) return plain;
     // A positive offset shows the lyrics sooner.
-    for (auto& line : synced.lines) line.ms = uint32_t(std::max<int64_t>(0, int64_t(*line.ms) - offset));
+    for (auto& line : synced.lines) line.ms = uint32_t(std::max<int64_t>(0, int64_t(line.ms.value_or(0)) - offset));
     std::ranges::stable_sort(synced.lines, {}, [](const LyricLine& l) { return *l.ms; });
     return synced;
 }
@@ -181,7 +165,7 @@ std::optional<size_t> lyricLineAt(const Lyrics& lyrics, uint32_t ms) {
     if (!lyrics.synced) return std::nullopt;
     const auto after = std::ranges::upper_bound(lyrics.lines, ms, {}, [](const LyricLine& l) { return *l.ms; });
     if (after == lyrics.lines.begin()) return std::nullopt;
-    const uint32_t at = *std::prev(after)->ms;
+    const uint32_t at = std::prev(after)->ms.value_or(0);
     return size_t(std::ranges::lower_bound(lyrics.lines, at, {}, [](const LyricLine& l) { return *l.ms; }) -
                   lyrics.lines.begin());
 }
