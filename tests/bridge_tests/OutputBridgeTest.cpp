@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <future>
@@ -11,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include "OutputBridge/OutputBridge.h"
 
@@ -67,6 +69,56 @@ public:
     }
 
     std::atomic<int> calls = 0;
+};
+
+class LastRequestOutput final : public IOutput {
+public:
+    explicit LastRequestOutput(std::vector<uint8_t>& last) : last_(last) {}
+
+    bool supports(const DeviceFormat&) override { return true; }
+    void open(const DeviceFormat& format, IRenderSource* source) override {
+        bytesPerFrame_ = format.bytesPerFrame();
+        source_ = source;
+    }
+    void start() override {}
+    void pause() override {}
+    void close() override {
+        last_.assign(kLastRequests * kLastFrames * bytesPerFrame_, 0xEE);
+        for (size_t i = 0; i < kLastRequests; ++i) {
+            uint8_t* request = last_.data() + i * kLastFrames * bytesPerFrame_;
+            const size_t got = source_->render(request, kLastFrames);
+            std::fill(request + got * bytesPerFrame_, request + kLastFrames * bytesPerFrame_, uint8_t{0});
+        }
+    }
+    OutputStatus status() const override { return {}; }
+
+    static constexpr size_t kLastRequests = 2;
+    static constexpr size_t kLastFrames = 5;
+
+private:
+    std::vector<uint8_t>& last_;
+    IRenderSource* source_ = nullptr;
+    size_t bytesPerFrame_ = 0;
+};
+
+class DopSource final : public IRenderSource {
+public:
+    explicit DopSource(const DeviceFormat& format) : format_(format) {}
+
+    size_t render(uint8_t* dst, size_t frames) noexcept override {
+        const size_t sample = format_.bytesPerFrame() / format_.channels;
+        for (size_t i = 0; i < frames; ++i, ++rendered_)
+            for (size_t c = 0; c < format_.channels; ++c, dst += sample) {
+                std::fill(dst, dst + sample - 1, uint8_t{0x3C});
+                dst[sample - 1] = rendered_ % 2 ? 0xFA : 0x05;
+            }
+        return frames;
+    }
+    bool writesSilence() const noexcept override { return true; }
+
+private:
+    DeviceFormat format_;
+    size_t rendered_ = 0;
 };
 
 class BlockingSource final : public IRenderSource {
@@ -131,6 +183,39 @@ TEST(OutputBridge, UsesFixedFormatPerGenerationAndForwardsControls) {
     bridge.close();
     EXPECT_EQ(probe.opens, 2);
     EXPECT_EQ(probe.closes, 2);
+}
+
+TEST(OutputBridge, DopGoesOnAsIdlePatternWhileTheStreamCloses) {
+    for (const SampleType type : {SampleType::Int24, SampleType::Int24In32, SampleType::Int32}) {
+        const DeviceFormat format{176400, 2, type};
+        std::vector<uint8_t> last;
+        OutputBridge bridge(std::make_unique<LastRequestOutput>(last));
+        DopSource source(format);
+        bridge.open(format, &source);
+        std::vector<uint8_t> played(size_t{3} * format.bytesPerFrame());
+        ASSERT_EQ(bridge.render(played.data(), 3), 3u);
+        bridge.close();
+
+        std::vector<uint8_t> expected;
+        for (size_t frame = 0; frame < LastRequestOutput::kLastRequests * LastRequestOutput::kLastFrames; ++frame)
+            for (int channel = 0; channel < 2; ++channel) {
+                if (type != SampleType::Int24) expected.push_back(0);
+                expected.insert(expected.end(), {0x69, 0x69, uint8_t(frame % 2 ? 0x05 : 0xFA)});
+            }
+        EXPECT_EQ(last, expected) << sampleTypeName(type);
+    }
+}
+
+TEST(OutputBridge, PcmIsLeftToTheOutputWhileTheStreamCloses) {
+    const DeviceFormat format{44100, 2, SampleType::Int16};
+    std::vector<uint8_t> last;
+    OutputBridge bridge(std::make_unique<LastRequestOutput>(last));
+    CountingSource source;
+    bridge.open(format, &source);
+    ASSERT_EQ(bridge.render(nullptr, 3), 3u);
+    bridge.close();
+    EXPECT_EQ(source.calls.load(), 1);
+    EXPECT_EQ(last, std::vector<uint8_t>(last.size(), 0));
 }
 
 TEST(OutputBridge, CloseWaitsForInFlightRenderBeforeReleasingSource) {
