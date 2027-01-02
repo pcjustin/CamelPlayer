@@ -35,7 +35,7 @@ CamelPlayer for Mac needs a Mac with Apple silicon and macOS 14 or later. It is 
 **Outputs.** The Mac's audio devices are listed under CoreAudio, with **Mac default output (CoreAudio)**, which follows the output chosen in the Mac's Sound settings. An output's page in Settings › Audio outputs sets its **Mode**:
 
 - **Exclusive (bit-perfect)**, the default and the counterpart of WASAPI exclusive, takes the device for CamelPlayer alone (hog mode) and sets its sample rate to the file's, so nothing else is mixed in or changes the rate; DSD goes as DoP. Other apps are silent on that device meanwhile, and a device another app holds this way pauses with the reason.
-- **Shared (the Mac's mixer, converted)** plays alongside other apps at the device's own rate, so it is always shown as processed.
+- **Shared (music converted to the device's rate)** plays alongside other apps through the Mac's mixer at the device's own rate, so it is always shown as processed.
 
 For a device with a volume of its own, **Volume control** on its page also offers **The device's volume**, which moves the device's own level and leaves the stream bit-perfect.
 
