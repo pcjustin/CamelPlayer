@@ -130,6 +130,7 @@ if ($Run -eq 'All') {
     $checks['Fuzz the APE decoder'] = { Test-CargoFuzz 'camel_codecs' 'ape' 16384 'fuzz/seeds/ape' }
     $checks['Fuzz the DTS decoder'] = { Test-CargoFuzz 'camel_codecs' 'dts' 16384 'fuzz/seeds/dts' }
     $checks['Fuzz the MP3 decoder'] = { Test-CargoFuzz 'camel_codecs' 'mp3' 16384 'fuzz/seeds/mp3' }
+    $checks['Fuzz the tag reader'] = { Test-CargoFuzz 'camel_codecs' 'tags' 32768 'fuzz/seeds/tags' }
     $checks['Fuzz the network messages'] = { Test-CppFuzz 'network' (Join-Path $root 'src\Tools\fuzz\seeds\network') }
     $checks['Fuzz the zip reader'] = { Test-CppFuzz 'zip' (Join-Path $root 'src\Tools\fuzz\seeds\zip') }
 }

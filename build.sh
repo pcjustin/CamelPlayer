@@ -88,6 +88,7 @@ $1/ape rust/camel_codecs/fuzz/seeds/ape 16384
 $1/adpcm rust/camel_codecs/fuzz/seeds/adpcm 4096
 $1/dts rust/camel_codecs/fuzz/seeds/dts 16384
 $1/mp3 rust/camel_codecs/fuzz/seeds/mp3 16384
+$1/tags rust/camel_codecs/fuzz/seeds/tags 32768
 build/macos-fuzz/fuzz/network src/Tools/fuzz/seeds/network 131072
 build/macos-fuzz/fuzz/zip src/Tools/fuzz/seeds/zip 131072
 END
