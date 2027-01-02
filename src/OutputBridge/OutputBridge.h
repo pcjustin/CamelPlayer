@@ -49,6 +49,7 @@ private:
     bool enterRender() noexcept;
     void leaveRender() noexcept;
     void waitForRenderQuiescence() noexcept;
+    size_t renderWhileClosing(uint8_t* destination, size_t frames) noexcept;
 
     static constexpr size_t kClosing = size_t{1} << (std::numeric_limits<size_t>::digits - 1);
     static constexpr size_t kActiveMask = ~kClosing;
@@ -56,6 +57,8 @@ private:
     std::unique_ptr<IOutput> output_;
     std::atomic<IRenderSource*> source_{nullptr};
     std::atomic<size_t> renderState_{kClosing};
+    DeviceFormat renderedFormat_;
+    uint8_t lastDopMarker_ = 0;
     mutable std::mutex controlMutex_;
     uint64_t generation_ = 0;
     std::optional<DeviceFormat> activeFormat_;

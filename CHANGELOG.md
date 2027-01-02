@@ -21,6 +21,7 @@ Fixed in 0.7.1:
 - **Very short tracks played twice:** when a network player changes track within the first three seconds, the second track no longer plays again from its start.
 - **The Mac's sample rate put back:** exclusive mode no longer leaves the device at the last track's rate. The rate it had before comes back when playback stops, a pause gives the device back, or CamelPlayer quits.
 - **ASIO at the wrong speed:** a driver can say it runs at the new sample rate and still run at the one before, as Chord's was seen to. CamelPlayer now measures the rate for about a second after each start and opens the device again when it is wrong, and stops with an error if that does not help.
+- **DoP to its last moment:** when a stream of DSD over DoP closed, as it does at every jump, its last few milliseconds could reach the DAC without DoP's markers.
 
 ## 0.7.0
 

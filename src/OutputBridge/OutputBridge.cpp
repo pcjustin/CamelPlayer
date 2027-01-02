@@ -13,6 +13,15 @@
 
 namespace camel::audio {
 
+namespace {
+
+constexpr uint8_t kDsdSilence = 0x69;
+constexpr uint8_t kFirstDopMarker = 0x05;
+constexpr uint8_t kSecondDopMarker = 0xFA;
+constexpr uint32_t kDopPayloadBytes = 2;
+
+} // namespace
+
 OutputBridge::OutputBridge(std::unique_ptr<IOutput> output) : output_(std::move(output)) {
     if (!output_) throw Error(ErrorCode::Other, "output bridge requires an output backend");
 }
@@ -37,6 +46,8 @@ void OutputBridge::open(const DeviceFormat& format, IRenderSource* source) {
     if (opened_) throw Error(ErrorCode::Other, "output bridge stream is already open");
 
     source_.store(source, std::memory_order_release);
+    renderedFormat_ = format;
+    lastDopMarker_ = 0;
     renderState_.store(0, std::memory_order_release);
     try {
         output_->open(format, this);
@@ -116,12 +127,32 @@ bool OutputBridge::showControlPanel() {
 }
 
 size_t OutputBridge::render(uint8_t* destination, size_t frames) noexcept {
-    if (!enterRender()) return 0;
+    if (!enterRender()) return renderWhileClosing(destination, frames);
     IRenderSource* source = source_.load(std::memory_order_acquire);
     size_t rendered = source ? source->render(destination, frames) : 0;
-    if (source && source->writesSilence()) rendered = frames;
+    if (source && source->writesSilence()) {
+        rendered = frames;
+        if (renderedFormat_.type != SampleType::Dsd8 && frames > 0)
+            lastDopMarker_ = destination[frames * renderedFormat_.bytesPerFrame() - 1];
+    }
     leaveRender();
     return rendered;
+}
+
+size_t OutputBridge::renderWhileClosing(uint8_t* destination, size_t frames) noexcept {
+    if (lastDopMarker_ == 0) return 0;
+    const uint32_t sampleBytes = bytesPerSample(renderedFormat_.type);
+    for (size_t frame = 0; frame < frames; ++frame) {
+        lastDopMarker_ = lastDopMarker_ == kFirstDopMarker ? kSecondDopMarker : kFirstDopMarker;
+        for (uint32_t channel = 0; channel < renderedFormat_.channels; ++channel) {
+            uint8_t* const marker = destination + sampleBytes - 1;
+            std::fill(destination, marker - kDopPayloadBytes, uint8_t{0});
+            std::fill(marker - kDopPayloadBytes, marker, kDsdSilence);
+            *marker = lastDopMarker_;
+            destination += sampleBytes;
+        }
+    }
+    return frames;
 }
 
 size_t OutputBridge::boundaryInLastRender() const noexcept {
